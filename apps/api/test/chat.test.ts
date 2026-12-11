@@ -3,10 +3,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { buildChatContext, createDemoChatData } from "../src/chat-context.ts";
 import { chatLimits, createChatLimiter } from "../src/chat-limits.ts";
+import { chatProposals } from "../src/chat-proposals.ts";
 import { minimaxChat } from "../src/chat.ts";
 import { MemoryRepo } from "../src/memory-repo.ts";
 
-const credential = "test-provider-credential-1234";
+const credential = "test-provider-credential-for-redaction-only-1234567890-abcdefghij";
 const demoRequest = { messages: [{ role: "user", parts: [{ type: "text", text: "¿Qué pieza está lista?" }] }] };
 const headers = { Authorization: "Bearer user", "Content-Type": "application/json" };
 const config = { apiKey: credential, env: {} };
@@ -131,6 +132,35 @@ test("bounds quota by anonymous IP, signed-in identity, signed-in IP and total v
   now = 3600_000;
   expect(allow("ip-a")).toBe(0);
   expect(allow("ip-a", "user-a")).toBe(82_800);
+});
+
+test("records feedback and calendar entries only when the corresponding proposal is confirmed", async () => {
+  const { repo, actor, businessId } = await createDemoChatData();
+  const { data: original } = await buildChatContext(repo, actor, businessId);
+  const { id: contentId, currentRevisionId: revisionId } = original.contents[0]!;
+  await repo.run(async (tx) => {
+    const content = (await tx.get("content", contentId))!;
+    const revision = (await tx.get("revision", revisionId!))!;
+    await tx.put("content", content.id, businessId, { ...content.data, status: "in_review" }, content.version);
+    await tx.put("revision", revision.id, businessId, { ...revision.data, feedback: undefined }, revision.version);
+  });
+  const { data } = await buildChatContext(repo, actor, businessId);
+  const proposals = chatProposals();
+  const review = proposals.issue({ action: { kind: "request_changes", contentId,
+    review: { revisionId: revisionId!, feedback: "Dejar una frase completa.", learnRule: false },
+  } }, data, actor);
+  const entry = { date: "2088-12-15T19:00:00.000Z", contentId, platform: "instagram", format: "reel" } as const;
+  const calendar = proposals.issue({ action: { kind: "add_calendar_entry", entry } }, data, actor);
+  expect(data.contents[0]?.status).toBe("in_review");
+  expect(data.calendar.entries).not.toContainEqual(expect.objectContaining(entry));
+
+  await expect(proposals.confirm(review.token, repo, actor)).resolves.toMatchObject({ status: "applied", contentId });
+  await expect(proposals.confirm(calendar.token, repo, actor)).resolves.toMatchObject({ status: "applied", contentId });
+  await expect(proposals.confirm(calendar.token, repo, actor)).rejects.toMatchObject({ status: 409 });
+  const { data: updated } = await buildChatContext(repo, actor, businessId);
+  expect(updated.contents[0]?.status).toBe("changes_requested");
+  expect(updated.revisions.find(({ id }) => id === revisionId)?.feedback).toBe("Dejar una frase completa.");
+  expect(updated.calendar.entries).toContainEqual({ ...entry, status: "confirmed" });
 });
 
 test("keeps the credential out of status, split deltas, errors and logs", async () => {

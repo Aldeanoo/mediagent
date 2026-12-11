@@ -43,7 +43,7 @@ export function projectChatStream(secret: string) {
       }
       if (chunk.type === "text-end") {
         const tail = tails.get(chunk.id);
-        if (tail) controller.enqueue({ type: "text-delta", id: chunk.id, delta: tail });
+        if (tail) controller.enqueue({ type: "text-delta", id: chunk.id, delta: tail.length >= 12 ? "[redactado]" : tail });
         tails.delete(chunk.id);
       }
       if (chunk.type === "finish" && chunk.finishReason === "length") {
@@ -66,7 +66,8 @@ export function minimaxChat(config: {
   const proposals = chatProposals(env.MOS_CHAT_SIGNING_SECRET);
   const secret = config.apiKey?.trim();
   const model = config.model?.trim() || defaultModel;
-  const label = (config.label?.trim() || "MiniMax M4").slice(0, 60);
+  const rawLabel = config.label?.trim() || "MiniMax M4";
+  const label = (secret ? rawLabel.replaceAll(secret, "[redactado]") : rawLabel).slice(0, 60);
   const useTools = env.MINIMAX_FUNCTION_TOOLS !== "0";
   const provider = secret ? createOpenAICompatible({
     name: "minimax", apiKey: secret, baseURL: config.baseURL || "https://api.minimax.io/v1",
@@ -169,7 +170,9 @@ export function minimaxChat(config: {
                 if (JSON.stringify(input).includes(secret)) return { status: "rejected" };
                 try {
                   const proposal = proposals.issue(input, data, isDemo ? undefined : actor);
-                  writer.write({ type: "data-proposal", id: randomUUID(), data: proposal });
+                  writer.write({ type: "data-proposal", id: randomUUID(), data: {
+                    ...proposal, description: proposal.description.replaceAll(secret, "[redactado]"),
+                  } });
                   return { status: "awaiting_confirmation", demo: isDemo };
                 } catch {
                   return { status: "invalid_proposal" };
@@ -185,7 +188,7 @@ export function minimaxChat(config: {
   };
   return Object.assign(handler, {
     status: (c: AppContext) => c.json({
-      available: Boolean(provider), label: secret ? label.replaceAll(secret, "[redactado]") : label,
+      available: Boolean(provider), label,
       maxInputChars: limits.input,
     }, 200, { "Cache-Control": "no-store" }),
     confirm: async (c: AppContext, { repo }: AppOptions) => {
