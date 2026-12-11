@@ -179,7 +179,8 @@ function media(card, resolveAsset = resolveLocalAsset) {
   frames.hidden = !strip.children.length;
   if (src) {
     const video = el("video", {
-      controls: "", playsinline: "", preload: "metadata", "aria-label": "Previsualización de vídeo",
+      controls: "", playsinline: "", preload: "auto",
+      "aria-label": card.status === "final_ready" ? "Vídeo final" : "Previsualización de vídeo",
       ...(poster && { poster }),
     });
     const duration = el("span", { class: "duration", hidden: "" });
