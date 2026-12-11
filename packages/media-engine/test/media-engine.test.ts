@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditingPreferences, EditPlan, Transcript, newId, type MediaAsset, type RenderContext } from "@mos/schemas";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { EnginePlanError, mediaEngine } from "../src/index.ts";
 import { mediaFacts, readMedia } from "../src/probe.ts";
 import { ffmpeg, ffmpegBase, run } from "../src/process.ts";
@@ -59,10 +59,17 @@ describe("local media engine with generated fixtures", () => {
   });
 
   it("verifies the preferred encoder with real testsrc output", async () => {
-    const report = await mediaEngine.detectHardware({ force: true });
-    expect(report.encoders.find((entry) => entry.name === report.preferred)?.verified).toBe(true);
-    expect(report.encoders.find((entry) => entry.name === "libx264")?.verified).toBe(true);
-    expect(await mediaEngine.detectHardware()).toEqual(report);
+    // Other render fixtures may populate the machine cache concurrently.
+    vi.stubEnv("TEMP", workspaceDir);
+    vi.stubEnv("TMPDIR", workspaceDir);
+    try {
+      const report = await mediaEngine.detectHardware({ force: true });
+      expect(report.encoders.find((entry) => entry.name === report.preferred)?.verified).toBe(true);
+      expect(report.encoders.find((entry) => entry.name === "libx264")?.verified).toBe(true);
+      expect(await mediaEngine.detectHardware()).toEqual(report);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 30_000);
 
   it("probes display rotation, HLG and Apple capture tags", () => {
