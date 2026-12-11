@@ -17,7 +17,8 @@ const cliInput = z.object({
 try {
   const [request, ...rest] = process.argv.slice(2).filter((value) => value !== "--");
   if (!request || rest.length) throw new Error("Uso: pnpm --filter @mos/worker-local start <solicitud.json>");
-  const { job, workspaceDir, assets, transcripts, render } = cliInput.parse(JSON.parse(await readFile(request, "utf8")));
+  const json = (await readFile(request, "utf8")).replace(/^\uFEFF/, "");
+  const { job, workspaceDir, assets, transcripts, render } = cliInput.parse(JSON.parse(json));
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   const byAsset = new Map(transcripts.map((transcript) => [transcript.assetId, transcript]));
   const getAsset = async (id: string) => {

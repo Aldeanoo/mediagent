@@ -2,12 +2,13 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { RenderKind, type EditPlan, type MediaEngine } from "@mos/schemas";
 import { sampleTimes } from "./contact-sheet.ts";
+import { masterFilter } from "./loudness.ts";
 import { probe } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
 import { buildAss } from "./subtitles.ts";
 import { cardFrames, clipFrames, contentFrames, durationSec, outputSize } from "./timeline.ts";
 import { EnginePlanError, inspectPlan } from "./validate.ts";
-import { aac, checkOutputs, colorParams, draftPath, encodeH264, fileInput, frameArgs, inside, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
+import { aac, checkOutputs, colorParams, cudaDecode, cudaVideo, draftPath, encodeH264, fileInput, frameArgs, inside, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
 
 function cropFilters(crop: EditPlan["clips"][number]["crop"], width: number, height: number): string[] {
   const rect = typeof crop === "string" ? [] : [
@@ -59,18 +60,24 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
   const storyboardPaths = storyboardTimes.map((_, index) => join(storyboardDir, String(index + 1).padStart(2, "0") + ".jpg"));
   const assPath = join(ctx.outDir, kind + ".ass");
   const filterPath = join(ctx.outDir, kind + ".ffgraph");
-  await checkOutputs([outputPath, posterPath, ...storyboardPaths, assPath, filterPath], sources);
+  const audioFilterPath = join(ctx.outDir, kind + "-audio.ffgraph");
+  await checkOutputs([outputPath, posterPath, ...storyboardPaths, assPath, filterPath, audioFilterPath], sources);
   await mkdir(storyboardDir, { recursive: true });
 
   const args = [...ffmpegBase, "-filter_complex_threads", "4", "-progress", "pipe:1"];
+  const videoInputs: Array<{ args: string[]; cuda: boolean }> = [];
+  const audioArgs = [...ffmpegBase, "-filter_complex_threads", "2"];
   const graph: string[] = [];
-  const tracks: string[] = [];
+  const audioGraph: string[] = [];
+  const pictures: string[] = [];
+  const sounds: string[] = [];
   for (const [index, clip] of plan.clips.entries()) {
     const asset = assets.get(clip.assetId)!;
     const frames = clipFrames(clip, plan.fps);
     const length = frames / plan.fps;
-    args.push(...videoThreads, "-ss", String(clip.start), "-t", String(clip.end - clip.start),
-      ...fileInput, "-i", original(asset));
+    const source = ["-ss", clip.start.toFixed(6), "-t", (clip.end - clip.start).toFixed(6), ...fileInput, "-i", original(asset)];
+    videoInputs.push({ args: source, cuda: cudaVideo(asset.probe.videoCodec) });
+    audioArgs.push("-vn", "-sn", "-dn", ...source);
     const filter = [
       "setpts=(PTS-STARTPTS)/" + clip.speed, "fps=" + plan.fps + ":start_time=0",
       ...cropFilters(clip.crop, size.width, size.height),
@@ -84,8 +91,9 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
     const audio = clip.keepAudio && asset.probe.hasAudio
       ? timedAudio(index, length, clip.speed, clip.volumeDb)
       : silence + ",atrim=duration=" + length + "," + audioFormat;
-    graph.push(audio + "[a" + index + "]");
-    tracks.push("[v" + index + "][a" + index + "]");
+    audioGraph.push(audio + "[a" + index + "]");
+    pictures.push("[v" + index + "]");
+    sounds.push("[a" + index + "]");
   }
 
   const closingIndex = plan.clips.length;
@@ -93,19 +101,24 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
     const frames = cardFrames(plan);
     const length = frames / plan.fps;
     const card = closing.probe;
-    args.push(...videoThreads, "-t", String(length), ...fileInput, "-i", closing.path);
-    const fitScale = "scale=" + size.width + ":" + size.height +
-      ":force_original_aspect_ratio=decrease:force_divisible_by=2";
-    const fitPad = "pad=" + size.width + ":" + size.height + ":(ow-iw)/2:(oh-ih)/2";
-    graph.push("[" + closingIndex + ":V:0]setpts=PTS-STARTPTS," + fitScale +
-      // Pad after converting to SDR, so the background is also in the output color space.
-      "," + videoFilters(card.hdr, "iw", "ih").join(",") + "," + fitPad +
-      ",tpad=stop_mode=clone:stop_duration=" + length +
-      ",fps=" + plan.fps + ",trim=end_frame=" + frames + ",setpts=N/(" + plan.fps + "*TB)[card]");
-    graph.push((card.hasAudio ? timedAudio(closingIndex, length, 1, 0) : silence + ",atrim=duration=" + length + "," + audioFormat) + "[cardaudio]");
-    tracks.push("[card][cardaudio]");
+    const source = ["-t", String(length), ...fileInput, "-i", closing.path];
+    videoInputs.push({ args: source, cuda: false });
+    audioArgs.push("-vn", "-sn", "-dn", ...source);
+    const fitScale = "scale=" + size.width + ":" + size.height + ":force_original_aspect_ratio=decrease:force_divisible_by=2";
+    const cardFilters = card.hdr
+      ? [fitScale, ...videoFilters(card.hdr, "iw", "ih")]
+      : [fitScale + ":out_color_matrix=bt709:out_range=tv", "format=yuva420p", colorParams];
+    graph.push("[" + closingIndex + ":V:0]setpts=PTS-STARTPTS," + cardFilters.join(",") +
+      ",setsar=1,tpad=stop_mode=clone:stop_duration=" + length +
+      ",fps=" + plan.fps + ",trim=end_frame=" + frames + "[cardImage]");
+    graph.push("color=c=black:s=" + size.width + "x" + size.height + ":r=" + plan.fps + ":d=" + length + "," + colorParams + "[cardBase]");
+    graph.push("[cardBase][cardImage]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p,setpts=N/(" + plan.fps + "*TB)[card]");
+    audioGraph.push((card.hasAudio ? timedAudio(closingIndex, length, 1, 0) : silence + ",atrim=duration=" + length + "," + audioFormat) + "[cardaudio]");
+    pictures.push("[card]");
+    sounds.push("[cardaudio]");
   }
-  graph.push(tracks.join("") + "concat=n=" + tracks.length + ":v=1:a=1[cut][voice]");
+  graph.push(pictures.join("") + "concat=n=" + pictures.length + ":v=1:a=0[cut]");
+  audioGraph.push(sounds.join("") + "concat=n=" + sounds.length + ":v=0:a=1[voice]");
   const ass = await buildAss(plan, ctx, assets, size);
   if (ass) {
     await writeOutput(assPath, (draft) => writeFile(draft, ass, "utf8"));
@@ -114,37 +127,53 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
     graph.push("[cut]null[pictured]");
   }
 
+  const musicIndex = closingIndex + Number(Boolean(closing));
   let mixed = "voice";
   if (music && plan.music) {
-    const musicIndex = closingIndex + Number(Boolean(closing));
-    args.push("-stream_loop", "-1", "-t", String(duration), ...fileInput, "-i", music);
-    graph.push("[" + musicIndex + ":a:0]" + audioFormat + ",asetpts=PTS-STARTPTS,volume=" + plan.music.gainDb + "dB[bed]");
+    audioArgs.push("-vn", "-sn", "-dn", "-stream_loop", "-1", "-t", String(duration), ...fileInput, "-i", music);
+    audioGraph.push("[" + musicIndex + ":a:0]" + audioFormat + ",asetpts=PTS-STARTPTS,volume=" + plan.music.gainDb + "dB[bed]");
     const attenuation = Math.min(38, Math.abs(plan.music.duckUnderVoiceDb));
     if (attenuation > 0) {
       const threshold = 10 ** ((-20 - attenuation / 0.875) / 20);
-      graph.push("[voice]asplit[main][key]");
-      graph.push("[bed][key]sidechaincompress=threshold=" + threshold + ":ratio=8:attack=18:release=280[ducked]");
-      graph.push("[main][ducked]amix=inputs=2:duration=first:normalize=0[mixed]");
+      audioGraph.push("[voice]asplit[main][key]");
+      audioGraph.push("[bed][key]sidechaincompress=threshold=" + threshold + ":ratio=8:attack=18:release=280[ducked]");
+      audioGraph.push("[main][ducked]amix=inputs=2:duration=first:normalize=0[mixed]");
     } else {
-      graph.push("[voice][bed]amix=inputs=2:duration=first:normalize=0[mixed]");
+      audioGraph.push("[voice][bed]amix=inputs=2:duration=first:normalize=0[mixed]");
     }
     mixed = "mixed";
   }
-  graph.push("[" + mixed + "]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,apad,atrim=duration=" + duration + "[sound]");
-  await writeOutput(filterPath, (draft) => writeFile(draft, graph.join(";\n"), "utf8"));
+  audioGraph.push("[" + mixed + "]apad,atrim=duration=" + duration + "[mix]");
+  await writeOutput(audioFilterPath, (draft) => writeFile(draft, audioGraph.join(";\n"), "utf8"));
 
   const outputs = [outputPath, posterPath, ...storyboardPaths].map((path) => ({ path, draft: draftPath(path) }));
+  const rawAudio = draftPath(join(ctx.outDir, kind + "-mix.wav"));
   const [video, poster, ...frames] = outputs;
   let progress = 0;
   const report = (value: number, label?: string) => {
     if (value >= progress) ctx.onProgress?.(progress = value, label);
   };
-  report(0, "Renderizando desde los originales");
+  report(0, "Mezclando el audio");
   try {
-    const encoder = await encodeH264([...args, "-/filter_complex", filterPath, "-map", "[pictured]", "-map", "[sound]"],
+    const mixCommand = [...audioArgs, "-/filter_complex", audioFilterPath, "-map", "[mix]",
+      "-c:a", "pcm_f32le", "-rf64", "auto", "-map_metadata", "-1", rawAudio];
+    commands.push(mixCommand);
+    await run(ffmpeg, mixCommand, { signal: ctx.signal });
+    const mastering = await masterFilter(rawAudio, commands, ctx.signal);
+    graph.push("[" + musicIndex + ":a:0]" + mastering + ",apad,atrim=duration=" + duration + "[sound]");
+    await writeOutput(filterPath, (draft) => writeFile(draft, graph.join(";\n"), "utf8"));
+    report(.12, "Renderizando desde los originales");
+    const encoder = await encodeH264((accelerate) => [
+      ...args,
+      ...videoInputs.flatMap((source) => [
+        ...videoThreads, "-an", "-sn", "-dn",
+        ...(accelerate && videoInputs.length <= 8 && source.cuda ? cudaDecode : []), ...source.args,
+      ]),
+      ...fileInput, "-i", rawAudio, "-/filter_complex", filterPath, "-map", "[pictured]", "-map", "[sound]",
+    ],
       [...aac, ...mp4, "-t", String(duration), video!.draft], {
         preview: kind === "preview", signal: ctx.signal, commands,
-        onLine: progressReader(duration, (value) => report(value * 0.9, "Renderizando desde los originales")),
+        onLine: progressReader(duration, (value) => report(.12 + value * .78, "Renderizando desde los originales")),
       });
     const still = async (time: number, path: string) => {
       const argv = frameArgs(video!.draft, Math.floor(time * plan.fps) / plan.fps, path);
@@ -173,6 +202,6 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
       outputPath, posterPath, storyboardPaths, commands,
     };
   } finally {
-    await Promise.all(outputs.map(({ draft }) => rm(draft, { force: true })));
+    await Promise.all([rawAudio, ...outputs.map(({ draft }) => draft)].map((draft) => rm(draft, { force: true })));
   }
 };

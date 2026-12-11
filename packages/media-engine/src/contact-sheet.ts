@@ -45,7 +45,8 @@ export const makeContactSheet: MediaEngine["makeContactSheet"] = async (asset, o
       top: Math.floor(index / columns) * tileHeight,
     }));
     for (const tile of tiles) {
-      await run(ffmpeg, frameArgs(input, tile.time, tile.input, filters));
+      const lastFrame = duration - 1 / (asset.probe.fps ?? 30);
+      await run(ffmpeg, frameArgs(input, Math.max(0, Math.min(tile.time, lastFrame)), tile.input, filters));
     }
     const labels = tiles.map(({ time, left, top }) =>
       '<rect x="' + (left + 6) + '" y="' + (top + tileHeight - 27) + '" width="103" height="21" rx="3" fill="#141414" fill-opacity="0.88"/>' +

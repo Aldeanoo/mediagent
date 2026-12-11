@@ -18,6 +18,8 @@ export const colorParams = "setparams=range=limited:color_primaries=bt709:color_
 export const aac = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"];
 export const mp4 = ["-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart"];
 export const videoThreads = ["-threads", "4"];
+export const cudaDecode = ["-hwaccel", "cuda"];
+export const cudaVideo = (codec: string | undefined) => codec === "hevc" || codec === "h264" || codec === "av1";
 
 export function toneMap(hdr: MediaProbe["hdr"]): string[] {
   if (!hdr) return [];
@@ -49,13 +51,13 @@ function encodeFlags(encoder: string, preview: boolean): string[] {
 }
 
 export async function encodeH264(
-  args: string[],
+  args: (gpuDecode: boolean) => string[],
   tail: string[],
   options: { preview: boolean; signal?: AbortSignal; onLine?: (line: string) => void; commands?: string[][] },
 ): Promise<string> {
   const { preferred } = await detectHardware();
   const encode = async (encoder: string) => {
-    const command = [...args, ...encodeFlags(encoder, options.preview), ...tail];
+    const command = [...args(encoder === "h264_nvenc"), ...encodeFlags(encoder, options.preview), ...tail];
     options.commands?.push(command);
     await run(ffmpeg, command, options);
     return encoder;
@@ -117,7 +119,8 @@ export async function writeOutput<T>(path: string, write: (draft: string) => Pro
 
 export function frameArgs(input: string, time: number, output: string, filters?: string): string[] {
   return [
-    ...ffmpegBase, "-filter_threads", "2", ...videoThreads, "-ss", String(time), ...fileInput, "-i", input,
+    ...ffmpegBase, "-abort_on", "empty_output", "-filter_threads", "2", ...videoThreads,
+    "-ss", time.toFixed(6), ...fileInput, "-i", input,
     "-map", "0:V:0", "-frames:v", "1",
     ...(filters ? ["-vf", filters] : []),
     "-q:v", "2", "-threads", "1", "-update", "1", output,

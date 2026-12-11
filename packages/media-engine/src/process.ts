@@ -61,9 +61,9 @@ export function progressReader(duration: number, callback?: ProgressFn, label?: 
   let last = 0;
   return (line: string) => {
     if (!callback || !line.startsWith("out_time_us=") || duration <= 0) return;
-    const value = Number(line.slice("out_time_us=".length)) / 1e6 / duration;
+    const value = Math.min(0.99, Number(line.slice("out_time_us=".length)) / 1e6 / duration);
     if (Number.isFinite(value) && value > last) {
-      last = Math.min(value, 0.99);
+      last = value;
       callback(last, label);
     }
   };

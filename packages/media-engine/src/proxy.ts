@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { AssetId, type MediaEngine } from "@mos/schemas";
 import { requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
-import { aac, checkOutputs, encodeH264, fileInput, frameArgs, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
+import { aac, checkOutputs, cudaDecode, cudaVideo, encodeH264, fileInput, frameArgs, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
 
 export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgress) => {
   requireAbsolute(outDir);
@@ -23,11 +23,13 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
     if (value > progress) onProgress?.(progress = value, label);
   }, "Codificando proxy");
 
-  await writeOutput(proxyPath, (draft) => encodeH264([
+  await writeOutput(proxyPath, (draft) => encodeH264((accelerate) => [
     ...ffmpegBase, "-filter_threads", "4", "-progress", "pipe:1", ...videoThreads,
+    ...(accelerate && cudaVideo(asset.probe.videoCodec) ? cudaDecode : []),
     ...fileInput, "-i", input, "-map", "0:V:0", "-map", "0:a:0?", "-vf", filters.join(","),
   ], [...aac, ...mp4, draft], { preview: true, onLine: report }));
-  await writeOutput(posterPath, (draft) => run(ffmpeg, frameArgs(proxyPath, Math.min(1, duration / 4), draft)));
+  const posterTime = Math.floor(Math.min(1, duration / 4) * 30) / 30;
+  await writeOutput(posterPath, (draft) => run(ffmpeg, frameArgs(proxyPath, posterTime, draft)));
   onProgress?.(1, "Proxy listo");
   return { proxyPath, posterPath };
 };
