@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditingPreferences, EditPlan, Transcript, newId, type MediaAsset, type RenderContext } from "@mos/schemas";
@@ -140,6 +140,20 @@ describe("local media engine with generated fixtures", () => {
     const report = await mediaEngine.verify(result.outputPath, plan, renderCtx);
     expect(report.passed, JSON.stringify(report.checks.filter(({ passed }) => !passed))).toBe(true);
     expect(report.fileSha256).toBe(result.deliverable.sha256);
+    const assPath = join(ctx.outDir, "preview.ass");
+    await writeFile(assPath, captions.replaceAll("Pizza", "Pasta"));
+    const wrongText = await mediaEngine.verify(result.outputPath, plan, renderCtx);
+    expect(wrongText.checks).toContainEqual(expect.objectContaining({ name: "subtitle_content", passed: false }));
+    await writeFile(assPath, captions.replace(/(Dialogue: [^,]*,[^,]*),[^,]*(,Subtitles,)/, "$1,0:00:04.00$2"));
+    const wrongTime = await mediaEngine.verify(result.outputPath, plan, renderCtx);
+    expect(wrongTime.checks).toContainEqual(expect.objectContaining({ name: "subtitle_timeline", passed: false }));
+    await writeFile(assPath, captions);
+    const withoutCaptions = await mediaEngine.render({ ...plan, subtitles: { ...plan.subtitles, enabled: false } }, "preview",
+      { ...renderCtx, outDir: join(workspaceDir, "no-captions") });
+    await copyFile(withoutCaptions.outputPath, result.outputPath);
+    const wrongVideo = await mediaEngine.verify(result.outputPath, plan, renderCtx);
+    expect(wrongVideo.checks).toContainEqual(expect.objectContaining({ name: "subtitle_content", passed: true }));
+    expect(wrongVideo.checks).toContainEqual(expect.objectContaining({ name: "render_provenance", passed: false }));
     const previewStoryboard = await readFile(result.storyboardPaths[0]!);
     const final = await mediaEngine.render(plan, "final", renderCtx);
     expect(final.storyboardPaths[0]).toBe(join(ctx.outDir, "final-storyboard", "01.jpg"));
@@ -148,7 +162,7 @@ describe("local media engine with generated fixtures", () => {
     const corrupt = join(ctx.outDir, "corrupt.mp4");
     await writeFile(corrupt, Buffer.from("not an mp4"));
     expect((await mediaEngine.verify(corrupt, plan, ctx)).passed).toBe(false);
-  }, 30_000);
+  }, 60_000);
 
   it("renders a 4:5 final with silent AAC when source audio is muted", async () => {
     const outDir = join(workspaceDir, "final");

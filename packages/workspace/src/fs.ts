@@ -1,6 +1,8 @@
-import { mkdir, readFile, rename, writeFile, readdir, stat } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile, readdir, stat } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { setTimeout as delay } from "node:timers/promises";
 import type { z } from "zod";
 
 export class WorkspaceError extends Error {
@@ -51,10 +53,18 @@ export async function readJsonOr<S extends z.ZodType>(path: string, schema: S, f
 
 /** Atomic write: temp file + rename, so a crash never leaves half-written JSON. */
 export async function writeJson(path: string, data: unknown): Promise<void> {
+  await writeText(path, JSON.stringify(data, null, 2) + "\n");
+}
+
+export async function writeText(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.${randomBytes(4).toString("hex")}.tmp`;
-  await writeFile(tmp, JSON.stringify(data, null, 2) + "\n", "utf8");
-  await rename(tmp, path);
+  try {
+    await writeFile(tmp, text, { encoding: "utf8", flag: "wx" });
+    await rename(tmp, path);
+  } finally {
+    await rm(tmp, { force: true });
+  }
 }
 
 const locks = new Map<string, Promise<unknown>>();
@@ -62,8 +72,39 @@ const locks = new Map<string, Promise<unknown>>();
 export async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = locks.get(key) ?? Promise.resolve();
   const next = prev.then(fn, fn);
-  locks.set(key, next.catch(() => undefined));
-  return next;
+  locks.set(key, next);
+  try {
+    return await next;
+  } finally {
+    if (locks.get(key) === next) locks.delete(key);
+  }
+}
+
+/** SQLite supplies an OS-level lock released automatically if its process exits. No job data lives in this file. */
+export async function tryDiskLock<T>(path: string, fn: () => Promise<T>): Promise<{ value: T } | undefined> {
+  const db = new DatabaseSync(path);
+  try {
+    try {
+      db.exec("PRAGMA busy_timeout = 0; BEGIN IMMEDIATE");
+    } catch (error) {
+      if ([5, 6].includes((error as { errcode?: number }).errcode ?? -1)) return;
+      throw error;
+    }
+    return { value: await fn() };
+  } finally {
+    db.close();
+  }
+}
+
+export async function withDiskLock<T>(path: string, fn: () => Promise<T>): Promise<T> {
+  return withLock(path, async () => {
+    for (let attempt = 0; attempt < 400; attempt++) {
+      const locked = await tryDiskLock(path, fn);
+      if (locked) return locked.value;
+      await delay(25);
+    }
+    throw new WorkspaceError("version_conflict", "Otra operación local mantiene el recurso ocupado.");
+  });
 }
 
 /**

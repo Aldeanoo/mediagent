@@ -48,6 +48,8 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 4. Lee las decisiones del panel con `marketing_os__get_pending_decisions`. Resuelve su número de versión al ID devuelto por `get_content`, transmite el valor de `learnRule` y confirma las decisiones aplicadas con `marketing_os__ack_decisions`.
 5. Tras la aprobación explícita, usa `approve_revision` para la revisión actual con QA superado y después `render_final` desde los originales. Comprueba el QA del final y actualiza el panel con la entrega verificada.
 
+La revisión fija los ajustes, las transcripciones, los hashes de los originales y los archivos de música y cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para una tarea fallida recuperable, `retry_job` conserva su ID. Si una aprobación antigua carece de insumos fijados y de final verificado, confirma con el propietario que desea volver a revisar, usa `reopen_legacy_revision` y genera una nueva preview para su aprobación.
+
 ## Honestidad
 
 Si el material no permite cumplir una regla (por ejemplo, el protagonista no habla en ningún clip), dilo antes de renderizar y propone qué grabar. No presentes como aprobado nada que el usuario no haya aprobado.
