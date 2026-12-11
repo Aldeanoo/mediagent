@@ -10,19 +10,22 @@ import {
   RefreshCw,
   Upload,
 } from "lucide-react";
+import { toast } from "sonner";
 import { MAX_UPLOAD_BYTES, type MediaAsset } from "@mos/schemas";
 import { useSignedMedia } from "@/hooks/use-signed-media";
 import { isExpired } from "@/lib/signed-media";
 import { api, ApiClientError } from "@/lib/api";
 import { cn, formatBytes, formatDuration } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   EmptyStateCard,
   formatDurationPrecise,
   SectionHeading,
   studioDemoImagePath,
+  ToneBadge,
 } from "./ui-primitives.tsx";
 
 export function InventoryGrid({
@@ -71,7 +74,9 @@ export function InventoryGrid({
       const asset = await api.completeAssetUpload(businessId, objectKey);
       onAssetUploaded(asset);
       setPendingKey(null);
-      setUploadNotice(`«${asset.fileName}» se añadió al inventario.`);
+      const notice = `«${asset.fileName}» se añadió al inventario.`;
+      setUploadNotice(notice);
+      toast.success(notice);
     } catch (err) {
       if (err instanceof ApiClientError && [410, 415, 422].includes(err.status)) {
         setPendingKey(null);
@@ -143,19 +148,19 @@ export function InventoryGrid({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="space-y-1">
+        <div className="flex flex-col gap-1">
           <SectionHeading title="Inventario de material" count={assets.length} />
-          <p className="text-xs text-ink-muted leading-relaxed">
+          <p className="text-xs text-muted-foreground leading-relaxed">
             Los originales nunca se modifican.{" "}
             {totalDurationSec > 0 ? (
-              <span className="font-mono text-ink">
+              <span className="font-mono text-foreground tabular-nums">
                 {formatDurationPrecise(totalDurationSec)} ({Math.round(totalDurationSec)} s)
               </span>
             ) : null}
             {assets.length > 0 && unusableCount > 0 ? (
-              <span>
+              <span className="tabular-nums">
                 {" "}
                 · {usableCount} usables · {unusableCount} descarte
                 {unusableCount === 1 ? "" : "s"}
@@ -165,8 +170,14 @@ export function InventoryGrid({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={onRefresh} disabled={uploading}>
-            <RefreshCw className="h-3.5 w-3.5" />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRefresh}
+            disabled={uploading}
+          >
+            <RefreshCw aria-hidden="true" data-icon="inline-start" />
             Actualizar inventario
           </Button>
           <input
@@ -179,12 +190,13 @@ export function InventoryGrid({
             className="sr-only"
           />
           <Button
+            type="button"
             variant="outline"
             size="sm"
             disabled={uploading || api.isMock || Boolean(pendingKey)}
             onClick={() => fileInputRef.current?.click()}
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload aria-hidden="true" data-icon="inline-start" />
             {uploading ? "Procesando subida…" : "Subir archivo"}
           </Button>
         </div>
@@ -192,59 +204,64 @@ export function InventoryGrid({
 
       {assets.length > 0 && unusableCount > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 p-1">
-            {(
-              [
-                { id: "all", label: "Todas", count: assets.length },
-                { id: "usable", label: "Usables", count: usableCount },
-                { id: "unusable", label: "Descartes", count: unusableCount },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setQualityFilter(opt.id)}
-                className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer",
-                  qualityFilter === opt.id
-                    ? "bg-panel text-ink border border-border shadow-2xs"
-                    : "text-ink-muted hover:text-ink"
-                )}
-              >
-                <span>{opt.label}</span>
-                <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                  {opt.count}
-                </span>
-              </button>
-            ))}
-          </div>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={qualityFilter}
+            onValueChange={(next) => {
+              if (next === "all" || next === "usable" || next === "unusable") {
+                setQualityFilter(next);
+              }
+            }}
+            aria-label="Filtrar material por calidad"
+          >
+            <ToggleGroupItem value="all" className="gap-1.5 text-xs">
+              <span>Todas</span>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {assets.length}
+              </span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="usable" className="gap-1.5 text-xs">
+              <span>Usables</span>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {usableCount}
+              </span>
+            </ToggleGroupItem>
+            <ToggleGroupItem value="unusable" className="gap-1.5 text-xs">
+              <span>Descartes</span>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {unusableCount}
+              </span>
+            </ToggleGroupItem>
+          </ToggleGroup>
 
           {api.isMock ? (
-            <p className="text-xs text-ink-subtle">
+            <p className="text-xs text-muted-foreground">
               La subida de archivos está disponible con la API real.
             </p>
           ) : null}
         </div>
       ) : api.isMock ? (
-        <p className="text-xs text-ink-subtle">
+        <p className="text-xs text-muted-foreground">
           La subida de archivos está disponible con la API real.
         </p>
       ) : null}
 
       {uploadError ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-xl border border-[#ecc0c0] bg-error-soft p-3.5 text-xs text-error"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>{uploadError}</span>
-        </div>
+        <Alert variant="destructive" className="border-destructive/30 bg-destructive/5">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription className="text-xs text-destructive">
+            {uploadError}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {pendingKey ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-canvas p-3 text-xs text-ink-muted">
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3.5 text-xs text-muted-foreground">
           <span>El archivo está en almacenamiento. Falta registrarlo en el inventario.</span>
           <Button
+            type="button"
             variant="outline"
             size="sm"
             disabled={uploading}
@@ -255,6 +272,7 @@ export function InventoryGrid({
             Reintentar registro
           </Button>
           <Button
+            type="button"
             variant="ghost"
             size="sm"
             disabled={uploading}
@@ -271,9 +289,9 @@ export function InventoryGrid({
       {uploadNotice ? (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-xl border border-[#bdd9ca] bg-ok-soft p-3.5 text-xs text-ink"
+          className="flex items-start gap-2.5 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3.5 text-xs text-foreground"
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-ok mt-0.5" />
+          <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
           <span>{uploadNotice}</span>
         </div>
       ) : null}
@@ -301,69 +319,71 @@ export function InventoryGrid({
 
                   <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
                     {asset.location === "local" ? (
-                      <Badge variant="ink" className="bg-ink/90 text-canvas border-ink">
-                        <HardDrive className="h-3 w-3" />
+                      <ToneBadge tone="solid">
+                        <HardDrive aria-hidden="true" className="size-3" />
                         Solo local
-                      </Badge>
+                      </ToneBadge>
                     ) : null}
                     {asset.probe.hdr ? (
-                      <Badge variant="neutral" className="bg-panel/90 text-ink">
+                      <ToneBadge tone="neutral" className="bg-card/90 text-foreground">
                         HDR {asset.probe.hdr.toUpperCase()}
-                      </Badge>
+                      </ToneBadge>
                     ) : null}
                     {isUnusable ? (
-                      <Badge variant="warn" className="bg-warn-soft/95">
+                      <ToneBadge tone="warning" className="bg-card/95">
                         Descarte
-                      </Badge>
+                      </ToneBadge>
                     ) : null}
                   </div>
 
                   {asset.probe.durationSec !== undefined ? (
-                    <span className="absolute bottom-2.5 right-2.5 rounded-md bg-ink/85 px-2 py-0.5 font-mono text-[11px] text-white tabular-nums">
+                    <span className="absolute bottom-2.5 right-2.5 rounded-md bg-foreground/85 px-2 py-0.5 font-mono text-[11px] text-background tabular-nums">
                       {formatDuration(asset.probe.durationSec)}
                     </span>
                   ) : null}
                 </div>
 
                 <CardContent className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1.5">
+                  <div className="flex flex-col gap-1.5 min-w-0">
                     <div className="flex items-start justify-between gap-2">
                       <p
-                        className="font-mono text-xs font-medium text-ink truncate"
+                        translate="no"
+                        className="font-mono text-xs font-medium text-foreground truncate"
                         title={asset.fileName}
                       >
                         {asset.fileName}
                       </p>
-                      <span className="font-mono text-[11px] text-ink-subtle shrink-0 tabular-nums">
+                      <span className="font-mono text-[11px] text-muted-foreground shrink-0 tabular-nums">
                         {formatBytes(asset.sizeBytes)}
                       </span>
                     </div>
 
                     {asset.analysis?.category ? (
-                      <p className="text-[11px] font-medium uppercase tracking-[0.04em] text-ink-subtle">
+                      <p className="text-[11px] font-medium text-muted-foreground">
                         {asset.analysis.category}
                       </p>
                     ) : null}
 
                     {asset.analysis?.description ? (
-                      <p className="text-xs text-ink-muted leading-relaxed line-clamp-2">
+                      <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2 text-pretty">
                         {asset.analysis.description}
                       </p>
                     ) : (
-                      <p className="text-xs text-ink-subtle">Sin análisis semántico aún.</p>
+                      <p className="text-xs text-muted-foreground">
+                        Sin análisis semántico aún.
+                      </p>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {asset.analysis?.tags.slice(0, 3).map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-md border border-border/70 bg-canvas px-2 py-0.5 text-[11px] text-ink-muted"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
+                  {asset.analysis?.tags.length ? (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {asset.analysis.tags.slice(0, 3).map((tag) => (
+                        <ToneBadge key={tag} tone="neutral" className="text-[11px]">
+                          {tag}
+                        </ToneBadge>
+                      ))}
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
             );
@@ -395,19 +415,22 @@ function AssetPoster({ asset }: { asset: MediaAsset }) {
       <img
         src={src}
         alt={asset.analysis?.description ?? asset.fileName}
+        width={640}
+        height={480}
+        loading="lazy"
         onError={reportMediaError}
         referrerPolicy="no-referrer"
-        className="h-full w-full object-cover"
+        className="size-full object-cover"
       />
     );
   }
 
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-ink-subtle">
+    <div className="flex size-full flex-col items-center justify-center gap-2 p-4 text-center text-muted-foreground">
       {asset.kind === "photo" ? (
-        <ImageIcon className="h-6 w-6" />
+        <ImageIcon aria-hidden="true" className="size-6" />
       ) : (
-        <Film className="h-6 w-6" />
+        <Film aria-hidden="true" className="size-6" />
       )}
       {hasPoster && state.status === "error" ? (
         <Button type="button" size="sm" variant="outline" onClick={retry}>

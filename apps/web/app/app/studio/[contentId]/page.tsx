@@ -7,6 +7,7 @@ import { ArrowLeft, Clapperboard } from "lucide-react";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ContentDetail } from "@/components/studio/content-detail";
 import { EmptyStateCard, LoadingSkeleton } from "@/components/studio/ui-primitives";
+import { Button } from "@/components/ui/button";
 
 function ContentDetailPageInner() {
   const params = useParams<{ contentId: string }>();
@@ -17,15 +18,14 @@ function ContentDetailPageInner() {
   const contentId = params.contentId;
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       <div>
-        <Link
-          href="/app/studio"
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted hover:text-ink transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Volver a Content Studio
-        </Link>
+        <Button variant="ghost" size="sm" asChild className="-ml-2 text-muted-foreground hover:text-foreground">
+          <Link href="/app/studio">
+            <ArrowLeft aria-hidden="true" data-icon="inline-start" />
+            Volver a Content Studio
+          </Link>
+        </Button>
       </div>
 
       {activeBundle && activeBundle.business.id === activeBusinessId ? (

@@ -4,14 +4,33 @@ import * as React from "react";
 import {
   AlertCircle,
   Check,
-  ChevronDown,
   Copy,
+  Info,
   RefreshCw,
+  SlidersHorizontal,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { ContentItem, ContentStatus, JobStatus } from "@mos/schemas";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   CALENDAR_STATUS_LABELS,
   CAMPAIGN_STATUS_LABELS,
@@ -77,7 +96,74 @@ export function studioDemoImagePath(path?: string): string | undefined {
     : undefined;
 }
 
-/** Unified, consistent Spanish badge for content format (Reel, Foto, Carrusel...). */
+/**
+ * Single semantic badge tone map shared across all internal views.
+ * Uses shadcn Badge with WCAG AA+ warm editorial tones aligned with the product theme
+ * (success #5A6B3A, warning #B7791F with AA text contrast, primary #B83823, destructive #B42318).
+ */
+export type SemanticTone =
+  | "neutral"
+  | "primary"
+  | "success"
+  | "warning"
+  | "destructive"
+  | "solid";
+
+const TONE_CLASSES: Record<SemanticTone, string> = {
+  neutral:
+    "border-border bg-secondary/75 text-muted-foreground",
+  primary:
+    "border-primary/25 bg-primary/10 text-primary",
+  success:
+    "border-[#5A6B3A]/25 bg-[#5A6B3A]/10 text-[#3F4E26]",
+  warning:
+    "border-[#B7791F]/30 bg-[#B7791F]/12 text-[#7C4E0E]",
+  destructive:
+    "border-destructive/25 bg-destructive/10 text-destructive",
+  solid:
+    "border-foreground/85 bg-foreground/90 text-background",
+};
+
+const TONE_DOT_CLASSES: Record<SemanticTone, string> = {
+  neutral: "bg-muted-foreground/70",
+  primary: "bg-primary",
+  success: "bg-[#5A6B3A]",
+  warning: "bg-[#B7791F]",
+  destructive: "bg-destructive",
+  solid: "bg-background",
+};
+
+export function ToneBadge({
+  tone = "neutral",
+  dot = false,
+  className,
+  children,
+}: {
+  tone?: SemanticTone;
+  dot?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Badge
+      className={cn(
+        "inline-flex items-center gap-1.5 font-sans font-medium whitespace-nowrap shrink-0",
+        TONE_CLASSES[tone],
+        className
+      )}
+    >
+      {dot ? (
+        <span
+          aria-hidden="true"
+          className={cn("size-1.5 rounded-full shrink-0", TONE_DOT_CLASSES[tone])}
+        />
+      ) : null}
+      {children}
+    </Badge>
+  );
+}
+
+/** Unified, consistent Spanish badge for content format (Reel, Foto, Carrusel…). */
 export function ContentKindBadge({
   kind,
   className,
@@ -86,12 +172,9 @@ export function ContentKindBadge({
   className?: string;
 }) {
   return (
-    <Badge
-      variant="neutral"
-      className={cn("font-sans font-medium normal-case tracking-normal", className)}
-    >
+    <ToneBadge tone="neutral" className={className}>
       {CONTENT_KIND_LABELS[kind] ?? kind}
-    </Badge>
+    </ToneBadge>
   );
 }
 
@@ -101,79 +184,80 @@ type UnifiedStatusKind =
   | { domain: "campaign"; status: string }
   | { domain: "calendar"; status: string };
 
-const DOT_TONES: Record<NonNullable<BadgeProps["variant"]>, string> = {
-  ok: "bg-ok",
-  warn: "bg-warn",
-  error: "bg-error",
-  accent: "bg-accent",
-  neutral: "bg-ink-subtle",
-  ink: "bg-canvas",
+const CONTENT_STATUS_TONES: Record<ContentStatus, SemanticTone> = {
+  draft: "neutral",
+  rendering: "warning",
+  in_review: "warning",
+  changes_requested: "warning",
+  approved: "success",
+  final_ready: "success",
+  scheduled: "primary",
+  published: "success",
+  rejected: "destructive",
+};
+
+const JOB_STATUS_TONES: Record<JobStatus, SemanticTone> = {
+  queued: "neutral",
+  analyzing: "warning",
+  processing: "warning",
+  review: "warning",
+  approved: "success",
+  completed: "success",
+  failed: "destructive",
+  cancelled: "neutral",
+};
+
+const CAMPAIGN_STATUS_TONES: Record<string, SemanticTone> = {
+  planning: "neutral",
+  producing: "warning",
+  in_review: "warning",
+  approved: "success",
+  scheduled: "primary",
+  done: "success",
+  archived: "neutral",
+};
+
+const CALENDAR_STATUS_TONES: Record<string, SemanticTone> = {
+  proposed: "warning",
+  confirmed: "primary",
+  published: "success",
 };
 
 /**
  * Single coherent status badge across all internal views (content, job, campaign, calendar).
- * Renders a crisp dot indicator + consistent Spanish label.
  */
 export function EntityStatusBadge({
   domain,
   status,
   className,
 }: UnifiedStatusKind & { className?: string }) {
-  let variant: NonNullable<BadgeProps["variant"]> = "neutral";
+  let tone: SemanticTone = "neutral";
   let label: string = status;
 
   if (domain === "content") {
     label = CONTENT_STATUS_LABELS[status] ?? status;
-    variant =
-      status === "approved" || status === "final_ready" || status === "published"
-        ? "ok"
-        : status === "in_review" || status === "changes_requested" || status === "rendering"
-          ? "warn"
-          : status === "rejected"
-            ? "error"
-            : "neutral";
+    tone = CONTENT_STATUS_TONES[status] ?? "neutral";
   } else if (domain === "job") {
     label = JOB_STATUS_LABELS[status] ?? status;
-    variant =
-      status === "completed" || status === "approved"
-        ? "ok"
-        : status === "review" || status === "processing" || status === "analyzing"
-          ? "warn"
-          : status === "failed"
-            ? "error"
-            : "neutral";
+    tone = JOB_STATUS_TONES[status] ?? "neutral";
   } else if (domain === "campaign") {
     label = CAMPAIGN_STATUS_LABELS[status] ?? status;
-    variant =
-      status === "approved" || status === "done" || status === "scheduled"
-        ? "ok"
-        : status === "in_review" || status === "producing"
-          ? "warn"
-          : "neutral";
+    tone = CAMPAIGN_STATUS_TONES[status] ?? "neutral";
   } else {
     label = CALENDAR_STATUS_LABELS[status] ?? status;
-    variant =
-      status === "published"
-        ? "ok"
-        : status === "confirmed"
-          ? "accent"
-          : "warn";
+    tone = CALENDAR_STATUS_TONES[status] ?? "warning";
   }
 
   return (
-    <Badge variant={variant} className={cn("font-sans shrink-0 whitespace-nowrap", className)}>
-      <span
-        aria-hidden="true"
-        className={cn("h-1.5 w-1.5 rounded-full shrink-0", DOT_TONES[variant])}
-      />
+    <ToneBadge tone={tone} dot className={className}>
       <span>{label}</span>
-    </Badge>
+    </ToneBadge>
   );
 }
 
 /**
  * Uniform page header for every internal /app/** view.
- * Serif (Fraunces) is applied ONLY here on the main page title (h1).
+ * Brand serif (Fraunces) is applied ONLY here on the main page title (h1).
  */
 export function PageHeader({
   title,
@@ -189,35 +273,32 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header
-      className={cn(
-        "flex flex-col gap-4 border-b border-border pb-5 md:flex-row md:items-end md:justify-between",
-        className
-      )}
-    >
-      <div className="space-y-1.5 min-w-0">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-ink leading-tight">
-            {title}
-          </h1>
-          {badge}
+    <header className={cn("flex flex-col gap-4", className)}>
+      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-foreground leading-tight text-balance">
+              {title}
+            </h1>
+            {badge}
+          </div>
+          {description ? (
+            <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed text-pretty">
+              {description}
+            </p>
+          ) : null}
         </div>
-        {description ? (
-          <p className="text-sm text-ink-muted max-w-2xl leading-relaxed">
-            {description}
-          </p>
+        {actions ? (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
         ) : null}
       </div>
-      {actions ? (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
-      ) : null}
+      <Separator />
     </header>
   );
 }
 
 /**
- * Clean sans-serif section heading (explicitly overrides global h2/h3 serif rule
- * so serif stays strictly reserved for page titles).
+ * Clean sans-serif section heading (strictly sans, never serif).
  */
 export function SectionHeading({
   title,
@@ -232,10 +313,10 @@ export function SectionHeading({
 }) {
   return (
     <div className={cn("flex items-center justify-between gap-3", className)}>
-      <h2 className="font-sans text-sm font-semibold tracking-[-0.01em] text-ink flex items-center gap-2">
+      <h2 className="font-sans text-sm font-semibold tracking-[-0.01em] text-foreground flex items-center gap-2">
         <span>{title}</span>
         {count !== undefined ? (
-          <span className="font-mono text-xs font-normal text-ink-subtle tabular-nums">
+          <span className="font-mono text-xs font-normal text-muted-foreground tabular-nums">
             {count}
           </span>
         ) : null}
@@ -245,7 +326,9 @@ export function SectionHeading({
   );
 }
 
-/** Copy-to-clipboard button for technical identifiers inside collapsible details. */
+/**
+ * Copy-to-clipboard technical identifier with shadcn Tooltip and Sonner confirmation.
+ */
 export function CopyableId({
   label,
   value,
@@ -261,66 +344,91 @@ export function CopyableId({
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
+      toast.success(label ? `${label} copiado` : "Identificador copiado");
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard unavailable in restricted context
+      toast.error("No se pudo copiar al portapapeles.");
     }
   };
 
   if (compact) {
     return (
-      <button
-        type="button"
-        onClick={() => void handleCopy()}
-        title={`${label ? `${label}: ` : ""}${value} (clic para copiar)`}
-        aria-label={`Copiar identificador ${label ?? value}`}
-        className="inline-flex items-center gap-1 rounded-md border border-border bg-canvas px-1.5 py-0.5 font-mono text-[11px] text-ink-subtle hover:border-ink-subtle hover:text-ink transition-colors cursor-pointer"
-      >
-        <span>{value.slice(0, 10)}…</span>
-        {copied ? (
-          <Check className="h-3 w-3 text-ok" />
-        ) : (
-          <Copy className="h-3 w-3" />
-        )}
-      </button>
+      <TooltipProvider delayDuration={150}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => void handleCopy()}
+              aria-label={`Copiar identificador ${label ?? value}`}
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-background px-1.5 font-mono text-[11px] text-muted-foreground transition-[color,border-color,transform] duration-150 ease-out hover:border-foreground/30 hover:text-foreground active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer"
+            >
+              <span translate="no">{value.slice(0, 10)}…</span>
+              {copied ? (
+                <Check aria-hidden="true" className="size-3 text-[#5A6B3A]" />
+              ) : (
+                <Copy aria-hidden="true" className="size-3" />
+              )}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="top" className="font-mono text-[11px]">
+            {copied ? "Copiado" : `${label ? `${label}: ` : ""}${value} · Clic para copiar`}
+          </TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
     );
   }
 
   return (
-    <div className="flex items-center justify-between gap-3 py-1.5 text-xs">
-      {label ? <span className="text-ink-muted shrink-0">{label}</span> : null}
+    <div className="flex items-center justify-between gap-3 py-2 text-xs">
+      {label ? <span className="text-muted-foreground shrink-0">{label}</span> : null}
       <div className="flex items-center gap-1.5 min-w-0">
-        <code className="font-mono text-[11px] text-ink truncate" title={value}>
+        <code
+          translate="no"
+          className="font-mono text-[11px] text-foreground truncate"
+          title={value}
+        >
           {value}
         </code>
-        <button
-          type="button"
-          onClick={() => void handleCopy()}
-          aria-label={`Copiar ${label ?? "identificador"}`}
-          title={copied ? "Copiado" : "Copiar al portapapeles"}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-panel text-ink-muted hover:text-ink hover:bg-muted transition-colors cursor-pointer"
-        >
-          {copied ? (
-            <Check className="h-3 w-3 text-ok" />
-          ) : (
-            <Copy className="h-3 w-3" />
-          )}
-        </button>
+        <TooltipProvider delayDuration={150}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => void handleCopy()}
+                aria-label={`Copiar ${label ?? "identificador"}`}
+                className="size-7 shrink-0"
+              >
+                {copied ? (
+                  <Check aria-hidden="true" className="size-3.5 text-[#5A6B3A]" />
+                ) : (
+                  <Copy aria-hidden="true" className="size-3.5" />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {copied ? "Copiado" : "Copiar al portapapeles"}
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
       </div>
     </div>
   );
 }
 
 /**
- * Collapsible technical metadata disclosure. Keeps Crockford IDs, hashes, and
- * technical traces accessible for engineers/audit without cluttering the UI.
+ * Technical metadata Sheet using shadcn Sheet + CopyableId.
+ * Keeps Crockford IDs, hashes, and render traces accessible without cluttering the UI.
  */
 export function TechnicalDetailDisclosure({
-  summary = "Detalle técnico",
+  summary = "Detalle técnico e identificadores",
+  description = "Identificadores de trazabilidad, huella SHA-256 y metadatos de render.",
   entries,
   className,
 }: {
   summary?: string;
+  description?: string;
   entries: Array<{ label: string; value?: string | null; copyable?: boolean }>;
   className?: string;
 }) {
@@ -328,71 +436,136 @@ export function TechnicalDetailDisclosure({
   if (validEntries.length === 0) return null;
 
   return (
-    <details
-      className={cn(
-        "group rounded-lg border border-border bg-canvas/80 text-xs",
-        className
-      )}
-    >
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 font-medium text-ink-muted hover:text-ink select-none">
-        <span>{summary}</span>
-        <ChevronDown className="h-3.5 w-3.5 text-ink-subtle transition-transform group-open:rotate-180" />
-      </summary>
-      <div className="border-t border-border px-3 py-2 divide-y divide-border/70">
-        {validEntries.map((entry) =>
-          entry.copyable !== false ? (
-            <CopyableId
-              key={`${entry.label}-${entry.value}`}
-              label={entry.label}
-              value={entry.value!}
-            />
-          ) : (
-            <div
-              key={`${entry.label}-${entry.value}`}
-              className="flex items-center justify-between gap-3 py-1.5"
-            >
-              <span className="text-ink-muted shrink-0">{entry.label}</span>
-              <span className="font-mono text-[11px] text-ink truncate">
-                {entry.value}
-              </span>
-            </div>
-          )
-        )}
-      </div>
-    </details>
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn("w-full justify-between text-muted-foreground hover:text-foreground", className)}
+        >
+          <span className="inline-flex items-center gap-2">
+            <SlidersHorizontal aria-hidden="true" className="size-3.5" />
+            {summary}
+          </span>
+          <span className="font-mono text-[11px] tabular-nums">
+            {validEntries.length} campos
+          </span>
+        </Button>
+      </SheetTrigger>
+      <SheetContent side="right" className="w-full sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle className="font-sans text-base">{summary}</SheetTitle>
+          <SheetDescription>{description}</SheetDescription>
+        </SheetHeader>
+        <div className="px-4 flex flex-col divide-y divide-border">
+          {validEntries.map((entry) =>
+            entry.copyable !== false ? (
+              <CopyableId
+                key={`${entry.label}-${entry.value}`}
+                label={entry.label}
+                value={entry.value!}
+              />
+            ) : (
+              <div
+                key={`${entry.label}-${entry.value}`}
+                className="flex items-center justify-between gap-3 py-2 text-xs"
+              >
+                <span className="text-muted-foreground shrink-0">{entry.label}</span>
+                <span className="font-mono text-[11px] text-foreground truncate tabular-nums">
+                  {entry.value}
+                </span>
+              </div>
+            )
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
-/** Honest, restrained error banner with optional retry button. */
+/** Honest, restrained error Alert with optional retry button. */
 export function ErrorBanner({
+  title = "No se pudo completar la operación",
   message,
   onRetry,
   retryLabel = "Reintentar",
   className,
 }: {
+  title?: string;
   message: string;
   onRetry?: () => void;
   retryLabel?: string;
   className?: string;
 }) {
   return (
+    <Alert variant="destructive" className={cn("border-destructive/30 bg-destructive/5", className)}>
+      <AlertCircle aria-hidden="true" />
+      <div className="col-start-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-0.5 min-w-0">
+          <AlertTitle className="font-sans text-sm font-medium">{title}</AlertTitle>
+          <AlertDescription className="text-xs leading-relaxed text-destructive/90">
+            {message}
+          </AlertDescription>
+        </div>
+        {onRetry ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRetry}
+            className="shrink-0 self-start sm:self-center"
+          >
+            <RefreshCw aria-hidden="true" data-icon="inline-start" />
+            {retryLabel}
+          </Button>
+        ) : null}
+      </div>
+    </Alert>
+  );
+}
+
+/** Subtle informational Alert (e.g. demo notes, pending onboarding fields). */
+export function InfoBanner({
+  title,
+  description,
+  tone = "neutral",
+  action,
+  role = "status",
+  className,
+}: {
+  title?: string;
+  description: React.ReactNode;
+  tone?: "neutral" | "warning";
+  action?: React.ReactNode;
+  role?: "status" | "note";
+  className?: string;
+}) {
+  return (
     <div
-      role="alert"
+      role={role}
       className={cn(
-        "flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ecc0c0] bg-error-soft px-4 py-3 text-sm text-error",
+        "flex flex-col gap-3 rounded-lg border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
+        tone === "warning"
+          ? "border-[#B7791F]/30 bg-[#B7791F]/8 text-foreground"
+          : "border-border bg-card text-foreground",
         className
       )}
     >
       <div className="flex items-start gap-2.5 min-w-0">
-        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-        <span className="leading-relaxed">{message}</span>
+        <Info
+          aria-hidden="true"
+          className={cn(
+            "mt-0.5 size-4 shrink-0",
+            tone === "warning" ? "text-[#8A5610]" : "text-muted-foreground"
+          )}
+        />
+        <div className="flex flex-col gap-0.5 min-w-0 text-xs leading-relaxed">
+          {title ? <p className="font-medium text-foreground">{title}</p> : null}
+          <div className="text-muted-foreground">{description}</div>
+        </div>
       </div>
-      {onRetry ? (
-        <Button variant="outline" size="sm" onClick={onRetry} className="bg-panel shrink-0">
-          <RefreshCw className="h-3.5 w-3.5" />
-          {retryLabel}
-        </Button>
-      ) : null}
+      {action ? <div className="shrink-0 self-start sm:self-center">{action}</div> : null}
     </div>
   );
 }
@@ -413,13 +586,15 @@ export function EmptyStateCard({
 }) {
   return (
     <Card className={className}>
-      <CardContent className="py-10 px-6 flex flex-col items-center justify-center text-center gap-3">
-        <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-canvas text-ink-subtle">
-          <Icon className="h-5 w-5" />
+      <CardContent className="py-12 px-6 flex flex-col items-center justify-center text-center gap-3">
+        <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground">
+          <Icon aria-hidden="true" className="size-5" />
         </div>
-        <div className="space-y-1 max-w-md">
-          <p className="font-sans text-sm font-semibold text-ink">{title}</p>
-          <p className="text-xs text-ink-muted leading-relaxed">{description}</p>
+        <div className="flex flex-col gap-1 max-w-md">
+          <p className="font-sans text-sm font-semibold text-foreground">{title}</p>
+          <p className="text-xs text-muted-foreground leading-relaxed text-pretty">
+            {description}
+          </p>
         </div>
         {action ? <div className="pt-1">{action}</div> : null}
       </CardContent>
@@ -427,7 +602,7 @@ export function EmptyStateCard({
   );
 }
 
-/** Subtle loading skeleton block (no loud animations). */
+/** Structured loading skeleton using shadcn Skeleton primitives. */
 export function LoadingSkeleton({
   rows = 3,
   className,
@@ -436,13 +611,20 @@ export function LoadingSkeleton({
   className?: string;
 }) {
   return (
-    <div role="status" aria-label="Cargando" className={cn("space-y-3", className)}>
-      {Array.from({ length: rows }).map((_, i) => (
-        <div
-          key={i}
-          className="h-16 rounded-xl border border-border bg-muted/60 animate-pulse"
-        />
-      ))}
+    <div
+      role="status"
+      aria-label="Cargando…"
+      className={cn("flex flex-col gap-4", className)}
+    >
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-7 w-48" />
+        <Skeleton className="h-4 w-80 max-w-full" />
+      </div>
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: rows }).map((_, i) => (
+          <Skeleton key={i} className="h-16 w-full rounded-lg" />
+        ))}
+      </div>
     </div>
   );
 }

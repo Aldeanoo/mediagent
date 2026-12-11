@@ -2,10 +2,14 @@
 
 import * as React from "react";
 import { AlertCircle, CheckCircle2, Send } from "lucide-react";
+import { toast } from "sonner";
 import type { JobHandle, StyleRule } from "@mos/schemas";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { CheckboxField } from "@/components/ui/controls";
-import { Input, Label, Textarea } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { JOB_STATUS_LABELS } from "@/lib/utils";
 
 export interface FeedbackFormPayload {
@@ -47,6 +51,10 @@ export function FeedbackForm({
     setResult(null);
   }, [revisionId]);
 
+  const feedbackId = `feedback-text-${revisionId}`;
+  const learnRuleId = `learn-rule-${revisionId}`;
+  const ruleTextId = `rule-text-${revisionId}`;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -69,6 +77,11 @@ export function FeedbackForm({
       setResult(res);
       setFeedback("");
       setRuleText("");
+      toast.success(
+        res.rule
+          ? "Corrección registrada y guardada como regla"
+          : "Corrección registrada"
+      );
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "No se pudo enviar la solicitud de cambios."
@@ -79,39 +92,52 @@ export function FeedbackForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-      <div className="space-y-1.5">
-        <Label htmlFor={`feedback-text-${revisionId}`}>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={feedbackId}>
           Pedir cambios sobre la revisión v{revisionNumber}
         </Label>
         <Textarea
-          id={`feedback-text-${revisionId}`}
-          placeholder="Ej. El gancho es lento, empieza con la pizza entrando al horno."
+          id={feedbackId}
+          name="feedback"
+          placeholder="Ej. El gancho es lento, empieza con la pizza entrando al horno…"
           value={feedback}
           disabled={disabled || submitting}
           onChange={(e) => setFeedback(e.target.value)}
           maxLength={2000}
-          className="min-h-[84px]"
+          rows={3}
+          aria-invalid={Boolean(error)}
         />
       </div>
 
-      <CheckboxField
-        id={`learn-rule-${revisionId}`}
-        checked={learnRule}
-        onCheckedChange={setLearnRule}
-        disabled={disabled || submitting}
-        label="Guardar como regla del negocio"
-        description="Aplica este criterio automáticamente en futuras ediciones y controles QA."
-      />
+      <div className="flex items-start gap-3 rounded-lg border border-border bg-secondary/40 p-3">
+        <Checkbox
+          id={learnRuleId}
+          checked={learnRule}
+          disabled={disabled || submitting}
+          onCheckedChange={(checked) => setLearnRule(checked === true)}
+          className="mt-0.5"
+        />
+        <div className="flex flex-col gap-0.5 leading-snug">
+          <Label htmlFor={learnRuleId} className="cursor-pointer font-medium">
+            Guardar como regla del negocio
+          </Label>
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Aplica este criterio automáticamente en futuras ediciones y controles QA.
+          </p>
+        </div>
+      </div>
 
       {learnRule ? (
-        <div className="space-y-1.5">
-          <Label htmlFor={`rule-text-${revisionId}`}>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={ruleTextId}>
             Texto resumido de la regla (opcional)
           </Label>
           <Input
-            id={`rule-text-${revisionId}`}
-            placeholder="Si lo dejas vacío, se usará tu comentario como texto de la regla."
+            id={ruleTextId}
+            name="ruleText"
+            autoComplete="off"
+            placeholder="Si lo dejas vacío, se usará tu comentario como texto de la regla…"
             value={ruleText}
             disabled={disabled || submitting}
             onChange={(e) => setRuleText(e.target.value)}
@@ -121,40 +147,39 @@ export function FeedbackForm({
       ) : null}
 
       {error ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-xs text-error"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>{error}</span>
-        </div>
+        <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription className="text-xs text-destructive">
+            {error}
+          </AlertDescription>
+        </Alert>
       ) : null}
 
       {result ? (
         <div
           role="status"
-          className="flex items-start gap-2 rounded-lg border border-[#bdd9ca] bg-ok-soft p-3 text-xs text-ok space-y-1"
+          className="flex items-start gap-2.5 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3 text-xs"
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-          <div className="space-y-0.5">
-            <p className="font-medium text-ink">Corrección registrada.</p>
+          <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
+          <div className="flex flex-col gap-0.5">
+            <p className="font-medium text-foreground">Corrección registrada.</p>
             {result.rule ? (
-              <p className="text-ink-muted">Regla guardada: «{result.rule.text}»</p>
+              <p className="text-muted-foreground">Regla guardada: «{result.rule.text}»</p>
             ) : null}
             {result.job ? (
-              <p className="text-ink-muted font-mono">
+              <p className="text-muted-foreground font-mono tabular-nums">
                 Trabajo {result.job.jobId} · {JOB_STATUS_LABELS[result.job.status]}
               </p>
             ) : (
-              <p className="text-ink-muted">Ejecución pendiente.</p>
+              <p className="text-muted-foreground">Ejecución pendiente.</p>
             )}
           </div>
         </div>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="primary" size="sm" disabled={disabled || submitting}>
-          <Send className="h-3.5 w-3.5" />
+        <Button type="submit" size="sm" disabled={disabled || submitting}>
+          <Send aria-hidden="true" data-icon="inline-start" />
           {submitting ? "Enviando cambios…" : "Pedir cambios"}
         </Button>
         {onCancel ? (

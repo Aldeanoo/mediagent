@@ -8,22 +8,69 @@ import {
   Bell,
   BookMarked,
   CalendarDays,
-  ChevronDown,
+  Check,
+  CheckCheck,
+  ChevronsUpDown,
   Clapperboard,
   Globe,
   LayoutDashboard,
   LogOut,
-  Menu,
   MessageSquareText,
   Plus,
   RotateCcw,
   Settings,
-  X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useWorkspace } from "@/components/providers/workspace-provider";
-import { ErrorBanner, LoadingSkeleton } from "@/components/studio/ui-primitives";
-import { Badge } from "@/components/ui/badge";
+import {
+  ErrorBanner,
+  LoadingSkeleton,
+  ToneBadge,
+} from "@/components/studio/ui-primitives";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
+import { Toaster } from "@/components/ui/sonner";
 import { resetMockState } from "@/lib/mock-store";
 import { cn, formatDateShort } from "@/lib/utils";
 
@@ -33,22 +80,297 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { href: "/app", label: "Panel", icon: LayoutDashboard },
-  { href: "/app/studio", label: "Content Studio", icon: Clapperboard },
-  { href: "/app/rules", label: "Reglas del negocio", icon: BookMarked },
-  { href: "/app/chat", label: "Chat", icon: MessageSquareText },
-  { href: "/app/calendar", label: "Calendario", icon: CalendarDays },
-  { href: "/app/website", label: "Website Studio", icon: Globe },
-  { href: "/app/analytics", label: "Analíticas", icon: BarChart3 },
-  { href: "/app/settings", label: "Configuración", icon: Settings },
+const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
+  {
+    label: "Estudio",
+    items: [
+      { href: "/app", label: "Panel", icon: LayoutDashboard },
+      { href: "/app/studio", label: "Content Studio", icon: Clapperboard },
+      { href: "/app/rules", label: "Reglas del negocio", icon: BookMarked },
+      { href: "/app/chat", label: "Chat", icon: MessageSquareText },
+    ],
+  },
+  {
+    label: "Publicación",
+    items: [
+      { href: "/app/calendar", label: "Calendario", icon: CalendarDays },
+      { href: "/app/website", label: "Website Studio", icon: Globe },
+      { href: "/app/analytics", label: "Analíticas", icon: BarChart3 },
+    ],
+  },
+  {
+    label: "Espacio",
+    items: [{ href: "/app/settings", label: "Configuración", icon: Settings }],
+  },
 ];
+
+const ROUTE_LABELS: Array<{ prefix: string; label: string; exact?: boolean }> = [
+  { prefix: "/app", label: "Panel", exact: true },
+  { prefix: "/app/studio", label: "Content Studio" },
+  { prefix: "/app/rules", label: "Reglas del negocio" },
+  { prefix: "/app/chat", label: "Chat" },
+  { prefix: "/app/calendar", label: "Calendario" },
+  { prefix: "/app/website", label: "Website Studio" },
+  { prefix: "/app/analytics", label: "Analíticas" },
+  { prefix: "/app/settings", label: "Configuración" },
+];
+
+function getInitials(name?: string): string {
+  if (!name) return "MO";
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 1) return words[0]!.slice(0, 2).toUpperCase();
+  return `${words[0]![0] ?? ""}${words[1]![0] ?? ""}`.toUpperCase();
+}
+
+function resolveBreadcrumbs(pathname: string): Array<{ label: string; href?: string }> {
+  if (pathname === "/app") {
+    return [{ label: "Panel" }];
+  }
+  if (pathname.startsWith("/app/studio/")) {
+    return [
+      { label: "Content Studio", href: "/app/studio" },
+      { label: "Revisión de pieza" },
+    ];
+  }
+  const found = ROUTE_LABELS.find((item) =>
+    item.exact ? pathname === item.prefix : pathname.startsWith(item.prefix)
+  );
+  return [{ label: found?.label ?? "Espacio" }];
+}
+
+function AppSidebar({
+  pathname,
+  onSignOut,
+}: {
+  pathname: string;
+  onSignOut: () => Promise<void>;
+}) {
+  const {
+    businesses,
+    activeBusinessId,
+    activeBundle,
+    isMock,
+    liveMode,
+    userEmail,
+    selectBusiness,
+  } = useWorkspace();
+  const { isMobile, setOpenMobile } = useSidebar();
+
+  const activeBusiness = activeBundle?.business;
+
+  const isActiveNav = (href: string) => {
+    if (href === "/app") return pathname === "/app";
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  return (
+    <Sidebar collapsible="icon" variant="sidebar">
+      <SidebarHeader className="border-b border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <SidebarMenuButton
+                  size="lg"
+                  aria-label="Cambiar de negocio"
+                  className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+                >
+                  <Avatar className="size-8 rounded-lg">
+                    <AvatarFallback className="rounded-lg bg-primary text-primary-foreground text-xs font-semibold">
+                      {getInitials(activeBusiness?.name)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="grid flex-1 text-left text-sm leading-tight min-w-0">
+                    <span className="truncate font-semibold text-sidebar-foreground">
+                      {activeBusiness?.name ?? "Marketing OS"}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {activeBusiness?.isExample
+                        ? "Negocio de ejemplo"
+                        : activeBusiness?.languages
+                          ? `Contenido en ${activeBusiness.languages.content.toUpperCase()}`
+                          : "Sin negocio activo"}
+                    </span>
+                  </div>
+                  <ChevronsUpDown aria-hidden="true" className="ml-auto size-4 text-muted-foreground" />
+                </SidebarMenuButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                className="w-[--radix-dropdown-menu-trigger-width] min-w-60 rounded-lg"
+                align="start"
+                side={isMobile ? "bottom" : "right"}
+                sideOffset={6}
+              >
+                <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">
+                  Negocios
+                </DropdownMenuLabel>
+                <DropdownMenuGroup>
+                  {businesses.length === 0 ? (
+                    <DropdownMenuItem disabled>Sin negocios todavía</DropdownMenuItem>
+                  ) : (
+                    businesses.map((biz) => {
+                      const selected = biz.id === activeBusinessId;
+                      return (
+                        <DropdownMenuItem
+                          key={biz.id}
+                          onSelect={() => {
+                            selectBusiness(biz.id);
+                            if (isMobile) setOpenMobile(false);
+                            toast.message(`Negocio activo: ${biz.name}`);
+                          }}
+                          className="gap-2.5 py-2"
+                        >
+                          <Avatar className="size-6 rounded-md">
+                            <AvatarFallback className="rounded-md bg-secondary text-foreground text-[10px] font-semibold">
+                              {getInitials(biz.name)}
+                            </AvatarFallback>
+                          </Avatar>
+                          <div className="flex flex-1 flex-col min-w-0">
+                            <span className="truncate text-sm font-medium">{biz.name}</span>
+                            {biz.isExample ? (
+                              <span className="text-[11px] text-muted-foreground">Ejemplo</span>
+                            ) : null}
+                          </div>
+                          {selected ? (
+                            <Check aria-hidden="true" className="ml-auto size-4 text-primary" />
+                          ) : null}
+                        </DropdownMenuItem>
+                      );
+                    })
+                  )}
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuItem asChild className="gap-2 py-2 font-medium text-primary focus:text-primary">
+                    <Link
+                      href="/onboarding"
+                      onClick={() => {
+                        if (isMobile) setOpenMobile(false);
+                      }}
+                    >
+                      <Plus aria-hidden="true" />
+                      <span>Nuevo negocio</span>
+                    </Link>
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+
+      <SidebarContent>
+        {NAV_GROUPS.map((group) => (
+          <SidebarGroup key={group.label}>
+            <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = isActiveNav(item.href);
+                  return (
+                    <SidebarMenuItem key={item.href}>
+                      <SidebarMenuButton
+                        asChild
+                        isActive={active}
+                        tooltip={item.label}
+                      >
+                        <Link
+                          href={item.href}
+                          aria-current={active ? "page" : undefined}
+                          onClick={() => {
+                            if (isMobile) setOpenMobile(false);
+                          }}
+                        >
+                          <Icon aria-hidden="true" />
+                          <span>{item.label}</span>
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  );
+                })}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+
+      <SidebarFooter className="border-t border-sidebar-border">
+        <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-xs group-data-[collapsible=icon]:justify-center">
+          <span className="text-muted-foreground group-data-[collapsible=icon]:hidden">
+            Sincronía
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-medium text-sidebar-foreground">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-2 rounded-full shrink-0",
+                liveMode === "realtime"
+                  ? "bg-[#5A6B3A]"
+                  : liveMode === "mock"
+                    ? "bg-primary"
+                    : "bg-muted-foreground"
+              )}
+            />
+            <span className="group-data-[collapsible=icon]:hidden">
+              {liveMode === "realtime"
+                ? "Tiempo real"
+                : liveMode === "mock"
+                  ? "Demostración"
+                  : "Periódica"}
+            </span>
+          </span>
+        </div>
+
+        {!isMock ? (
+          userEmail ? (
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <div className="flex items-center justify-between gap-2 px-2 py-1.5 group-data-[collapsible=icon]:justify-center">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Avatar className="size-6">
+                      <AvatarFallback className="text-[10px] font-medium bg-secondary text-foreground">
+                        {userEmail.slice(0, 2).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span
+                      className="truncate text-xs text-muted-foreground group-data-[collapsible=icon]:hidden"
+                      title={userEmail}
+                    >
+                      {userEmail}
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Cerrar sesión"
+                    onClick={() => void onSignOut()}
+                    className="size-7 shrink-0 group-data-[collapsible=icon]:hidden"
+                  >
+                    <LogOut aria-hidden="true" className="size-3.5" />
+                  </Button>
+                </div>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          ) : (
+            <div className="px-2 pb-1 group-data-[collapsible=icon]:hidden">
+              <Button variant="outline" size="sm" className="w-full" asChild>
+                <Link href="/auth/login">Iniciar sesión</Link>
+              </Button>
+            </div>
+          )
+        ) : null}
+      </SidebarFooter>
+      <SidebarRail />
+    </Sidebar>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
-    businesses,
     activeBusinessId,
     activeBundle,
     notifications,
@@ -58,55 +380,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     loading,
     error,
     isMock,
-    liveMode,
-    userEmail,
-    selectBusiness,
     refreshAll,
     markNotificationRead,
     signOut,
   } = useWorkspace();
 
-  const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [notifOpen, setNotifOpen] = React.useState(false);
-  const notifRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
-    setMobileMenuOpen(false);
     setNotifOpen(false);
   }, [pathname]);
 
-  React.useEffect(() => {
-    function handleOutside(e: MouseEvent) {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
-        setNotifOpen(false);
-      }
-    }
-    function handleKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setNotifOpen(false);
-        setMobileMenuOpen(false);
-      }
-    }
-    if (notifOpen || mobileMenuOpen) {
-      document.addEventListener("mousedown", handleOutside);
-      document.addEventListener("keydown", handleKey);
-      return () => {
-        document.removeEventListener("mousedown", handleOutside);
-        document.removeEventListener("keydown", handleKey);
-      };
-    }
-  }, [notifOpen, mobileMenuOpen]);
-
   const activeBusiness = activeBundle?.business;
-
-  const isActiveNav = (href: string) => {
-    if (href === "/app") return pathname === "/app";
-    return pathname === href || pathname.startsWith(`${href}/`);
-  };
+  const crumbs = resolveBreadcrumbs(pathname);
 
   const handleResetDemo = () => {
     resetMockState();
     void refreshAll();
+    toast.success("Datos de demostración restaurados");
+  };
+
+  const handleMarkAllRead = async () => {
+    const unread = notifications.filter((n) => !n.read);
+    await Promise.all(unread.map((n) => markNotificationRead(n.id)));
+    toast.success("Todos los avisos marcados como leídos");
   };
 
   const handleSignOut = async () => {
@@ -116,439 +413,238 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (!isMock && (!authChecked || (!authenticated && !error))) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-canvas text-ink px-4">
-        <p className="text-sm text-ink-muted">Comprobando sesión…</p>
+      <div className="min-h-dvh flex items-center justify-center bg-background text-foreground px-4">
+        <p role="status" className="text-sm text-muted-foreground">
+          Comprobando sesión…
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-dvh flex flex-col bg-canvas text-ink overflow-x-clip">
-      {isMock ? (
-        <div
-          role="status"
-          className="border-b border-[#e5c1b9] bg-accent-soft/80 px-4 py-1.5 text-xs text-ink"
-        >
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <Badge variant="accent" className="bg-panel shrink-0">
-                Datos de demostración
-              </Badge>
-              <span className="text-ink-muted leading-snug">
-                Entorno local de ejemplo · los cambios se guardan solo en este navegador.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleResetDemo}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#d9afa6] bg-panel px-2.5 text-xs font-medium text-ink hover:bg-muted transition-colors cursor-pointer shrink-0"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Restaurar demo
-            </button>
-          </div>
-        </div>
-      ) : null}
+    <SidebarProvider>
+      <AppSidebar pathname={pathname} onSignOut={handleSignOut} />
 
-      <div className="flex flex-1 min-w-0">
-        {/* Desktop Sidebar */}
-        <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col border-r border-border bg-muted/40">
-          <div className="flex h-14 items-center px-4 border-b border-border">
-            <Link
-              href="/app"
-              className="flex items-center gap-2.5 font-sans text-sm font-semibold tracking-[-0.01em] text-ink"
-            >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-xs font-bold text-white">
-                M
-              </span>
-              <span>Marketing OS</span>
-            </Link>
-          </div>
-
-          <div className="p-3.5 border-b border-border space-y-2.5">
-            <label
-              htmlFor="desktop-biz-select"
-              className="block text-[11px] font-medium uppercase tracking-[0.06em] text-ink-subtle"
-            >
-              Negocio activo
-            </label>
-            <div className="relative">
-              <select
-                id="desktop-biz-select"
-                value={activeBusinessId ?? ""}
-                onChange={(e) => selectBusiness(e.target.value)}
-                disabled={businesses.length === 0}
-                className="h-9 w-full min-w-0 appearance-none rounded-lg border border-border bg-panel pl-2.5 pr-8 text-sm font-medium text-ink transition-colors hover:border-ink-subtle/50 focus:border-accent disabled:opacity-60"
-              >
-                {businesses.length === 0 ? (
-                  <option value="">Sin negocios todavía</option>
-                ) : (
-                  businesses.map((biz) => (
-                    <option key={biz.id} value={biz.id}>
-                      {biz.name}
-                    </option>
-                  ))
-                )}
-              </select>
-              <ChevronDown
-                aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              {activeBusiness?.isExample ? (
-                <Badge variant="warn">Ejemplo</Badge>
-              ) : (
-                <span className="text-xs text-ink-subtle font-mono truncate">
-                  {activeBusiness?.slug ?? "—"}
-                </span>
-              )}
-              <Link
-                href="/onboarding"
-                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft/70 hover:text-accent-hover transition-colors shrink-0"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Nuevo negocio
-              </Link>
-            </div>
-          </div>
-
-          <nav aria-label="Navegación principal" className="flex-1 p-2.5 space-y-0.5">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = isActiveNav(item.href);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  className={cn(
-                    "relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium transition-colors",
-                    active
-                      ? "bg-panel text-ink border border-border shadow-2xs"
-                      : "border border-transparent text-ink-muted hover:bg-panel/60 hover:text-ink"
-                  )}
-                >
-                  <Icon
-                    className={cn(
-                      "h-4 w-4 shrink-0",
-                      active ? "text-accent" : "text-ink-subtle"
-                    )}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="p-3.5 border-t border-border space-y-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2 text-ink-muted">
-              <span>Sincronía</span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+      <SidebarInset className="min-w-0 bg-background">
+        {/* Discreet demo banner */}
+        {isMock ? (
+          <div
+            role="status"
+            className="border-b border-border bg-secondary/60 px-4 py-1.5 text-xs text-muted-foreground"
+          >
+            <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span
                   aria-hidden="true"
-                  className={cn(
-                    "h-1.5 w-1.5 rounded-full",
-                    liveMode === "realtime"
-                      ? "bg-ok"
-                      : liveMode === "mock"
-                        ? "bg-accent"
-                        : "bg-ink-subtle"
-                  )}
+                  className="size-1.5 rounded-full bg-primary shrink-0"
                 />
-                {liveMode === "realtime"
-                  ? "Tiempo real"
-                  : liveMode === "mock"
-                    ? "Demostración"
-                    : "Periódica"}
-              </span>
-            </div>
-            {isMock ? null : userEmail ? (
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/80">
-                <span className="truncate text-ink-muted" title={userEmail}>
-                  {userEmail}
+                <span className="font-medium text-foreground">Modo demostración</span>
+                <span className="hidden sm:inline text-muted-foreground">
+                  · Datos locales de Fuoco Lento guardados en este navegador.
                 </span>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  title="Cerrar sesión"
-                  className="inline-flex items-center gap-1 text-ink-muted hover:text-ink cursor-pointer shrink-0"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Salir
-                </button>
               </div>
-            ) : (
-              <Link
-                href="/auth/login"
-                className="block text-center rounded-lg border border-border bg-panel py-1.5 font-medium text-ink hover:bg-muted transition-colors"
-              >
-                Iniciar sesión
-              </Link>
-            )}
-          </div>
-        </aside>
-
-        {/* Main column */}
-        <div className="flex flex-1 flex-col min-w-0">
-          {/* Top bar */}
-          <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-canvas/95 px-4 sm:px-6 backdrop-blur-xs">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <button
+              <Button
                 type="button"
-                aria-label="Abrir menú de navegación"
-                onClick={() => setMobileMenuOpen(true)}
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-panel text-ink hover:bg-muted transition-colors lg:hidden cursor-pointer"
+                variant="outline"
+                size="sm"
+                onClick={handleResetDemo}
+                className="h-7 px-2.5 text-xs shrink-0"
               >
-                <Menu className="h-4 w-4" />
-              </button>
+                <RotateCcw aria-hidden="true" data-icon="inline-start" />
+                Restaurar demo
+              </Button>
+            </div>
+          </div>
+        ) : null}
 
-              {/* Mobile compact business selector */}
-              <div className="flex items-center gap-2 min-w-0 flex-1 lg:hidden">
-                <div className="relative min-w-0 flex-1 max-w-[230px]">
-                  <select
-                    aria-label="Seleccionar negocio"
-                    value={activeBusinessId ?? ""}
-                    onChange={(e) => selectBusiness(e.target.value)}
-                    disabled={businesses.length === 0}
-                    className="h-9 w-full appearance-none truncate rounded-lg border border-border bg-panel pl-2.5 pr-7 text-sm font-medium text-ink focus:border-accent"
-                  >
-                    {businesses.length === 0 ? (
-                      <option value="">Sin negocios</option>
-                    ) : (
-                      businesses.map((biz) => (
-                        <option key={biz.id} value={biz.id}>
-                          {biz.name}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
-                  />
-                </div>
-                {activeBusiness?.isExample ? (
-                  <Badge variant="warn" className="hidden xs:inline-flex shrink-0">
-                    Ejemplo
-                  </Badge>
-                ) : null}
-              </div>
-
-              {/* Desktop context breadcrumb */}
-              <div className="hidden lg:flex items-center gap-2.5 min-w-0">
-                <span className="font-sans text-sm font-semibold text-ink truncate">
-                  {activeBusiness?.name ?? "Tu espacio de marketing"}
-                </span>
-                {activeBusiness?.isExample ? <Badge variant="warn">Ejemplo</Badge> : null}
-                {activeBusiness?.languages ? (
+        {/* Sticky top header with SidebarTrigger, Breadcrumb, and Notifications Popover */}
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-xs lg:px-6">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <SidebarTrigger className="-ml-1 shrink-0" aria-label="Alternar barra lateral" />
+            <Separator orientation="vertical" className="h-4 shrink-0" />
+            <Breadcrumb className="min-w-0">
+              <BreadcrumbList className="flex-nowrap">
+                {activeBusiness ? (
                   <>
-                    <span aria-hidden="true" className="h-3.5 w-px bg-border" />
-                    <span className="text-xs text-ink-muted whitespace-nowrap">
-                      Contenido en{" "}
-                      <span className="font-mono font-medium uppercase text-ink">
-                        {activeBusiness.languages.content}
-                      </span>
-                    </span>
+                    <BreadcrumbItem className="hidden sm:inline-flex min-w-0">
+                      <BreadcrumbLink asChild>
+                        <Link
+                          href="/app"
+                          className="truncate max-w-[180px] font-medium text-muted-foreground hover:text-foreground"
+                        >
+                          {activeBusiness.name}
+                        </Link>
+                      </BreadcrumbLink>
+                    </BreadcrumbItem>
+                    <BreadcrumbSeparator className="hidden sm:block" />
                   </>
                 ) : null}
-              </div>
-            </div>
+                {crumbs.map((crumb, idx) => {
+                  const isLast = idx === crumbs.length - 1;
+                  return (
+                    <React.Fragment key={crumb.label}>
+                      <BreadcrumbItem className="min-w-0">
+                        {isLast || !crumb.href ? (
+                          <BreadcrumbPage className="truncate font-medium text-foreground">
+                            {crumb.label}
+                          </BreadcrumbPage>
+                        ) : (
+                          <BreadcrumbLink asChild>
+                            <Link href={crumb.href} className="truncate">
+                              {crumb.label}
+                            </Link>
+                          </BreadcrumbLink>
+                        )}
+                      </BreadcrumbItem>
+                      {!isLast ? <BreadcrumbSeparator /> : null}
+                    </React.Fragment>
+                  );
+                })}
+              </BreadcrumbList>
+            </Breadcrumb>
+          </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              {/* Notification Bell */}
-              <div className="relative" ref={notifRef}>
-                <button
-                  type="button"
-                  aria-label="Notificaciones"
-                  aria-expanded={notifOpen}
-                  aria-haspopup="dialog"
-                  onClick={() => setNotifOpen((prev) => !prev)}
-                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-panel text-ink hover:bg-muted transition-colors cursor-pointer"
-                >
-                  <Bell className="h-4 w-4" />
-                  {unreadCount > 0 ? (
-                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[10px] font-semibold text-white">
-                      {unreadCount}
-                    </span>
-                  ) : null}
-                </button>
-
-                {notifOpen ? (
-                  <div
-                    role="dialog"
-                    aria-label="Notificaciones recientes"
-                    className="absolute right-0 mt-2 w-[min(360px,calc(100vw-2rem))] rounded-xl border border-border bg-panel shadow-md overflow-hidden z-40"
-                  >
-                    <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                      <span className="font-sans text-sm font-semibold text-ink">
-                        Avisos del estudio
-                      </span>
-                      <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                        {unreadCount > 0 ? `${unreadCount} sin leer` : "Al día"}
-                      </span>
-                    </div>
-                    <div className="max-h-96 overflow-y-auto divide-y divide-border">
-                      {notifications.length === 0 ? (
-                        <p className="p-4 text-sm text-ink-muted">
-                          Todavía no hay avisos para este negocio.
-                        </p>
-                      ) : (
-                        notifications.map((ntf) => (
-                          <button
-                            key={ntf.id}
-                            type="button"
-                            onClick={() => {
-                              void markNotificationRead(ntf.id);
-                              setNotifOpen(false);
-                              if (ntf.link) router.push(ntf.link);
-                            }}
-                            className={cn(
-                              "w-full text-left px-4 py-3 transition-colors hover:bg-muted/60 cursor-pointer",
-                              !ntf.read && "bg-accent-soft/35"
-                            )}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="text-sm font-medium text-ink leading-snug">
-                                {ntf.title}
-                              </span>
-                              {!ntf.read ? (
-                                <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-accent" />
-                              ) : null}
-                            </div>
-                            <p className="mt-1 text-xs text-ink-muted leading-relaxed">
-                              {ntf.body}
-                            </p>
-                            <span className="mt-1.5 block font-mono text-[11px] text-ink-subtle">
-                              {formatDateShort(ntf.createdAt)}
-                            </span>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {activeBusiness?.languages ? (
+              <div className="hidden md:flex items-center gap-2 text-xs text-muted-foreground">
+                {activeBusiness.isExample ? (
+                  <ToneBadge tone="warning">Ejemplo</ToneBadge>
                 ) : null}
-              </div>
-            </div>
-          </header>
-
-          {/* Content */}
-          <main className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8">
-            <div key={activeBusinessId ?? "no-business"} className="mx-auto w-full max-w-6xl">
-              {error && pathname !== "/app" ? (
-                <ErrorBanner
-                  message={error}
-                  onRetry={() => void refreshAll()}
-                  className="mb-5"
-                />
-              ) : null}
-              {loading && activeBusinessId && !activeBundle ? (
-                <LoadingSkeleton rows={3} />
-              ) : (
-                children
-              )}
-            </div>
-          </main>
-        </div>
-      </div>
-
-      {/* Mobile navigation drawer */}
-      {mobileMenuOpen ? (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-ink/40"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            role="dialog"
-            aria-label="Menú de navegación"
-            className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-canvas border-r border-border shadow-lg"
-          >
-            <div className="flex h-14 items-center justify-between px-4 border-b border-border">
-              <Link
-                href="/app"
-                className="flex items-center gap-2 font-sans text-sm font-semibold text-ink"
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-xs font-bold text-white">
-                  M
+                <span className="whitespace-nowrap">
+                  Contenido en{" "}
+                  <span
+                    translate="no"
+                    className="font-mono font-medium uppercase text-foreground"
+                  >
+                    {activeBusiness.languages.content}
+                  </span>
                 </span>
-                Marketing OS
-              </Link>
-              <button
-                type="button"
-                aria-label="Cerrar menú"
-                onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-panel text-ink cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {activeBusiness ? (
-              <div className="px-4 py-3 border-b border-border bg-muted/40 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-ink truncate">
-                    {activeBusiness.name}
-                  </p>
-                  <p className="text-[11px] text-ink-muted">
-                    Contenido en {activeBusiness.languages.content.toUpperCase()}
-                  </p>
-                </div>
-                {activeBusiness.isExample ? <Badge variant="warn">Ejemplo</Badge> : null}
               </div>
             ) : null}
 
-            <nav aria-label="Menú móvil" className="flex-1 overflow-y-auto p-3 space-y-0.5">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = isActiveNav(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "flex h-10 items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors",
-                      active
-                        ? "bg-panel text-ink border border-border"
-                        : "border border-transparent text-ink-muted hover:bg-muted"
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        "h-4 w-4 shrink-0",
-                        active ? "text-accent" : "text-ink-subtle"
-                      )}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-
-            <div className="border-t border-border p-3.5 space-y-2">
-              <Button variant="primary" size="sm" className="w-full h-9" asChild>
-                <Link href="/onboarding">
-                  <Plus className="h-4 w-4" />
-                  Nuevo negocio
-                </Link>
-              </Button>
-              {isMock ? null : userEmail ? (
-                <Button variant="outline" size="sm" className="w-full h-9" onClick={handleSignOut}>
-                  <LogOut className="h-4 w-4" />
-                  Cerrar sesión
+            <Popover open={notifOpen} onOpenChange={setNotifOpen}>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={
+                    unreadCount > 0
+                      ? `Notificaciones (${unreadCount} sin leer)`
+                      : "Notificaciones"
+                  }
+                  className="relative size-9 shrink-0"
+                >
+                  <Bell aria-hidden="true" className="size-4" />
+                  {unreadCount > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground tabular-nums"
+                    >
+                      {unreadCount}
+                    </span>
+                  ) : null}
                 </Button>
-              ) : (
-                <Button variant="outline" size="sm" className="w-full h-9" asChild>
-                  <Link href="/auth/login">Iniciar sesión</Link>
-                </Button>
-              )}
-            </div>
+              </PopoverTrigger>
+              <PopoverContent
+                align="end"
+                sideOffset={8}
+                className="w-[min(380px,calc(100vw-2rem))] p-0 overflow-hidden"
+              >
+                <div className="flex items-center justify-between gap-2 px-4 py-3">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-sans text-sm font-semibold text-foreground">
+                      Avisos del estudio
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {unreadCount > 0 ? `${unreadCount} sin leer` : "Al día"}
+                    </span>
+                  </div>
+                  {unreadCount > 0 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => void handleMarkAllRead()}
+                      className="h-7 px-2 text-xs"
+                    >
+                      <CheckCheck aria-hidden="true" data-icon="inline-start" />
+                      Marcar todo
+                    </Button>
+                  ) : null}
+                </div>
+                <Separator />
+                <ScrollArea className="max-h-80">
+                  {notifications.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-muted-foreground">
+                      Todavía no hay avisos para este negocio.
+                    </div>
+                  ) : (
+                    <div className="flex flex-col divide-y divide-border">
+                      {notifications.map((ntf) => (
+                        <button
+                          key={ntf.id}
+                          type="button"
+                          onClick={() => {
+                            void markNotificationRead(ntf.id);
+                            setNotifOpen(false);
+                            if (ntf.link) router.push(ntf.link);
+                          }}
+                          className={cn(
+                            "w-full text-left px-4 py-3 transition-colors duration-150 ease-out hover:bg-accent/60 cursor-pointer flex flex-col gap-1",
+                            !ntf.read && "bg-primary/5"
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-sm font-medium text-foreground leading-snug">
+                              {ntf.title}
+                            </span>
+                            {!ntf.read ? (
+                              <span
+                                aria-hidden="true"
+                                className="mt-1.5 size-2 shrink-0 rounded-full bg-primary"
+                              />
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-muted-foreground leading-relaxed text-pretty">
+                            {ntf.body}
+                          </p>
+                          <span className="font-mono text-[11px] text-muted-foreground/80 tabular-nums pt-0.5">
+                            {formatDateShort(ntf.createdAt)}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </ScrollArea>
+              </PopoverContent>
+            </Popover>
           </div>
-        </div>
-      ) : null}
-    </div>
+        </header>
+
+        {/* Main view container */}
+        <main className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8">
+          <div
+            key={activeBusinessId ?? "no-business"}
+            className="mx-auto w-full max-w-6xl"
+          >
+            {error && pathname !== "/app" ? (
+              <ErrorBanner
+                message={error}
+                onRetry={() => void refreshAll()}
+                className="mb-6"
+              />
+            ) : null}
+            {loading && activeBusinessId && !activeBundle ? (
+              <LoadingSkeleton rows={3} />
+            ) : (
+              children
+            )}
+          </div>
+        </main>
+      </SidebarInset>
+
+      <Toaster position="bottom-right" closeButton />
+    </SidebarProvider>
   );
 }

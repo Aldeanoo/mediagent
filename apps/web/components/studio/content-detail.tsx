@@ -18,6 +18,7 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
+import { toast } from "sonner";
 import type {
   ContentItem,
   Deliverable,
@@ -39,9 +40,35 @@ import {
   JOB_TYPE_LABELS,
   PLATFORM_LABELS,
 } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { FeedbackForm } from "./feedback-form.tsx";
 import { RevisionRecovery } from "./revision-recovery.tsx";
 import {
@@ -53,6 +80,7 @@ import {
   LoadingSkeleton,
   studioDemoImagePath,
   TechnicalDetailDisclosure,
+  ToneBadge,
 } from "./ui-primitives.tsx";
 
 function isRenderInProgress(status: JobStatus) {
@@ -123,6 +151,7 @@ function MasterDownload({ file }: { file: Deliverable }) {
       document.body.append(link);
       try {
         link.click();
+        toast.success("Descarga del máster iniciada");
       } finally {
         link.remove();
         setTimeout(() => revokeObjectURL(url), 1_000);
@@ -138,19 +167,21 @@ function MasterDownload({ file }: { file: Deliverable }) {
   };
 
   return (
-    <div className="space-y-1.5">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={busy}
-        onClick={() => void download()}
-      >
-        <Download className="h-3.5 w-3.5" />
-        {busy ? "Preparando descarga…" : "Descargar máster"}
-      </Button>
+    <div className="flex flex-col gap-1.5">
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => void download()}
+        >
+          <Download aria-hidden="true" data-icon="inline-start" />
+          {busy ? "Preparando descarga…" : "Descargar máster"}
+        </Button>
+      </div>
       {error ? (
-        <p role="alert" className="text-xs text-error">
+        <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
       ) : null}
@@ -168,8 +199,6 @@ export interface ContentDetailProps {
   onDataChanged?: () => void;
 }
 
-type InspectorTab = "qa" | "rules" | "storyboard" | "plan";
-
 export function ContentDetail({
   contentId,
   businessId,
@@ -185,8 +214,7 @@ export function ContentDetail({
     initialRevisionId ?? null
   );
   const [compareOpen, setCompareOpen] = React.useState(false);
-  const [showRequestChanges, setShowRequestChanges] = React.useState(false);
-  const [inspectorTab, setInspectorTab] = React.useState<InspectorTab>("qa");
+  const [changesDialogOpen, setChangesDialogOpen] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [actionBusy, setActionBusy] = React.useState(false);
@@ -305,6 +333,7 @@ export function ContentDetail({
         throw new Error("El trabajo sigue en estado fallido.");
       }
       setActionMessage("El trabajo de vista previa se ha vuelto a solicitar.");
+      toast.success("Vista previa solicitada de nuevo");
       await loadContent(true);
       onDataChanged?.();
     } catch (err) {
@@ -374,10 +403,11 @@ export function ContentDetail({
         throw new Error("La API no confirmó la aprobación de esta revisión.");
       }
       setContent(updated);
-      setShowRequestChanges(false);
+      setChangesDialogOpen(false);
       setActionMessage(
         `Revisión v${activeRevision.number} aprobada. Ya puedes lanzar el render final.`
       );
+      toast.success(`Revisión v${activeRevision.number} aprobada`);
       if (mounted.current) onDataChanged?.();
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 409) {
@@ -425,6 +455,7 @@ export function ContentDetail({
         setActionMessage(
           `La API devolvió el trabajo ${handle.jobId} con estado: ${JOB_STATUS_LABELS[handle.status]}.`
         );
+        toast.success("Render final en cola");
       }
       if (mounted.current) await loadContent(true);
       if (mounted.current) onDataChanged?.();
@@ -452,6 +483,7 @@ export function ContentDetail({
       setActionMessage(
         `Revisión v${revision.number} creada. Consulta el estado del trabajo de vista previa.`
       );
+      toast.success(`Revisión v${revision.number} creada`);
       onDataChanged?.();
       return job;
     } catch (err) {
@@ -461,6 +493,42 @@ export function ContentDetail({
           : "La corrección está guardada. Vuelve a preparar la revisión."
       );
     } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleFeedbackSubmit = async (payload: {
+    revisionId: string;
+    feedback: string;
+    learnRule: boolean;
+    ruleText?: string;
+  }) => {
+    if (!content || !activeRevision) {
+      throw new Error("No hay revisión activa seleccionada.");
+    }
+    if (mutationInFlight.current) {
+      throw new Error("Espera a que termine la operación en curso.");
+    }
+    mutationInFlight.current = true;
+    setActionBusy(true);
+    try {
+      const res = await api.sendFeedback(content.id, payload);
+      if (!api.isMock && activeRevision.editPlan && mounted.current) {
+        const job = await prepareRevision(payload.revisionId);
+        if (job) {
+          setChangesDialogOpen(false);
+          return { ...res, job };
+        }
+      }
+      if (res.job) {
+        setActionMessage(`Trabajo de revisión registrado (${res.job.jobId}).`);
+      }
+      setChangesDialogOpen(false);
+      if (mounted.current) await loadContent(true);
+      if (mounted.current) onDataChanged?.();
+      return res;
+    } finally {
+      mutationInFlight.current = false;
       setActionBusy(false);
     }
   };
@@ -497,33 +565,34 @@ export function ContentDetail({
 
   const firstRev = revisions[0];
   const latestRev = revisions.at(-1);
-  const canCompare = revisions.length >= 2 && firstRev && latestRev && firstRev.id !== latestRev.id;
+  const canCompare =
+    revisions.length >= 2 && firstRev && latestRev && firstRev.id !== latestRev.id;
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-5">
       {/* Piece Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1.5 min-w-0">
+        <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <EntityStatusBadge domain="content" status={content.status} />
             <ContentKindBadge kind={content.kind} />
             {content.platforms.map((pl) => (
-              <Badge key={pl} variant="neutral">
+              <ToneBadge key={pl} tone="neutral">
                 {PLATFORM_LABELS[pl] ?? pl}
-              </Badge>
+              </ToneBadge>
             ))}
           </div>
           {standalone ? (
-            <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-ink leading-tight">
+            <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-foreground leading-tight text-balance">
               {content.title}
             </h1>
           ) : (
-            <h2 className="font-sans text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-ink leading-tight">
+            <h2 className="font-sans text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-foreground leading-tight text-balance">
               {content.title}
             </h2>
           )}
           {content.concept ? (
-            <p className="text-sm text-ink-muted leading-relaxed max-w-2xl">
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl text-pretty">
               {content.concept}
             </p>
           ) : null}
@@ -537,57 +606,59 @@ export function ContentDetail({
           disabled={actionBusy}
           className="shrink-0 self-start"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
+          <RefreshCw aria-hidden="true" data-icon="inline-start" />
           Actualizar
         </Button>
       </div>
 
-      {/* Revision selector & v1/v2 comparison trigger */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-panel px-3.5 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-ink-muted mr-1">Versiones</span>
-          {revisions.map((rev) => {
-            const active = rev.id === activeRevision?.id;
-            const approved = content.approvedRevisionId === rev.id;
-            const dur = (rev.final ?? rev.preview)?.durationSec;
-            const hasFinal = Boolean(rev.final);
-            return (
-              <button
-                key={rev.id}
-                type="button"
-                disabled={actionBusy}
-                aria-pressed={active}
-                onClick={() => {
-                  setActionError(null);
-                  setActionMessage(null);
-                  setShowRequestChanges(false);
-                  setSelectedRevId(rev.id === content.currentRevisionId ? null : rev.id);
-                }}
-                className={cn(
-                  "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                  active
-                    ? "border-accent bg-accent-soft/50 text-ink"
-                    : "border-border bg-canvas text-ink-muted hover:bg-muted/70 hover:text-ink"
-                )}
-              >
-                <span className="font-mono font-semibold text-ink">v{rev.number}</span>
-                {dur !== undefined ? (
-                  <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                    {formatDurationPrecise(dur)}
-                  </span>
-                ) : null}
-                {approved ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-ok-soft px-2 py-0.5 text-[11px] font-medium text-ok">
-                    {hasFinal ? "Final" : "Aprobada"}
-                  </span>
-                ) : rev.feedback ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-warn-soft px-2 py-0.5 text-[11px] font-medium text-warn">
-                    Con cambios
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+      {/* Revision selector (shadcn ToggleGroup) & v1/v2 compare toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-medium text-muted-foreground">Versiones</span>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={activeRevision?.id ?? ""}
+            onValueChange={(nextId) => {
+              if (!nextId) return;
+              setActionError(null);
+              setActionMessage(null);
+              setChangesDialogOpen(false);
+              setSelectedRevId(nextId === content.currentRevisionId ? null : nextId);
+            }}
+            aria-label="Seleccionar versión de revisión"
+          >
+            {revisions.map((rev) => {
+              const approved = content.approvedRevisionId === rev.id;
+              const dur = (rev.final ?? rev.preview)?.durationSec;
+              const hasFinal = Boolean(rev.final);
+              return (
+                <ToggleGroupItem
+                  key={rev.id}
+                  value={rev.id}
+                  disabled={actionBusy}
+                  className="gap-2 px-3 text-xs data-[state=on]:bg-primary/10 data-[state=on]:text-foreground data-[state=on]:border-primary/40"
+                >
+                  <span className="font-mono font-semibold">v{rev.number}</span>
+                  {dur !== undefined ? (
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {formatDurationPrecise(dur)}
+                    </span>
+                  ) : null}
+                  {approved ? (
+                    <span className="rounded-full bg-[#5A6B3A]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#3F4E26]">
+                      {hasFinal ? "Final" : "Aprobada"}
+                    </span>
+                  ) : rev.feedback ? (
+                    <span className="rounded-full bg-[#B7791F]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#7C4E0E]">
+                      Con cambios
+                    </span>
+                  ) : null}
+                </ToggleGroupItem>
+              );
+            })}
+          </ToggleGroup>
         </div>
 
         {canCompare ? (
@@ -598,7 +669,7 @@ export function ContentDetail({
             aria-expanded={compareOpen}
             onClick={() => setCompareOpen((prev) => !prev)}
           >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
+            <ArrowLeftRight aria-hidden="true" data-icon="inline-start" />
             Comparar v{firstRev.number} y v{latestRev.number}
           </Button>
         ) : null}
@@ -619,27 +690,27 @@ export function ContentDetail({
       {activeRevision ? (
         <div className="grid gap-6 lg:grid-cols-12 items-start">
           {/* Left: 9:16 Protagonist Player + Caption */}
-          <div className="lg:col-span-5 space-y-4">
+          <div className="lg:col-span-5 flex flex-col gap-4 min-w-0">
             <Card className="overflow-hidden">
-              <div className="bg-[#161311] text-canvas">
+              <div className="bg-[#161311] text-[#F7F3EC]">
                 {activeDeliverable && media.status === "loading" ? (
-                  <div className="aspect-[9/16] max-h-[560px] mx-auto flex items-center justify-center text-xs text-canvas/70">
+                  <div className="aspect-[9/16] max-h-[560px] mx-auto flex items-center justify-center text-xs text-[#F7F3EC]/75">
                     Cargando vista previa…
                   </div>
                 ) : media.status === "error" ? (
-                  <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center space-y-3 bg-[#1f1a17]">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-error/20 text-error">
-                      <AlertCircle className="h-5 w-5" />
+                  <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center gap-3 bg-[#1f1a17]">
+                    <div className="flex size-11 items-center justify-center rounded-full bg-destructive/20 text-destructive">
+                      <AlertCircle aria-hidden="true" className="size-5" />
                     </div>
-                    <Badge variant="error">Error de carga</Badge>
-                    <p className="text-sm font-medium text-canvas">
+                    <ToneBadge tone="destructive">Error de carga</ToneBadge>
+                    <p className="text-sm font-medium text-[#F7F3EC]">
                       No se pudo abrir la vista previa remota.
                     </p>
-                    <p className="text-xs text-canvas/75 max-w-xs leading-relaxed">
+                    <p className="text-xs text-[#F7F3EC]/75 max-w-xs leading-relaxed">
                       {media.message}
                     </p>
                     <Button type="button" variant="outline" size="sm" onClick={retryMedia}>
-                      <RefreshCw className="h-3.5 w-3.5" />
+                      <RefreshCw aria-hidden="true" data-icon="inline-start" />
                       Reintentar
                     </Button>
                   </div>
@@ -659,25 +730,27 @@ export function ContentDetail({
                     <img
                       src={signedUrl.url}
                       alt={content.title}
+                      width={1080}
+                      height={1350}
                       onError={reportMediaError}
                       referrerPolicy="no-referrer"
                       className="aspect-[4/5] max-h-[560px] w-full object-cover"
                     />
                   )
                 ) : !activeDeliverable ? (
-                  <div className="aspect-[9/14] max-h-[420px] flex items-center justify-center p-6 text-center text-sm text-canvas/80">
+                  <div className="aspect-[9/14] max-h-[420px] flex items-center justify-center p-6 text-center text-sm text-[#F7F3EC]/80">
                     Esta revisión todavía no tiene un archivo de vista previa.
                   </div>
                 ) : (
-                  <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center space-y-3 bg-[#1f1a17]">
-                    <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-canvas">
-                      <HardDrive className="h-5 w-5" />
+                  <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center gap-3 bg-[#1f1a17]">
+                    <div className="flex size-11 items-center justify-center rounded-full bg-white/10 text-[#F7F3EC]">
+                      <HardDrive aria-hidden="true" className="size-5" />
                     </div>
-                    <Badge variant="warn">Solo en local</Badge>
-                    <p className="text-sm font-medium text-canvas">
+                    <ToneBadge tone="warning">Solo en local</ToneBadge>
+                    <p className="text-sm font-medium text-[#F7F3EC]">
                       Esta revisión está almacenada únicamente en tu equipo local.
                     </p>
-                    <p className="text-xs text-canvas/75 max-w-xs leading-relaxed">
+                    <p className="text-xs text-[#F7F3EC]/75 max-w-xs leading-relaxed">
                       El archivo aún no se ha sincronizado en almacenamiento remoto.
                     </p>
                   </div>
@@ -685,24 +758,24 @@ export function ContentDetail({
               </div>
 
               {activeDeliverable ? (
-                <div className="border-t border-border bg-panel px-4 py-3 space-y-2.5">
+                <div className="border-t border-border bg-card px-4 py-3 flex flex-col gap-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-ink">
-                      <span className="font-sans font-medium text-ink">
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-foreground tabular-nums">
+                      <span className="font-sans font-medium">
                         {activeDeliverable.kind === "final" ? "Máster final" : "Preview"}
                       </span>
-                      <span className="text-border">·</span>
+                      <span className="text-muted-foreground">·</span>
                       <span>
                         {activeDeliverable.width}×{activeDeliverable.height}
                       </span>
                       {activeDeliverable.durationSec !== undefined ? (
                         <>
-                          <span className="text-border">·</span>
+                          <span className="text-muted-foreground">·</span>
                           <span>{formatDurationPrecise(activeDeliverable.durationSec)}</span>
                         </>
                       ) : null}
                     </div>
-                    <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                       {formatBytes(activeDeliverable.sizeBytes)}
                       {activeDeliverable.encoder ? ` · ${activeDeliverable.encoder}` : ""}
                     </span>
@@ -717,81 +790,88 @@ export function ContentDetail({
               ) : null}
             </Card>
 
-            {/* Lightweight copy block */}
+            {/* Proposed caption card */}
             {content.copy.caption ? (
-              <div className="rounded-xl border border-border bg-panel p-4 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-ink-muted">Copy propuesto</span>
-                  {activeRevision.editPlan?.subtitles?.enabled ? (
-                    <span className="font-mono text-[11px] text-ink-subtle uppercase">
-                      Subtítulos {activeRevision.editPlan.subtitles.style} ·{" "}
-                      {activeRevision.editPlan.subtitles.language}
-                    </span>
-                  ) : null}
-                </div>
-                <p
-                  lang={activeRevision.editPlan?.subtitles?.language}
-                  className="text-sm text-ink leading-relaxed"
-                >
-                  {content.copy.caption}
-                </p>
-                {content.copy.hashtags.length > 0 ? (
-                  <p className="text-xs text-accent font-medium">
-                    {content.copy.hashtags.join(" ")}
+              <Card>
+                <CardHeader className="pb-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <CardDescription className="text-xs font-medium">
+                      Copy propuesto
+                    </CardDescription>
+                    {activeRevision.editPlan?.subtitles?.enabled ? (
+                      <span className="font-mono text-[11px] text-muted-foreground uppercase">
+                        Subtítulos {activeRevision.editPlan.subtitles.style} ·{" "}
+                        {activeRevision.editPlan.subtitles.language ?? "it"}
+                      </span>
+                    ) : null}
+                  </div>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  <p
+                    lang={activeRevision.editPlan?.subtitles?.language}
+                    className="text-sm text-foreground leading-relaxed text-pretty"
+                  >
+                    {content.copy.caption}
                   </p>
-                ) : null}
-              </div>
+                  {content.copy.hashtags.length > 0 ? (
+                    <p className="text-xs text-primary font-medium">
+                      {content.copy.hashtags.join(" ")}
+                    </p>
+                  ) : null}
+                </CardContent>
+              </Card>
             ) : null}
           </div>
 
-          {/* Right: Decision first, Secondary Inspector (QA / Rules / Storyboard / Plan), Technical details */}
-          <div className="lg:col-span-7 space-y-5">
+          {/* Right: Decision block first, Secondary Inspector Tabs, Technical Sheet */}
+          <div className="lg:col-span-7 flex flex-col gap-5 min-w-0">
             {/* 1. Decision Card */}
             <Card>
-              <CardContent className="p-5 space-y-4">
+              <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <h3 className="font-sans text-base font-semibold text-ink">
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <CardTitle className="font-sans text-base font-semibold">
                       Decisión · Revisión v{activeRevision.number}
-                    </h3>
-                    <p className="text-xs text-ink-muted">
+                    </CardTitle>
+                    <CardDescription className="text-xs tabular-nums">
                       Creada el {formatDateShort(activeRevision.createdAt)}
                       {activeRevision.editPlan
                         ? ` · ${activeRevision.editPlan.clips.length} clips · ${appliedRuleIds.length} reglas`
                         : ""}
-                    </p>
+                    </CardDescription>
                   </div>
                   {qa ? (
-                    <Badge
-                      variant={
+                    <ToneBadge
+                      tone={
                         qaBlockers.length > 0
-                          ? "error"
+                          ? "destructive"
                           : qaWarnings.length > 0
-                            ? "warn"
-                            : "ok"
+                            ? "warning"
+                            : "success"
                       }
-                      className="font-mono text-[11px]"
+                      className="font-mono text-[11px] tabular-nums"
                     >
                       QA {qaPassedCount}/{qaTotal}
                       {qaWarnings.length > 0 ? ` · ${qaWarnings.length} aviso` : ""}
-                    </Badge>
+                    </ToneBadge>
                   ) : null}
                 </div>
+              </CardHeader>
 
+              <CardContent className="flex flex-col gap-4">
                 {actionError ? (
-                  <div
-                    role="alert"
-                    className="flex items-start gap-2 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-xs text-error"
-                  >
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>{actionError}</span>
-                  </div>
+                  <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+                    <AlertCircle aria-hidden="true" />
+                    <AlertDescription className="text-xs text-destructive">
+                      {actionError}
+                    </AlertDescription>
+                  </Alert>
                 ) : null}
 
                 {actionMessage ? (
                   <div
                     role="status"
-                    className="rounded-lg border border-[#bdd9ca] bg-ok-soft p-3 text-xs text-ink"
+                    className="rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 px-3.5 py-2.5 text-xs text-foreground"
                   >
                     {actionMessage}
                   </div>
@@ -799,12 +879,13 @@ export function ContentDetail({
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   <Button
-                    variant="success"
+                    type="button"
                     size="sm"
+                    variant={isApprovedRevision ? "secondary" : undefined}
                     disabled={actionBusy || !canApprove}
                     onClick={() => void handleApprove()}
                   >
-                    <CheckCircle2 className="h-4 w-4" />
+                    <CheckCircle2 aria-hidden="true" data-icon="inline-start" />
                     {isApprovedRevision
                       ? `Versión v${activeRevision.number} aprobada`
                       : "Aprobar esta versión"}
@@ -812,7 +893,7 @@ export function ContentDetail({
 
                   {canRenderFinal ? (
                     <Button
-                      variant="primary"
+                      type="button"
                       size="sm"
                       disabled={
                         actionBusy ||
@@ -822,7 +903,7 @@ export function ContentDetail({
                       }
                       onClick={() => void handleRenderFinal()}
                     >
-                      <Sparkles className="h-4 w-4" />
+                      <Sparkles aria-hidden="true" data-icon="inline-start" />
                       {content.status === "final_ready"
                         ? "Versión final lista"
                         : finalInProgress
@@ -832,67 +913,83 @@ export function ContentDetail({
                   ) : null}
 
                   {canRequestNewIteration ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      aria-expanded={showRequestChanges}
-                      onClick={() => setShowRequestChanges((prev) => !prev)}
-                    >
-                      <MessageSquarePlus className="h-3.5 w-3.5" />
-                      Pedir cambios
-                    </Button>
+                    <Dialog open={changesDialogOpen} onOpenChange={setChangesDialogOpen}>
+                      <DialogTrigger asChild>
+                        <Button type="button" variant="outline" size="sm">
+                          <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />
+                          Pedir cambios
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent className="sm:max-w-lg">
+                        <DialogHeader>
+                          <DialogTitle className="font-sans text-base">
+                            Solicitar nueva iteración sobre v{activeRevision.number}
+                          </DialogTitle>
+                          <DialogDescription>
+                            La corrección crea una nueva revisión sin sobrescribir la versión aprobada y opcionalmente se guarda como regla permanente.
+                          </DialogDescription>
+                        </DialogHeader>
+                        <FeedbackForm
+                          key={activeRevision.id}
+                          revisionId={activeRevision.id}
+                          revisionNumber={activeRevision.number}
+                          disabled={actionBusy}
+                          onCancel={() => setChangesDialogOpen(false)}
+                          onSubmitFeedback={handleFeedbackSubmit}
+                        />
+                      </DialogContent>
+                    </Dialog>
                   ) : null}
                 </div>
 
                 {api.isMock && canRenderFinal && content.status !== "final_ready" ? (
-                  <p className="text-xs text-ink-subtle">
+                  <p className="text-xs text-muted-foreground">
                     El render final requiere un equipo vinculado a la API real.
                   </p>
                 ) : null}
                 {!isCurrentRevision ? (
-                  <p className="text-xs text-ink-subtle">
+                  <p className="text-xs text-muted-foreground">
                     Estás consultando una versión del historial. Selecciona la versión más reciente para aprobar o pedir cambios.
                   </p>
                 ) : null}
                 {isCurrentRevision && content.status === "in_review" && reviewBlocker ? (
-                  <p className="text-xs text-warn">{reviewBlocker}</p>
+                  <p className="text-xs text-[#7C4E0E]">{reviewBlocker}</p>
                 ) : null}
 
                 {/* Active or failed jobs linked to this piece */}
                 {activeOrFailedJobs.length > 0 ? (
-                  <div className="space-y-2 pt-3 border-t border-border">
-                    <p className="text-xs font-medium text-ink-muted">
+                  <div className="flex flex-col gap-2.5 pt-3 border-t border-border">
+                    <p className="text-xs font-medium text-muted-foreground">
                       Trabajos en curso de esta pieza
                     </p>
-                    {activeOrFailedJobs.slice(0, 3).map((job) => (
-                      <div
-                        key={job.id}
-                        className="rounded-lg border border-border bg-canvas p-3 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          <span className="font-medium text-ink">
-                            {JOB_TYPE_LABELS[job.type] ?? job.type}
-                          </span>
-                          <EntityStatusBadge domain="job" status={job.status} />
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-accent transition-all"
-                            style={{ width: `${Math.round(job.progress * 100)}%` }}
+                    {activeOrFailedJobs.slice(0, 3).map((job) => {
+                      const pct = Math.round(job.progress * 100);
+                      return (
+                        <div
+                          key={job.id}
+                          className="rounded-lg border border-border bg-secondary/35 p-3 flex flex-col gap-2"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-foreground">
+                              {JOB_TYPE_LABELS[job.type] ?? job.type}
+                            </span>
+                            <EntityStatusBadge domain="job" status={job.status} />
+                          </div>
+                          <Progress
+                            value={pct}
+                            aria-label={`Progreso de ${JOB_TYPE_LABELS[job.type] ?? job.type}`}
+                            className="h-1.5"
                           />
+                          <p className="text-[11px] text-muted-foreground">
+                            {job.error?.message ??
+                              job.progressLabel ??
+                              JOB_STATUS_LABELS[job.status]}{" "}
+                            ·{" "}
+                            <span className="font-mono tabular-nums">{pct}%</span>
+                          </p>
                         </div>
-                        <p className="text-[11px] text-ink-muted">
-                          {job.error?.message ??
-                            job.progressLabel ??
-                            JOB_STATUS_LABELS[job.status]}{" "}
-                          ·{" "}
-                          <span className="font-mono tabular-nums">
-                            {Math.round(job.progress * 100)}%
-                          </span>
-                        </p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : null}
 
@@ -900,38 +997,42 @@ export function ContentDetail({
                 content.currentRevisionId === activeRevision.id &&
                 content.status === "rendering" &&
                 previewJob?.status === "failed" ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={actionBusy}
-                    onClick={() => void retryPreview()}
-                  >
-                    Reintentar vista previa
-                  </Button>
+                  <div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={actionBusy}
+                      onClick={() => void retryPreview()}
+                    >
+                      Reintentar vista previa
+                    </Button>
+                  </div>
                 ) : null}
 
-                {/* Recorded feedback (e.g. v1 correction) OR interactive feedback form */}
+                {/* Recorded feedback OR inline feedback form when in_review / changes_requested */}
                 {activeRevision.feedback ? (
-                  <div className="rounded-xl border border-[#ebd2a2] bg-warn-soft/65 p-3.5 text-xs space-y-2">
-                    <p className="font-medium text-ink">
+                  <div className="rounded-lg border border-[#B7791F]/30 bg-[#B7791F]/10 p-3.5 text-xs flex flex-col gap-2">
+                    <p className="font-medium text-foreground">
                       Corrección registrada en v{activeRevision.number}
                     </p>
-                    <p className="text-ink leading-relaxed">«{activeRevision.feedback}»</p>
+                    <p className="text-foreground leading-relaxed">
+                      «{activeRevision.feedback}»
+                    </p>
                     {activeRevision.learnedRuleIds.map((id) => {
                       const rule = ruleMap.get(id);
                       return rule ? (
                         <div
                           key={id}
-                          className="flex flex-wrap items-start justify-between gap-2 border-t border-[#ebd2a2]/80 pt-2"
+                          className="flex flex-wrap items-start justify-between gap-2 border-t border-[#B7791F]/25 pt-2"
                         >
-                          <p className="text-ink-muted leading-relaxed">
-                            <span className="font-medium text-ink">Regla guardada:</span> «
+                          <p className="text-muted-foreground leading-relaxed">
+                            <span className="font-medium text-foreground">Regla guardada:</span> «
                             {rule.text}»
                           </p>
                           <Link
                             href="/app/rules"
-                            className="font-medium text-accent hover:text-accent-hover shrink-0"
+                            className="font-medium text-primary hover:underline underline-offset-4 shrink-0"
                           >
                             Ver en Reglas
                           </Link>
@@ -939,25 +1040,25 @@ export function ContentDetail({
                       ) : null;
                     })}
                     {isCurrentRevision && content.status === "changes_requested" ? (
-                      <div className="space-y-1.5 border-t border-[#ebd2a2]/80 pt-2">
-                        <p className="text-ink-muted">
+                      <div className="flex flex-col gap-1.5 border-t border-[#B7791F]/25 pt-2">
+                        <p className="text-muted-foreground">
                           Ejecución pendiente. La siguiente revisión aparecerá aquí cuando esté disponible.
                         </p>
                         {api.isMock ? (
-                          <p className="text-ink-subtle">
+                          <p className="text-muted-foreground">
                             En modo demostración puedes revisar el historial de v1 y v2.
                           </p>
                         ) : (
                           <details>
-                            <summary className="cursor-pointer font-medium text-accent">
+                            <summary className="cursor-pointer font-medium text-primary">
                               Continuar revisión con el agente local
                             </summary>
-                            <p className="mt-1.5 text-ink-muted">
+                            <p className="mt-1.5 text-muted-foreground leading-relaxed">
                               Sincroniza el repositorio vinculado y pide al agente que prepare una vista previa para esta pieza respetando la corrección registrada.
                             </p>
                             <Link
                               href="/app/settings"
-                              className="mt-1 inline-block font-medium text-accent"
+                              className="mt-1 inline-block font-medium text-primary hover:underline"
                             >
                               Abrir vinculación del repositorio
                             </Link>
@@ -966,46 +1067,17 @@ export function ContentDetail({
                       </div>
                     ) : null}
                   </div>
-                ) : canCorrect || showRequestChanges ? (
-                  <div className="pt-3 border-t border-border">
+                ) : canCorrect ? (
+                  <>
+                    <Separator />
                     <FeedbackForm
                       key={activeRevision.id}
                       revisionId={activeRevision.id}
                       revisionNumber={activeRevision.number}
                       disabled={actionBusy}
-                      onCancel={
-                        showRequestChanges && !canCorrect
-                          ? () => setShowRequestChanges(false)
-                          : undefined
-                      }
-                      onSubmitFeedback={async (payload) => {
-                        if (mutationInFlight.current) {
-                          throw new Error("Espera a que termine la operación en curso.");
-                        }
-                        mutationInFlight.current = true;
-                        setActionBusy(true);
-                        try {
-                          const res = await api.sendFeedback(content.id, payload);
-                          if (!api.isMock && activeRevision.editPlan && mounted.current) {
-                            const job = await prepareRevision(payload.revisionId);
-                            if (job) return { ...res, job };
-                          }
-                          if (res.job) {
-                            setActionMessage(
-                              `Trabajo de revisión registrado (${res.job.jobId}).`
-                            );
-                          }
-                          setShowRequestChanges(false);
-                          if (mounted.current) await loadContent(true);
-                          if (mounted.current) onDataChanged?.();
-                          return res;
-                        } finally {
-                          mutationInFlight.current = false;
-                          setActionBusy(false);
-                        }
-                      }}
+                      onSubmitFeedback={handleFeedbackSubmit}
                     />
-                  </div>
+                  </>
                 ) : null}
 
                 {!api.isMock &&
@@ -1025,279 +1097,285 @@ export function ContentDetail({
               </CardContent>
             </Card>
 
-            {/* 2. Unified Secondary Inspector (QA / Rules / Storyboard / Plan) */}
+            {/* 2. Secondary Inspector using shadcn Tabs */}
             <Card className="overflow-hidden">
-              <div
-                role="tablist"
-                aria-label="Inspección técnica de la revisión"
-                className="flex flex-wrap items-center gap-1 border-b border-border bg-canvas/70 px-3 py-2"
-              >
-                {(
-                  [
-                    {
-                      id: "qa",
-                      label: "Control QA",
-                      badge: qa ? `${qaPassedCount}/${qaTotal}` : undefined,
-                      icon: ShieldCheck,
-                    },
-                    {
-                      id: "rules",
-                      label: "Reglas aplicadas",
-                      badge: String(appliedRuleIds.length),
-                      icon: BookMarked,
-                    },
-                    {
-                      id: "storyboard",
-                      label: "Fotogramas",
-                      badge: String(activeRevision.storyboardPaths.length),
-                      icon: Film,
-                    },
-                    {
-                      id: "plan",
-                      label: "Plan de edición",
-                      badge: activeRevision.editPlan
-                        ? `${activeRevision.editPlan.clips.length} clips`
-                        : undefined,
-                      icon: ListVideo,
-                    },
-                  ] as const
-                ).map((item) => {
-                  const Icon = item.icon;
-                  const active = inspectorTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setInspectorTab(item.id)}
-                      className={cn(
-                        "inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors cursor-pointer",
-                        active
-                          ? "bg-panel text-ink border border-border shadow-2xs"
-                          : "border border-transparent text-ink-muted hover:text-ink"
-                      )}
+              <Tabs defaultValue="qa" className="gap-0">
+                <div className="border-b border-border bg-secondary/40 px-3 py-2 overflow-x-auto">
+                  <TabsList className="h-auto bg-transparent p-0 gap-1">
+                    <TabsTrigger
+                      value="qa"
+                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
                     >
-                      <Icon
-                        className={cn(
-                          "h-3.5 w-3.5 shrink-0",
-                          active ? "text-accent" : "text-ink-subtle"
-                        )}
-                      />
-                      <span>{item.label}</span>
-                      {item.badge ? (
-                        <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                          {item.badge}
+                      <ShieldCheck aria-hidden="true" className="size-3.5" />
+                      <span>Control QA</span>
+                      {qa ? (
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {qaPassedCount}/{qaTotal}
                         </span>
                       ) : null}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <CardContent className="p-4 sm:p-5">
-                {/* TAB: QA */}
-                {inspectorTab === "qa" ? (
-                  qa && qaOrderedChecks.length > 0 ? (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <p className="text-ink-muted">
-                          <span className="font-mono font-semibold text-ink">
-                            {qaPassedCount}/{qaTotal}
-                          </span>{" "}
-                          comprobaciones superadas
-                          {qaWarnings.length > 0
-                            ? ` · ${qaWarnings.length} aviso no bloqueante`
-                            : " · sin avisos"}
-                        </p>
-                        <span className="font-mono text-[11px] text-ink-subtle">
-                          {formatDateShort(qa.at)}
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="rules"
+                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                    >
+                      <BookMarked aria-hidden="true" className="size-3.5" />
+                      <span>Reglas aplicadas</span>
+                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {appliedRuleIds.length}
+                      </span>
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="storyboard"
+                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                    >
+                      <Film aria-hidden="true" className="size-3.5" />
+                      <span>Fotogramas</span>
+                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {activeRevision.storyboardPaths.length}
+                      </span>
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="plan"
+                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                    >
+                      <ListVideo aria-hidden="true" className="size-3.5" />
+                      <span>Plan de edición</span>
+                      {activeRevision.editPlan ? (
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {activeRevision.editPlan.clips.length}
                         </span>
-                      </div>
+                      ) : null}
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
 
-                      <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
-                        {qaOrderedChecks.map((check, i) => {
-                          const isWarn = !check.passed && check.severity === "warning";
-                          const isFail = !check.passed && check.severity === "blocker";
-                          return (
-                            <div
-                              key={`${check.name}-${i}`}
-                              className={cn(
-                                "flex items-start gap-2.5 px-3.5 py-2.5 text-xs",
-                                isWarn
-                                  ? "bg-warn-soft/55"
-                                  : isFail
-                                    ? "bg-error-soft/60"
-                                    : "bg-panel"
-                              )}
-                            >
-                              {check.passed ? (
-                                <CheckCircle2 className="h-4 w-4 shrink-0 text-ok mt-0.5" />
-                              ) : isWarn ? (
-                                <AlertTriangle className="h-4 w-4 shrink-0 text-warn mt-0.5" />
-                              ) : (
-                                <XCircle className="h-4 w-4 shrink-0 text-error mt-0.5" />
-                              )}
-                              <div className="flex-1 min-w-0 space-y-0.5">
-                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="font-medium text-ink">
-                                    {formatQaCheckName(check.name)}
-                                  </span>
-                                  {isWarn ? (
-                                    <Badge variant="warn">Aviso</Badge>
-                                  ) : isFail ? (
-                                    <Badge variant="error">Bloqueante</Badge>
-                                  ) : null}
-                                </div>
-                                {check.detail ? (
-                                  <p className="text-ink-muted leading-relaxed">
-                                    {check.detail}
-                                  </p>
+                <CardContent className="p-4 sm:p-5">
+                  <TabsContent value="qa" className="mt-0">
+                    {qa && qaOrderedChecks.length > 0 ? (
+                      <div className="flex flex-col gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <p className="text-muted-foreground">
+                            <span className="font-mono font-semibold text-foreground tabular-nums">
+                              {qaPassedCount}/{qaTotal}
+                            </span>{" "}
+                            comprobaciones superadas
+                            {qaWarnings.length > 0
+                              ? ` · ${qaWarnings.length} aviso no bloqueante`
+                              : " · sin avisos"}
+                          </p>
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {formatDateShort(qa.at)}
+                          </span>
+                        </div>
+
+                        <div className="rounded-lg border border-border overflow-hidden">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead className="pl-3.5">Control</TableHead>
+                                <TableHead className="pr-3.5 text-right">Resultado</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {qaOrderedChecks.map((check, i) => {
+                                const isWarn = !check.passed && check.severity === "warning";
+                                const isFail = !check.passed && check.severity === "blocker";
+                                return (
+                                  <TableRow
+                                    key={`${check.name}-${i}`}
+                                    className={cn(
+                                      isWarn && "bg-[#B7791F]/8",
+                                      isFail && "bg-destructive/6"
+                                    )}
+                                  >
+                                    <TableCell className="pl-3.5 whitespace-normal">
+                                      <div className="flex items-start gap-2.5">
+                                        {check.passed ? (
+                                          <CheckCircle2
+                                            aria-hidden="true"
+                                            className="size-4 shrink-0 text-[#5A6B3A] mt-0.5"
+                                          />
+                                        ) : isWarn ? (
+                                          <AlertTriangle
+                                            aria-hidden="true"
+                                            className="size-4 shrink-0 text-[#B7791F] mt-0.5"
+                                          />
+                                        ) : (
+                                          <XCircle
+                                            aria-hidden="true"
+                                            className="size-4 shrink-0 text-destructive mt-0.5"
+                                          />
+                                        )}
+                                        <div className="flex flex-col gap-0.5 min-w-0">
+                                          <span className="text-xs font-medium text-foreground">
+                                            {formatQaCheckName(check.name)}
+                                          </span>
+                                          {check.detail ? (
+                                            <span className="text-xs text-muted-foreground leading-relaxed">
+                                              {check.detail}
+                                            </span>
+                                          ) : null}
+                                        </div>
+                                      </div>
+                                    </TableCell>
+                                    <TableCell className="pr-3.5 text-right align-top pt-2.5">
+                                      {isWarn ? (
+                                        <ToneBadge tone="warning">Aviso</ToneBadge>
+                                      ) : isFail ? (
+                                        <ToneBadge tone="destructive">Bloqueante</ToneBadge>
+                                      ) : (
+                                        <ToneBadge tone="success">Correcto</ToneBadge>
+                                      )}
+                                    </TableCell>
+                                  </TableRow>
+                                );
+                              })}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Todavía no hay comprobaciones QA registradas para esta revisión.
+                      </p>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="rules" className="mt-0">
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-muted-foreground">
+                          Criterios del negocio respetados en esta revisión
+                        </span>
+                        <Link
+                          href="/app/rules"
+                          className="font-medium text-primary hover:underline underline-offset-4"
+                        >
+                          Gestionar reglas
+                        </Link>
+                      </div>
+                      {appliedRuleIds.length === 0 ? (
+                        <p className="text-xs text-muted-foreground">
+                          No se declararon reglas específicas en el plan de edición de esta revisión.
+                        </p>
+                      ) : (
+                        <div className="flex flex-col divide-y divide-border rounded-lg border border-border overflow-hidden">
+                          {appliedRuleIds.map((ruleId) => {
+                            const rule = ruleMap.get(ruleId);
+                            const isLearned = rule?.source.kind === "correction";
+                            return (
+                              <div
+                                key={ruleId}
+                                className={cn(
+                                  "px-3.5 py-2.5 text-xs flex items-start justify-between gap-3",
+                                  isLearned ? "bg-primary/5" : "bg-card"
+                                )}
+                              >
+                                <p className="text-foreground leading-relaxed">
+                                  {rule?.text ?? "Regla registrada del negocio"}
+                                </p>
+                                {rule ? (
+                                  <ToneBadge
+                                    tone={isLearned ? "primary" : "neutral"}
+                                    className="shrink-0"
+                                  >
+                                    {isLearned
+                                      ? "Aprendida"
+                                      : rule.source.kind === "onboarding"
+                                        ? "Onboarding"
+                                        : "Manual"}
+                                  </ToneBadge>
                                 ) : null}
                               </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <p className="text-xs text-ink-muted">
-                      Todavía no hay comprobaciones QA registradas para esta revisión.
-                    </p>
-                  )
-                ) : null}
+                  </TabsContent>
 
-                {/* TAB: Rules */}
-                {inspectorTab === "rules" ? (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="text-ink-muted">
-                        Criterios del negocio respetados en esta revisión
-                      </span>
-                      <Link
-                        href="/app/rules"
-                        className="font-medium text-accent hover:text-accent-hover"
-                      >
-                        Gestionar reglas
-                      </Link>
-                    </div>
-                    {appliedRuleIds.length === 0 ? (
-                      <p className="text-xs text-ink-muted">
-                        No se declararon reglas específicas en el plan de edición de esta revisión.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-border rounded-xl border border-border overflow-hidden">
-                        {appliedRuleIds.map((ruleId) => {
-                          const rule = ruleMap.get(ruleId);
-                          const isLearned = rule?.source.kind === "correction";
-                          return (
-                            <div
-                              key={ruleId}
-                              className={cn(
-                                "px-3.5 py-2.5 text-xs flex items-start justify-between gap-3",
-                                isLearned ? "bg-accent-soft/35" : "bg-panel"
-                              )}
-                            >
-                              <p className="text-ink leading-relaxed">
-                                {rule?.text ?? "Regla registrada del negocio"}
-                              </p>
-                              {rule ? (
-                                <Badge
-                                  variant={isLearned ? "accent" : "neutral"}
-                                  className="shrink-0"
-                                >
-                                  {isLearned
-                                    ? "Aprendida"
-                                    : rule.source.kind === "onboarding"
-                                      ? "Onboarding"
-                                      : "Manual"}
-                                </Badge>
-                              ) : null}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                ) : null}
-
-                {/* TAB: Storyboard */}
-                {inspectorTab === "storyboard" ? (
-                  activeRevision.storyboardPaths.length > 0 || activeRevision.posterPath ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                      {activeRevision.storyboardPaths.slice(0, 10).map((path, index) => (
-                        <RevisionImage
-                          key={`${activeRevision.id}:${index}`}
-                          revisionId={activeRevision.id}
-                          path={path}
-                          file={`storyboard-${String(index + 1).padStart(2, "0")}`}
-                          label={`Fotograma ${index + 1}`}
-                          index={index + 1}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-ink-muted">
-                      Esta revisión todavía no tiene fotogramas extraídos.
-                    </p>
-                  )
-                ) : null}
-
-                {/* TAB: Edit Plan */}
-                {inspectorTab === "plan" ? (
-                  activeRevision.editPlan ? (
-                    <div className="space-y-3 text-xs">
-                      <div className="flex flex-wrap gap-2 font-mono text-[11px] text-ink-muted">
-                        <span className="rounded-md border border-border bg-canvas px-2 py-1">
-                          Formato {activeRevision.editPlan.format}
-                        </span>
-                        <span className="rounded-md border border-border bg-canvas px-2 py-1">
-                          {activeRevision.editPlan.fps} fps
-                        </span>
-                        {activeRevision.editPlan.subtitles?.enabled ? (
-                          <span className="rounded-md border border-border bg-canvas px-2 py-1">
-                            Subtítulos {activeRevision.editPlan.subtitles.style} (
-                            {activeRevision.editPlan.subtitles.language.toUpperCase()})
-                          </span>
-                        ) : null}
-                        {activeRevision.editPlan.closingCard?.enabled ? (
-                          <span className="rounded-md border border-border bg-canvas px-2 py-1">
-                            Cierre {activeRevision.editPlan.closingCard.durationSec} s
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <ol className="divide-y divide-border rounded-xl border border-border overflow-hidden">
-                        {activeRevision.editPlan.clips.map((clip, i) => (
-                          <li
-                            key={`${clip.assetId}-${clip.start}-${i}`}
-                            className="bg-panel px-3.5 py-2.5 flex items-start justify-between gap-3"
-                          >
-                            <div className="flex items-start gap-2.5 min-w-0">
-                              <span className="font-mono text-[11px] text-ink-subtle tabular-nums mt-0.5">
-                                {String(i + 1).padStart(2, "0")}
-                              </span>
-                              <p className="text-ink leading-relaxed">
-                                {clip.note ?? "Segmento de vídeo"}
-                              </p>
-                            </div>
-                            <span className="font-mono text-[11px] text-ink-subtle shrink-0 tabular-nums">
-                              {formatDurationPrecise(clip.end - clip.start)}
-                            </span>
-                          </li>
+                  <TabsContent value="storyboard" className="mt-0">
+                    {activeRevision.storyboardPaths.length > 0 || activeRevision.posterPath ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {activeRevision.storyboardPaths.slice(0, 10).map((path, index) => (
+                          <RevisionImage
+                            key={`${activeRevision.id}:${index}`}
+                            revisionId={activeRevision.id}
+                            path={path}
+                            file={`storyboard-${String(index + 1).padStart(2, "0")}`}
+                            label={`Fotograma ${index + 1}`}
+                            index={index + 1}
+                          />
                         ))}
-                      </ol>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-ink-muted">
-                      Esta revisión no incluye un plan de edición estructurado.
-                    </p>
-                  )
-                ) : null}
-              </CardContent>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Esta revisión todavía no tiene fotogramas extraídos.
+                      </p>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="plan" className="mt-0">
+                    {activeRevision.editPlan ? (
+                      <div className="flex flex-col gap-3 text-xs">
+                        <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+                          <ToneBadge tone="neutral">
+                            Formato {activeRevision.editPlan.format}
+                          </ToneBadge>
+                          <ToneBadge tone="neutral">
+                            {activeRevision.editPlan.fps} fps
+                          </ToneBadge>
+                          {activeRevision.editPlan.subtitles?.enabled ? (
+                            <ToneBadge tone="neutral">
+                              Subtítulos {activeRevision.editPlan.subtitles.style} (
+                              {(activeRevision.editPlan.subtitles.language ?? "it").toUpperCase()})
+                            </ToneBadge>
+                          ) : null}
+                          {activeRevision.editPlan.closingCard?.enabled ? (
+                            <ToneBadge tone="neutral">
+                              Cierre {activeRevision.editPlan.closingCard.durationSec} s
+                            </ToneBadge>
+                          ) : null}
+                        </div>
+
+                        <div className="rounded-lg border border-border overflow-hidden">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead className="w-12 pl-3.5">#</TableHead>
+                                <TableHead>Plano</TableHead>
+                                <TableHead className="pr-3.5 text-right">Duración</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {activeRevision.editPlan.clips.map((clip, i) => (
+                                <TableRow key={`${clip.assetId}-${clip.start}-${i}`}>
+                                  <TableCell className="pl-3.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                                    {String(i + 1).padStart(2, "0")}
+                                  </TableCell>
+                                  <TableCell className="whitespace-normal text-xs text-foreground leading-relaxed">
+                                    {clip.note ?? "Segmento de vídeo"}
+                                  </TableCell>
+                                  <TableCell className="pr-3.5 text-right font-mono text-[11px] text-muted-foreground tabular-nums">
+                                    {formatDurationPrecise(clip.end - clip.start)}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        Esta revisión no incluye un plan de edición estructurado.
+                      </p>
+                    )}
+                  </TabsContent>
+                </CardContent>
+              </Tabs>
             </Card>
 
-            {/* 3. Collapsible Technical IDs & Hashes */}
+            {/* 3. Technical IDs & Hashes Sheet */}
             <TechnicalDetailDisclosure
               summary="Detalle técnico e identificadores"
               entries={[
@@ -1371,63 +1449,68 @@ function RevisionComparePanel({
   ];
 
   return (
-    <div className="rounded-xl border border-border bg-canvas p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold text-ink">
-          Comparación v{base.number} → v{next.number}
-        </p>
-        {base.feedback ? (
-          <span className="text-xs text-ink-muted">
-            Cambio pedido: «{base.feedback}»
-          </span>
-        ) : null}
-      </div>
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        {cards.map(({ rev, dlv, tag, hook, rulesLabel, durLabel }) => {
-          const isSelected = rev.id === activeRevisionId;
-          const poster = api.isMock ? studioDemoImagePath(rev.posterPath) : undefined;
-          return (
-            <button
-              key={rev.id}
-              type="button"
-              onClick={() => onSelect(rev.id)}
-              className={cn(
-                "flex items-start gap-3 rounded-xl border p-3 text-left transition-colors cursor-pointer",
-                isSelected
-                  ? "border-accent bg-panel"
-                  : "border-border bg-panel/70 hover:bg-panel"
-              )}
-            >
-              {poster ? (
-                <img
-                  src={poster}
-                  alt={`Apertura de revisión v${rev.number}`}
-                  className="h-24 w-14 shrink-0 rounded-lg border border-border object-cover bg-muted"
-                />
-              ) : null}
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-xs font-semibold text-ink">
-                    v{rev.number}
-                  </span>
-                  <Badge variant={rev.final ? "ok" : "warn"}>{tag}</Badge>
-                </div>
-                <p className="text-xs text-ink leading-snug line-clamp-2">{hook}</p>
-                <p className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                  {durLabel} · {rev.editPlan?.clips.length ?? 0} clips · {rulesLabel}
-                </p>
-                {dlv ? (
-                  <p className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                    {dlv.width}×{dlv.height}
-                  </p>
+    <Card>
+      <CardHeader className="pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="font-sans text-sm font-semibold">
+            Comparación v{base.number} → v{next.number}
+          </CardTitle>
+          {base.feedback ? (
+            <span className="text-xs text-muted-foreground">
+              Cambio pedido: «{base.feedback}»
+            </span>
+          ) : null}
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {cards.map(({ rev, dlv, tag, hook, rulesLabel, durLabel }) => {
+            const isSelected = rev.id === activeRevisionId;
+            const poster = api.isMock ? studioDemoImagePath(rev.posterPath) : undefined;
+            return (
+              <button
+                key={rev.id}
+                type="button"
+                onClick={() => onSelect(rev.id)}
+                className={cn(
+                  "flex items-start gap-3 rounded-lg border p-3 text-left transition-[border-color,background-color,transform] duration-150 ease-out active:scale-[0.99] motion-reduce:transition-none cursor-pointer",
+                  isSelected
+                    ? "border-primary bg-primary/5"
+                    : "border-border bg-background hover:bg-accent/50"
+                )}
+              >
+                {poster ? (
+                  <img
+                    src={poster}
+                    alt={`Apertura de revisión v${rev.number}`}
+                    width={56}
+                    height={96}
+                    className="h-24 w-14 shrink-0 rounded-md border border-border object-cover bg-muted"
+                  />
                 ) : null}
-              </div>
-            </button>
-          );
-        })}
-      </div>
-    </div>
+                <div className="min-w-0 flex-1 flex flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-xs font-semibold text-foreground">
+                      v{rev.number}
+                    </span>
+                    <ToneBadge tone={rev.final ? "success" : "warning"}>{tag}</ToneBadge>
+                  </div>
+                  <p className="text-xs text-foreground leading-snug line-clamp-2">{hook}</p>
+                  <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {durLabel} · {rev.editPlan?.clips.length ?? 0} clips · {rulesLabel}
+                  </p>
+                  {dlv ? (
+                    <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {dlv.width}×{dlv.height}
+                    </p>
+                  ) : null}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -1458,23 +1541,53 @@ function RevisionImage({
 
   if (src) {
     return (
-      <figure className="relative overflow-hidden rounded-lg border border-border bg-muted">
-        <img
-          src={src}
-          alt={label}
-          onError={reportMediaError}
-          referrerPolicy="no-referrer"
-          className="aspect-[9/14] w-full object-cover"
-        />
-        <figcaption className="absolute bottom-1.5 left-1.5 rounded bg-ink/80 px-1.5 py-0.5 font-mono text-[10px] text-white tabular-nums">
-          {String(index).padStart(2, "0")}
-        </figcaption>
-      </figure>
+      <Dialog>
+        <DialogTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Ampliar ${label.toLowerCase()}`}
+            className="group relative overflow-hidden rounded-lg border border-border bg-muted text-left transition-transform duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
+          >
+            <img
+              src={src}
+              alt={label}
+              width={270}
+              height={420}
+              loading="lazy"
+              onError={reportMediaError}
+              referrerPolicy="no-referrer"
+              className="aspect-[9/14] w-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.03] motion-reduce:transition-none"
+            />
+            <span className="absolute bottom-1.5 left-1.5 rounded bg-foreground/80 px-1.5 py-0.5 font-mono text-[10px] text-background tabular-nums">
+              {String(index).padStart(2, "0")}
+            </span>
+          </button>
+        </DialogTrigger>
+        <DialogContent className="sm:max-w-md p-3">
+          <DialogHeader className="px-2 pt-1">
+            <DialogTitle className="font-sans text-sm">{label}</DialogTitle>
+            <DialogDescription className="sr-only">
+              Vista ampliada del {label.toLowerCase()} de la revisión.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="overflow-hidden rounded-lg bg-[#161311]">
+            <img
+              src={src}
+              alt={label}
+              width={540}
+              height={960}
+              referrerPolicy="no-referrer"
+              className="max-h-[75dvh] w-full object-contain"
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
     );
   }
   if (state.status === "error") {
     return (
       <Button
+        type="button"
         variant="outline"
         size="sm"
         onClick={retry}
@@ -1485,7 +1598,7 @@ function RevisionImage({
     );
   }
   return (
-    <div className="aspect-[9/14] flex items-center justify-center rounded-lg border border-border bg-canvas p-2 text-center text-[11px] text-ink-muted">
+    <div className="aspect-[9/14] flex items-center justify-center rounded-lg border border-border bg-secondary/40 p-2 text-center text-[11px] text-muted-foreground">
       {label} · {state.status === "loading" ? "Cargando…" : "Solo en local"}
     </div>
   );
