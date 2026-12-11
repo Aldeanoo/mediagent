@@ -178,6 +178,14 @@ p {
   text-overflow: ellipsis;
 }
 
+@media (max-width: 480px) {
+  .brand-mark__name {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+}
+
 .site-nav {
   display: none;
   align-items: center;

@@ -53,13 +53,14 @@ try {
   await access(join(process.env.MOS_PANEL_DIR!, panel.setWebsite.posterFile));
 
   const screenshots = [];
-  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 1400 }]) {
     const path = join(built.projectDir, `site-${viewport.width}.png`);
     const captureStarted = performance.now();
-    await captureWebsite(built.distDir, path, viewport);
+    const { scrollWidth } = await captureWebsite(built.distDir, path, viewport);
     const png = await readFile(path);
     assert.equal(png.readUInt32BE(16), viewport.width);
     assert.equal(png.readUInt32BE(20), viewport.height);
+    assert.equal(scrollWidth, viewport.width, "La página se desborda horizontalmente");
     screenshots.push({ ...viewport, path, seconds: (performance.now() - captureStarted) / 1000 });
   }
   const report = {

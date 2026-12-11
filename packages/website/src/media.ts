@@ -261,9 +261,9 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
     const final = revision.final?.qa?.passed === false ? undefined : revision.final;
     const preview = revision.preview?.qa?.passed === false ? undefined : revision.preview;
     const finalAbs = await resolveWorkspacePath(ws.dir, final?.path);
-    const photoAbs = content.kind === "photo"
-      ? finalAbs ?? await resolveWorkspacePath(ws.dir, preview?.path)
-      : null;
+    const photoAbs = finalAbs && IMAGE_EXTS.has(extname(finalAbs).toLowerCase())
+      ? finalAbs
+      : content.kind !== "reel" ? await resolveWorkspacePath(ws.dir, preview?.path) : null;
     const [poster, ...storyboard] = await Promise.all(
       [revision.posterPath, ...revision.storyboardPaths].map((path) => resolveWorkspacePath(ws.dir, path)),
     );
@@ -316,7 +316,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
         heroRasterCandidateAbs ??= source;
         galleryItems.push({
           ...common, id: `${content.id}-${frame + 1}`, kind: content.kind === "reel" ? "frame" : "photo",
-          caption: content.kind === "photo" ? content.copy?.caption?.trim() : undefined,
+          caption: content.kind !== "reel" ? content.copy?.caption?.trim() : undefined,
           imageSrc: image.publicPath, width: image.width, height: image.height,
           hasTransparency: image.hasTransparency,
         });
