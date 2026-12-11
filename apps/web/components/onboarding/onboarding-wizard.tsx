@@ -9,20 +9,44 @@ import {
   ArrowRight,
   Check,
   Clock,
-  Loader2,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
+import { cn } from "cn";
 import type { Business } from "@mos/schemas";
 import { api, ApiClientError, type CreateBusinessInput } from "@/lib/api";
 import { isMockMode } from "@/lib/env";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { cn, PLATFORM_LABELS, slugify } from "@/lib/utils";
+import { PLATFORM_LABELS, slugify } from "@/lib/utils";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CheckboxField, SelectField, Switch } from "@/components/ui/controls";
-import { Input, Label, Textarea } from "@/components/ui/input";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { CheckboxField, SelectField } from "@/components/ui/controls";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 type Channel = Business["channels"][number];
 
@@ -70,26 +94,29 @@ function PendingToggle({
 }) {
   const isPending = pending.has(fieldPath);
   return (
-    <button
+    <Button
       type="button"
+      size="xs"
+      variant={isPending ? "outline" : "ghost"}
       onClick={() => onToggle(fieldPath)}
       aria-pressed={isPending}
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] border px-2.5 text-xs font-medium transition-colors cursor-pointer shrink-0",
+        "shrink-0",
         isPending
-          ? "border-[#e6c993] bg-warn-soft text-warn"
-          : "border-border bg-canvas text-ink-muted hover:border-border-strong hover:bg-muted hover:text-ink"
+          ? "border-warning/40 bg-warning-soft text-warning-foreground hover:bg-warning-soft/80"
+          : "border border-border bg-background text-muted-foreground hover:border-border-strong hover:text-foreground"
       )}
     >
-      <Clock className="h-3.5 w-3.5" />
+      <Clock data-icon="inline-start" aria-hidden="true" />
       <span>{isPending ? "Pendiente (quitar)" : "Lo dejo pendiente"}</span>
-    </button>
+    </Button>
   );
 }
 
 export function OnboardingWizard() {
   const router = useRouter();
   const mock = isMockMode();
+  const nameInputRef = React.useRef<HTMLInputElement | null>(null);
   const [authReady, setAuthReady] = React.useState(() => mock);
   const [stepIndex, setStepIndex] = React.useState(0);
   const submittingRef = React.useRef(false);
@@ -149,7 +176,7 @@ export function OnboardingWizard() {
   // Step 3: Brand & protagonists
   const [tone, setTone] = React.useState("");
   const [colors, setColors] = React.useState<string[]>([]);
-  const [newColor, setNewColor] = React.useState("#2D6A4F");
+  const [newColor, setNewColor] = React.useState("#5A6B3A");
   const [protagonists, setProtagonists] = React.useState<ProtagonistDraft[]>([
     { name: "", role: "", mustAppear: true },
   ]);
@@ -200,12 +227,6 @@ export function OnboardingWizard() {
     });
   };
 
-  const toggleChannel = (ch: Channel) => {
-    setChannels((prev) =>
-      prev.includes(ch) ? prev.filter((item) => item !== ch) : [...prev, ch]
-    );
-  };
-
   const addGoal = () => {
     const trimmed = goalInput.trim();
     if (!trimmed) return;
@@ -231,6 +252,7 @@ export function OnboardingWizard() {
     setError(null);
     if (!canContinueStep()) {
       setError("Escribe al menos el nombre de tu negocio para continuar.");
+      nameInputRef.current?.focus();
       return;
     }
     setStepIndex((idx) => Math.min(STEPS.length - 1, idx + 1));
@@ -374,28 +396,26 @@ export function OnboardingWizard() {
   };
 
   const currentStep = STEPS[stepIndex]!;
+  const progressValue = Math.round(((stepIndex + 1) / STEPS.length) * 100);
 
   if (!authReady) {
     return (
-      <div className="min-h-dvh bg-canvas text-ink flex items-center justify-center px-5">
+      <div className="flex min-h-dvh items-center justify-center bg-background px-5 text-foreground">
         {authError ? (
           <Card className="w-full max-w-sm">
-            <CardContent className="p-6 space-y-4">
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{authError}</span>
-              </div>
+            <CardContent className="flex flex-col gap-4">
+              <Alert variant="destructive" role="alert">
+                <AlertCircle aria-hidden="true" />
+                <AlertDescription>{authError}</AlertDescription>
+              </Alert>
               <Button type="button" variant="outline" className="w-full" onClick={retryAuth}>
                 Reintentar
               </Button>
             </CardContent>
           </Card>
         ) : (
-          <div className="flex items-center gap-2.5 text-sm text-ink-muted">
-            <Loader2 className="h-4 w-4 animate-spin text-accent" />
+          <div role="status" className="flex items-center gap-2.5 text-sm text-muted-foreground">
+            <Spinner className="text-primary" aria-hidden="true" />
             <span>Comprobando sesión…</span>
           </div>
         )}
@@ -404,14 +424,15 @@ export function OnboardingWizard() {
   }
 
   return (
-    <div className="min-h-dvh bg-canvas text-ink flex flex-col">
-      <header className="sticky top-0 z-20 border-b border-border bg-canvas/95 backdrop-blur-xs">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-5 sm:px-8">
           <Link
             href="/app"
-            className="flex items-center gap-2.5 font-display text-lg font-semibold tracking-tight text-ink"
+            translate="no"
+            className="flex items-center gap-2.5 font-serif text-lg font-semibold tracking-tight text-foreground"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-accent text-sm font-semibold text-canvas">
+            <span className="flex size-7 items-center justify-center rounded-sm bg-primary text-sm font-semibold text-primary-foreground">
               M
             </span>
             <span>Marketing OS</span>
@@ -430,55 +451,36 @@ export function OnboardingWizard() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8 sm:px-8 sm:py-12">
-        <div className="mb-8 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="font-display text-3xl font-semibold leading-tight text-ink sm:text-[2.125rem]">
+      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-7 px-5 py-8 sm:px-8 sm:py-12">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h1 className="type-page-title text-foreground">
               Configura tu negocio
             </h1>
-            <span className="font-mono text-xs text-ink-subtle tabular-nums">
+            <span className="font-mono text-xs text-muted-foreground tabular-nums">
               Paso {stepIndex + 1} de {STEPS.length}
             </span>
           </div>
-          <p className="max-w-[62ch] text-sm leading-relaxed text-ink-muted sm:text-[15px]">
+          <p className="max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
             Cuéntanos lo esencial para que el agente edite, escriba y proponga campañas con tu voz.
             Si algo no lo sabes ahora, pulsa{" "}
-            <strong className="font-medium text-ink">Lo dejo pendiente</strong> para completarlo
-            más adelante.
+            <strong className="font-medium text-foreground">Lo dejo pendiente</strong> para
+            completarlo más adelante.
           </p>
         </div>
 
         {/* Mobile compact progress rail */}
-        <div className="mb-6 sm:hidden space-y-2" aria-label="Progreso de configuración">
-          <div className="grid grid-cols-5 gap-1.5">
-            {STEPS.map((step, idx) => {
-              const done = idx < stepIndex;
-              const active = idx === stepIndex;
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  disabled={submitting}
-                  aria-label={`Ir al paso ${idx + 1}: ${step.title}`}
-                  onClick={() => {
-                    if (idx <= stepIndex || canContinueStep()) setStepIndex(idx);
-                  }}
-                  className={cn(
-                    "h-2 rounded-full transition-colors cursor-pointer",
-                    active ? "bg-accent" : done ? "bg-ok" : "bg-subtle"
-                  )}
-                />
-              );
-            })}
-          </div>
-          <p className="text-xs text-ink-muted">
-            <span className="font-medium text-ink">{currentStep.title}</span> — {currentStep.summary}
+        <div className="flex flex-col gap-2 sm:hidden" aria-label="Progreso de configuración">
+          <Progress value={progressValue} aria-label={`Progreso: ${progressValue}%`} />
+          <p className="text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">{currentStep.title}</span> —{" "}
+            {currentStep.summary}
           </p>
         </div>
 
         {/* Desktop 5-step architectural stepper */}
         <ol
-          className="mb-8 hidden sm:grid sm:grid-cols-5 gap-2"
+          className="hidden gap-2 sm:grid sm:grid-cols-5"
           aria-label="Pasos de configuración"
         >
           {STEPS.map((step, idx) => {
@@ -489,30 +491,35 @@ export function OnboardingWizard() {
                 <button
                   type="button"
                   disabled={submitting}
+                  aria-current={active ? "step" : undefined}
                   onClick={() => {
                     if (idx <= stepIndex || canContinueStep()) setStepIndex(idx);
                   }}
                   className={cn(
-                    "w-full text-left rounded-[var(--radius-md)] border px-3 py-2.5 transition-colors cursor-pointer",
+                    "flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-3 py-2.5 text-left transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50",
                     active
-                      ? "border-accent bg-panel shadow-panel"
+                      ? "border-primary bg-card shadow-xs"
                       : done
-                        ? "border-[#bdd9ca] bg-ok-soft/55 hover:bg-ok-soft/80"
-                        : "border-border bg-muted/45 text-ink-muted hover:border-border-strong hover:bg-muted/75"
+                        ? "border-success/35 bg-success-soft/65 hover:bg-success-soft"
+                        : "border-border bg-muted/50 text-muted-foreground hover:border-border-strong hover:bg-muted"
                   )}
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span
                       className={cn(
-                        "font-mono text-[11px] tabular-nums",
-                        active ? "text-accent font-medium" : done ? "text-ok" : "text-ink-subtle"
+                        "font-mono text-xs tabular-nums",
+                        active
+                          ? "font-medium text-primary"
+                          : done
+                            ? "text-success"
+                            : "text-muted-foreground"
                       )}
                     >
                       0{idx + 1}
                     </span>
-                    {done ? <Check className="h-3.5 w-3.5 text-ok" /> : null}
+                    {done ? <Check aria-hidden="true" className="size-3.5 text-success" /> : null}
                   </div>
-                  <span className="mt-1 block truncate text-xs font-medium text-ink">
+                  <span className="truncate text-xs font-medium text-foreground">
                     {step.title}
                   </span>
                 </button>
@@ -521,54 +528,54 @@ export function OnboardingWizard() {
           })}
         </ol>
 
-        <form onSubmit={handleFinish}>
-          <Card>
+        <form onSubmit={handleFinish} noValidate>
+          <Card className="gap-6">
             <CardHeader className="border-b border-border pb-5">
               <CardTitle className="text-xl">{currentStep.title}</CardTitle>
               <CardDescription>{currentStep.summary}</CardDescription>
             </CardHeader>
 
-            <CardContent className="space-y-6 pt-6">
+            <CardContent className="flex flex-col gap-6">
               {error ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
+                <Alert variant="destructive" role="alert" aria-live="assertive">
+                  <AlertCircle aria-hidden="true" />
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
               ) : null}
 
               {/* STEP 1 */}
               {stepIndex === 0 ? (
-                <div className="space-y-5">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="wiz-name">Nombre del negocio *</Label>
+                <FieldGroup className="gap-5">
+                  <Field data-invalid={Boolean(error && name.trim().length < 2) || undefined}>
+                    <FieldLabel htmlFor="wiz-name">Nombre del negocio *</FieldLabel>
                     <Input
+                      ref={nameInputRef}
                       id="wiz-name"
-                      placeholder="Ej. Pizzeria Fuoco Lento"
+                      name="businessName"
+                      autoComplete="organization"
+                      placeholder="Ej. Pizzeria Fuoco Lento…"
                       value={name}
                       aria-invalid={Boolean(error && name.trim().length < 2)}
                       onChange={(e) => setName(e.target.value)}
                       required
                     />
-                    <p className="min-h-[1.25rem] text-xs text-ink-subtle">
+                    <FieldDescription className="min-h-5 text-xs">
                       {name.trim() ? (
                         <>
                           Carpeta del espacio:{" "}
-                          <code className="font-mono text-ink-muted">
+                          <code translate="no" className="font-mono text-foreground">
                             workspaces/{slugify(name)}
                           </code>
                         </>
                       ) : (
                         "Usa el nombre comercial tal como aparece en tu local o redes."
                       )}
-                    </p>
-                  </div>
+                    </FieldDescription>
+                  </Field>
 
-                  <div className="space-y-1.5">
+                  <Field data-disabled={pending.has("sector") || undefined}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label htmlFor="wiz-sector">Sector</Label>
+                      <FieldLabel htmlFor="wiz-sector">Sector</FieldLabel>
                       <PendingToggle
                         fieldPath="sector"
                         pending={pending}
@@ -577,16 +584,20 @@ export function OnboardingWizard() {
                     </div>
                     <Input
                       id="wiz-sector"
-                      placeholder="Ej. Pizzería artesanal, panadería de masa madre, taller de cerámica..."
+                      name="sector"
+                      autoComplete="off"
+                      placeholder="Ej. Pizzería artesanal, panadería de masa madre…"
                       value={sector}
                       disabled={pending.has("sector")}
                       onChange={(e) => setSector(e.target.value)}
                     />
-                  </div>
+                  </Field>
 
-                  <div className="space-y-1.5">
+                  <Field data-disabled={pending.has("offering") || undefined}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label htmlFor="wiz-offering">¿Qué vendes y qué te hace especial?</Label>
+                      <FieldLabel htmlFor="wiz-offering">
+                        ¿Qué vendes y qué te hace especial?
+                      </FieldLabel>
                       <PendingToggle
                         fieldPath="offering"
                         pending={pending}
@@ -595,16 +606,17 @@ export function OnboardingWizard() {
                     </div>
                     <Textarea
                       id="wiz-offering"
-                      placeholder="Describe tus productos o servicios principales tal como se lo explicarías a un cliente."
+                      name="offering"
+                      placeholder="Describe tus productos o servicios principales tal como se lo explicarías a un cliente…"
                       value={offering}
                       disabled={pending.has("offering")}
                       onChange={(e) => setOffering(e.target.value)}
                     />
-                  </div>
+                  </Field>
 
-                  <div className="space-y-1.5">
+                  <Field data-disabled={pending.has("audience") || undefined}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label htmlFor="wiz-audience">¿Quién es tu público?</Label>
+                      <FieldLabel htmlFor="wiz-audience">¿Quién es tu público?</FieldLabel>
                       <PendingToggle
                         fieldPath="audience"
                         pending={pending}
@@ -613,16 +625,21 @@ export function OnboardingWizard() {
                     </div>
                     <Textarea
                       id="wiz-audience"
-                      placeholder="Ej. Vecinos del barrio, parejas entre semana, familias de fin de semana..."
+                      name="audience"
+                      placeholder="Ej. Vecinos del barrio, parejas entre semana, familias de fin de semana…"
                       value={audience}
                       disabled={pending.has("audience")}
                       onChange={(e) => setAudience(e.target.value)}
                     />
-                  </div>
+                  </Field>
 
-                  <div className="space-y-3 pt-4 border-t border-border">
+                  <Separator />
+
+                  <FieldSet className="gap-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-ink">Ubicación</span>
+                      <FieldLegend variant="label" className="mb-0">
+                        Ubicación
+                      </FieldLegend>
                       <PendingToggle
                         fieldPath="location.address"
                         pending={pending}
@@ -630,84 +647,96 @@ export function OnboardingWizard() {
                       />
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-city">Ciudad</Label>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-city">Ciudad</FieldLabel>
                         <Input
                           id="wiz-city"
-                          placeholder="Madrid"
+                          name="city"
+                          autoComplete="address-level2"
+                          placeholder="Madrid…"
                           value={city}
                           onChange={(e) => setCity(e.target.value)}
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-region">Región / Provincia</Label>
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-region">Región / Provincia</FieldLabel>
                         <Input
                           id="wiz-region"
-                          placeholder="Comunidad de Madrid"
+                          name="region"
+                          autoComplete="address-level1"
+                          placeholder="Comunidad de Madrid…"
                           value={region}
                           onChange={(e) => setRegion(e.target.value)}
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-country">País</Label>
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-country">País</FieldLabel>
                         <Input
                           id="wiz-country"
-                          placeholder="España"
+                          name="country"
+                          autoComplete="country-name"
+                          placeholder="España…"
                           value={country}
                           onChange={(e) => setCountry(e.target.value)}
                         />
-                      </div>
+                      </Field>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="wiz-address">Dirección del local</Label>
+                    <Field data-disabled={pending.has("location.address") || undefined}>
+                      <FieldLabel htmlFor="wiz-address">Dirección del local</FieldLabel>
                       <Input
                         id="wiz-address"
-                        placeholder="Calle del Horno Antiguo 14"
+                        name="streetAddress"
+                        autoComplete="street-address"
+                        placeholder="Calle del Horno Antiguo…"
                         value={address}
                         disabled={pending.has("location.address")}
                         onChange={(e) => setAddress(e.target.value)}
                       />
-                    </div>
-                  </div>
-                </div>
+                    </Field>
+                  </FieldSet>
+                </FieldGroup>
               ) : null}
 
               {/* STEP 2 */}
               {stepIndex === 1 ? (
-                <div className="space-y-6">
+                <FieldGroup className="gap-6">
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="wiz-ui-lang">Idioma de la aplicación e informes</Label>
+                    <Field>
+                      <FieldLabel htmlFor="wiz-ui-lang">
+                        Idioma de la aplicación e informes
+                      </FieldLabel>
                       <SelectField
                         id="wiz-ui-lang"
                         value={uiLang}
                         onValueChange={setUiLang}
                         options={LANGUAGE_OPTIONS}
                       />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="wiz-content-lang">
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="wiz-content-lang">
                         Idioma de tus subtítulos y textos publicados
-                      </Label>
+                      </FieldLabel>
                       <SelectField
                         id="wiz-content-lang"
                         value={contentLang}
                         onValueChange={setContentLang}
                         options={LANGUAGE_OPTIONS}
                       />
-                      <p className="text-xs text-ink-subtle">
+                      <FieldDescription className="text-xs">
                         Si hablas en italiano en cámara pero gestionas la app en español, elige
                         Italiano aquí.
-                      </p>
-                    </div>
+                      </FieldDescription>
+                    </Field>
                   </div>
 
-                  <div className="space-y-2.5">
-                    <Label htmlFor="wiz-goal">Objetivos de marketing</Label>
-                    <div className="flex gap-2">
+                  <Field>
+                    <FieldLabel htmlFor="wiz-goal">Objetivos de marketing</FieldLabel>
+                    <div className="flex items-center gap-2">
                       <Input
                         id="wiz-goal"
-                        placeholder="Ej. Llenar cenas de martes a jueves"
+                        name="goal"
+                        autoComplete="off"
+                        placeholder="Ej. Llenar cenas de martes a jueves…"
                         value={goalInput}
                         onChange={(e) => setGoalInput(e.target.value)}
                         onKeyDown={(e) => {
@@ -717,67 +746,66 @@ export function OnboardingWizard() {
                           }
                         }}
                       />
-                      <Button type="button" variant="secondary" size="md" onClick={addGoal}>
-                        <Plus className="h-4 w-4" />
+                      <Button type="button" variant="secondary" onClick={addGoal}>
+                        <Plus data-icon="inline-start" aria-hidden="true" />
                         Añadir
                       </Button>
                     </div>
                     {goals.length > 0 ? (
                       <div className="flex flex-wrap gap-2 pt-1">
                         {goals.map((g) => (
-                          <span
-                            key={g}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs text-ink"
-                          >
-                            {g}
+                          <Badge key={g} variant="secondary" className="gap-1.5 py-1 pl-3 pr-1.5">
+                            <span>{g}</span>
                             <button
                               type="button"
                               aria-label={`Quitar objetivo ${g}`}
                               onClick={() => setGoals((prev) => prev.filter((item) => item !== g))}
-                              className="text-ink-muted hover:text-ink cursor-pointer"
+                              className="inline-flex size-4 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
                             >
-                              ×
+                              <X aria-hidden="true" className="size-3" />
                             </button>
-                          </span>
+                          </Badge>
                         ))}
                       </div>
                     ) : null}
-                  </div>
+                  </Field>
 
-                  <div className="space-y-2.5">
-                    <Label>Canales donde quieres publicar</Label>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <FieldSet className="gap-2.5">
+                    <FieldLegend variant="label" className="mb-2.5">
+                      Canales donde quieres publicar
+                    </FieldLegend>
+                    <ToggleGroup
+                      type="multiple"
+                      value={channels}
+                      onValueChange={(next) => setChannels(next as Channel[])}
+                      spacing={2}
+                      className="grid w-full grid-cols-2 gap-2.5 sm:grid-cols-3"
+                    >
                       {ALL_CHANNELS.map((ch) => {
                         const selected = channels.includes(ch);
                         return (
-                          <button
+                          <ToggleGroupItem
                             key={ch}
-                            type="button"
-                            onClick={() => toggleChannel(ch)}
-                            aria-pressed={selected}
-                            className={cn(
-                              "flex h-10 items-center justify-between rounded-[var(--radius-md)] border px-3 text-sm font-medium transition-colors cursor-pointer",
-                              selected
-                                ? "border-accent bg-accent-soft text-accent"
-                                : "border-border bg-panel text-ink-muted hover:border-border-strong hover:bg-muted hover:text-ink"
-                            )}
+                            value={ch}
+                            variant="outline"
+                            className="flex h-9 w-full justify-between rounded-md border-border bg-card px-3 text-sm font-medium text-muted-foreground hover:border-border-strong hover:bg-accent hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary-soft data-[state=on]:text-primary"
                           >
                             <span className="truncate">{PLATFORM_LABELS[ch] ?? ch}</span>
-                            {selected ? <Check className="h-4 w-4 shrink-0" /> : null}
-                          </button>
+                            {selected ? <Check aria-hidden="true" className="size-4 shrink-0" /> : null}
+                          </ToggleGroupItem>
                         );
                       })}
-                    </div>
-                  </div>
-                </div>
+                    </ToggleGroup>
+                  </FieldSet>
+                </FieldGroup>
               ) : null}
 
               {/* STEP 3 */}
               {stepIndex === 2 ? (
-                <div className="space-y-6">
-                  <div className="space-y-1.5">
+                <FieldGroup className="gap-6">
+                  <Field data-disabled={pending.has("brand.tone") || undefined}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label htmlFor="wiz-tone">Tono de voz</Label>
+                      <FieldLabel htmlFor="wiz-tone">Tono de voz</FieldLabel>
                       <PendingToggle
                         fieldPath="brand.tone"
                         pending={pending}
@@ -786,16 +814,19 @@ export function OnboardingWizard() {
                     </div>
                     <Textarea
                       id="wiz-tone"
-                      placeholder="Ej. Cercano, orgulloso del oficio y sin frases vacías de marketing."
+                      name="tone"
+                      placeholder="Ej. Cercano, orgulloso del oficio y sin frases vacías de marketing…"
                       value={tone}
                       disabled={pending.has("brand.tone")}
                       onChange={(e) => setTone(e.target.value)}
                     />
-                  </div>
+                  </Field>
 
-                  <div className="space-y-3">
+                  <FieldSet className="gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label>Colores de marca</Label>
+                      <FieldLegend variant="label" className="mb-0">
+                        Colores de marca
+                      </FieldLegend>
                       <PendingToggle
                         fieldPath="brand.colors"
                         pending={pending}
@@ -803,30 +834,32 @@ export function OnboardingWizard() {
                       />
                     </div>
                     {!pending.has("brand.colors") ? (
-                      <>
+                      <div className="flex flex-col gap-3">
                         {colors.length > 0 ? (
                           <div className="flex flex-wrap items-center gap-2">
                             {colors.map((hex) => (
-                              <span
+                              <Badge
                                 key={hex}
-                                className="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-canvas px-2.5 py-1.5 text-xs font-mono"
+                                variant="outline"
+                                className="gap-2 rounded-md py-1 pl-2 pr-1.5 font-mono"
                               >
                                 <span
-                                  className="h-4 w-4 rounded-[4px] border border-border"
+                                  aria-hidden="true"
+                                  className="size-3.5 rounded-[3px] border border-border"
                                   style={{ backgroundColor: hex }}
                                 />
-                                {hex}
+                                <span>{hex}</span>
                                 <button
                                   type="button"
                                   aria-label={`Quitar color ${hex}`}
                                   onClick={() =>
                                     setColors((prev) => prev.filter((item) => item !== hex))
                                   }
-                                  className="text-ink-muted hover:text-ink cursor-pointer"
+                                  className="inline-flex size-4 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
                                 >
-                                  ×
+                                  <X aria-hidden="true" className="size-3" />
                                 </button>
-                              </span>
+                              </Badge>
                             ))}
                           </div>
                         ) : null}
@@ -836,39 +869,50 @@ export function OnboardingWizard() {
                             aria-label="Elegir color de marca"
                             value={newColor}
                             onChange={(e) => setNewColor(e.target.value)}
-                            className="h-10 w-12 cursor-pointer rounded-[var(--radius-md)] border border-border bg-panel p-1"
+                            className="h-9 w-11 cursor-pointer rounded-md border border-input bg-card p-1"
                           />
                           <Input
+                            aria-label="Código hexadecimal del color"
+                            spellCheck={false}
                             value={newColor}
                             onChange={(e) => setNewColor(e.target.value)}
                             className="w-32 font-mono"
                           />
-                          <Button type="button" variant="secondary" size="md" onClick={addColor}>
+                          <Button type="button" variant="secondary" onClick={addColor}>
                             Añadir color
                           </Button>
                         </div>
-                      </>
+                      </div>
                     ) : null}
-                  </div>
+                  </FieldSet>
 
-                  <div className="rounded-[var(--radius-md)] border border-border bg-muted/55 p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-0.5">
-                      <p className="text-sm font-medium text-ink">Logotipo</p>
-                      <p className="text-xs text-ink-muted">
+                  <Alert variant="default" role="status">
+                    <AlertTitle className="flex flex-wrap items-center justify-between gap-2">
+                      <span>Logotipo</span>
+                      <Badge variant="warning">Pendiente para después</Badge>
+                    </AlertTitle>
+                    <AlertDescription className="text-xs">
+                      <span>
                         Podrás subir el logotipo en alta resolución desde Configuración o en{" "}
-                        <code className="font-mono">brand/logo.png</code>.
-                      </p>
-                    </div>
-                    <Badge variant="warn">Pendiente para después</Badge>
-                  </div>
+                        <code translate="no" className="font-mono text-foreground">
+                          brand/logo.png
+                        </code>
+                        .
+                      </span>
+                    </AlertDescription>
+                  </Alert>
 
-                  <div className="space-y-3 pt-4 border-t border-border">
+                  <Separator />
+
+                  <FieldSet className="gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <Label>Protagonistas en cámara</Label>
-                        <p className="text-xs text-ink-subtle">
+                      <div className="flex flex-col gap-0.5">
+                        <FieldLegend variant="label" className="mb-0">
+                          Protagonistas en cámara
+                        </FieldLegend>
+                        <FieldDescription className="text-xs">
                           ¿Quién sale normalmente en tus vídeos y quién debería aparecer siempre?
-                        </p>
+                        </FieldDescription>
                       </div>
                       <PendingToggle
                         fieldPath="brand.protagonists"
@@ -878,18 +922,19 @@ export function OnboardingWizard() {
                     </div>
 
                     {!pending.has("brand.protagonists") ? (
-                      <div className="space-y-3">
+                      <div className="flex flex-col gap-3">
                         {protagonists.map((person, idx) => (
                           <div
                             key={idx}
-                            className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-3"
+                            className="flex flex-col gap-3 rounded-lg border border-border bg-background/75 p-4"
                           >
                             <div className="grid gap-3 sm:grid-cols-2">
-                              <div className="space-y-1.5">
-                                <Label htmlFor={`prot-name-${idx}`}>Nombre</Label>
+                              <Field>
+                                <FieldLabel htmlFor={`prot-name-${idx}`}>Nombre</FieldLabel>
                                 <Input
                                   id={`prot-name-${idx}`}
-                                  placeholder="Ej. Matteo Rossi"
+                                  autoComplete="off"
+                                  placeholder="Ej. Matteo Rossi…"
                                   value={person.name}
                                   onChange={(e) =>
                                     setProtagonists((prev) =>
@@ -899,12 +944,13 @@ export function OnboardingWizard() {
                                     )
                                   }
                                 />
-                              </div>
-                              <div className="space-y-1.5">
-                                <Label htmlFor={`prot-role-${idx}`}>Rol</Label>
+                              </Field>
+                              <Field>
+                                <FieldLabel htmlFor={`prot-role-${idx}`}>Rol</FieldLabel>
                                 <Input
                                   id={`prot-role-${idx}`}
-                                  placeholder="Ej. Pizzaiolo y fundador"
+                                  autoComplete="off"
+                                  placeholder="Ej. Pizzaiolo y fundador…"
                                   value={person.role}
                                   onChange={(e) =>
                                     setProtagonists((prev) =>
@@ -914,70 +960,76 @@ export function OnboardingWizard() {
                                     )
                                   }
                                 />
-                              </div>
+                              </Field>
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                              <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
-                                <input
-                                  type="checkbox"
+                              <label
+                                htmlFor={`prot-must-${idx}`}
+                                className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground"
+                              >
+                                <Checkbox
+                                  id={`prot-must-${idx}`}
                                   checked={person.mustAppear}
-                                  onChange={(e) =>
+                                  onCheckedChange={(checked) =>
                                     setProtagonists((prev) =>
                                       prev.map((item, i) =>
                                         i === idx
-                                          ? { ...item, mustAppear: e.target.checked }
+                                          ? { ...item, mustAppear: checked === true }
                                           : item
                                       )
                                     )
                                   }
-                                  className="h-4 w-4 rounded accent-[#b83823]"
                                 />
-                                Debe aparecer siempre en cámara
+                                <span>Debe aparecer siempre en cámara</span>
                               </label>
                               {protagonists.length > 1 ? (
-                                <button
+                                <Button
                                   type="button"
+                                  size="xs"
+                                  variant="ghost"
                                   onClick={() =>
                                     setProtagonists((prev) => prev.filter((_, i) => i !== idx))
                                   }
-                                  className="inline-flex items-center gap-1 text-xs text-ink-muted transition-colors hover:text-error cursor-pointer"
+                                  className="text-muted-foreground hover:text-destructive"
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Trash2 data-icon="inline-start" aria-hidden="true" />
                                   Quitar
-                                </button>
+                                </Button>
                               ) : null}
                             </div>
                           </div>
                         ))}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            setProtagonists((prev) => [
-                              ...prev,
-                              { name: "", role: "", mustAppear: false },
-                            ])
-                          }
-                        >
-                          <Plus className="h-4 w-4" />
-                          Añadir protagonista
-                        </Button>
+                        <div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              setProtagonists((prev) => [
+                                ...prev,
+                                { name: "", role: "", mustAppear: false },
+                              ])
+                            }
+                          >
+                            <Plus data-icon="inline-start" aria-hidden="true" />
+                            Añadir protagonista
+                          </Button>
+                        </div>
                       </div>
                     ) : null}
-                  </div>
-                </div>
+                  </FieldSet>
+                </FieldGroup>
               ) : null}
 
               {/* STEP 4 */}
               {stepIndex === 3 ? (
-                <div className="space-y-5">
+                <FieldGroup className="gap-5">
                   {/* Subtitles */}
-                  <div className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-4">
+                  <div className="flex flex-col gap-4 rounded-lg border border-border bg-background/75 p-4">
                     <div className="flex items-center justify-between gap-4">
-                      <div>
-                        <p className="text-sm font-medium text-ink">Subtítulos en reels</p>
-                        <p className="text-xs text-ink-muted">
+                      <div className="flex flex-col gap-0.5">
+                        <p className="text-sm font-medium text-foreground">Subtítulos en reels</p>
+                        <p className="text-xs text-muted-foreground">
                           Se generan automáticamente en el idioma de contenido elegido (
                           {contentLang.toUpperCase()}).
                         </p>
@@ -990,63 +1042,68 @@ export function OnboardingWizard() {
                     </div>
 
                     {subtitlesEnabled ? (
-                      <div className="grid gap-4 sm:grid-cols-3 pt-3 border-t border-border">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="wiz-sub-style">Estilo</Label>
-                          <SelectField
-                            id="wiz-sub-style"
-                            value={subtitlesStyle}
-                            onValueChange={(v) =>
-                              setSubtitlesStyle(v as "karaoke" | "static" | "none")
-                            }
-                            options={[
-                              { value: "karaoke", label: "Karaoke palabra a palabra" },
-                              { value: "static", label: "Estático por frase" },
-                            ]}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="wiz-sub-pos">Posición</Label>
-                          <SelectField
-                            id="wiz-sub-pos"
-                            value={subtitlesPosition}
-                            onValueChange={(v) =>
-                              setSubtitlesPosition(v as "bottom" | "middle" | "top")
-                            }
-                            options={[
-                              { value: "bottom", label: "Abajo (recomendado)" },
-                              { value: "middle", label: "Centro" },
-                              { value: "top", label: "Arriba" },
-                            ]}
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="wiz-sub-color">Color palabra activa</Label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              id="wiz-sub-color"
-                              type="color"
-                              value={activeWordColor}
-                              onChange={(e) => setActiveWordColor(e.target.value)}
-                              className="h-10 w-12 shrink-0 cursor-pointer rounded-[var(--radius-md)] border border-border bg-panel p-1"
+                      <>
+                        <Separator />
+                        <div className="grid gap-4 sm:grid-cols-3">
+                          <Field>
+                            <FieldLabel htmlFor="wiz-sub-style">Estilo</FieldLabel>
+                            <SelectField
+                              id="wiz-sub-style"
+                              value={subtitlesStyle}
+                              onValueChange={(v) =>
+                                setSubtitlesStyle(v as "karaoke" | "static" | "none")
+                              }
+                              options={[
+                                { value: "karaoke", label: "Karaoke por palabra" },
+                                { value: "static", label: "Estático por frase" },
+                              ]}
                             />
-                            <Input
-                              value={activeWordColor}
-                              onChange={(e) => setActiveWordColor(e.target.value)}
-                              className="font-mono"
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="wiz-sub-pos">Posición</FieldLabel>
+                            <SelectField
+                              id="wiz-sub-pos"
+                              value={subtitlesPosition}
+                              onValueChange={(v) =>
+                                setSubtitlesPosition(v as "bottom" | "middle" | "top")
+                              }
+                              options={[
+                                { value: "bottom", label: "Abajo (recomendado)" },
+                                { value: "middle", label: "Centro" },
+                                { value: "top", label: "Arriba" },
+                              ]}
                             />
-                          </div>
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="wiz-sub-color">Color palabra activa</FieldLabel>
+                            <div className="flex items-center gap-2">
+                              <input
+                                id="wiz-sub-color"
+                                type="color"
+                                value={activeWordColor}
+                                onChange={(e) => setActiveWordColor(e.target.value)}
+                                className="h-9 w-11 shrink-0 cursor-pointer rounded-md border border-input bg-card p-1"
+                              />
+                              <Input
+                                aria-label="Color hexadecimal de palabra activa"
+                                spellCheck={false}
+                                value={activeWordColor}
+                                onChange={(e) => setActiveWordColor(e.target.value)}
+                                className="font-mono"
+                              />
+                            </div>
+                          </Field>
                         </div>
-                      </div>
+                      </>
                     ) : null}
                   </div>
 
                   {/* Closing card */}
-                  <div className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-3">
+                  <div className="flex flex-col gap-3 rounded-lg border border-border bg-background/75 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-medium text-ink">Cierre de marca</p>
-                        <p className="text-xs text-ink-muted">
+                      <div className="flex flex-col gap-0.5">
+                        <p className="text-sm font-medium text-foreground">Cierre de marca</p>
+                        <p className="text-xs text-muted-foreground">
                           Cartela final con tu nombre, dirección o logotipo al terminar el vídeo.
                         </p>
                       </div>
@@ -1066,26 +1123,31 @@ export function OnboardingWizard() {
                       </div>
                     </div>
                     {closingEnabled && !pending.has("preferences.closingCard") ? (
-                      <div className="max-w-xs space-y-1.5 pt-3 border-t border-border">
-                        <Label htmlFor="wiz-closing-sec">Duración (segundos)</Label>
-                        <Input
-                          id="wiz-closing-sec"
-                          type="number"
-                          min={1}
-                          max={10}
-                          value={closingDuration}
-                          onChange={(e) => setClosingDuration(Number(e.target.value))}
-                        />
-                      </div>
+                      <>
+                        <Separator />
+                        <Field className="max-w-xs">
+                          <FieldLabel htmlFor="wiz-closing-sec">Duración (segundos)</FieldLabel>
+                          <Input
+                            id="wiz-closing-sec"
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            max={10}
+                            value={closingDuration}
+                            onChange={(e) => setClosingDuration(Number(e.target.value))}
+                            className="tabular-nums"
+                          />
+                        </Field>
+                      </>
                     ) : null}
                   </div>
 
                   {/* Music */}
-                  <div className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-3">
+                  <div className="flex flex-col gap-3 rounded-lg border border-border bg-background/75 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-medium text-ink">Música de fondo</p>
-                        <p className="text-xs text-ink-muted">
+                      <div className="flex flex-col gap-0.5">
+                        <p className="text-sm font-medium text-foreground">Música de fondo</p>
+                        <p className="text-xs text-muted-foreground">
                           Bajamos automáticamente el volumen cuando alguien habla en cámara.
                         </p>
                       </div>
@@ -1105,40 +1167,48 @@ export function OnboardingWizard() {
                       </div>
                     </div>
                     {musicEnabled && !pending.has("preferences.music") ? (
-                      <div className="grid gap-3 sm:grid-cols-2 pt-3 border-t border-border">
-                        <div className="space-y-1.5">
-                          <Label htmlFor="wiz-music-src">Fuente de música</Label>
-                          <SelectField
-                            id="wiz-music-src"
-                            value={musicSource}
-                            onValueChange={(v) =>
-                              setMusicSource(v as "epidemic" | "local" | "none")
-                            }
-                            options={[
-                              { value: "local", label: "Pistas locales en tu workspace" },
-                              { value: "epidemic", label: "Epidemic Sound" },
-                            ]}
-                          />
+                      <>
+                        <Separator />
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Field>
+                            <FieldLabel htmlFor="wiz-music-src">Fuente de música</FieldLabel>
+                            <SelectField
+                              id="wiz-music-src"
+                              value={musicSource}
+                              onValueChange={(v) =>
+                                setMusicSource(v as "epidemic" | "local" | "none")
+                              }
+                              options={[
+                                { value: "local", label: "Pistas locales en tu workspace" },
+                                { value: "epidemic", label: "Epidemic Sound" },
+                              ]}
+                            />
+                          </Field>
+                          <Field>
+                            <FieldLabel htmlFor="wiz-music-mood">
+                              Estilo / ambiente musical
+                            </FieldLabel>
+                            <Input
+                              id="wiz-music-mood"
+                              autoComplete="off"
+                              placeholder="Ej. Acústica italiana suave, jazz de barrio…"
+                              value={musicMood}
+                              onChange={(e) => setMusicMood(e.target.value)}
+                            />
+                          </Field>
                         </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="wiz-music-mood">Estilo / ambiente musical</Label>
-                          <Input
-                            id="wiz-music-mood"
-                            placeholder="Ej. Acústica italiana suave, jazz de barrio..."
-                            value={musicMood}
-                            onChange={(e) => setMusicMood(e.target.value)}
-                          />
-                        </div>
-                      </div>
+                      </>
                     ) : null}
                   </div>
 
                   {/* Pace & hook */}
-                  <div className="space-y-4 pt-2">
-                    <p className="text-sm font-medium text-ink">Ritmo, gancho y acabado</p>
+                  <FieldSet className="gap-4 pt-1">
+                    <FieldLegend variant="label" className="mb-3">
+                      Ritmo, gancho y acabado
+                    </FieldLegend>
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-format">Formato predeterminado</Label>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-format">Formato predeterminado</FieldLabel>
                         <SelectField
                           id="wiz-format"
                           value={defaultFormat}
@@ -1152,9 +1222,9 @@ export function OnboardingWizard() {
                             { value: "16:9", label: "Horizontal 16:9 (YouTube)" },
                           ]}
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-color-prof">Perfil de color</Label>
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-color-prof">Perfil de color</FieldLabel>
                         <SelectField
                           id="wiz-color-prof"
                           value={colorProfile}
@@ -1167,43 +1237,49 @@ export function OnboardingWizard() {
                             { value: "none", label: "Sin ajuste de color" },
                           ]}
                         />
-                      </div>
+                      </Field>
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-3">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-hook">Gancho inicial (seg.)</Label>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-hook">Gancho inicial (seg.)</FieldLabel>
                         <Input
                           id="wiz-hook"
                           type="number"
+                          inputMode="numeric"
                           min={1}
                           max={10}
                           value={hookSeconds}
                           onChange={(e) => setHookSeconds(Number(e.target.value))}
+                          className="tabular-nums"
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-shot-min">Cambio de plano mín. (s)</Label>
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-shot-min">Cambio de plano mín. (s)</FieldLabel>
                         <Input
                           id="wiz-shot-min"
                           type="number"
+                          inputMode="numeric"
                           min={1}
                           max={15}
                           value={shotMin}
                           onChange={(e) => setShotMin(Number(e.target.value))}
+                          className="tabular-nums"
                         />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="wiz-shot-max">Cambio de plano máx. (s)</Label>
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-shot-max">Cambio de plano máx. (s)</FieldLabel>
                         <Input
                           id="wiz-shot-max"
                           type="number"
+                          inputMode="numeric"
                           min={1}
                           max={20}
                           value={shotMax}
                           onChange={(e) => setShotMax(Number(e.target.value))}
+                          className="tabular-nums"
                         />
-                      </div>
+                      </Field>
                     </div>
 
                     <CheckboxField
@@ -1213,16 +1289,16 @@ export function OnboardingWizard() {
                       label="Priorizar el diálogo hablado al montar"
                       description="Si alguien explica el producto a cámara, respetamos las frases completas antes de cortar."
                     />
-                  </div>
-                </div>
+                  </FieldSet>
+                </FieldGroup>
               ) : null}
 
               {/* STEP 5 */}
               {stepIndex === 4 ? (
-                <div className="space-y-5">
-                  <div className="space-y-1.5">
+                <FieldGroup className="gap-5">
+                  <Field data-disabled={pending.has("contact.hours") || undefined}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label htmlFor="wiz-hours">Horarios de apertura</Label>
+                      <FieldLabel htmlFor="wiz-hours">Horarios de apertura</FieldLabel>
                       <PendingToggle
                         fieldPath="contact.hours"
                         pending={pending}
@@ -1231,17 +1307,19 @@ export function OnboardingWizard() {
                     </div>
                     <Input
                       id="wiz-hours"
-                      placeholder="Ej. Mar–Dom 13:00–16:00 y 19:30–23:30 · Lunes cerrado"
+                      name="hours"
+                      autoComplete="off"
+                      placeholder="Ej. Mar–Dom 13:00–16:00 y 19:30–23:30…"
                       value={hours}
                       disabled={pending.has("contact.hours")}
                       onChange={(e) => setHours(e.target.value)}
                     />
-                  </div>
+                  </Field>
 
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
+                    <Field data-disabled={pending.has("contact.phone") || undefined}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Label htmlFor="wiz-phone">Teléfono</Label>
+                        <FieldLabel htmlFor="wiz-phone">Teléfono</FieldLabel>
                         <PendingToggle
                           fieldPath="contact.phone"
                           pending={pending}
@@ -1250,15 +1328,18 @@ export function OnboardingWizard() {
                       </div>
                       <Input
                         id="wiz-phone"
-                        placeholder="+34 910 555 014"
+                        name="tel"
+                        type="tel"
+                        autoComplete="tel"
+                        placeholder="+34 910 000 000…"
                         value={phone}
                         disabled={pending.has("contact.phone")}
                         onChange={(e) => setPhone(e.target.value)}
                       />
-                    </div>
-                    <div className="space-y-1.5">
+                    </Field>
+                    <Field data-disabled={pending.has("contact.email") || undefined}>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Label htmlFor="wiz-email">Correo de contacto</Label>
+                        <FieldLabel htmlFor="wiz-email">Correo de contacto</FieldLabel>
                         <PendingToggle
                           fieldPath="contact.email"
                           pending={pending}
@@ -1267,18 +1348,21 @@ export function OnboardingWizard() {
                       </div>
                       <Input
                         id="wiz-email"
+                        name="contactEmail"
                         type="email"
-                        placeholder="hola@tunegocio.com"
+                        autoComplete="email"
+                        spellCheck={false}
+                        placeholder="hola@tunegocio.example…"
                         value={email}
                         disabled={pending.has("contact.email")}
                         onChange={(e) => setEmail(e.target.value)}
                       />
-                    </div>
+                    </Field>
                   </div>
 
-                  <div className="space-y-1.5">
+                  <Field data-disabled={pending.has("contact.website") || undefined}>
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <Label htmlFor="wiz-web">Sitio web actual</Label>
+                      <FieldLabel htmlFor="wiz-web">Sitio web actual</FieldLabel>
                       <PendingToggle
                         fieldPath="contact.website"
                         pending={pending}
@@ -1287,81 +1371,93 @@ export function OnboardingWizard() {
                     </div>
                     <Input
                       id="wiz-web"
-                      placeholder="https://tunegocio.com"
+                      name="website"
+                      type="url"
+                      autoComplete="url"
+                      spellCheck={false}
+                      placeholder="https://tunegocio.example…"
                       value={website}
                       disabled={pending.has("contact.website")}
                       onChange={(e) => setWebsite(e.target.value)}
                     />
-                  </div>
+                  </Field>
 
-                  <div className="grid gap-4 sm:grid-cols-2 pt-4 border-t border-border">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="wiz-ig">Usuario de Instagram</Label>
+                  <Separator />
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="wiz-ig">Usuario de Instagram</FieldLabel>
                       <Input
                         id="wiz-ig"
-                        placeholder="@tunegocio"
+                        name="instagram"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="@tunegocio…"
                         value={instagramHandle}
                         onChange={(e) => setInstagramHandle(e.target.value)}
                       />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="wiz-tt">Usuario de TikTok</Label>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="wiz-tt">Usuario de TikTok</FieldLabel>
                       <Input
                         id="wiz-tt"
-                        placeholder="@tunegocio"
+                        name="tiktok"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="@tunegocio…"
                         value={tiktokHandle}
                         onChange={(e) => setTiktokHandle(e.target.value)}
                       />
-                    </div>
+                    </Field>
                   </div>
 
                   {pending.size > 0 ? (
-                    <div className="rounded-[var(--radius-md)] border border-[#e6c993] bg-warn-soft/75 p-4 text-xs text-ink space-y-1">
-                      <p className="font-medium">
+                    <Alert variant="warning" role="status">
+                      <Clock aria-hidden="true" />
+                      <AlertTitle className="tabular-nums">
                         {pending.size} dato{pending.size === 1 ? "" : "s"} guardado
                         {pending.size === 1 ? "" : "s"} como pendiente
                         {pending.size === 1 ? "" : "s"}
-                      </p>
-                      <p className="text-ink-muted">
+                      </AlertTitle>
+                      <AlertDescription className="text-xs">
                         Puedes consultar y completar los campos pendientes en Configuración.
-                      </p>
-                    </div>
+                      </AlertDescription>
+                    </Alert>
                   ) : null}
-                </div>
+                </FieldGroup>
               ) : null}
-
-              {/* Footer navigation */}
-              <div className="flex items-center justify-between gap-3 pt-5 border-t border-border">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="md"
-                  onClick={handleBack}
-                  disabled={stepIndex === 0 || submitting}
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  Anterior
-                </Button>
-
-                {stepIndex < STEPS.length - 1 ? (
-                  <Button type="submit" variant="primary" size="md">
-                    Siguiente
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                ) : (
-                  <Button type="submit" variant="primary" size="md" disabled={submitting}>
-                    {submitting ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Creando negocio...</span>
-                      </>
-                    ) : (
-                      "Crear negocio y entrar"
-                    )}
-                  </Button>
-                )}
-              </div>
             </CardContent>
+
+            {/* Footer navigation */}
+            <CardFooter className="justify-between border-t border-border pt-5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleBack}
+                disabled={stepIndex === 0 || submitting}
+              >
+                <ArrowLeft data-icon="inline-start" aria-hidden="true" />
+                Anterior
+              </Button>
+
+              {stepIndex < STEPS.length - 1 ? (
+                <Button type="submit">
+                  Siguiente
+                  <ArrowRight data-icon="inline-end" aria-hidden="true" />
+                </Button>
+              ) : (
+                <Button type="submit" disabled={submitting}>
+                  {submitting ? (
+                    <>
+                      <Spinner data-icon="inline-start" aria-hidden="true" />
+                      <span>Creando negocio…</span>
+                    </>
+                  ) : (
+                    "Crear negocio y entrar"
+                  )}
+                </Button>
+              )}
+            </CardFooter>
           </Card>
         </form>
       </main>

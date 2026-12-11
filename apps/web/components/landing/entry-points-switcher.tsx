@@ -2,7 +2,10 @@
 
 import * as React from "react";
 import { Check, Copy, FolderGit2, MonitorSmartphone, PanelRight } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { cn } from "cn";
+import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type EntryId = "mcp" | "web" | "deska";
 
@@ -47,7 +50,7 @@ pnpm --filter @mos/worker start`,
     id: "web",
     icon: MonitorSmartphone,
     title: "Web App en móvil o escritorio",
-    tag: "Sin perfil técnico",
+    tag: "Navegador",
     summary:
       "Revisa previews 720p desde la barra del local, aprueba o pide cambios en español natural, activa o desactiva reglas y consulta el calendario sin tocar la terminal.",
     filename: "POST /v1/contents/:id/revisions/:n/request-changes",
@@ -69,7 +72,7 @@ pnpm --filter @mos/worker start`,
     id: "deska",
     icon: PanelRight,
     title: "Community Panel en Deska",
-    tag: "Local, sin red",
+    tag: "Local sin red",
     summary:
       "Previsualiza las piezas y su storyboard al lado de tu agente de escritorio. El panel no usa red: tus decisiones se encolan y el agente las aplica vía MCP.",
     filename: "Panel Actions · apps/deska-panel",
@@ -91,115 +94,132 @@ panel_action("get_pending_decisions")
 
 export function EntryPointsSwitcher() {
   const [selectedId, setSelectedId] = React.useState<EntryId>("mcp");
-  const [copied, setCopied] = React.useState(false);
-  const active = ENTRIES.find((e) => e.id === selectedId) ?? ENTRIES[0]!;
+  const [copiedId, setCopiedId] = React.useState<EntryId | null>(null);
 
-  const handleCopy = async () => {
+  const handleCopy = async (entry: EntryItem) => {
     try {
-      await navigator.clipboard.writeText(active.code);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(entry.code);
+      setCopiedId(entry.id);
+      toast.success("Bloque copiado al portapapeles");
+      window.setTimeout(() => {
+        setCopiedId((current) => (current === entry.id ? null : current));
+      }, 1800);
     } catch {
-      setCopied(false);
+      toast.error("No se pudo copiar el bloque");
     }
   };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-12 lg:items-start">
-      {/* Left: hairline architectural index (NOT cloned icon cards) */}
-      <div
-        role="tablist"
+    <Tabs
+      value={selectedId}
+      onValueChange={(value) => {
+        setSelectedId(value as EntryId);
+        setCopiedId(null);
+      }}
+      orientation="vertical"
+      className="grid min-w-0 gap-8 lg:grid-cols-12 lg:items-start"
+    >
+      {/* Left: hairline architectural index built on Radix TabsList */}
+      <TabsList
         aria-label="Tres formas de usar Marketing OS"
-        className="divide-y divide-border border-y border-border lg:col-span-5"
+        variant="line"
+        className="flex h-auto w-full min-w-0 flex-col gap-0 divide-y divide-border border-y border-border bg-transparent p-0 lg:col-span-5"
       >
         {ENTRIES.map((entry, idx) => {
           const Icon = entry.icon;
-          const isSelected = entry.id === active.id;
+          const isSelected = entry.id === selectedId;
           return (
-            <button
+            <TabsTrigger
               key={entry.id}
-              type="button"
-              role="tab"
-              aria-selected={isSelected}
-              onClick={() => {
-                setSelectedId(entry.id);
-                setCopied(false);
-              }}
+              value={entry.id}
               className={cn(
-                "group relative flex w-full items-start gap-4 py-5 text-left transition-colors cursor-pointer",
-                isSelected ? "text-ink" : "text-ink-muted hover:text-ink"
+                "group relative flex h-auto w-full flex-row items-start justify-start gap-4 rounded-none border-0 px-0 py-5 text-left whitespace-normal shadow-none after:hidden data-[state=active]:bg-transparent data-[state=active]:shadow-none",
+                isSelected ? "text-foreground" : "text-muted-foreground hover:text-foreground"
               )}
             >
-              {/* Active left terracotta indicator */}
               <span
                 aria-hidden="true"
                 className={cn(
-                  "mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border transition-colors",
+                  "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)]",
                   isSelected
-                    ? "border-accent bg-accent text-white"
-                    : "border-border bg-panel text-ink-muted group-hover:border-border-strong group-hover:text-ink"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-muted-foreground group-hover:border-border-strong group-hover:text-foreground"
                 )}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="size-4" />
               </span>
 
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-display text-lg font-semibold leading-snug text-ink">
+              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className="flex items-baseline justify-between gap-2">
+                  <span className="font-sans text-base font-semibold leading-snug text-foreground">
                     {entry.title}
                   </span>
-                  <span className="font-mono text-[11px] text-ink-subtle">
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                     0{idx + 1} · {entry.tag}
                   </span>
+                </span>
+                <span className="text-sm font-normal leading-relaxed text-muted-foreground">
+                  {entry.summary}
+                </span>
+              </span>
+            </TabsTrigger>
+          );
+        })}
+      </TabsList>
+
+      {/* Right: crisp obsidian code / protocol surface */}
+      <div className="min-w-0 lg:col-span-7">
+        {ENTRIES.map((entry) => {
+          const isCopied = copiedId === entry.id;
+          return (
+            <TabsContent key={entry.id} value={entry.id} className="mt-0">
+              <div className="overflow-hidden rounded-xl border border-code-border bg-code text-primary-foreground shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-code-border bg-code-elevated px-4 py-3">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span translate="no" className="truncate font-mono text-xs text-primary-foreground">
+                      {entry.filename}
+                    </span>
+                    <span translate="no" className="hidden font-mono text-xs text-[#B6ABA0] sm:inline">
+                      · {entry.secondaryLabel}
+                    </span>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => void handleCopy(entry)}
+                    className="border border-code-border bg-code text-[#EAE2D6] hover:border-[#574E45] hover:bg-code-elevated hover:text-primary-foreground"
+                  >
+                    {isCopied ? (
+                      <>
+                        <Check data-icon="inline-start" aria-hidden="true" className="text-[#9FD38B]" />
+                        <span>Copiado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy data-icon="inline-start" aria-hidden="true" />
+                        <span>Copiar</span>
+                      </>
+                    )}
+                  </Button>
                 </div>
-                <p className="text-sm leading-relaxed text-ink-muted">{entry.summary}</p>
+
+                <pre
+                  translate="no"
+                  className="overflow-x-auto p-4 font-mono text-xs leading-6 text-[#F2ECE3] sm:p-5 sm:text-[13px]"
+                >
+                  <code>{entry.code}</code>
+                </pre>
+
+                <div className="border-t border-code-border bg-code-elevated/75 px-4 py-3 text-xs leading-relaxed text-[#C7BDB1]">
+                  {entry.footnote}
+                </div>
               </div>
-            </button>
+            </TabsContent>
           );
         })}
       </div>
-
-      {/* Right: crisp dark code / protocol surface */}
-      <div className="lg:col-span-7">
-        <div className="overflow-hidden rounded-[var(--radius-lg)] border border-code-border bg-code text-[#F3EDE3] shadow-panel">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-code-border bg-code-elevated px-4 py-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="truncate font-mono text-xs text-[#F3EDE3]">
-                {active.filename}
-              </span>
-              <span className="hidden sm:inline font-mono text-[11px] text-[#A99E92]">
-                · {active.secondaryLabel}
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] border border-code-border bg-code px-2.5 text-xs font-medium text-[#E5DDD2] transition-colors hover:border-[#53493F] hover:text-white cursor-pointer"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[#7FD3A8]" />
-                  <span>Copiado</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copiar</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          <pre className="overflow-x-auto p-4 sm:p-5 font-mono text-xs leading-6 text-[#EFE9DF] sm:text-[13px]">
-            <code>{active.code}</code>
-          </pre>
-
-          <div className="border-t border-code-border bg-code-elevated/70 px-4 py-3 text-xs leading-relaxed text-[#C2B7AA]">
-            {active.footnote}
-          </div>
-        </div>
-      </div>
-    </div>
+    </Tabs>
   );
 }

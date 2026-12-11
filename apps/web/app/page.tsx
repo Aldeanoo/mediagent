@@ -5,6 +5,7 @@ import { EntryPointsSwitcher } from "@/components/landing/entry-points-switcher"
 import { HeroReelPlayer } from "@/components/landing/hero-reel-player";
 import { StudioShowcase } from "@/components/landing/studio-showcase";
 import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
 import { isMockMode } from "@/lib/env";
 
 const PIPELINE_STAGES = [
@@ -66,15 +67,23 @@ export default function LandingPage() {
   const mock = isMockMode();
 
   return (
-    <div className="min-h-dvh bg-canvas text-ink">
+    <div className="min-h-dvh bg-background text-foreground">
+      <a
+        href="#contenido-principal"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+      >
+        Saltar al contenido principal
+      </a>
+
       {/* Minimal top navigation */}
-      <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 backdrop-blur-xs">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
           <Link
             href="/"
-            className="flex items-center gap-2.5 font-display text-lg font-semibold tracking-tight text-ink shrink-0"
+            translate="no"
+            className="flex shrink-0 items-center gap-2.5 font-serif text-lg font-semibold tracking-tight text-foreground"
           >
-            <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-accent text-sm font-semibold text-canvas">
+            <span className="flex size-7 items-center justify-center rounded-sm bg-primary text-sm font-semibold text-primary-foreground">
               M
             </span>
             <span>Marketing OS</span>
@@ -82,106 +91,120 @@ export default function LandingPage() {
 
           <nav
             aria-label="Navegación principal"
-            className="hidden md:flex items-center gap-8 text-sm text-ink-muted"
+            className="hidden items-center gap-8 text-sm text-muted-foreground md:flex"
           >
-            <a href="#flujo" className="transition-colors hover:text-ink">
+            <a
+              href="#flujo"
+              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+            >
               Flujo
             </a>
-            <a href="#revision" className="transition-colors hover:text-ink">
+            <a
+              href="#revision"
+              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+            >
               Antes y después
             </a>
-            <a href="#accesos" className="transition-colors hover:text-ink">
+            <a
+              href="#accesos"
+              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+            >
               Tres accesos
             </a>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             <Button variant="ghost" size="sm" asChild>
               <Link href="/auth/login">Entrar</Link>
             </Button>
-            <Button variant="primary" size="sm" asChild>
+            <Button size="sm" asChild>
               <Link href="/auth/register">Empezar</Link>
             </Button>
           </div>
         </div>
       </header>
 
-      <main>
+      <main id="contenido-principal">
         {/* Asymmetric Editorial Hero */}
         <section className="mx-auto max-w-6xl px-5 pb-16 pt-10 sm:px-8 sm:pb-24 sm:pt-16 lg:pt-20">
           <div className="grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-10">
-            <div className="space-y-6 lg:col-span-7">
-              <h1 className="font-display text-[2.25rem] font-semibold leading-[1.06] tracking-[-0.025em] text-ink sm:text-[3rem] lg:text-[3.5rem]">
+            <div className="animate-hero-enter flex flex-col gap-6 lg:col-span-7">
+              <h1 className="type-hero text-foreground">
                 De tu cocina al reel final, sin perder tu oficio.
               </h1>
 
-              <p className="max-w-[54ch] text-base leading-[1.6] text-ink-muted sm:text-lg">
-                Marketing OS convierte los vídeos que ya grabas en piezas revisadas, calendario
-                editorial y web — recordando cada corrección para el siguiente montaje.
+              <p className="type-lead max-w-[56ch] text-muted-foreground">
+                <span translate="no">Marketing&nbsp;OS</span> convierte los vídeos que ya grabas en
+                piezas revisadas, calendario editorial y web — recordando cada corrección para el
+                siguiente montaje.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button variant="primary" size="lg" asChild>
+              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                <Button size="lg" className="w-full sm:w-auto" asChild>
                   <Link href="/auth/register">
-                    Empezar gratis
-                    <ArrowRight className="h-4 w-4" />
+                    Crear cuenta gratis
+                    <ArrowRight data-icon="inline-end" aria-hidden="true" />
                   </Link>
                 </Button>
                 {mock ? (
-                  <Button variant="outline" size="lg" asChild>
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
                     <Link href="/app">Explorar demo: Fuoco Lento</Link>
                   </Button>
                 ) : (
-                  <Button variant="outline" size="lg" asChild>
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
                     <Link href="/auth/login">Entrar al estudio</Link>
                   </Button>
                 )}
               </div>
 
-              <div className="border-t border-border pt-5">
-                <p className="text-xs leading-relaxed text-ink-subtle">
-                  Originales en solo lectura · Revisiones inmutables · Núcleo compartido entre
-                  MCP, Web App y Deska. Ejemplo mostrado:{" "}
-                  <span className="font-medium text-ink-muted">Pizzeria Fuoco Lento</span>{" "}
+              <div className="flex flex-col gap-4 pt-2">
+                <Separator />
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  Originales en solo lectura · Revisiones inmutables · Núcleo compartido entre{" "}
+                  <span translate="no">MCP</span>, Web App y <span translate="no">Deska</span>.
+                  Ejemplo mostrado:{" "}
+                  <span translate="no" className="font-medium text-foreground">
+                    Pizzeria Fuoco Lento
+                  </span>{" "}
                   (negocio ficticio).
                 </p>
               </div>
             </div>
 
-            <div className="lg:col-span-5">
+            <div className="animate-hero-enter-delayed lg:col-span-5">
               <HeroReelPlayer />
             </div>
           </div>
         </section>
 
         {/* Product Showcase + Real Pipeline */}
-        <section id="flujo" className="border-y border-border bg-muted/40 py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="mb-10 max-w-2xl space-y-3">
-              <h2 className="font-display text-[1.75rem] font-semibold leading-[1.12] text-ink sm:text-[2.375rem]">
+        <section id="flujo" className="border-y border-border bg-muted/45 py-16 sm:py-24">
+          <div className="mx-auto flex max-w-6xl flex-col gap-10 px-5 sm:px-8">
+            <div className="flex max-w-2xl flex-col gap-3">
+              <h2 className="type-display text-foreground">
                 El flujo completo en una sola pieza.
               </h2>
-              <p className="text-[15px] leading-relaxed text-ink-muted sm:text-base">
+              <p className="type-lead text-muted-foreground">
                 Cada etapa produce archivos, guiones visuales y comprobaciones con el mismo
-                identificador en tu disco, en la web y en Deska.
+                identificador en tu disco, en la web y en <span translate="no">Deska</span>.
               </p>
             </div>
 
             <StudioShowcase />
 
             {/* 5-step hairline pipeline ledger */}
-            <ol className="mt-10 grid gap-6 border-t border-border pt-8 sm:grid-cols-2 lg:grid-cols-5 lg:gap-5">
+            <ol className="grid gap-6 border-t border-border pt-8 sm:grid-cols-2 lg:grid-cols-5 lg:gap-5">
               {PIPELINE_STAGES.map((stage) => (
-                <li key={stage.step} className="space-y-1.5">
+                <li key={stage.step} className="flex flex-col gap-1.5">
                   <div className="flex items-baseline gap-2">
-                    <span className="font-mono text-xs text-accent tabular-nums">
+                    <span className="font-mono text-xs font-medium text-primary tabular-nums">
                       {stage.step}
                     </span>
-                    <h3 className="font-display text-base font-semibold text-ink">
+                    <h3 className="font-sans text-base font-semibold text-foreground">
                       {stage.name}
                     </h3>
                   </div>
-                  <p className="text-xs leading-relaxed text-ink-muted sm:text-[13px]">
+                  <p className="text-[13px] leading-relaxed text-muted-foreground">
                     {stage.detail}
                   </p>
                 </li>
@@ -196,15 +219,15 @@ export default function LandingPage() {
         </section>
 
         {/* Three Entry Points + Real Code Block */}
-        <section id="accesos" className="border-y border-border bg-panel py-16 sm:py-24">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="mb-10 max-w-2xl space-y-3">
-              <h2 className="font-display text-[1.75rem] font-semibold leading-[1.12] text-ink sm:text-[2.375rem]">
+        <section id="accesos" className="border-y border-border bg-card py-16 sm:py-24">
+          <div className="mx-auto flex max-w-6xl flex-col gap-10 px-5 sm:px-8">
+            <div className="flex max-w-2xl flex-col gap-3">
+              <h2 className="type-display text-foreground">
                 Un mismo núcleo. Tres formas de entrar.
               </h2>
-              <p className="text-[15px] leading-relaxed text-ink-muted sm:text-base">
+              <p className="type-lead text-muted-foreground">
                 Usa tu propio agente en local si eres técnico, aprueba desde el navegador si llevas
-                el negocio o revisa junto a tu agente en Deska.
+                el negocio o revisa junto a tu agente en <span translate="no">Deska</span>.
               </p>
             </div>
 
@@ -214,25 +237,25 @@ export default function LandingPage() {
 
         {/* Concrete Engineering Guarantees */}
         <section className="bg-muted/45 py-16 sm:py-20">
-          <div className="mx-auto max-w-6xl px-5 sm:px-8">
-            <div className="mb-8 max-w-xl">
-              <h2 className="font-display text-2xl font-semibold leading-tight text-ink sm:text-3xl">
+          <div className="mx-auto flex max-w-6xl flex-col gap-8 px-5 sm:px-8">
+            <div className="max-w-xl">
+              <h2 className="type-section-title text-foreground">
                 Garantías de diseño, sin letra pequeña.
               </h2>
             </div>
 
             <dl className="grid gap-8 border-t border-border pt-8 sm:grid-cols-2 lg:grid-cols-4">
               {GUARANTEES.map((item) => (
-                <div key={item.title} className="space-y-2">
-                  <dt className="space-y-1">
-                    <span className="block font-mono text-[11px] text-ink-subtle">
+                <div key={item.title} className="flex flex-col gap-2">
+                  <dt className="flex flex-col gap-1">
+                    <span className="font-mono text-xs text-muted-foreground">
                       {item.label}
                     </span>
-                    <span className="block font-display text-lg font-semibold leading-snug text-ink">
+                    <span className="font-sans text-base font-semibold leading-snug text-foreground">
                       {item.title}
                     </span>
                   </dt>
-                  <dd className="text-sm leading-relaxed text-ink-muted">{item.detail}</dd>
+                  <dd className="text-sm leading-relaxed text-muted-foreground">{item.detail}</dd>
                 </div>
               ))}
             </dl>
@@ -240,23 +263,23 @@ export default function LandingPage() {
         </section>
 
         {/* Quiet Closing CTA */}
-        <section className="border-t border-border bg-canvas py-16 sm:py-20">
+        <section className="border-t border-border bg-background py-16 sm:py-20">
           <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 sm:px-8 md:flex-row md:items-end md:justify-between">
-            <div className="max-w-xl space-y-2.5">
-              <h2 className="font-display text-2xl font-semibold leading-tight text-ink sm:text-3xl">
+            <div className="flex max-w-xl flex-col gap-2.5">
+              <h2 className="type-section-title text-foreground">
                 Empieza con el material que ya tienes grabado.
               </h2>
-              <p className="text-sm leading-relaxed text-ink-muted sm:text-[15px]">
+              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
                 Configura tu negocio en pocos minutos y vincula tu carpeta local cuando quieras
                 renderizar el máster.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <Button variant="primary" size="lg" asChild>
+            <div className="flex w-full shrink-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+              <Button size="lg" className="w-full sm:w-auto" asChild>
                 <Link href="/auth/register">Crear cuenta</Link>
               </Button>
-              <Button variant="outline" size="lg" asChild>
+              <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
                 <Link href={mock ? "/app" : "/auth/login"}>
                   {mock ? "Abrir demo" : "Entrar"}
                 </Link>
@@ -267,28 +290,41 @@ export default function LandingPage() {
       </main>
 
       {/* Sober Footer */}
-      <footer className="border-t border-border bg-canvas py-8">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 text-xs text-ink-subtle sm:flex-row sm:items-center sm:justify-between sm:px-8">
+      <footer className="border-t border-border bg-background py-8">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="font-medium text-ink">Marketing OS</span>
+            <span translate="no" className="font-medium text-foreground">
+              Marketing OS
+            </span>
             <span aria-hidden="true">·</span>
-            <span>Ejemplo mostrado: Pizzeria Fuoco Lento (negocio ficticio)</span>
+            <span>
+              Ejemplo mostrado: <span translate="no">Pizzeria Fuoco Lento</span> (negocio ficticio)
+            </span>
           </div>
 
-          <div className="flex items-center gap-6 text-ink-muted">
-            <a href="#accesos" className="transition-colors hover:text-ink">
+          <div className="flex shrink-0 flex-wrap items-center gap-5">
+            <a
+              href="#accesos"
+              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+            >
               MCP y CLI
             </a>
-            <Link href="/auth/login" className="transition-colors hover:text-ink">
+            <Link
+              href="/auth/login"
+              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+            >
               Entrar
             </Link>
-            <Link href="/auth/register" className="transition-colors hover:text-ink">
+            <Link
+              href="/auth/register"
+              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+            >
               Empezar
             </Link>
             {mock ? (
               <Link
                 href="/app"
-                className="font-medium text-accent transition-colors hover:text-accent-hover"
+                className="whitespace-nowrap font-medium text-primary transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover"
               >
                 Abrir demo
               </Link>
