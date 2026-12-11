@@ -22,6 +22,7 @@ import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
 import { reviseContent, type RevisionPlanner } from "./revise.ts";
 import { editorialAnalytics } from "./analytics-report.ts";
+import { createAnalyticsService, type AnalyticsService } from "./analytics-service.ts";
 import { umamiTraffic } from "./analytics-umami.ts";
 import { assetKeyParts, inspectAsset, sharedAsset, uploadFormat } from "./asset-upload.ts";
 import { ComputeJobBody, createCompute, type Compute } from "./compute.ts";
@@ -35,6 +36,7 @@ export interface AppOptions {
   linkVerifyUrl?: string;
   revisionPlanner?: RevisionPlanner;
   analytics?: ReturnType<typeof editorialAnalytics>;
+  analyticsService?: AnalyticsService;
   compute?: Compute;
 }
 
@@ -110,16 +112,21 @@ export function createApp(options: AppOptions) {
   const analytics = options.analytics ?? editorialAnalytics(
     repo, umamiTraffic(process.env), process.env.MOS_ANALYTICS_MANUAL_PREPARATION !== "0",
   );
+  const analyticsService = options.analyticsService ?? createAnalyticsService({ repo });
 
   app.use("/v1/*", cors({
     origin: options.webOrigin ? ["http://localhost:3000", options.webOrigin] : "http://localhost:3000",
     allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt", "Idempotency-Key"],
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     exposeHeaders: ["x-vercel-ai-ui-message-stream"],
   }));
   app.use("/v1/*", async (c, next) => {
     const path = c.req.path;
-    if ((path === r.health.path && c.req.method === "GET") || (path === r.linkComplete.path && c.req.method === "POST")) return next();
+    const isOAuthCallback =
+      c.req.method === "GET" && /^\/v1\/businesses\/biz_[0-9A-HJKMNP-TV-Z]{26}\/integrations\/[a-z_]+\/callback$/.test(path);
+    if ((path === r.health.path && c.req.method === "GET") || (path === r.linkComplete.path && c.req.method === "POST") || isOAuthCallback) {
+      return next();
+    }
     c.set("actor", await authenticate(repo, options.verifyUser, c.req.header("Authorization")));
     return next();
   });
@@ -169,6 +176,53 @@ export function createApp(options: AppOptions) {
     c.header("Cache-Control", "no-store");
     const { days } = AnalyticsQuery.parse(c.req.query());
     return analytics.report({ businessId: id(c, "businessId"), actor: actor(c), days: Number(days) });
+  });
+  route("socialAnalytics", (c) => {
+    c.header("Cache-Control", "no-store");
+    const { days } = AnalyticsQuery.parse(c.req.query());
+    return analyticsService.getSocialAnalytics(id(c, "businessId"), actor(c), Number(days));
+  });
+  route("webAnalytics", (c) => {
+    c.header("Cache-Control", "no-store");
+    const { days } = AnalyticsQuery.parse(c.req.query());
+    return analyticsService.getWebAnalytics(id(c, "businessId"), actor(c), Number(days));
+  });
+  route("syncAnalytics", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const body = c.req.raw.body ? await readBody(c, r.syncAnalytics.body) : {};
+    return analyticsService.syncAnalytics(id(c, "businessId"), actor(c), body?.providers);
+  });
+  route("importAnalyticsCsv", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const body = await readBody(c, r.importAnalyticsCsv.body);
+    return analyticsService.importCsv(id(c, "businessId"), actor(c), body);
+  });
+  route("listIntegrations", (c) => {
+    c.header("Cache-Control", "no-store");
+    return analyticsService.listIntegrations(id(c, "businessId"), actor(c));
+  });
+  route("connectIntegration", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const body = c.req.raw.body ? await readBody(c, r.connectIntegration.body) : {};
+    const requestOrigin = new URL(c.req.url).origin;
+    return analyticsService.connectIntegration(id(c, "businessId"), actor(c), c.req.param("provider") ?? "", body ?? {}, requestOrigin);
+  });
+  route("oauthCallback", (c) => {
+    c.header("Cache-Control", "no-store");
+    return analyticsService.handleOAuthCallback(id(c, "businessId"), c.req.param("provider") ?? "", {
+      code: c.req.query("code"),
+      state: c.req.query("state"),
+      error: c.req.query("error"),
+    });
+  });
+  route("disconnectIntegration", (c) => {
+    c.header("Cache-Control", "no-store");
+    return analyticsService.disconnectIntegration(id(c, "businessId"), actor(c), c.req.param("provider") ?? "");
+  });
+  route("saveUmamiConfig", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const body = await readBody(c, r.saveUmamiConfig.body);
+    return analyticsService.saveUmamiConfig(id(c, "businessId"), actor(c), body);
   });
   route("confirmManualPreparation", async (c) => {
     c.header("Cache-Control", "no-store");

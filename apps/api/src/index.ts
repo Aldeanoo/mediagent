@@ -3,6 +3,8 @@ import { ObjectStorage, SupabaseStorageProvider } from "@mos/storage";
 import { createClient } from "@supabase/supabase-js";
 import { serve } from "@hono/node-server";
 import { minimaxChat } from "./chat.ts";
+import { createAnalyticsService } from "./analytics-service.ts";
+import { PostgresAnalyticsStore, SupabaseAnalyticsStore } from "./analytics-store.ts";
 import { createApp } from "./app.ts";
 import { hash, supabaseVerifier } from "./auth.ts";
 import { loadEnv } from "./env.ts";
@@ -21,6 +23,12 @@ const supabase = supabaseUrl && serviceRole ? createClient(supabaseUrl, serviceR
   auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
 }) : undefined;
 const repo = supabase ? new SupabaseRepo(supabase) : connection ? new PostgresRepo(connection) : new MemoryRepo();
+const analyticsStore = supabase
+  ? new SupabaseAnalyticsStore(supabase)
+  : connection
+    ? new PostgresAnalyticsStore(connection)
+    : undefined;
+const analyticsService = createAnalyticsService({ repo, store: analyticsStore });
 const port = Number(process.env.PORT || 8787);
 const hostname = process.env.MOS_API_HOST || "127.0.0.1";
 const devToken = process.env.MOS_DEV_TOKEN;
@@ -51,6 +59,7 @@ const verifyUser = devToken
 const minimaxConfig = { apiKey: process.env.MINIMAX_API_KEY, baseURL: process.env.MINIMAX_BASE_URL, model: process.env.MINIMAX_MODEL };
 const app = createApp({
   repo, verifyUser,
+  analyticsService,
   chat: minimaxChat(minimaxConfig),
   revisionPlanner: minimaxRevisionPlanner(minimaxConfig),
   storage, compute,
