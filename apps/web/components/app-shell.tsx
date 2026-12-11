@@ -38,7 +38,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/app/rules", label: "Reglas del negocio", icon: BookMarked },
   { href: "/app/chat", label: "Chat", icon: MessageSquareText },
   { href: "/app/calendar", label: "Calendario", icon: CalendarDays },
-  { href: "/app/website", label: "Website Studio", icon: Globe, soon: true },
+  { href: "/app/website", label: "Website Studio", icon: Globe },
   { href: "/app/analytics", label: "Analíticas", icon: BarChart3, soon: true },
   { href: "/app/settings", label: "Configuración", icon: Settings },
 ];
@@ -54,6 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     unreadCount,
     authChecked,
     authenticated,
+    loading,
     error,
     isMock,
     liveMode,
@@ -238,7 +239,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     : "Periódica"}
               </span>
             </div>
-            {userEmail ? (
+            {isMock ? null : userEmail ? (
               <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/80">
                 <span className="truncate text-ink-muted" title={userEmail}>
                   {userEmail}
@@ -400,7 +401,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* Content */}
           <main className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8">
-            <div className="mx-auto w-full max-w-6xl">{children}</div>
+            <div key={activeBusinessId ?? "no-business"} className="mx-auto w-full max-w-6xl">
+              {error && pathname !== "/app" ? (
+                <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-error-soft p-3 text-sm text-error">
+                  <p>{error}</p>
+                  <Button variant="outline" size="sm" onClick={() => void refreshAll()}>Reintentar</Button>
+                </div>
+              ) : null}
+              {loading && activeBusinessId && !activeBundle ? <p role="status">Cargando el negocio…</p> : children}
+            </div>
           </main>
         </div>
       </div>

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { API_ROUTES } from "@mos/schemas";
 import { ApiClientError, buildRoutePath, createApiClient } from "../lib/api.ts";
-import { DEMO_IDS } from "../lib/mock-data.ts";
+import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
 import { resetMockState } from "../lib/mock-store.ts";
 import { formatAuthError } from "../lib/supabase/auth-errors.ts";
 
@@ -97,6 +97,31 @@ describe("API client (real mode)", () => {
       }),
     );
     expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("GET");
+  });
+
+  it("requests a ZIP link scoped to the business and the completed job", async () => {
+    const zip = { location: "remote", url: "https://storage.example.test/site.zip", expiresAt: "2030-01-01T00:00:00Z" };
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json(zip));
+    const client = createApiClient({ mockMode: false, getAccessToken: () => "test-token", fetchImpl });
+    await expect(client.websiteZipUrl(DEMO_IDS.business, DEMO_IDS.jobRenderV2)).resolves.toEqual(zip);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining(`/v1/businesses/${DEMO_IDS.business}/website/builds/${DEMO_IDS.jobRenderV2}/zip-url`),
+      expect.objectContaining({ method: "GET", cache: "no-store" }),
+    );
+  });
+
+  it("validates the MediaAsset registered for the exact uploaded object", async () => {
+    const asset = { ...createInitialMockState().assets[0]!, objectKey: "fixture/clip", location: "synced" };
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(asset))
+      .mockResolvedValueOnce(Response.json({ ...asset, objectKey: "fixture/other" }));
+    const client = createApiClient({ mockMode: false, getAccessToken: () => "test-token", fetchImpl });
+    await expect(client.completeAssetUpload(asset.businessId, asset.objectKey)).resolves.toMatchObject({ id: asset.id });
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining(`/v1/businesses/${asset.businessId}/uploads/complete`),
+      expect.objectContaining({ method: "POST", body: JSON.stringify({ objectKey: asset.objectKey }) }),
+    );
+    await expect(client.completeAssetUpload(asset.businessId, asset.objectKey)).rejects.toMatchObject({ code: "invalid_response" });
   });
 
   it("never silently falls back to mock data when mockMode is false", async () => {
@@ -236,7 +261,7 @@ describe("API client (mock mode fixtures)", () => {
       learnRule: true,
     });
     expect(fb.rule?.source.kind).toBe("correction");
-    expect(fb.job?.status).toBe("queued");
+    expect(fb.job).toBeUndefined();
 
     const approved = await client.approve(DEMO_IDS.contentOvenReel, DEMO_IDS.revOven2);
     expect(approved.approvedRevisionId).toBe(DEMO_IDS.revOven2);

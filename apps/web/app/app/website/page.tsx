@@ -8,6 +8,7 @@ import { useWorkspace } from "@/components/providers/workspace-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { JobStatusBadge } from "@/components/ui/status-badge";
+import { isExpired } from "@/lib/signed-media";
 import { api } from "@/lib/api";
 import { formatBytes, formatDateShort } from "@/lib/utils";
 
@@ -22,6 +23,11 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
   const [actionError, setActionError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const submission = useRef<{ key: string; settings: string } | null>(null);
 
   useEffect(() => {
@@ -80,20 +86,32 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
   }
 
   async function download() {
+    if (!build || downloading) return;
     setActionError(undefined);
     setDownloading(true);
     try {
       const latest = await api.latestWebsiteBuild(businessId);
-      if (latest?.jobId !== build?.jobId) {
+      if (!mounted.current) return;
+      if (latest?.jobId !== build.jobId || latest.status !== "completed") {
         setRefresh((value) => value + 1);
         setActionError("La compilación más reciente ha cambiado. Revisa su estado antes de descargarla.");
         return;
       }
-      if (latest?.zip?.location !== "remote") {
+      if (latest.result?.zipLocation !== "remote") {
         setActionError("El ZIP está disponible en el equipo que generó el sitio.");
         return;
       }
-      window.location.assign(latest.zip.url);
+      const zip = latest.zip ?? await api.websiteZipUrl(businessId, latest.jobId);
+      if (!mounted.current) return;
+      if (zip.location !== "remote") {
+        setActionError("El ZIP remoto no está disponible. Comprueba el archivo en el equipo que generó el sitio.");
+        return;
+      }
+      if (isExpired(zip.expiresAt)) {
+        setActionError("El enlace de descarga ha caducado. Vuelve a intentarlo.");
+        return;
+      }
+      window.location.assign(zip.url);
     } catch {
       setActionError("No se pudo obtener el enlace de descarga. Vuelve a intentarlo.");
     } finally {
@@ -196,7 +214,7 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
                   {build.result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
                 </ul>
               ) : null}
-              {build.zip?.location === "remote" ? (
+              {build.result.zipLocation === "remote" ? (
                 <Button onClick={() => void download()} disabled={downloading}>
                   <Download aria-hidden="true" className="size-4" />
                   {downloading ? "Preparando enlace…" : `Descargar ZIP · ${formatBytes(build.result.zipSizeBytes)}`}
@@ -207,7 +225,7 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
               <p className="text-ink-muted">
                 Para previsualizar en el equipo vinculado, ejecuta desde el repositorio
                 <code className="mt-1 block max-w-full overflow-x-auto rounded bg-muted p-2 text-xs">
-                  pnpm --filter @mos/website cli preview "&lt;espacio de trabajo&gt;/{build.result.distDir}"
+                  pnpm --filter @mos/website cli preview &quot;&lt;espacio de trabajo&gt;/{build.result.distDir}&quot;
                 </code>
               </p>
             </>

@@ -1,9 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { AlertCircle, CheckCircle2, Film, HardDrive, Image as ImageIcon, Upload } from "lucide-react";
-import type { MediaAsset } from "@mos/schemas";
-import { api } from "@/lib/api";
+import { AlertCircle, CheckCircle2, Film, HardDrive, Image as ImageIcon, RefreshCw, Upload } from "lucide-react";
+import { MAX_UPLOAD_BYTES, type MediaAsset } from "@mos/schemas";
+import { useSignedMedia } from "@/hooks/use-signed-media";
+import { demoImagePath, isExpired } from "@/lib/signed-media";
+import { api, ApiClientError } from "@/lib/api";
 import { formatBytes, formatDuration } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,88 +14,85 @@ import { Card, CardContent } from "@/components/ui/card";
 export function InventoryGrid({
   businessId,
   assets,
+  onAssetUploaded,
+  onRefresh,
+  listReady,
 }: {
   businessId: string;
   assets: MediaAsset[];
+  onAssetUploaded: (asset: MediaAsset) => void;
+  onRefresh: () => void;
+  listReady: boolean;
 }) {
   const [uploadNotice, setUploadNotice] = React.useState<string | null>(null);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   const [uploading, setUploading] = React.useState(false);
-  const [posterUrls, setPosterUrls] = React.useState<Record<string, string>>({});
+  const [pendingKey, setPendingKey] = React.useState<string | null>(null);
+  const busy = React.useRef(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  React.useEffect(() => {
-    let cancelled = false;
-    const toResolve = assets.filter((asset) => {
-      const p = asset.derived.posterPath;
-      return Boolean(p && !p.startsWith("/") && !p.startsWith("http"));
-    });
-    if (toResolve.length === 0) {
-      setPosterUrls({});
-      return;
-    }
-    void Promise.all(
-      toResolve.map(async (asset) => {
-        try {
-          const signed = await api.assetPosterUrl(asset.id);
-          return signed.location === "remote" ? ([asset.id, signed.url] as const) : null;
-        } catch {
-          return null;
-        }
-      })
-    ).then((pairs) => {
-      if (cancelled) return;
-      const next: Record<string, string> = {};
-      for (const pair of pairs) {
-        if (pair) next[pair[0]] = pair[1];
+  const registerUpload = async (objectKey: string) => {
+    try {
+      const asset = await api.completeAssetUpload(businessId, objectKey);
+      onAssetUploaded(asset);
+      setPendingKey(null);
+      setUploadNotice(`«${asset.fileName}» se añadió al inventario.`);
+    } catch (err) {
+      if (err instanceof ApiClientError && [410, 415, 422].includes(err.status)) {
+        setPendingKey(null);
+        throw new Error(`${err.message} Selecciona un archivo para volver a intentar la subida.`);
       }
-      setPosterUrls(next);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [assets]);
+      throw err;
+    }
+  };
 
-  const handleFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const runUpload = async (task: () => Promise<void>, fallback: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    setUploading(true);
     setUploadNotice(null);
     setUploadError(null);
-    setUploading(true);
     try {
+      await task();
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : fallback);
+    } finally {
+      busy.current = false;
+      setUploading(false);
+    }
+  };
+
+  const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = "";
+    if (!file || api.isMock || pendingKey || busy.current) return;
+
+    void runUpload(async () => {
+      if (!file.size || file.size > MAX_UPLOAD_BYTES) {
+        throw new Error("Selecciona un archivo de entre 1 byte y 50 MB. El material más pesado se incorpora desde el equipo local.");
+      }
       const mime = file.type || "application/octet-stream";
       const ticket = await api.requestUpload(businessId, {
         fileName: file.name,
-        sizeBytes: Math.max(1, file.size),
+        sizeBytes: file.size,
         mime,
       });
-      if (api.isMock) {
-        setUploadNotice(
-          `Ticket de subida generado en modo demostración (${ticket.objectKey}).`
-        );
-      } else {
-        const putRes = await fetch(ticket.uploadUrl, {
-          method: "PUT",
-          headers: { "Content-Type": mime },
-          body: file,
-        });
-        if (!putRes.ok) {
-          throw new Error(
-            `El almacenamiento remoto rechazó la subida (${putRes.status}).`
-          );
-        }
-        setUploadNotice(
-          `Archivo subido correctamente a Supabase Storage (${ticket.objectKey}).`
-        );
+      if (isExpired(ticket.expiresAt)) {
+        throw new Error("El permiso de subida ha caducado. Vuelve a seleccionar el archivo.");
       }
-    } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : "No se pudo subir el archivo."
-      );
-    } finally {
-      setUploading(false);
-      e.target.value = "";
-    }
+      const putRes = await fetch(ticket.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": mime },
+        body: file,
+        referrerPolicy: "no-referrer",
+        redirect: "error",
+      }).catch(() => { throw new Error("No se pudo conectar con el almacenamiento. Vuelve a seleccionar el archivo."); });
+      if (!putRes.ok) {
+        throw new Error(`El almacenamiento rechazó la subida (${putRes.status}). Vuelve a seleccionar el archivo.`);
+      }
+      setPendingKey(ticket.objectKey);
+      await registerUpload(ticket.objectKey);
+    }, "No se pudo subir el archivo.");
   };
 
   return (
@@ -109,25 +108,32 @@ export function InventoryGrid({
           </p>
         </div>
 
-        <div className="shrink-0">
+        <div className="shrink-0 flex gap-2">
+          <Button variant="outline" size="sm" onClick={onRefresh} disabled={uploading}>
+            <RefreshCw className="h-4 w-4" /> Actualizar inventario
+          </Button>
           <input
             ref={fileInputRef}
             type="file"
-            accept="video/*,image/*"
+            aria-label="Archivo de inventario"
+            disabled={uploading || api.isMock || Boolean(pendingKey)}
+            accept="video/*,image/*,audio/*"
             onChange={handleFilePicked}
             className="sr-only"
           />
           <Button
             variant="outline"
             size="sm"
-            disabled={uploading}
+            disabled={uploading || api.isMock || Boolean(pendingKey)}
             onClick={() => fileInputRef.current?.click()}
           >
             <Upload className="h-4 w-4" />
-            {uploading ? "Solicitando subida..." : "Subir archivo"}
+            {uploading ? "Procesando subida…" : "Subir archivo"}
           </Button>
         </div>
       </div>
+
+      {api.isMock ? <p className="text-xs text-ink-muted">La subida de archivos está disponible con la API real.</p> : null}
 
       {uploadError ? (
         <div
@@ -136,6 +142,28 @@ export function InventoryGrid({
         >
           <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{uploadError}</span>
+        </div>
+      ) : null}
+
+      {pendingKey ? (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+          El archivo está en almacenamiento. Falta registrarlo en el inventario.
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={uploading}
+            onClick={() => void runUpload(() => registerUpload(pendingKey), "No se pudo registrar el archivo.")}
+          >
+            Reintentar registro
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={uploading}
+            onClick={() => { setPendingKey(null); setUploadError(null); }}
+          >
+            Seleccionar otro archivo
+          </Button>
         </div>
       ) : null}
 
@@ -149,44 +177,20 @@ export function InventoryGrid({
         </div>
       ) : null}
 
-      {assets.length === 0 ? (
+      {assets.length === 0 && listReady ? (
         <Card>
           <CardContent className="py-10 text-center text-sm text-ink-muted">
-            Todavía no hay vídeos ni fotos indexados para este negocio. Vincula tu repositorio en
+            Todavía no hay material indexado para este negocio. Vincula tu repositorio en
             Configuración o sube clips desde arriba.
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {assets.map((asset) => {
-            const rawPoster = asset.derived.posterPath;
-            const resolvedPoster =
-              rawPoster && (rawPoster.startsWith("/") || rawPoster.startsWith("http"))
-                ? rawPoster
-                : posterUrls[asset.id];
             return (
               <Card key={asset.id} className="overflow-hidden flex flex-col">
                 <div className="relative aspect-[4/3] bg-muted border-b border-border overflow-hidden">
-                  {resolvedPoster ? (
-                    <img
-                      src={resolvedPoster}
-                      alt={asset.analysis?.description ?? asset.fileName}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-ink-subtle">
-                      {asset.kind === "photo" ? (
-                        <ImageIcon className="h-7 w-7" />
-                      ) : (
-                        <Film className="h-7 w-7" />
-                      )}
-                      <span className="text-xs">
-                        {asset.location === "local"
-                          ? "Vista previa solo en equipo local"
-                          : "Sin póster sincronizado"}
-                      </span>
-                    </div>
-                  )}
+                  <AssetPoster asset={asset} />
 
                   <div className="absolute left-2.5 top-2.5 flex flex-wrap gap-1.5">
                     {asset.location === "local" ? (
@@ -247,6 +251,33 @@ export function InventoryGrid({
             );
           })}
         </div>
+      )}
+    </div>
+  );
+}
+
+function AssetPoster({ asset }: { asset: MediaAsset }) {
+  const localDemo = api.isMock ? demoImagePath(asset.derived.posterPath) : undefined;
+  const hasPoster = Boolean(asset.derived.posterPath);
+  const load = React.useCallback(() => api.assetPosterUrl(asset.id), [asset.id, asset.derived.posterPath]);
+  const { state, retry, reportMediaError } = useSignedMedia(hasPoster && !localDemo ? load : null);
+  const src = localDemo ?? (state.status === "ready" && state.media.location === "remote" ? state.media.url : undefined);
+
+  if (src) {
+    return <img src={src} alt={asset.analysis?.description ?? asset.fileName}
+      onError={reportMediaError} referrerPolicy="no-referrer" className="h-full w-full object-cover" />;
+  }
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center text-ink-subtle">
+      {asset.kind === "photo" ? <ImageIcon className="h-7 w-7" /> : <Film className="h-7 w-7" />}
+      {hasPoster && state.status === "error" ? (
+        <Button type="button" size="sm" variant="outline" onClick={retry}>Reintentar póster</Button>
+      ) : (
+        <span className="text-xs">
+          {hasPoster && state.status === "loading" ? "Cargando póster…"
+            : asset.location === "local" ? "Vista previa solo en equipo local" : "Sin póster sincronizado"}
+        </span>
       )}
     </div>
   );

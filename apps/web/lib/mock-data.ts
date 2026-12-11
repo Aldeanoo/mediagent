@@ -1018,7 +1018,7 @@ export function createInitialMockState(): MockState {
     deliverablePlayableUrls: {
       [DEMO_IDS.dlvOven1Preview]: null, // local-only to showcase "Solo local" on v1
       [DEMO_IDS.dlvOven2Preview]: "/demo/fuoco-lento-v2.mp4",
-      [DEMO_IDS.dlvDough1Preview]: "/demo/fuoco-lento-v2.mp4",
+      [DEMO_IDS.dlvDough1Preview]: null,
       [DEMO_IDS.dlvBasil1Final]: "/demo/basil-burrata.jpg",
     },
   };

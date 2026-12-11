@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   BookMarked,
   CheckCircle2,
+  Download,
   Film,
   HardDrive,
   RefreshCw,
@@ -16,16 +17,21 @@ import {
 } from "lucide-react";
 import type {
   ContentItem,
+  Deliverable,
   Job,
+  JobStatus,
   Revision,
   StyleRule,
 } from "@mos/schemas";
-import { api, type SignedUrlResult } from "@/lib/api";
+import { api } from "@/lib/api";
+import { useSignedMedia } from "@/hooks/use-signed-media";
+import { demoImagePath, isExpired } from "@/lib/signed-media";
 import {
   cn,
   formatBytes,
   formatDateShort,
   formatDuration,
+  JOB_STATUS_LABELS,
   JOB_TYPE_LABELS,
   PLATFORM_LABELS,
 } from "@/lib/utils";
@@ -41,8 +47,73 @@ import {
 import { ContentStatusBadge, JobStatusBadge } from "@/components/ui/status-badge";
 import { FeedbackForm } from "./feedback-form.tsx";
 
+function isRenderInProgress(status: JobStatus) {
+  return status === "queued" || status === "analyzing" || status === "processing";
+}
+
+function MasterDownload({ file }: { file: Deliverable }) {
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const pending = React.useRef<AbortController | null>(null);
+  React.useEffect(() => () => pending.current?.abort(), []);
+
+  const download = async () => {
+    if (pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setBusy(true);
+    setError(null);
+    try {
+      const media = await api.deliverableUrl(file.id);
+      if (request.signal.aborted) return;
+      if (media.location !== "remote") {
+        setError("El máster solo está disponible en el equipo vinculado.");
+        return;
+      }
+      if (isExpired(media.expiresAt)) {
+        setError("El enlace de descarga ha caducado. Vuelve a intentarlo.");
+        return;
+      }
+      const response = await fetch(media.url, { signal: request.signal, referrerPolicy: "no-referrer" });
+      if (!response.ok) throw new Error();
+      const blob = await response.blob();
+      if (request.signal.aborted) return;
+      if (!blob.size) throw new Error();
+
+      const extension = file.mime === "image/jpeg" ? "jpg" : file.mime.split("/")[1];
+      const url = URL.createObjectURL(blob);
+      const revokeObjectURL = URL.revokeObjectURL.bind(URL);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${file.id}.${extension && /^[a-z0-9]+$/i.test(extension) ? extension : "bin"}`;
+      document.body.append(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => revokeObjectURL(url), 1_000);
+      }
+    } catch {
+      if (!request.signal.aborted) setError("No se pudo descargar el máster. Vuelve a intentarlo.");
+    } finally {
+      pending.current = null;
+      if (!request.signal.aborted) setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void download()}>
+        <Download className="h-4 w-4" /> {busy ? "Preparando descarga…" : "Descargar máster"}
+      </Button>
+      {error ? <p role="alert" className="text-error">{error}</p> : null}
+    </div>
+  );
+}
+
 export interface ContentDetailProps {
   contentId: string;
+  businessId: string;
   rules: StyleRule[];
   jobs: Job[];
   initialRevisionId?: string;
@@ -51,6 +122,7 @@ export interface ContentDetailProps {
 
 export function ContentDetail({
   contentId,
+  businessId,
   rules,
   jobs,
   initialRevisionId,
@@ -61,139 +133,62 @@ export function ContentDetail({
   const [selectedRevId, setSelectedRevId] = React.useState<string | null>(
     initialRevisionId ?? null
   );
-  const [signedUrl, setSignedUrl] = React.useState<SignedUrlResult | null>(null);
-  const [urlError, setUrlError] = React.useState<string | null>(null);
-  const [loadingUrl, setLoadingUrl] = React.useState(false);
-  const [posterUrl, setPosterUrl] = React.useState<string | undefined>(undefined);
-  const [storyboardUrls, setStoryboardUrls] = React.useState<string[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [actionBusy, setActionBusy] = React.useState(false);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
+  const contentRequest = React.useRef(0);
+  const mutationInFlight = React.useRef(false);
+  const mounted = React.useRef(false);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const loadContent = React.useCallback(async (silent = false) => {
+    const request = ++contentRequest.current;
     if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await api.getContent(contentId);
-      const sortedRevisions = [...data.revisions].sort((a, b) => a.number - b.number);
+      if (request !== contentRequest.current) return;
+      if (data.content.id !== contentId || data.content.businessId !== businessId) {
+        setContent(null);
+        setRevisions([]);
+        throw new Error("Esta pieza pertenece a otro negocio. Selecciona su negocio para revisarla.");
+      }
+      const sortedRevisions = data.revisions
+        .filter((revision) => revision.contentId === contentId)
+        .sort((a, b) => a.number - b.number);
       setContent(data.content);
       setRevisions(sortedRevisions);
-      setSelectedRevId((prev) => {
-        if (prev && sortedRevisions.some((r) => r.id === prev)) return prev;
-        if (initialRevisionId && sortedRevisions.some((r) => r.id === initialRevisionId)) {
-          return initialRevisionId;
-        }
-        return (
-          data.content.currentRevisionId ??
-          sortedRevisions[sortedRevisions.length - 1]?.id ??
-          null
-        );
-      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo cargar el contenido.");
+      if (request === contentRequest.current) {
+        setError(err instanceof Error ? err.message : "No se pudo cargar el contenido.");
+      }
     } finally {
-      if (!silent) setLoading(false);
+      if (request === contentRequest.current) setLoading(false);
     }
-  }, [contentId, initialRevisionId]);
+  }, [businessId, contentId]);
+
+  const jobVersion = jobs.filter((job) => job.input.contentId === contentId)
+    .map((job) => `${job.id}:${job.status}`).sort().join(",");
 
   React.useEffect(() => {
-    void loadContent();
-  }, [loadContent]);
+    void loadContent(true);
+    return () => { contentRequest.current++; };
+  }, [loadContent, jobVersion]);
 
-  const activeRevision = React.useMemo(
-    () => revisions.find((r) => r.id === selectedRevId) ?? revisions[revisions.length - 1] ?? null,
-    [revisions, selectedRevId]
-  );
-
+  const activeRevision = revisions.find((item) => item.id === selectedRevId) ??
+    revisions.find((item) => item.id === content?.currentRevisionId) ??
+    revisions.at(-1) ?? null;
   const activeDeliverable = activeRevision?.final ?? activeRevision?.preview ?? null;
-
-  const [urlReloadTick, setUrlReloadTick] = React.useState(0);
-
-  React.useEffect(() => {
-    if (!activeDeliverable) {
-      setSignedUrl(null);
-      setUrlError(null);
-      return;
-    }
-    let cancelled = false;
-    setLoadingUrl(true);
-    setUrlError(null);
-    void api
-      .deliverableUrl(activeDeliverable.id)
-      .then((res) => {
-        if (!cancelled) setSignedUrl(res);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setSignedUrl(null);
-          setUrlError(
-            err instanceof Error
-              ? err.message
-              : "No se pudo obtener el enlace firmado de vista previa."
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingUrl(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeDeliverable?.id, urlReloadTick]);
-
-  React.useEffect(() => {
-    if (!activeRevision) {
-      setPosterUrl(undefined);
-      setStoryboardUrls([]);
-      return;
-    }
-    let cancelled = false;
-
-    const rawPoster = activeRevision.posterPath;
-    if (rawPoster && (rawPoster.startsWith("/") || rawPoster.startsWith("http"))) {
-      setPosterUrl(rawPoster);
-    } else if (rawPoster) {
-      setPosterUrl(undefined);
-      void api
-        .revisionImageUrl(activeRevision.id, "poster")
-        .then((res) => {
-          if (!cancelled && res.location === "remote") setPosterUrl(res.url);
-        })
-        .catch(() => {
-          if (!cancelled) setPosterUrl(undefined);
-        });
-    } else {
-      setPosterUrl(undefined);
-    }
-
-    const rawStoryboards = activeRevision.storyboardPaths;
-    if (rawStoryboards.length === 0) {
-      setStoryboardUrls([]);
-    } else if (rawStoryboards.every((p) => p.startsWith("/") || p.startsWith("http"))) {
-      setStoryboardUrls(rawStoryboards);
-    } else {
-      setStoryboardUrls([]);
-      void Promise.all(
-        rawStoryboards.slice(0, 10).map((_, idx) => {
-          const file = `storyboard-${String(idx + 1).padStart(2, "0")}`;
-          return api
-            .revisionImageUrl(activeRevision.id, file)
-            .then((res) => (res.location === "remote" ? res.url : null))
-            .catch(() => null);
-        })
-      ).then((resolved) => {
-        if (!cancelled) {
-          setStoryboardUrls(resolved.filter((u): u is string => Boolean(u)));
-        }
-      });
-    }
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeRevision]);
+  const deliverableId = activeDeliverable?.id;
+  const loadPreview = React.useCallback(() => api.deliverableUrl(deliverableId!), [deliverableId, activeDeliverable?.objectKey, activeDeliverable?.location]);
+  const { state: media, retry: retryMedia, reportMediaError } = useSignedMedia(deliverableId ? loadPreview : null);
+  const signedUrl = media.status === "ready" ? media.media : null;
 
   const relatedJobs = React.useMemo(
     () =>
@@ -205,44 +200,69 @@ export function ContentDetail({
     [jobs, contentId, activeRevision]
   );
 
+  const isCurrentRevision = Boolean(activeRevision && content?.currentRevisionId === activeRevision.id);
+  const isApprovedRevision = Boolean(activeRevision && content?.approvedRevisionId === activeRevision.id);
+  const preview = activeRevision?.preview;
+  const qaPassed = preview?.qa?.passed === true &&
+    (!preview.qa.fileSha256 || preview.qa.fileSha256 === preview.sha256) &&
+    preview.qa.checks.every((check) => check.passed || check.severity !== "blocker");
+  const canApprove = isCurrentRevision && content?.status === "in_review" &&
+    Boolean(preview && preview.sizeBytes > 0 && (preview.path || preview.objectKey) && qaPassed);
+  const canCorrect = isCurrentRevision && (content?.status === "in_review" || content?.status === "changes_requested");
+  const finalInProgress = relatedJobs.some((job) => job.type === "render_final" &&
+    job.input.revisionId === activeRevision?.id &&
+    isRenderInProgress(job.status));
+  const canRenderFinal = isCurrentRevision && isApprovedRevision &&
+    (content?.status === "approved" || content?.status === "final_ready");
+
   const handleApprove = async () => {
-    if (!content || !activeRevision) return;
+    if (!content || !activeRevision || !canApprove || mutationInFlight.current) return;
+    mutationInFlight.current = true;
     setActionBusy(true);
     setActionMessage(null);
     setActionError(null);
     try {
       const updated = await api.approve(content.id, activeRevision.id);
+      if (updated.id !== contentId || updated.businessId !== businessId ||
+          updated.approvedRevisionId !== activeRevision.id) {
+        throw new Error("La API no confirmó la aprobación de esta revisión.");
+      }
       setContent(updated);
       setActionMessage(
         `Revisión v${activeRevision.number} aprobada. Ya puedes lanzar el render final.`
       );
-      onDataChanged?.();
+      if (mounted.current) onDataChanged?.();
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "No se pudo aprobar la revisión."
       );
     } finally {
+      mutationInFlight.current = false;
       setActionBusy(false);
     }
   };
 
   const handleRenderFinal = async () => {
-    if (!activeRevision) return;
+    if (!activeRevision || !canRenderFinal || finalInProgress || api.isMock || mutationInFlight.current) return;
+    mutationInFlight.current = true;
     setActionBusy(true);
     setActionMessage(null);
     setActionError(null);
     try {
       const handle = await api.renderFinal(activeRevision.id);
-      setActionMessage(
-        `Render final en marcha (${handle.jobId}). El motor usará los archivos originales.`
-      );
-      await loadContent(true);
-      onDataChanged?.();
+      if (handle.status === "failed" || handle.status === "cancelled") {
+        setActionError(`El render final no se reanudó. Estado del trabajo ${handle.jobId}: ${JOB_STATUS_LABELS[handle.status]}.`);
+      } else {
+        setActionMessage(`La API devolvió el trabajo ${handle.jobId} con estado: ${JOB_STATUS_LABELS[handle.status]}.`);
+      }
+      if (mounted.current) await loadContent(true);
+      if (mounted.current) onDataChanged?.();
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "No se pudo lanzar el render final."
       );
     } finally {
+      mutationInFlight.current = false;
       setActionBusy(false);
     }
   };
@@ -254,8 +274,9 @@ export function ContentDetail({
   if (error || !content) {
     return (
       <Card>
-        <CardContent className="p-6 text-sm text-error">
-          {error ?? "Contenido no encontrado."}
+        <CardContent role="alert" className="p-6 text-sm text-error space-y-3">
+          <p>{error ?? "Contenido no encontrado."}</p>
+          <Button variant="outline" size="sm" onClick={() => void loadContent()}>Reintentar</Button>
         </CardContent>
       </Card>
     );
@@ -264,9 +285,6 @@ export function ContentDetail({
   const ruleMap = new Map(rules.map((r) => [r.id, r]));
   const appliedRuleIds = activeRevision?.editPlan?.rulesApplied ?? [];
   const qa = activeDeliverable?.qa;
-  const isApprovedRevision =
-    content.approvedRevisionId !== undefined &&
-    activeRevision?.id === content.approvedRevisionId;
 
   const isVideo = activeDeliverable?.mime.startsWith("video/") ?? content.kind === "reel";
 
@@ -298,9 +316,12 @@ export function ContentDetail({
 
       {/* Revision timeline */}
       <div className="space-y-2">
-        <p className="text-xs font-medium text-ink-muted">
-          Historial de revisiones (inmutables)
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium text-ink-muted">Historial de revisiones</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => void loadContent(true)} disabled={actionBusy}>
+            <RefreshCw className="h-3.5 w-3.5" /> Actualizar revisiones
+          </Button>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           {revisions.map((rev) => {
             const active = rev.id === activeRevision?.id;
@@ -309,7 +330,13 @@ export function ContentDetail({
               <button
                 key={rev.id}
                 type="button"
-                onClick={() => setSelectedRevId(rev.id)}
+                disabled={actionBusy}
+                aria-pressed={active}
+                onClick={() => {
+                  setActionError(null);
+                  setActionMessage(null);
+                  setSelectedRevId(rev.id === content.currentRevisionId ? null : rev.id);
+                }}
                 className={cn(
                   "inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors cursor-pointer",
                   active
@@ -337,11 +364,11 @@ export function ContentDetail({
           <div className="lg:col-span-5 space-y-4">
             <Card className="overflow-hidden">
               <div className="bg-ink text-canvas">
-                {loadingUrl ? (
+                {activeDeliverable && media.status === "loading" ? (
                   <div className="aspect-[9/16] max-h-[520px] mx-auto flex items-center justify-center text-sm text-canvas/70">
                     Cargando vista previa...
                   </div>
-                ) : urlError ? (
+                ) : media.status === "error" ? (
                   <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center space-y-3 bg-[#241f1c]">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-error/20 text-error">
                       <AlertCircle className="h-6 w-6" />
@@ -351,13 +378,13 @@ export function ContentDetail({
                       No se pudo abrir la vista previa remota.
                     </p>
                     <p className="text-xs text-canvas/75 max-w-xs leading-relaxed">
-                      {urlError}
+                      {media.message}
                     </p>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
-                      onClick={() => setUrlReloadTick((t) => t + 1)}
+                      onClick={retryMedia}
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
                       Reintentar
@@ -368,7 +395,7 @@ export function ContentDetail({
                     <video
                       key={signedUrl.url}
                       src={signedUrl.url}
-                      poster={posterUrl}
+                      onError={reportMediaError}
                       controls
                       playsInline
                       className="aspect-[9/16] max-h-[520px] w-full object-contain bg-ink"
@@ -377,9 +404,13 @@ export function ContentDetail({
                     <img
                       src={signedUrl.url}
                       alt={content.title}
+                      onError={reportMediaError}
+                      referrerPolicy="no-referrer"
                       className="aspect-[4/5] max-h-[520px] w-full object-cover"
                     />
                   )
+                ) : !activeDeliverable ? (
+                  <div className="p-6 text-center text-sm">Esta revisión todavía no tiene un archivo de vista previa.</div>
                 ) : (
                   <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center space-y-3 bg-[#241f1c]">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-canvas">
@@ -415,6 +446,9 @@ export function ContentDetail({
                     {formatBytes(activeDeliverable.sizeBytes)}
                     {activeDeliverable.encoder ? ` · ${activeDeliverable.encoder}` : ""}
                   </span>
+                  {activeDeliverable.kind === "final" && isApprovedRevision && signedUrl?.location !== "local" ? (
+                    <MasterDownload key={activeDeliverable.id} file={activeDeliverable} />
+                  ) : null}
                 </div>
               ) : null}
             </Card>
@@ -446,8 +480,7 @@ export function ContentDetail({
                   Decisión sobre revisión v{activeRevision.number}
                 </CardTitle>
                 <CardDescription>
-                  Aprueba esta versión para habilitar el render final desde los originales, o pide
-                  cambios concretos para generar v{activeRevision.number + 1}.
+                  La aprobación habilita el render final. Puedes registrar cambios sobre la revisión actual.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
@@ -473,7 +506,7 @@ export function ContentDetail({
                 <div className="flex flex-wrap items-center gap-3">
                   <Button
                     variant="success"
-                    disabled={actionBusy || isApprovedRevision}
+                    disabled={actionBusy || !canApprove}
                     onClick={() => void handleApprove()}
                   >
                     <CheckCircle2 className="h-4 w-4" />
@@ -482,19 +515,29 @@ export function ContentDetail({
                       : "Aprobar esta versión"}
                   </Button>
 
-                  {isApprovedRevision || content.status === "approved" ? (
+                  {canRenderFinal ? (
                     <Button
                       variant="primary"
-                      disabled={actionBusy || content.status === "final_ready"}
+                      disabled={actionBusy || finalInProgress || content.status === "final_ready" || api.isMock}
                       onClick={() => void handleRenderFinal()}
                     >
                       <Sparkles className="h-4 w-4" />
                       {content.status === "final_ready"
                         ? "Versión final lista"
-                        : "Renderizar versión final"}
+                        : finalInProgress ? "Render final en curso" : "Renderizar versión final"}
                     </Button>
                   ) : null}
                 </div>
+
+                {api.isMock && canRenderFinal && content.status !== "final_ready" ? (
+                  <p className="text-xs text-ink-muted">El render final requiere un equipo vinculado a la API real.</p>
+                ) : null}
+                {!isCurrentRevision ? (
+                  <p className="text-xs text-ink-muted">Estás consultando una revisión del historial.</p>
+                ) : null}
+                {isCurrentRevision && content.status === "in_review" && !canApprove ? (
+                  <p className="text-xs text-ink-muted">La aprobación requiere una vista previa con el control de calidad superado.</p>
+                ) : null}
 
                 {/* Live jobs linked to this content */}
                 {relatedJobs.length > 0 ? (
@@ -520,38 +563,61 @@ export function ContentDetail({
                           />
                         </div>
                         <p className="text-[11px] text-ink-muted">
-                          {job.progressLabel ?? "Procesando"} · {Math.round(job.progress * 100)}%
+                          {job.error?.message ?? job.progressLabel ?? JOB_STATUS_LABELS[job.status]} · {Math.round(job.progress * 100)}%
                         </p>
                       </div>
                     ))}
                   </div>
                 ) : null}
 
-                {/* Previous feedback recorded on this revision */}
                 {activeRevision.feedback ? (
-                  <div className="rounded-xl border border-[#ebd2a2] bg-warn-soft/65 p-3.5 text-xs space-y-1">
-                    <p className="font-medium text-ink">
-                      Corrección registrada en v{activeRevision.number}
-                    </p>
-                    <p className="text-ink-muted leading-relaxed">
-                      «{activeRevision.feedback}»
-                    </p>
+                  <div className="rounded-xl border border-[#ebd2a2] bg-warn-soft/65 p-3.5 text-xs space-y-2">
+                    <p className="font-medium text-ink">Corrección registrada en v{activeRevision.number}</p>
+                    <p className="text-ink-muted">«{activeRevision.feedback}»</p>
+                    {activeRevision.learnedRuleIds.map((id) => {
+                      const rule = ruleMap.get(id);
+                      return rule ? <p key={id} className="text-ink-muted">Regla guardada «{rule.text}»</p> : null;
+                    })}
+                    {isCurrentRevision && content.status === "changes_requested" ? (
+                      <div className="space-y-2">
+                        <p>Ejecución pendiente. La siguiente revisión aparecerá aquí cuando esté disponible.</p>
+                        {api.isMock ? (
+                          <p>Puedes consultar el historial de la demostración.</p>
+                        ) : (
+                          <details>
+                            <summary className="cursor-pointer font-medium text-accent">Continuar revisión con el agente local</summary>
+                            <p className="mt-2">Sincroniza el repositorio vinculado y pide al agente que prepare una vista previa para esta pieza respetando la corrección registrada.</p>
+                            <Link href="/app/settings" className="font-medium text-accent">Abrir vinculación del repositorio</Link>
+                                </details>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : canCorrect ? (
+                  <div className="pt-3 border-t border-border">
+                    <FeedbackForm
+                      key={activeRevision.id}
+                      revisionId={activeRevision.id}
+                      revisionNumber={activeRevision.number}
+                      disabled={actionBusy}
+                      onSubmitFeedback={async (payload) => {
+                        if (mutationInFlight.current) throw new Error("Espera a que termine la operación en curso.");
+                        mutationInFlight.current = true;
+                        setActionBusy(true);
+                        try {
+                          const res = await api.sendFeedback(content.id, payload);
+                          if (res.job) setActionMessage(`Trabajo de revisión registrado (${res.job.jobId}).`);
+                          if (mounted.current) await loadContent(true);
+                          if (mounted.current) onDataChanged?.();
+                          return res;
+                        } finally {
+                          mutationInFlight.current = false;
+                          setActionBusy(false);
+                        }
+                      }}
+                    />
                   </div>
                 ) : null}
-
-                <div className="pt-3 border-t border-border">
-                  <FeedbackForm
-                    revisionId={activeRevision.id}
-                    revisionNumber={activeRevision.number}
-                    disabled={actionBusy}
-                    onSubmitFeedback={async (payload) => {
-                      const res = await api.sendFeedback(content.id, payload);
-                      await loadContent(true);
-                      onDataChanged?.();
-                      return res;
-                    }}
-                  />
-                </div>
               </CardContent>
             </Card>
 
@@ -654,7 +720,7 @@ export function ContentDetail({
             </Card>
 
             {/* Storyboard */}
-            {activeRevision.storyboardPaths.length > 0 ? (
+            {activeRevision.posterPath || activeRevision.storyboardPaths.length > 0 ? (
               <Card>
                 <CardHeader className="pb-3">
                   <CardTitle className="text-base flex items-center gap-2">
@@ -663,23 +729,16 @@ export function ContentDetail({
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  {storyboardUrls.length > 0 ? (
-                    <div className="grid grid-cols-3 gap-2.5">
-                      {storyboardUrls.map((src, i) => (
-                        <img
-                          key={`${src}-${i}`}
-                          src={src}
-                          alt={`Fotograma ${i + 1}`}
-                          className="aspect-[4/5] w-full rounded-lg border border-border object-cover bg-muted"
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-ink-muted">
-                      Los {activeRevision.storyboardPaths.length} fotogramas del storyboard están
-                      disponibles solo en el equipo local.
-                    </p>
-                  )}
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {activeRevision.posterPath ? (
+                      <RevisionImage key={activeRevision.id + ":poster"} revisionId={activeRevision.id}
+                        path={activeRevision.posterPath} file="poster" label="Póster de la revisión" />
+                    ) : null}
+                    {activeRevision.storyboardPaths.slice(0, 10).map((path, index) => (
+                      <RevisionImage key={`${activeRevision.id}:${index}`} revisionId={activeRevision.id}
+                        path={path} file={`storyboard-${String(index + 1).padStart(2, "0")}`} label={`Fotograma ${index + 1}`} />
+                    ))}
+                  </div>
                 </CardContent>
               </Card>
             ) : null}
@@ -688,4 +747,25 @@ export function ContentDetail({
       ) : null}
     </div>
   );
+}
+
+function RevisionImage({ revisionId, file, path, label }: {
+  revisionId: string;
+  file: string;
+  path: string;
+  label: string;
+}) {
+  const localDemo = api.isMock ? demoImagePath(path) : undefined;
+  const load = React.useCallback(() => api.revisionImageUrl(revisionId, file), [file, revisionId]);
+  const { state, retry, reportMediaError } = useSignedMedia(localDemo ? null : load);
+  const src = localDemo ?? (state.status === "ready" && state.media.location === "remote" ? state.media.url : undefined);
+
+  if (src) {
+    return <img src={src} alt={label} onError={reportMediaError} referrerPolicy="no-referrer"
+      className="aspect-[4/5] w-full rounded-lg border border-border object-cover bg-muted" />;
+  }
+  if (state.status === "error") {
+    return <Button variant="outline" size="sm" onClick={retry} aria-label={`Reintentar ${label.toLowerCase()}`}>Reintentar</Button>;
+  }
+  return <p className="text-xs text-ink-muted">{label} · {state.status === "loading" ? "Cargando…" : "Solo en local"}</p>;
 }

@@ -45,10 +45,19 @@ pnpm --filter @mos/web dev
 ## Comprobaciones
 
 ```bash
+pnpm --filter @mos/web lint
 pnpm --filter @mos/web typecheck
 pnpm --filter @mos/web test
 pnpm --filter @mos/web build
 ```
+
+El comando de lint ejecuta ESLint con los presets de Next y TypeScript. La primera ejecución descarga las versiones fijadas en el script de `apps/web/package.json` y las guarda en la caché local de la web. Las pruebas usan fixtures y simulan las respuestas de la API y del almacén.
+
+### Integración con AUD-01
+
+- El inventario confirma la subida después de recibir el `MediaAsset` de `POST /v1/businesses/:businessId/uploads/complete`. El servidor necesita verificar el objeto y registrar el asset. El cliente puede repetir el registro con la misma clave.
+- Para aprobar, la vista previa debe tener QA superado. El reintento de máster muestra el estado que devuelve `renderFinal`. Reencolar un trabajo fallido depende de la cola de AUD-01 y sus migraciones.
+- Con AUD-01, la descarga del ZIP solicita un enlace mediante `GET /v1/businesses/:businessId/website/builds/:jobId/zip-url`. El cliente acepta también el enlace que la API anterior incluía en el resumen de la última compilación.
 
 ## Pantallas incluidas
 
@@ -56,9 +65,9 @@ pnpm --filter @mos/web build
 2. `/auth/login` y `/auth/register` — Acceso y registro con Supabase Auth
 3. `/onboarding` — Asistente de alta (`POST /v1/businesses`) con «Lo dejo pendiente» → `business.pending`
 4. `/app` — Panel con selector de negocio, campañas, trabajos en vivo (Supabase Realtime con fallback a polling) y campana de notificaciones
-5. `/app/studio` y `/app/studio/[contentId]` — Inventario (con etiqueta «Solo local»), campañas, línea de revisiones, reproductor por URL firmada o estado «Solo local», QA, reglas aplicadas, aprobar, pedir cambios y render final
+5. `/app/studio` y `/app/studio/[contentId]` — Inventario, campañas, historial, reproducción y descarga por URL firmada, disponibilidad local, QA, aprobación, correcciones y render final
 6. `/app/rules` — Reglas del negocio con origen, activación y alta manual
 7. `/app/chat` — Chat en streaming (`useChat`) contra `POST /v1/chat` con tarjetas enlazadas a piezas y trabajos
 8. `/app/calendar` — Calendario mensual y vista de lista
-9. `/app/website` y `/app/analytics` — Páginas honestas de Fase 2 («Próximamente»)
+9. `/app/website` — Compilación y descarga del sitio. `/app/analytics` — Próximamente.
 10. `/app/settings` — Perfil del negocio, código de vinculación de repositorio (`marketing-os link --code XXXXXXXX`), dispositivos y modo de IA
