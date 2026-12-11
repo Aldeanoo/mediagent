@@ -1,5 +1,5 @@
 import { activeJobs, createStore, enqueueDecision, enqueueWebsiteBuild, execute, failureAnswer, matchesRevision } from "./state.js";
-import { calendarView, contentDetail, contentList, el, headerText, homeView, rulesView, tabs, webView } from "./views.js";
+import { calendarView, contentDetail, contentList, el, headerText, homeView, reviewState, rulesView, tabs, webView } from "./views.js";
 
 export function start(deska, shell, resolveAsset) {
   if (!deska) {
@@ -12,8 +12,13 @@ export function start(deska, shell, resolveAsset) {
   const timestamp = el("p", { class: "muted" });
   const disconnected = el("p", { class: "notice", role: "status", hidden: "" },
     "El acceso de agentes está desactivado. Puedes seguir revisando el último estado guardado.");
-  const storageNotice = el("p", { class: "notice", role: "status", hidden: "" },
-    "El estado guardado no está disponible. Vuelve a abrir el panel para reintentar.");
+  const retryStorage = el("button", { type: "button", class: "secondary" }, "Volver a consultar");
+  retryStorage.addEventListener("click", () => refresh());
+  const storageNotice = el("div", { class: "notice", hidden: "" },
+    el("p", { role: "status" }, "No se pudo consultar el estado guardado."), retryStorage);
+  const actionNotice = el("p", { class: "notice", role: "alert", hidden: "" });
+  const migrationNotice = el("p", { class: "notice", role: "status", hidden: "" },
+    "Hay decisiones de una versión anterior cuyo negocio no se pudo identificar. Revisa esas fichas desde el negocio correspondiente.");
   const nav = el("nav", { "aria-label": "Secciones" });
   const main = el("main", { class: "main" });
   const controls = tabs.map(([id, name]) => {
@@ -23,7 +28,7 @@ export function start(deska, shell, resolveAsset) {
     return [id, button];
   });
   const frame = el("div", { class: "frame" },
-    el("header", { class: "header" }, business, timestamp), nav, disconnected, storageNotice, main);
+    el("header", { class: "header" }, business, timestamp), nav, disconnected, storageNotice, migrationNotice, actionNotice, main);
   let init;
   let state;
   let connection;
@@ -32,6 +37,7 @@ export function start(deska, shell, resolveAsset) {
   let viewKey;
   let renderedTab;
   let renderedCard;
+  let renderedBusinessId;
   let lastNotice = 0;
 
   async function handleAction({ callId, action, input }) {
@@ -41,9 +47,11 @@ export function start(deska, shell, resolveAsset) {
       await ready;
       change = await store.transaction(latest => execute(latest, action, input));
       result = change.result;
+      storageNotice.hidden = true;
     } catch (error) {
       console.warn("Panel action failed", action, error?.code);
       result = failureAnswer(action);
+      if (init?.place !== "connector") storageNotice.hidden = false;
     }
     try {
       await deska.agent.respond(callId, result);
@@ -97,11 +105,13 @@ export function start(deska, shell, resolveAsset) {
     try {
       await ready;
       const change = await store.transaction();
+      storageNotice.hidden = true;
       show(change.state);
     } catch (error) {
       console.warn("Could not read panel storage", error?.code);
       if (init?.place !== "connector") {
-        if (!init) shell.replaceChildren(storageNotice);
+        if (!init) shell.replaceChildren(el("p", { class: "notice", role: "status" },
+          "No se pudo conectar con Deska. Vuelve a abrir el panel."));
         storageNotice.hidden = false;
       }
     }
@@ -111,8 +121,8 @@ export function start(deska, shell, resolveAsset) {
     if (state && next.serial < state.serial) return;
     state = next;
     if (init.place === "connector") return;
-    storageNotice.hidden = true;
     disconnected.hidden = connection !== false;
+    migrationNotice.hidden = !state.unassignedDecisions.length;
     title.textContent = state.business?.name ?? "Marketing OS";
     const example = business.querySelector(".example");
     if (state.business?.isExample && !example) business.append(el("span", { class: "badge example" }, "Ejemplo"));
@@ -124,29 +134,31 @@ export function start(deska, shell, resolveAsset) {
     }
 
     const card = state.contents.find(card => card.contentId === state.focusedId);
-    const review = card && [state.pendingDecisions, state.processing]
-      .map(entries => entries.some(entry => matchesRevision(entry, card)));
+    const businessId = state.business?.id;
     const visibleJobs = activeJobs(state);
     const data = {
       home: [state.inventory, visibleJobs],
-      content: card ? [card, review] : [state.contents, state.pendingDecisions, state.processing],
+      content: card ? [card, reviewState(state, card)] : state.contents.map(item => [item, reviewState(state, item)]),
       calendar: [state.calendar, state.contents],
       rules: state.rules,
       web: [state.business, state.website, state.websiteRequest],
     };
-    const nextKey = JSON.stringify([state.tab, data[state.tab]]);
+    const nextKey = JSON.stringify([businessId, state.tab, data[state.tab]]);
     if (nextKey !== viewKey) {
+      actionNotice.hidden = true;
       const currentVideo = main.querySelector("video");
-      const sameVideo = renderedTab === "content" && state.tab === "content" && renderedCard && card &&
+      const sameVideo = renderedBusinessId === businessId && renderedTab === "content" &&
+        state.tab === "content" && renderedCard && card &&
         matchesRevision(renderedCard, card) && renderedCard.videoFile === card.videoFile &&
         renderedCard.posterFile === card.posterFile;
+      const openCard = contentId => selectContent(businessId, contentId);
       const views = {
         home: () => homeView(state, init.panel.dev, resolveAsset),
-        content: () => card ? contentDetail(state, card, () => selectTab("content"), submitDecision, resolveAsset)
-          : contentList(state, selectContent),
-        calendar: () => calendarView(state, selectContent),
+        content: () => card ? contentDetail(state, card, () => selectTab("content"),
+          (...args) => submitDecision(businessId, ...args), resolveAsset) : contentList(state, openCard),
+        calendar: () => calendarView(state, openCard),
         rules: () => rulesView(state),
-        web: () => webView(state, requestWebsiteBuild, resolveAsset),
+        web: () => webView(state, () => requestWebsiteBuild(businessId), resolveAsset),
       };
       const view = (views[state.tab] ?? views.home)();
       const newMedia = view.querySelector(".media");
@@ -168,6 +180,7 @@ export function start(deska, shell, resolveAsset) {
       }
       renderedCard = card;
       renderedTab = state.tab;
+      renderedBusinessId = businessId;
       viewKey = nextKey;
     }
 
@@ -179,35 +192,56 @@ export function start(deska, shell, resolveAsset) {
   }
 
   async function localAction(operation) {
+    actionNotice.hidden = true;
     try {
       await ready;
       const change = await store.transaction(operation);
+      storageNotice.hidden = true;
       show(change.state);
-      return change.result?.ok === true;
+      return change.result;
     } catch (error) {
-      storageNotice.hidden = false;
       console.warn("Could not save panel state", error?.code);
-      return false;
+      return { ok: false, error: "failed" };
     }
   }
 
-  function selectTab(tab) {
-    return localAction(latest => ({ next: { ...latest, tab, focusedId: null } }));
+  function report(message) {
+    actionNotice.textContent = message;
+    actionNotice.hidden = false;
   }
 
-  function selectContent(contentId) {
-    return localAction(latest => execute(latest, "focus_content", { contentId, autoplay: false }));
+  async function selectTab(tab) {
+    const result = await localAction(latest => ({ next: { ...latest, tab, focusedId: null } }));
+    if (!result.ok) report("No se pudo abrir la sección. Vuelve a intentarlo.");
   }
 
-  async function requestWebsiteBuild() {
-    const saved = await localAction(latest => enqueueWebsiteBuild(latest));
-    if (saved) notify("Sitio web solicitado", "Pídele a tu agente que procese la solicitud de la web.");
+  async function selectContent(businessId, contentId) {
+    const result = await localAction(latest => execute(latest, "focus_content", { businessId, contentId, autoplay: false }));
+    if (!result.ok) report(result.error === "failed" ? "No se pudo abrir la ficha. Vuelve a intentarlo."
+      : "La ficha cambió o ya no está disponible en este negocio.");
   }
 
-  async function submitDecision(card, decision, feedback, learnRule) {
-    const saved = await localAction(latest => enqueueDecision(latest, card, decision, feedback, learnRule));
-    if (saved) notify("Revisión guardada", "Pendiente: pídele a tu agente que procese la decisión.");
-    return saved;
+  async function requestWebsiteBuild(businessId) {
+    const result = await localAction(latest => enqueueWebsiteBuild(latest, Date.now(), businessId));
+    if (result.ok) notify("Sitio web solicitado", "Pídele a tu agente que procese la solicitud de la web.");
+    else report(result.error === "conflict" ? "Cambió el negocio o ya hay una solicitud para este sitio."
+      : "No se pudo guardar la solicitud. Vuelve a intentarlo.");
+  }
+
+  async function submitDecision(businessId, card, decision, feedback, learnRule) {
+    const result = await localAction(latest => enqueueDecision(latest, card, decision, feedback, learnRule, businessId));
+    if (result.ok) {
+      notify("Revisión guardada", "Pendiente: pídele a tu agente que procese la decisión.");
+      return true;
+    }
+    const messages = {
+      conflict: "La ficha cambió o ya tiene una decisión. Revisa su estado antes de continuar.",
+      full: "La cola de este negocio está llena. Pídele a tu agente que procese las decisiones pendientes.",
+      invalid: "Comprueba que los cambios tengan entre 1 y 2000 caracteres.",
+      failed: "No se pudo guardar la decisión. Vuelve a intentarlo.",
+    };
+    report(messages[result.error]);
+    return false;
   }
 
   function notify(title, body) {

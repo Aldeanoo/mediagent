@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import manifest from "../panel.json" with { type: "json" };
-import { createStore, enqueueDecision, enqueueWebsiteBuild, execute, activeJobs } from "../state.js";
+import { createStore, enqueueDecision, enqueueWebsiteBuild, execute, activeJobs, outcomeForCard } from "../state.js";
+import { reviewState } from "../views.js";
 import { card, job, snapshot, storyboardFiles } from "./fixtures.js";
 
-function fixture() {
-  let persisted;
+function fixture(initial) {
+  let persisted = initial;
   const storage = {
     async get() { return structuredClone(persisted); },
-    async set(_key, value) { persisted = structuredClone(value); },
+    async set(_key, value) { persisted = structuredClone(value); return true; },
   };
   const store = createStore(storage);
   const call = (action, input = {}, now) => store.transaction(state => execute(state, action, input, now));
@@ -69,14 +70,20 @@ test("decision queue survives reload, rejects duplicate clicks and acks exact re
   assert.equal((await read()).result.decisions.length, 1);
   const reference = { contentId: card.contentId, revision: card.revision };
   const ack = await call("ack_decisions", { decisions: [reference] });
-  assert.deepEqual(ack.state.processing, [reference]);
+  assert.equal(outcomeForCard(ack.state, card), "applied");
   assert.equal((await read()).result.decisions.length, 0);
   assert.deepEqual((await call("ack_decisions", { decisions: [reference] })).result, ack.result);
-  assert.deepEqual((await call("set_snapshot", snapshot)).state.processing, [reference]);
-  assert.deepEqual((await call("upsert_content", { ...card, revision: 3 })).state.processing, []);
+  assert.equal(reviewState((await call("set_snapshot", snapshot)).state, card), "applied");
+  assert.equal(reviewState((await call("upsert_content", { ...card, updatedAt: "2026-12-11T13:00:00Z" })).state, card), "applied");
+  assert.equal((await call("upsert_content", { ...card, revision: 3 })).state.decisionOutcomes.length, 0);
 });
 
-test("worst-case decision batch fits the read payload limit and drains across batches", async () => {
+const resolve = (entry, outcome) => ({
+  contentId: entry.contentId, revision: entry.revision, decisionId: entry.decisionId, outcome,
+});
+const businessId = snapshot.business.id;
+
+test("partial batches advance past retryable failures and retain them for another pass", async () => {
   const { call, store } = fixture();
   const contents = Array.from({ length: 5 }, (_, i) => ({ ...card, contentId: "cnt_" + i }));
   await call("set_snapshot", { ...snapshot, contents });
@@ -86,12 +93,137 @@ test("worst-case decision batch fits the read payload limit and drains across ba
   const { result } = await call("get_pending_decisions");
   const output = manifest.agent.actions.find(action => action.name === "get_pending_decisions").output;
   assert.equal(result.decisions.length, output.properties.decisions.maxItems);
-  assert.ok(JSON.stringify(result).length < 65_536);
+  assert.ok(JSON.stringify(result).replaceAll("<", "\\u003c").length < 65_536);
   assert.equal(result.hasMore, true);
-  await call("ack_decisions", {
-    decisions: result.decisions.map(({ contentId, revision }) => ({ contentId, revision })),
+  const [accepted, outdated, missing, retry] = result.decisions;
+  const input = { businessId, decisions: [resolve(accepted, "applied"), resolve(outdated, "stale"), resolve(missing, "not_found")] };
+  const { state, result: ack } = await call("ack_decisions", input);
+  assert.deepEqual(contents.slice(0, 4).map(card => reviewState(state, card)), ["applied", "stale", "not_found", "pending"]);
+  assert.deepEqual((await call("ack_decisions", input)).result, ack);
+
+  const next = await call("get_pending_decisions", { businessId, afterDecisionId: retry.decisionId });
+  assert.deepEqual(next.result.decisions.map(entry => entry.contentId), [contents[4].contentId]);
+  assert.equal(next.result.hasMore, false);
+  await call("ack_decisions", { businessId, decisions: [resolve(next.result.decisions[0], "applied")] });
+  const reread = await call("get_pending_decisions", { businessId });
+  assert.deepEqual(reread.result.decisions, [retry]);
+});
+
+test("superseded or closed reviews leave the queue, while omitted cards remain actionable", async () => {
+  const { call, store } = fixture();
+  const contents = Array.from({ length: 5 }, (_, i) => ({ ...card, contentId: "cnt_" + i }));
+  await call("set_snapshot", { ...snapshot, contents });
+  for (const card of contents) await store.transaction(state => enqueueDecision(state, card, "approve"));
+  const [superseded, closed, omitted, removed, valid] = contents;
+  const newer = { ...superseded, revision: card.revision + 1 };
+  await call("set_snapshot", { ...snapshot, contents: [newer, { ...closed, status: "approved" }, removed, valid] });
+  await call("remove_content", { contentId: removed.contentId, businessId });
+  assert.equal((await call("upsert_content", superseded)).result.error, "conflict");
+  const { result } = await call("get_pending_decisions");
+  assert.deepEqual(result.decisions.map(entry => entry.contentId), [omitted, removed, valid].map(card => card.contentId));
+  assert.equal(result.hasMore, false);
+  const queued = await store.transaction(state => enqueueDecision(state, newer, "approve"));
+  assert.equal(queued.result.ok, true);
+});
+
+test("scoped reads, acknowledgements and delayed updates cannot touch another business", async () => {
+  const { call, store, storage } = fixture();
+  await call("set_snapshot", snapshot);
+  await store.transaction(state => enqueueDecision(state, card, "request_changes", "Solo para el primer negocio.", false));
+  const first = (await call("get_pending_decisions", { businessId })).result.decisions[0];
+  await call("focus_content", { businessId, contentId: card.contentId, autoplay: false });
+
+  const other = { ...snapshot, business: { ...snapshot.business, id: "biz_other" } };
+  const switched = await call("set_snapshot", other);
+  assert.equal(switched.state.focusedId, null);
+  assert.equal(switched.state.tab, "home");
+  assert.equal(reviewState(switched.state, card), undefined);
+  const summary = await call("get_panel_state");
+  assert.equal(summary.result.businessId, other.business.id);
+  assert.equal(summary.result.counts.pendingDecisions, 0);
+  assert.equal((await call("get_pending_decisions", { businessId })).result.error, "conflict");
+  assert.equal((await store.transaction(state => enqueueDecision(state, card, "approve", undefined, undefined, businessId))).result.error, "conflict");
+  assert.equal((await call("upsert_content", { ...card, businessId, status: "approved" })).result.error, "conflict");
+
+  await store.transaction(state => enqueueDecision(state, card, "approve"));
+  const ack = { businessId, decisions: [resolve(first, "applied")] };
+  assert.equal((await call("ack_decisions", ack)).result.error, "conflict");
+  assert.equal((await call("ack_decisions", { decisions: [{ contentId: card.contentId, revision: card.revision }] })).result.error, "conflict");
+  const second = (await call("get_pending_decisions")).result;
+  assert.equal(second.businessId, other.business.id);
+  assert.equal(second.decisions[0].decision, "approve");
+  assert.notEqual(second.decisions[0].decisionId, first.decisionId);
+
+  const restored = createStore(storage);
+  const back = await restored.transaction(state => execute(state, "set_snapshot", snapshot));
+  assert.equal(reviewState(back.state, card), "pending");
+  assert.deepEqual((await call("get_pending_decisions", { businessId })).result.decisions, [first]);
+  assert.equal((await call("ack_decisions", ack)).result.ok, true);
+  await call("set_snapshot", other);
+  assert.deepEqual((await call("get_pending_decisions")).result, second);
+});
+
+test("terminal rejection reopens the form for a new attempt and delayed ACK cannot resolve that attempt", async () => {
+  const { call, store, storage } = fixture();
+  await call("set_snapshot", snapshot);
+  await store.transaction(state => enqueueDecision(state, card, "approve"));
+  const [entry] = (await call("get_pending_decisions")).result.decisions;
+  const rejection = { businessId, decisions: [resolve(entry, "rejected")] };
+  await call("ack_decisions", rejection);
+  const restored = createStore(storage);
+  const { state } = await restored.transaction();
+  assert.equal(reviewState(state, card), "rejected");
+  assert.equal((await call("get_pending_decisions")).result.decisions.length, 0);
+  await restored.transaction(state => enqueueDecision(state, card, "request_changes", "Un nuevo intento.", false));
+  const [retried] = (await call("get_pending_decisions")).result.decisions;
+  assert.ok(retried.decisionId > entry.decisionId);
+  assert.equal((await call("ack_decisions", rejection)).result.ok, true);
+  assert.equal((await call("ack_decisions", { decisions: [{ contentId: card.contentId, revision: card.revision }] })).result.error, "conflict");
+  assert.equal((await call("ack_decisions", { businessId, decisions: [resolve(retried, "applied"), resolve(retried, "stale")] })).result.error, "invalid");
+  assert.deepEqual((await call("get_pending_decisions")).result.decisions, [retried]);
+  assert.equal((await call("ack_decisions", { businessId, decisions: [resolve(retried, "applied")] })).result.ok, true);
+});
+
+test("legacy persisted decisions are scoped only when their business can be inferred", async () => {
+  const legacy = { contentId: card.contentId, revision: card.revision, decision: "approve", at: card.updatedAt };
+  const { call, store, storage } = fixture({
+    ...snapshot, serial: 3, pendingDecisions: [legacy, { ...legacy, contentId: "cnt_unknown" }],
   });
-  assert.equal((await call("get_pending_decisions")).result.decisions.length, 1);
+  const first = (await call("get_pending_decisions")).result;
+  assert.equal(first.businessId, businessId);
+  assert.deepEqual(first.decisions, [{ ...legacy, decisionId: 4 }]);
+  assert.equal((await call("get_panel_state")).result.unassignedDecisions, 1);
+  await store.transaction(state => execute(state, "focus_content", { contentId: card.contentId, autoplay: false }));
+  const restored = createStore(storage);
+  assert.deepEqual((await restored.transaction(state => execute(state, "get_pending_decisions", {}))).result, first);
+});
+
+test("a failed storage write leaves the previous queue intact and a retry is persisted", async () => {
+  const { call, storage } = fixture();
+  await call("set_snapshot", snapshot);
+  const store = createStore({
+    get: storage.get, set: async () => false,
+  });
+  await assert.rejects(store.transaction(state => enqueueDecision(state, card, "approve")));
+  assert.equal((await call("get_panel_state")).result.counts.pendingDecisions, 0);
+  const restored = createStore(storage);
+  assert.equal((await restored.transaction(state => enqueueDecision(state, card, "approve"))).result.ok, true);
+  assert.equal((await call("get_panel_state")).result.counts.pendingDecisions, 1);
+});
+
+test("older updates cannot replace the current revision or clear its focused view and media", async () => {
+  const { call } = fixture();
+  await call("set_snapshot", snapshot);
+  await call("focus_content", { contentId: card.contentId, autoplay: false });
+  await call("upsert_content", { ...card, storyboardFiles });
+  const repeated = await call("set_snapshot", snapshot);
+  assert.deepEqual(repeated.state.contents[0].storyboardFiles, storyboardFiles);
+  assert.equal((await call("upsert_content", { ...card, updatedAt: "2026-12-11T11:00:00Z" })).result.error, "conflict");
+  assert.equal((await call("set_snapshot", { ...snapshot, updatedAt: "2026-12-11T11:00:00Z" })).result.error, "conflict");
+  await call("upsert_content", { ...card, revision: 3 });
+  const delayedCard = await call("set_snapshot", { ...snapshot, updatedAt: "2026-12-11T13:00:00Z" });
+  assert.equal(delayedCard.state.focusedId, card.contentId);
+  assert.equal(delayedCard.state.contents[0].revision, 3);
 });
 
 test("terminal job expiry is stable across duplicate updates", async () => {
