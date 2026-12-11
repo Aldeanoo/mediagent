@@ -13,6 +13,8 @@
   "dependencies": {
     "@mos/schemas": "workspace:*",
     "@mos/storage": "workspace:*",
+    "@ai-sdk/openai-compatible": "^3.0.104",
+    "ai": "^7.1.4",
     "@hono/node-server": "^1.19.0",
     "hono": "^4.10.0",
     "pg": "^8.16.0",
