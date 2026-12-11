@@ -28,6 +28,7 @@ workspaces/*/website/
 apps/deska-panel/media/
 .claude/settings.local.json
 .tmp/
+/supabase/migrations/apply-004-007.sql
 .e2e.log
 playwright-report/
 test-results/

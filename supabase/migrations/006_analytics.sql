@@ -67,13 +67,28 @@ create table if not exists public.analytics_post_snapshots (
   captured_at timestamptz not null default clock_timestamp(),
   updated_at timestamptz not null default clock_timestamp(),
   unique (business_id, provider, external_id, source),
-  foreign key (business_id, content_id) references public.contents(business_id, id) on delete set null
+  constraint analytics_post_snapshots_business_id_content_id_fkey
+    foreign key (business_id, content_id) references public.contents(business_id, id) on delete set null (content_id)
 );
 
--- Indexes on all FKs and query patterns
-create index if not exists analytics_integrations_business_id_idx
-  on public.analytics_integrations (business_id, provider);
+-- Upgrade installations that originally nulled both columns when a piece was deleted.
+do $$
+begin
+  if exists (
+    select from pg_constraint
+    where conrelid = 'public.analytics_post_snapshots'::regclass
+      and conname = 'analytics_post_snapshots_business_id_content_id_fkey'
+      and confdelsetcols is null
+  ) then
+    alter table public.analytics_post_snapshots
+      drop constraint analytics_post_snapshots_business_id_content_id_fkey,
+      add constraint analytics_post_snapshots_business_id_content_id_fkey
+        foreign key (business_id, content_id) references public.contents(business_id, id) on delete set null (content_id);
+  end if;
+end;
+$$;
 
+-- Indexes on all FKs and query patterns. The integrations unique key already covers its FK.
 create index if not exists analytics_daily_snapshots_business_date_idx
   on public.analytics_daily_snapshots (business_id, snapshot_date desc, provider);
 

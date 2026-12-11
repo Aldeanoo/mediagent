@@ -7,6 +7,27 @@ import { createApp } from "../src/app.ts";
 import { PostgresRepo } from "../src/postgres-repo.ts";
 import { SupabaseRepo } from "../src/supabase-repo.ts";
 
+const migrations = [
+  "001_schema.sql",
+  "002_queue.sql",
+  "003_supabase_rpc.sql",
+  "004_audit_backend.sql",
+  "005_audit_hardening.sql",
+  "006_analytics.sql",
+  "007_rule_attachments.sql",
+];
+
+async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {
+  const scripts = await Promise.all(migrations.map((file) =>
+    readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8")));
+  const batches = bundleUpgrade
+    ? [...scripts.slice(0, 3), scripts.slice(3).join("\n\n")]
+    : scripts;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const sql of batches) await db.exec(sql);
+  }
+}
+
 const state = vi.hoisted(() => ({ db: undefined as PGlite | undefined }));
 vi.mock("pg", () => ({
   default: {
@@ -39,11 +60,7 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
       create publication supabase_realtime;
       insert into auth.users values ('00000000-0000-4000-8000-000000000001'), ('00000000-0000-4000-8000-000000000002');
     `);
-    for (const file of ["001_schema.sql", "002_queue.sql", "003_supabase_rpc.sql", "004_audit_backend.sql", "005_audit_hardening.sql", "006_analytics.sql"]) {
-      const sql = await readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8");
-      await db.exec(sql);
-      await db.exec(sql);
-    }
+    await applyMigrationsTwice(db);
     await db.exec("set mos.seed_user_id = '00000000-0000-4000-8000-000000000001'");
     await db.exec(await readFile(new URL("../../../supabase/seed.sql", import.meta.url), "utf8"));
     const publication = await db.query<{ tablename: string }>(
@@ -262,12 +279,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
         ('00000000-0000-4000-8000-000000000001'),
         ('00000000-0000-4000-8000-000000000002');
     `);
-    const migrations = ["001_schema.sql", "002_queue.sql", "003_supabase_rpc.sql", "004_audit_backend.sql", "005_audit_hardening.sql", "006_analytics.sql"];
-    for (const file of migrations) {
-      const sql = await readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8");
-      await db.exec(sql);
-      await db.exec(sql);
-    }
+    await applyMigrationsTwice(db, true);
     await db.exec("set mos.seed_user_id = '00000000-0000-4000-8000-000000000001'");
     await db.exec(await readFile(new URL("../../../supabase/seed.sql", import.meta.url), "utf8"));
 
@@ -290,6 +302,17 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     const intId = newId("integration");
     const snpDayId = newId("snapshot");
     const snpPostId = newId("snapshot");
+    const attachmentId = newId("attachment");
+    const { rows: [piece] } = await db.query<{ id: string }>(`
+      select c.id from public.contents c
+      where c.business_id = $1 and not exists (
+        select from public.revisions r where r.business_id = c.business_id and r.content_id = c.id
+      ) limit 1
+    `, [businessId]);
+    const contentId = piece!.id;
+    await db.query("insert into public.rule_attachments(id,business_id,data) values ($1,$2,$3)", [
+      attachmentId, businessId, { id: attachmentId, ruleId: newId("rule"), objectKey: "test.webp" },
+    ]);
     await db.query(
       "insert into public.analytics_integrations(id,business_id,provider,status,mode,secrets) values ($1,$2,'meta','connected','oauth',$3::jsonb)",
       [intId, businessId, JSON.stringify({ accessToken: "top-secret-token" })],
@@ -299,8 +322,8 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
       [snpDayId, businessId],
     );
     await db.query(
-      "insert into public.analytics_post_snapshots(id,business_id,provider,source,external_id,title,views) values ($1,$2,'instagram','csv_import','ext_1','Reel prueba',1200)",
-      [snpPostId, businessId],
+      "insert into public.analytics_post_snapshots(id,business_id,content_id,provider,source,external_id,title,views) values ($1,$2,$3,'instagram','csv_import','ext_1','Reel prueba',1200)",
+      [snpPostId, businessId, contentId],
     );
 
     // 1. Every foreign key in public must have a valid prefix index.
@@ -370,6 +393,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     expect((await db.query("select id, provider, status from public.analytics_integrations")).rows).toHaveLength(1);
     expect((await db.query("select id, views from public.analytics_daily_snapshots")).rows).toHaveLength(1);
     expect((await db.query("select id, title from public.analytics_post_snapshots")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.rule_attachments")).rows).toEqual([{ id: attachmentId }]);
     await expect(db.query("select secrets from public.analytics_integrations")).rejects.toThrow("permission denied");
     await expect(db.query("select token_hash from public.devices")).rejects.toThrow("permission denied");
     await expect(db.query("select id from public.link_codes")).rejects.toThrow("permission denied");
@@ -386,6 +410,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
       ["deliverables", "id"], ["jobs", "id"], ["notifications", "id"], ["publications", "id"],
       ["reports", "id"], ["calendar", "id"], ["devices", "id"], ["link_codes", "business_id"],
       ["analytics_integrations", "id"], ["analytics_daily_snapshots", "id"], ["analytics_post_snapshots", "id"],
+      ["rule_attachments", "id"],
     ] as const) {
       expect((await db.query(`select ${col} from public.${table}`)).rows, `user 2 must not see ${table}`).toHaveLength(0);
     }
@@ -396,7 +421,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
       "organizations", "members", "businesses", "assets", "campaigns", "contents", "revisions",
       "deliverables", "jobs", "notifications", "publications", "reports", "calendar",
       "devices", "link_codes", "asset_uploads",
-      "analytics_integrations", "analytics_daily_snapshots", "analytics_post_snapshots",
+      "analytics_integrations", "analytics_daily_snapshots", "analytics_post_snapshots", "rule_attachments",
     ]) {
       await expect(db.query(`select 1 from public.${table}`)).rejects.toThrow("permission denied");
     }
@@ -408,6 +433,9 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     expect((await db.query("select id from public.publications")).rows).toEqual([]);
     expect((await db.query("select id from public.reports")).rows).toEqual([]);
     await db.exec("reset role");
+    await db.query("delete from public.contents where id = $1", [contentId]);
+    expect((await db.query("select business_id, content_id from public.analytics_post_snapshots")).rows)
+      .toEqual([{ business_id: businessId, content_id: null }]);
   } finally {
     await db.close();
   }
