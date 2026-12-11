@@ -75,7 +75,7 @@ function ComputeSettings({ businessId }: { businessId: string }) {
               ? capability.types.map((type) => JOB_TYPE_LABELS[type]).join(", ")
               : capability?.reason ?? (capability ? "Sin proveedor de cómputo activo para este negocio." : "Disponibilidad sin confirmar.");
             return (
-              <li key={target} aria-disabled={!available} className={available ? "text-ink" : "text-ink-muted"}>
+              <li key={target} className={available ? "text-ink" : "text-ink-muted"}>
                 <strong>{target === "modal" ? "Modal" : "Colab"}</strong> · {available ? "Disponible" : "Desactivado"}
                 <p>{detail}</p>
               </li>

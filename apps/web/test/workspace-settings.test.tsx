@@ -113,8 +113,8 @@ it("shows only the active business's available compute destinations and keeps lo
   fireEvent.change(screen.getByLabelText("Negocio"), { target: { value: last.business.id } });
   await screen.findByDisplayValue("Último");
   fireEvent.click(screen.getByText("Cómputo"));
-  expect((await screen.findByText("Modal sin proveedor activo.")).closest("li")).toHaveAttribute("aria-disabled", "true");
-  expect(screen.getByText("Colab sin proveedor activo.").closest("li")).toHaveAttribute("aria-disabled", "true");
+  expect((await screen.findByText("Modal sin proveedor activo.")).closest("li")).toHaveTextContent("Modal · Desactivado");
+  expect(screen.getByText("Colab sin proveedor activo.").closest("li")).toHaveTextContent("Colab · Desactivado");
   expect(screen.getByText(/Predeterminado/)).toHaveTextContent("Equipo local");
   await act(async () => late.resolve({ ...unavailable, modal: { available: true, types: ["contact_sheet"] } }));
   expect(screen.getByText("Modal sin proveedor activo.")).toBeVisible();
