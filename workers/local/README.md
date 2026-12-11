@@ -33,3 +33,7 @@ Con `--asset-id` se conserva el identificador de un recurso existente. Sin este 
 El manifiesto de QA contiene `outputPath`, `durationSec`, `contentDurationSec` y `clips`. Cada clip tiene `inputPath`, `sourceStart`, `sourceEnd`, `timelineStart`, `timelineEnd`, `speed`, `hasAudio`, `keepAudio` y `words` del recurso o `null`. `subtitlePath` es opcional. Se usan segundos y rutas absolutas. `guard` devuelve un `QaReport` en stdout. Hay que consultar `passed` para decidir si el vídeo puede entregarse.
 
 Ejecuta `pnpm --filter @mos/worker-local typecheck` y `pnpm --filter @mos/worker-local test` para comprobar los tipos, el despacho de trabajos y el ZIP de Astro.
+
+## Analíticas públicas
+
+El trabajo `analytics_public_sync` usa yt-dlp e Instaloader desde el mismo intérprete fijado en `MOS_PYTHON`. Consulta la [instalación y el horario](../../docs/analytics-providers.md#respaldo-automático-público). Las pruebas Python de normalización se ejecutan sin red con `python -B -m unittest discover -s tests` desde `workers/local/python`, con las dependencias instaladas.
