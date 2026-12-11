@@ -141,6 +141,24 @@ class PostgresTransaction implements Transaction {
     return rows[0];
   }
 
+  async listDevices(businessIds: string[]) {
+    const { rows } = await this.client.query<{ id: string; businessId: string; name: string; revokedAt: Date | null; updatedAt: Date }>(
+      `select id, business_id as "businessId", name, revoked_at as "revokedAt", updated_at as "updatedAt"
+       from public.devices where business_id = any($1) order by updated_at desc`, [businessIds]);
+    return rows.map(({ revokedAt, updatedAt, ...d }) => ({
+      ...d, lastSeenAt: updatedAt.toISOString(), ...(revokedAt ? { revokedAt: revokedAt.toISOString() } : {}),
+    }));
+  }
+
+  async revokeDevice(id: string, _now: string) {
+    const { rows } = await this.client.query<{ id: string; businessId: string; name: string; revokedAt: Date }>(
+      `update public.devices set revoked_at = coalesce(revoked_at, clock_timestamp()), version = version + 1,
+         updated_at = clock_timestamp()
+       where id = $1 returning id, business_id as "businessId", name, revoked_at as "revokedAt"`, [id]);
+    const row = rows[0];
+    return row && { ...row, revokedAt: row.revokedAt.toISOString() };
+  }
+
   async addLink(link: PendingLink) {
     const result = await this.client.query(
       "insert into public.link_codes(id,business_id,expires_at) values ($1,$2,$3) on conflict do nothing",

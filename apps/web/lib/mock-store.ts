@@ -205,8 +205,8 @@ export const mockStore = {
     const body = UploadRequestBody.parse(rawBody);
     const expires = new Date(Date.now() + 15 * 60_000).toISOString();
     return UploadTicket.parse({
-      r2Key: `${businessId}/uploads/${Date.now()}-${body.fileName}`,
-      uploadUrl: `https://demo-r2.marketing-os.invalid/upload/${encodeURIComponent(body.fileName)}`,
+      objectKey: `${businessId}/uploads/${Date.now()}-${body.fileName}`,
+      uploadUrl: `https://demo-storage.marketing-os.invalid/upload/${encodeURIComponent(body.fileName)}`,
       expiresAt: expires,
     });
   },

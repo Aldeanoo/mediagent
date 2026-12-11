@@ -32,7 +32,7 @@ export const FeedbackBody = z.object({
 });
 
 export const UploadRequestBody = z.object({ fileName: z.string(), sizeBytes: z.number().int().positive().max(4 * 1024 ** 3), mime: z.string() });
-export const UploadTicket = z.object({ r2Key: z.string(), uploadUrl: z.string().url(), expiresAt: IsoDate });
+export const UploadTicket = z.object({ objectKey: z.string(), uploadUrl: z.string().url(), expiresAt: IsoDate });
 
 export const SignedUrl = z.discriminatedUnion("location", [
   z.object({ location: z.literal("remote"), url: z.string().url(), expiresAt: IsoDate }),

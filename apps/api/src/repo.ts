@@ -33,6 +33,14 @@ export interface LinkedDevice {
   tokenHash: string;
 }
 
+export interface DeviceRecord {
+  id: string;
+  businessId: string;
+  name: string;
+  revokedAt?: string;
+  lastSeenAt?: string;
+}
+
 export interface Claim {
   businessIds: string[];
   types: JobType[];
@@ -54,6 +62,8 @@ export interface Transaction {
   device(hash: string): Promise<LinkedDevice | undefined>;
   addLink(link: PendingLink): Promise<boolean>;
   redeemLink(hash: string, now: string, device: Omit<LinkedDevice, "businessId">): Promise<LinkedDevice | undefined>;
+  listDevices(businessIds: string[]): Promise<DeviceRecord[]>;
+  revokeDevice(id: string, now: string): Promise<DeviceRecord | undefined>;
 }
 
 export interface Repo {

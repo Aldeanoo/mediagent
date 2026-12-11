@@ -122,6 +122,18 @@ class MemoryTransaction implements Transaction {
     return device?.revokedAt ? undefined : device;
   }
 
+  async listDevices(businessIds: string[]) {
+    return [...this.state.devices.values()].filter((d) => businessIds.includes(d.businessId))
+      .map(({ id, businessId, name, revokedAt }) => ({ id, businessId, name, ...(revokedAt ? { revokedAt } : {}) }));
+  }
+
+  async revokeDevice(id: string, now: string) {
+    const device = [...this.state.devices.values()].find((d) => d.id === id);
+    if (!device) return;
+    device.revokedAt ??= now;
+    return { id: device.id, businessId: device.businessId, name: device.name, revokedAt: device.revokedAt };
+  }
+
   async addLink(link: PendingLink) {
     if (this.state.links.has(link.hash)) return false;
     this.state.links.set(link.hash, link);

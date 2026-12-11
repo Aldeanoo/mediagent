@@ -56,7 +56,7 @@ export const MediaAsset = z.object({
   sizeBytes: z.number().int().nonnegative(),
   /** Absolute path of the untouched original on the user's machine (never modified) */
   originalPath: z.string().optional(),
-  r2Key: z.string().optional(),
+  objectKey: z.string().optional(),
   location: FileLocation.default("local"),
   probe: MediaProbe,
   /** Workspace-relative derived files */

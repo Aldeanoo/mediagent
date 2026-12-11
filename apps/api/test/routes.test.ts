@@ -264,3 +264,24 @@ test("moves real render metadata through review, learned rule, approval and fina
   const profile = BusinessBundle.parse(await (await request("GET", "/v1/businesses/" + b.id)).json());
   expect(profile.preferences.rules).toEqual([rule]);
 });
+
+test("updates the brand, toggles rules and manages linked devices", async () => {
+  const { request, business, link } = harness();
+  const row = await business();
+  const at = (path: string, params: Record<string, string>) => Object.entries(params).reduce((p, [k, v]) => p.replace(":" + k, v), path);
+
+  const brand = await request("PATCH", at(api.updateBrand.path, { businessId: row.id }), { tone: "Cálido y directo" });
+  expect(brand.status).toBe(200);
+  expect(api.updateBrand.res.parse(await brand.json()).tone).toBe("Cálido y directo");
+
+  const rule = api.addRule.res.parse(await (await request("POST", at(api.addRule.path, { businessId: row.id }), { text: "Gancho en 3 segundos", scope: "video" })).json());
+  const off = await request("PATCH", at(api.setRuleActive.path, { businessId: row.id, ruleId: rule.id }), { active: false });
+  expect(api.setRuleActive.res.parse(await off.json()).active).toBe(false);
+
+  const { deviceId } = await link(row.id);
+  const devices = api.listDevices.res.parse(await (await request("GET", at(api.listDevices.path, { businessId: row.id }))).json());
+  expect(devices.map((d) => d.id)).toEqual([deviceId]);
+  const revoked = await request("POST", at(api.revokeDevice.path, { deviceId }));
+  expect(api.revokeDevice.res.parse(await revoked.json()).revokedAt).toBeTruthy();
+  expect((await request("POST", at(api.revokeDevice.path, { deviceId }), undefined, "other-user")).status).toBe(404);
+});

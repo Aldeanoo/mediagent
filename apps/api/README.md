@@ -19,7 +19,7 @@ Por defecto, la API escucha en `http://127.0.0.1:8787`. El origen `http://localh
 | `SUPABASE_DB_URL` | Conexión Postgres de Supabase. Si falta, la API usa memoria y pierde los datos al reiniciar. |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Verificación de tokens de usuario mediante Supabase Auth. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Reservada para otras integraciones. Esta API escribe mediante la conexión Postgres. |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Acceso del servidor al bucket privado. |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | Acceso del servidor al bucket privado de Supabase Storage (por defecto `marketing-os`). |
 | `MINIMAX_API_KEY` | Habilita el chat. La ruta devuelve `503 minimax_unavailable` si falta. |
 | `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto `https://api.minimax.io/v1` y `MiniMax-M3.1-Flash`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
@@ -73,7 +73,7 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 - `GET /v1/sync/pull?businessId=…&since=…` devuelve cambios y el cursor del servidor. Omite `since` para la primera descarga.
 - `POST /v1/sync/push` compara `expectedVersion` por registro y devuelve `applied` y `conflicts`. Usa `null` al crear registros. Las reglas viven en preferencias y su versión esperada es la versión de ese documento. La API administra el estado de los trabajos activos.
 - `PATCH /v1/businesses/:businessId` recibe `expectedVersion`. En el PUT de preferencias, `version` actúa como versión esperada si el cliente omite `expectedVersion`. Un conflicto individual devuelve HTTP 409 y `error.details.current`. Al registrar un negocio local en la web, `POST /v1/businesses` admite `business.id` para conservar su ID.
-- `POST /v1/businesses/:businessId/uploads` firma un PUT de diez minutos para el tamaño exacto solicitado, con máximo de 4 GiB. Envía los mismos `Content-Type` y `Content-Length` y el encabezado `If-None-Match: *`. Para un entregable usa `?kind=deliverable&id=dlv_…`. Tras completar la subida, sincroniza `r2Key` y `location: "synced"` en el registro. Las URLs de lectura expiran en dos minutos. Para subidas desde navegador, configura CORS del bucket para permitir PUT y los encabezados que el navegador envía. [URLs prefirmadas de R2](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
+- `POST /v1/businesses/:businessId/uploads` firma una subida a Supabase Storage (válida 2 h, máximo 50 MB por archivo; nunca sobrescribe un objeto existente). El cliente hace `PUT` del archivo a `uploadUrl` con su `Content-Type`. Para un entregable usa `?kind=deliverable&id=dlv_…`. Tras completar la subida, sincroniza `objectKey` y `location: "synced"` en el registro. Las URLs de lectura expiran en dos minutos. Los finales de más de 50 MB se quedan en local.
 
 ## Chat
 

@@ -1,17 +1,17 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { deviceLink } from "./link.ts";
-import { StorageInputError } from "@mos/storage";
+import { StorageInputError, objectKey } from "@mos/storage";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import {
-  API_ROUTES, AssetId, BusinessId, Calendar, CampaignId, ContentId, DeliverableId,
+  API_ROUTES, AssetId, Brand, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, Device, DeviceId, NotificationId, RuleId,
   IsoDate, JobError, JobId, RevisionId, newId, type SignedUrl, type UploadRequestBody, type UploadTicket,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BusinessPatch, CreateBusinessInput, RuleBody, addRule, approve, bundle, createBusiness, feedback, getRow,
+import { BusinessPatch, CreateBusinessInput, RuleBody, addRule, approve, bundle, compareAndPut, createBusiness, feedback, getRow,
   patchBusiness, renderFinal, requireScope, updatePreferences,
 } from "./operations.ts";
 import { assertLease, enqueue, finishJob } from "./queue.ts";
@@ -21,7 +21,8 @@ import type { Repo } from "./repo.ts";
 
 interface Storage {
   upload(businessId: string, kind: string, id: string, input: z.output<typeof UploadRequestBody>): Promise<z.output<typeof UploadTicket>>;
-  deliverableUrl(businessId: string, id: string, r2Key?: string): Promise<z.output<typeof SignedUrl>>;
+  deliverableUrl(businessId: string, id: string, objectKey?: string): Promise<z.output<typeof SignedUrl>>;
+  signedGet(key: string): Promise<z.output<typeof SignedUrl>>;
 }
 
 export interface AppOptions {
@@ -44,7 +45,7 @@ export async function readBody<S extends z.ZodType>(context: AppContext, schema:
 }
 
 const ids = { businessId: BusinessId, campaignId: CampaignId, contentId: ContentId, revisionId: RevisionId,
-  jobId: JobId, deliverableId: DeliverableId };
+  jobId: JobId, deliverableId: DeliverableId, assetId: AssetId, notificationId: NotificationId, deviceId: DeviceId, ruleId: RuleId };
 const id = (c: AppContext, key: keyof typeof ids) => ids[key].parse(c.req.param(key));
 const actor = (c: AppContext) => c.get("actor");
 const unavailable = (code: string, message: string) => { throw new ApiFailure(503, code, message); };
@@ -129,6 +130,33 @@ export function createApp(options: AppOptions) {
     return repo.run((tx) => addRule(tx, actor(c), id(c, "businessId"), body));
   }, 201);
 
+  route("updateBrand", async (c) => {
+    const body = await readBody(c, r.updateBrand.body);
+    return repo.run(async (tx) => {
+      const businessId = id(c, "businessId");
+      await requireScope(tx, actor(c), businessId);
+      const row = await tx.get("brand", businessId, true);
+      if (!row) {
+        const created = Brand.parse({ ...body, businessId });
+        if (!(await tx.put("brand", businessId, businessId, created, null))) throw new ApiFailure(409, "version_conflict", "La marca cambió. Recarga.");
+        return created;
+      }
+      return compareAndPut(tx, "brand", row, Brand.parse({ ...row.data, ...body, businessId }));
+    });
+  });
+  route("setRuleActive", async (c) => {
+    const { active } = await readBody(c, r.setRuleActive.body);
+    return repo.run(async (tx) => {
+      const row = await getRow(tx, actor(c), "preferences", id(c, "businessId"), true);
+      const ruleId = id(c, "ruleId");
+      const rule = row.data.rules.find((item) => item.id === ruleId);
+      if (!rule) throw missing();
+      const updated = { ...rule, active };
+      await compareAndPut(tx, "preferences", row, { ...row.data, rules: row.data.rules.map((item) => item.id === ruleId ? updated : item) });
+      return updated;
+    });
+  });
+
   route("listAssets", (c) => repo.run(async (tx) => {
     const businessId = id(c, "businessId");
     await requireScope(tx, actor(c), businessId);
@@ -142,7 +170,7 @@ export function createApp(options: AppOptions) {
       ? AssetId.optional().parse(c.req.query("id")) ?? newId("asset")
       : DeliverableId.parse(c.req.query("id"));
     await repo.run((tx) => requireScope(tx, actor(c), businessId));
-    if (!options.storage) return unavailable("storage_unavailable", "Configura R2 para solicitar una subida.");
+    if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para solicitar una subida.");
     return options.storage.upload(businessId, kind, objectId, body);
   });
   route("listCampaigns", (c) => repo.run(async (tx) => {
@@ -196,9 +224,23 @@ export function createApp(options: AppOptions) {
       }
       throw missing();
     });
-    if (!record.file.r2Key || record.file.location === "local") return { location: "local" };
-    if (!options.storage) return unavailable("storage_unavailable", "Configura R2 para abrir el entregable.");
-    return options.storage.deliverableUrl(record.businessId, deliverableId, record.file.r2Key);
+    if (!record.file.objectKey || record.file.location === "local") return { location: "local" };
+    if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para abrir el entregable.");
+    return options.storage.deliverableUrl(record.businessId, deliverableId, record.file.objectKey);
+  });
+  // Posters live next to the synced object: <businessId>/<kind>/<id>/poster.jpg. Local-only items answer { location: "local" }.
+  route("assetPosterUrl", async (c) => {
+    const asset = await repo.run(async (tx) => (await getRow(tx, actor(c), "asset", id(c, "assetId"))).data);
+    if (!asset.objectKey || asset.location === "local") return { location: "local" };
+    if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para ver el póster.");
+    return options.storage.signedGet(objectKey(asset.businessId, "asset", asset.id, "poster.jpg"));
+  });
+  route("revisionImageUrl", async (c) => {
+    const { businessId, data: revision } = await repo.run((tx) => getRow(tx, actor(c), "revision", id(c, "revisionId")));
+    const file = revision.final ?? revision.preview;
+    if (!file?.objectKey || file.location === "local") return { location: "local" };
+    if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para ver la imagen.");
+    return options.storage.signedGet(objectKey(businessId, "deliverable", file.id, "poster.jpg"));
   });
   route("getCalendar", (c) => repo.run(async (tx) => {
     const businessId = id(c, "businessId");
@@ -281,6 +323,29 @@ export function createApp(options: AppOptions) {
     const filter = BusinessId.optional().parse(c.req.query("businessId"));
     if (filter) await requireScope(tx, actor(c), filter);
     return (await tx.list("notification", filter ? [filter] : await scoped(tx, actor(c)))).reverse().map(({ data }) => data);
+  }));
+
+  route("markNotificationRead", (c) => repo.run(async (tx) => {
+    const row = await getRow(tx, actor(c), "notification", id(c, "notificationId"), true);
+    if (row.data.read) return row.data;
+    return compareAndPut(tx, "notification", row, { ...row.data, read: true });
+  }));
+  route("listDevices", (c) => repo.run(async (tx) => {
+    const businessId = id(c, "businessId");
+    await requireScope(tx, actor(c), businessId);
+    return (await tx.listDevices([businessId])).map(({ businessId: owner, ...device }) =>
+      Device.parse({ ...device, businessIds: [owner], workerOnline: false }));
+  }));
+  route("revokeDevice", (c) => repo.run(async (tx) => {
+    const identity = actor(c);
+    if (identity.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
+    const deviceId = id(c, "deviceId");
+    const owned = await tx.listDevices(await scoped(tx, identity));
+    if (!owned.some((device) => device.id === deviceId)) throw missing();
+    const revoked = await tx.revokeDevice(deviceId, await tx.now());
+    if (!revoked) throw missing();
+    const { businessId: owner, ...device } = revoked;
+    return Device.parse({ ...device, businessIds: [owner], workerOnline: false });
   }));
 
   route("linkStart", async (c) => {

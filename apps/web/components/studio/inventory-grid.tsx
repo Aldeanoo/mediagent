@@ -33,8 +33,8 @@ export function InventoryGrid({
       });
       setUploadNotice(
         api.isMock
-          ? `Ticket de subida generado en modo demostración (${ticket.r2Key}). Con la API real, el archivo se sube directamente a R2.`
-          : `Ticket firmado listo (${ticket.r2Key}). Sube el archivo mediante el flujo de ingesta del worker o R2.`
+          ? `Ticket de subida generado en modo demostración (${ticket.objectKey}). Con la API real, el archivo se sube directamente a Supabase Storage.`
+          : `Ticket firmado listo (${ticket.objectKey}). Sube el archivo mediante el flujo de ingesta del worker o Supabase Storage.`
       );
     } catch (err) {
       setUploadNotice(

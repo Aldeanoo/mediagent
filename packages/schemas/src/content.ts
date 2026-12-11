@@ -67,7 +67,7 @@ export const Deliverable = z.object({
   revisionId: RevisionId,
   kind: RenderKind,
   path: z.string().optional(),
-  r2Key: z.string().optional(),
+  objectKey: z.string().optional(),
   location: FileLocation.default("local"),
   mime: z.string().default("video/mp4"),
   width: z.number().int().positive(),
