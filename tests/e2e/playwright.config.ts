@@ -3,6 +3,8 @@ import { defineConfig, devices } from "@playwright/test";
 const port = Number(process.env.E2E_PORT || 3105);
 const baseURL = process.env.E2E_BASE_URL || `http://127.0.0.1:${port}`;
 const panelPort = Number(process.env.E2E_PANEL_PORT || port + 1);
+const authPort = Number(process.env.E2E_AUTH_PORT || port + 2);
+const authURL = `http://127.0.0.1:${authPort}`;
 const chatPort = Number(process.env.E2E_CHAT_PORT || 13106);
 const chatURL = `http://127.0.0.1:${chatPort}`;
 const useBuild = process.env.E2E_USE_BUILD === "1";
@@ -57,5 +59,18 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 45_000,
     env: { E2E_CHAT_PORT: String(chatPort), E2E_BASE_URL: baseURL },
+  }, {
+    command: `pnpm --filter @mos/web build && pnpm --filter @mos/web exec next start -p ${authPort} -H 127.0.0.1`,
+    url: `${authURL}/auth/login`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 240_000,
+    env: {
+      NEXT_PUBLIC_API_MOCK: "0",
+      NEXT_PUBLIC_SUPABASE_URL: "https://auth-test.supabase.co",
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: "e2e-placeholder",
+      NEXT_PUBLIC_AUTH_PROVIDERS: "google,discord,github,apple,spotify",
+      NEXT_PUBLIC_SITE_URL: authURL,
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
   }],
 });

@@ -3,437 +3,221 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { AlertCircle, ArrowRight, CheckCircle2 } from "lucide-react";
+import { Brand } from "@/components/landing/site-chrome";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { isMockMode, isSupabaseConfigured } from "@/lib/env";
 import { formatAuthError } from "@/lib/supabase/auth-errors";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { CONTENT_STATUS_LABELS } from "@/lib/utils";
+import { OAuthOptions } from "./oauth-options";
+import { configuredProviders, type OAuthOption } from "./providers";
+import { authCallback, safeNextPath } from "./redirect";
 
-function getSafeNextPath(raw: string | null, fallback: string): string {
-  if (!raw || !/^\/(?:app|onboarding)(?:[/?#]|$)/.test(raw) || /[\\\u0000-\u0020\u007f]/.test(raw)) {
-    return fallback;
-  }
-  return raw;
+type Mode = "login" | "register";
+
+function translatedError(message: string): string {
+  const known = formatAuthError(message);
+  if (known !== message) return known;
+  if (/otp_expired|expired|invalid.*code/i.test(message)) return "El enlace ha caducado o ya se usó. Solicita otro.";
+  if (/provider.*(disabled|not enabled|unsupported)/i.test(message)) return "Este proveedor no está disponible. Prueba otro método de acceso.";
+  if (/email.*(not found|not allowed)|signups? not allowed/i.test(message)) return "No se pudo enviar el enlace. Comprueba el correo o crea una cuenta.";
+  return "No se pudo completar el acceso. Inténtalo de nuevo.";
 }
 
-function AuthFormInner({ mode }: { mode: "login" | "register" }) {
+function AuthFormInner({ mode }: { mode: Mode }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = getSafeNextPath(
-    searchParams.get("next"),
-    mode === "login" ? "/app" : "/onboarding"
-  );
-  const emailRef = React.useRef<HTMLInputElement | null>(null);
-  const passwordRef = React.useRef<HTMLInputElement | null>(null);
-  const confirmRef = React.useRef<HTMLInputElement | null>(null);
-
-  const [email, setEmail] = React.useState("");
-  const [password, setPassword] = React.useState("");
-  const [confirmPassword, setConfirmPassword] = React.useState("");
-  const [submitting, setSubmitting] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [invalidField, setInvalidField] = React.useState<"email" | "password" | "confirm" | "all" | null>(null);
-  const [notice, setNotice] = React.useState<string | null>(null);
-
+  const register = mode === "register";
+  const nextPath = safeNextPath(searchParams.get("next"), register ? "/onboarding" : "/app");
+  const callbackNext = safeNextPath(searchParams.get("next"), "/onboarding");
+  const recovery = register ? null : searchParams.get("recovery");
+  const switchMode = new URLSearchParams();
+  if (searchParams.has("next")) switchMode.set("next", callbackNext);
+  const switchQuery = switchMode.size ? `?${switchMode}` : "";
   const mock = isMockMode();
-  const supabaseReady = isSupabaseConfigured();
-  const recovery = mode === "login" ? searchParams.get("recovery") : null;
+  const ready = !mock && isSupabaseConfigured();
+  const providers = ready ? configuredProviders() : [];
+  const callbackError = searchParams.get("error");
+  const [email, setEmail] = React.useState("");
+  const [method, setMethod] = React.useState<"password" | "link">("password");
+  const [busy, setBusy] = React.useState(false);
+  const inFlight = React.useRef(false);
+  const [feedback, setFeedback] = React.useState<{ kind: "error" | "notice"; text: string } | null>(
+    callbackError === "cancelled" ? { kind: "error", text: "Cancelaste el acceso. Puedes intentarlo de nuevo." } :
+    callbackError === "callback" ? { kind: "error", text: "El enlace o la autorización no se pudo validar. Vuelve a iniciar el acceso en este navegador." } : null,
+  );
+  const passwordMode = method === "password";
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (mock || submitting) return;
-    setError(null);
-    setInvalidField(null);
-    setNotice(null);
-
-    if (!email.trim()) {
-      setError("Introduce tu correo electrónico y contraseña.");
-      setInvalidField("email");
-      emailRef.current?.focus();
-      return;
-    }
-
-    if (!password) {
-      setError("Introduce tu correo electrónico y contraseña.");
-      setInvalidField("password");
-      passwordRef.current?.focus();
-      return;
-    }
-
-    if (mode === "register" && password.length < 6) {
-      setError("La contraseña debe tener al menos 6 caracteres.");
-      setInvalidField("password");
-      passwordRef.current?.focus();
-      return;
-    }
-
-    if (mode === "register" && password !== confirmPassword) {
-      setError("Las contraseñas no coinciden.");
-      setInvalidField("confirm");
-      confirmRef.current?.focus();
-      return;
-    }
-
+  async function authenticate(action: (auth: NonNullable<ReturnType<typeof getSupabaseBrowserClient>>["auth"]) => Promise<void>) {
+    if (!ready || inFlight.current) return;
     const client = getSupabaseBrowserClient();
-    if (!client) {
-      setError(
-        "Supabase Auth todavía no está configurado en .env (faltan NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY)."
-      );
+    if (!client) return;
+    inFlight.current = true;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await action(client.auth);
+    } catch (error) {
+      setFeedback({ kind: "error", text: translatedError(error instanceof Error ? error.message : "") });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function startOAuth(provider: OAuthOption) {
+    void authenticate(async (auth) => {
+      const connection = process.env.NEXT_PUBLIC_AUTH_WORKOS_CONNECTION;
+      const { error } = await auth.signInWithOAuth({
+        // Snapchat is supported by self-hosted Auth, although the JS union omits it.
+        provider: provider.id as Parameters<typeof auth.signInWithOAuth>[0]["provider"],
+        options: {
+          redirectTo: authCallback(window.location.origin, callbackNext, mode),
+          scopes: provider.scopes,
+          queryParams: provider.id === "workos" && connection ? { connection } : undefined,
+        },
+      });
+      if (error) throw error;
+    });
+  }
+
+  function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const password = String(fields.get("password") ?? "");
+    if (register && passwordMode && password !== fields.get("confirmPassword")) {
+      setFeedback({ kind: "error", text: "Las contraseñas no coinciden." });
+      form.querySelector<HTMLInputElement>("#auth-confirm")?.focus();
       return;
     }
 
-    setSubmitting(true);
-    try {
-      if (mode === "login") {
-        const { error: signInError } = await client.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-        if (signInError) {
-          setError(formatAuthError(signInError.message));
-          setInvalidField("all");
-          return;
-        }
-        router.replace(nextPath);
-        router.refresh();
-      } else {
-        const { data, error: signUpError } = await client.auth.signUp({
-          email: email.trim(),
-          password,
-        });
-        if (signUpError) {
-          setError(formatAuthError(signUpError.message));
-          setInvalidField("all");
-          return;
-        }
-        if (data.session) {
-          router.push(nextPath);
-          router.refresh();
-        } else {
-          setNotice(
-            "Cuenta creada. Revisa tu correo electrónico para confirmar la dirección antes de entrar."
-          );
-        }
+    void authenticate(async (auth) => {
+      const emailAddress = email.trim();
+      const emailRedirectTo = authCallback(window.location.origin, callbackNext, mode);
+
+      if (!passwordMode) {
+        const { error } = await auth.signInWithOtp({ email: emailAddress, options: { emailRedirectTo, shouldCreateUser: register } });
+        if (error) throw error;
+        setFeedback({ kind: "notice", text: "Revisa tu correo y abre el enlace en este mismo navegador." });
+        return;
       }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? formatAuthError(err.message)
-          : "No se pudo completar la autenticación."
-      );
-    } finally {
-      setSubmitting(false);
-    }
+
+      if (register) {
+        const { data, error } = await auth.signUp({ email: emailAddress, password, options: { emailRedirectTo } });
+        if (error) throw error;
+        if (!data.session) {
+          setFeedback({ kind: "notice", text: "Confirma tu correo con el enlace que te enviamos. Ábrelo en este mismo navegador." });
+          return;
+        }
+      } else {
+        const { error } = await auth.signInWithPassword({ email: emailAddress, password });
+        if (error) throw error;
+      }
+
+      router.replace(nextPath);
+      router.refresh();
+    });
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
-      >
-        Saltar al contenido principal
-      </a>
-      <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Link
-            href="/"
-            translate="no"
-            className="flex items-center gap-2.5 font-serif text-lg font-semibold tracking-tight text-foreground"
-          >
-            <span className="flex size-7 items-center justify-center rounded-sm bg-primary text-sm font-semibold text-primary-foreground">
-              M
-            </span>
-            <span>Marketing OS</span>
-          </Link>
-
-          <Button variant="ghost" size="sm" asChild>
-            <Link href="/">
-              <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-              Volver al inicio
-            </Link>
-          </Button>
-        </div>
+    <div className="lp-root auth-page">
+      <a href="#main-content" className="lp-skip">Saltar al contenido principal</a>
+      <header className="auth-header">
+        <Brand />
+        <Link className="auth-switch" href={`/auth/${register ? "login" : "register"}${switchQuery}`}>
+          {register ? "Iniciar sesión" : "Crear cuenta"} <ArrowRight size={16} aria-hidden="true" />
+        </Link>
       </header>
 
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-10 sm:px-8 sm:py-14 outline-none"
-      >
-        <div className="grid w-full max-w-4xl gap-10 lg:grid-cols-12 lg:items-center">
-          {/* Quiet editorial context panel on desktop */}
-          <aside className="hidden flex-col gap-6 lg:col-span-5 lg:flex">
-            <div className="flex flex-col gap-3">
-              <p className="type-page-title text-foreground">
-                {mode === "login"
-                  ? "Vuelve a tus revisiones y reglas activas."
-                  : "Configura tu estudio una sola vez."}
-              </p>
-              <p className="text-sm leading-relaxed text-muted-foreground">
-                Tus archivos originales permanecen en solo lectura. Cada cambio queda guardado con
-                su versión e identificador compartidos entre la web, tu repositorio y{" "}
-                <span translate="no">Deska</span>.
-              </p>
-            </div>
+      <main id="main-content" tabIndex={-1} className="auth-layout">
+        <div className="auth-sheet">
+          {!mock && (recovery === "request" || recovery === "update") ? (
+            <PasswordRecovery key={recovery} updatePassword={recovery === "update"} />
+          ) : (
+            <>
+              <h1>{register ? "Crea tu cuenta" : "Entra a tu estudio"}</h1>
+              <p className="auth-description">{register ? "Configura tu negocio y prepara tu primer lote." : "Retoma tus montajes, revisiones y reglas de edición."}</p>
 
-            <Card className="gap-0 p-3.5">
-              <div className="flex items-center gap-3.5">
-                <img
-                  src="/demo/landing/poster.webp"
-                  alt="Fotograma real del horno de leña del negocio de ejemplo Pizzeria Fuoco Lento"
-                  width={64}
-                  height={96}
-                  className="h-24 w-16 shrink-0 rounded-md border border-border object-cover"
-                />
-                <div className="flex min-w-0 flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <p translate="no" className="truncate text-sm font-semibold text-foreground">
-                      Pizzeria Fuoco Lento
-                    </p>
-                    <Badge variant="warning">Ejemplo</Badge>
+              {mock ? (
+                <div className="auth-demo">
+                  <p>Estás en modo demostración. Puedes explorar el estudio de Fuoco Lento o probar el alta.</p>
+                  <div className="lp-actions">
+                    <Link className="lp-button lp-button-dark" href="/app">Entrar al estudio demo</Link>
+                    <Link className="lp-button lp-button-light" href="/onboarding">Probar alta</Link>
                   </div>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    <span translate="no">Dal banco al forno</span> · v2 aprobada con regla de
-                    gancho aprendida en v1.
-                  </p>
-                  <p className="font-mono text-xs font-medium text-success">
-                    <span translate="no">rev_01M9HVV1…</span> · {CONTENT_STATUS_LABELS.final_ready}
-                  </p>
                 </div>
-              </div>
-            </Card>
-          </aside>
+              ) : !ready && <p className="auth-demo" role="status">El inicio de sesión no está configurado en este despliegue.</p>}
 
-          {/* Main auth sheet */}
-          <div className="mx-auto flex w-full max-w-md flex-col gap-4 lg:col-span-7 lg:ml-auto lg:mr-0">
-            {mock ? (
-              <Card className="gap-3 border-primary/25 bg-primary-soft/75 py-4">
-                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-5 py-0">
-                  <Badge variant="accent" className="bg-card">
-                    Datos de demostración
-                  </Badge>
-                  <span translate="no" className="font-mono text-xs text-primary">
-                    API_MOCK=1
-                  </span>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3 px-5 py-0">
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    Modo de prueba local activo. Entra directamente al estudio de{" "}
-                    <strong translate="no" className="font-medium text-foreground">
-                      Pizzeria Fuoco Lento
-                    </strong>{" "}
-                    o prueba el asistente de alta sin iniciar sesión en Supabase.
-                  </p>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5">
-                    <Button size="default" className="w-full sm:flex-1" asChild>
-                      <Link href="/app">
-                        Entrar al estudio demo
-                        <ArrowRight data-icon="inline-end" aria-hidden="true" />
-                      </Link>
-                    </Button>
-                    <Button variant="outline" size="default" className="w-full sm:w-auto" asChild>
-                      <Link href="/onboarding">Probar alta</Link>
-                    </Button>
-                  </div>
-                </CardContent>
-              </Card>
-            ) : null}
+              {feedback && (
+                <Alert variant={feedback.kind === "error" ? "destructive" : "success"} role={feedback.kind === "error" ? "alert" : "status"}>
+                  {feedback.kind === "error" ? <AlertCircle aria-hidden="true" /> : <CheckCircle2 aria-hidden="true" />}
+                  <AlertDescription>{feedback.text}</AlertDescription>
+                </Alert>
+              )}
 
-            {!mock && (recovery === "request" || recovery === "update") ? (
-              <PasswordRecovery key={recovery} updatePassword={recovery === "update"} />
-            ) : (
-              <Card className="gap-5">
-                <CardHeader className="pb-0">
-                  <CardTitle as="h1" className="text-xl">
-                    {mode === "login" ? "Entra a tu estudio" : "Crea tu cuenta"}
-                  </CardTitle>
-                  <CardDescription>
-                    {mode === "login"
-                      ? "Accede con tu correo y contraseña para revisar campañas, reglas y renders."
-                      : "Da de alta tu cuenta para configurar tu negocio y vincular tus carpetas locales."}
-                  </CardDescription>
-                </CardHeader>
+              <OAuthOptions options={providers} busy={busy} onSelect={startOAuth} />
+              {providers.length > 0 && <p className="auth-divider">o usa tu correo</p>}
 
-                <CardContent className="flex flex-col gap-4">
-                  {!mock && !supabaseReady ? (
-                    <Alert variant="warning" role="status" aria-live="polite">
-                      <AlertCircle aria-hidden="true" />
-                      <AlertTitle>Supabase pendiente</AlertTitle>
-                      <AlertDescription className="text-xs">
-                        <span>
-                          Faltan las credenciales en <code translate="no" className="font-mono">.env</code>{" "}
-                          (<code translate="no" className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code> y{" "}
-                          <code translate="no" className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>).
-                        </span>
-                      </AlertDescription>
-                    </Alert>
-                  ) : null}
+              <form className="auth-fields" onSubmit={submit}>
+                <Field>
+                  <FieldLabel htmlFor="auth-email">Correo electrónico</FieldLabel>
+                  <Input id="auth-email" name="email" type="email" autoComplete="email" placeholder="tu@negocio.com" disabled={!ready || busy} value={email} onChange={(event) => setEmail(event.target.value)} required />
+                </Field>
+                {passwordMode && (
+                  <Field>
+                    <div className="auth-password-label">
+                      <FieldLabel htmlFor="auth-password">Contraseña</FieldLabel>
+                      {!register && ready && <Link href="/auth/login?recovery=request">¿Olvidaste tu contraseña?</Link>}
+                    </div>
+                    <Input id="auth-password" name="password" type="password" autoComplete={register ? "new-password" : "current-password"} minLength={register ? 6 : undefined} disabled={!ready || busy} required />
+                    {register && <p className="auth-help">Mínimo 6 caracteres.</p>}
+                  </Field>
+                )}
+                {passwordMode && register && (
+                  <Field>
+                    <FieldLabel htmlFor="auth-confirm">Repite la contraseña</FieldLabel>
+                    <Input id="auth-confirm" name="confirmPassword" type="password" autoComplete="new-password" minLength={6} disabled={!ready || busy} required />
+                  </Field>
+                )}
+                <Button className="auth-submit" size="lg" type="submit" disabled={!ready || busy}>
+                  {busy ? <><Spinner aria-hidden="true" /> Un momento…</> : passwordMode ? register ? "Crear cuenta" : "Entrar" : "Enviar enlace mágico"}
+                </Button>
+              </form>
 
-                  {error ? (
-                    <Alert variant="destructive" role="alert" aria-live="assertive">
-                      <AlertCircle aria-hidden="true" />
-                      <AlertDescription>{error}</AlertDescription>
-                    </Alert>
-                  ) : null}
-
-                  {notice ? (
-                    <Alert variant="success" role="status" aria-live="polite">
-                      <CheckCircle2 aria-hidden="true" />
-                      <AlertDescription>{notice}</AlertDescription>
-                    </Alert>
-                  ) : null}
-
-                  <form onSubmit={handleSubmit} noValidate>
-                    <FieldGroup className="gap-4">
-                      <Field data-invalid={invalidField === "email" || invalidField === "all" || undefined}>
-                        <FieldLabel htmlFor="auth-email">Correo electrónico</FieldLabel>
-                        <Input
-                          ref={emailRef}
-                          id="auth-email"
-                          name="email"
-                          type="email"
-                          autoComplete="email"
-                          spellCheck={false}
-                          placeholder="matteo@fuocolento.example…"
-                          value={email}
-                          disabled={mock || submitting}
-                          aria-invalid={invalidField === "email" || invalidField === "all"}
-                          onChange={(e) => setEmail(e.target.value)}
-                          required
-                        />
-                      </Field>
-
-                      <Field data-invalid={invalidField === "password" || invalidField === "all" || undefined}>
-                        <div className="flex items-center justify-between gap-2">
-                          <FieldLabel htmlFor="auth-password">Contraseña</FieldLabel>
-                          {mode === "login" && !mock && supabaseReady ? (
-                            <Link
-                              href="/auth/login?recovery=request"
-                              className="text-xs font-medium text-primary underline-offset-4 transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover hover:underline"
-                            >
-                              ¿Olvidaste tu contraseña?
-                            </Link>
-                          ) : null}
-                        </div>
-                        <Input
-                          ref={passwordRef}
-                          id="auth-password"
-                          name="password"
-                          type="password"
-                          autoComplete={mode === "login" ? "current-password" : "new-password"}
-                          placeholder="••••••••"
-                          value={password}
-                          disabled={mock || submitting}
-                          aria-invalid={invalidField === "password" || invalidField === "all"}
-                          onChange={(e) => setPassword(e.target.value)}
-                          required
-                        />
-                        {mode === "register" ? (
-                          <FieldDescription className="text-xs">
-                            Mínimo 6 caracteres.
-                          </FieldDescription>
-                        ) : null}
-                      </Field>
-
-                      {mode === "register" ? (
-                        <Field data-invalid={invalidField === "confirm" || invalidField === "all" || undefined}>
-                          <FieldLabel htmlFor="auth-password-confirm">
-                            Repite la contraseña
-                          </FieldLabel>
-                          <Input
-                            ref={confirmRef}
-                            id="auth-password-confirm"
-                            name="confirmPassword"
-                            type="password"
-                            autoComplete="new-password"
-                            placeholder="••••••••"
-                            value={confirmPassword}
-                            disabled={mock || submitting}
-                            aria-invalid={invalidField === "confirm" || invalidField === "all"}
-                            onChange={(e) => setConfirmPassword(e.target.value)}
-                            required
-                          />
-                        </Field>
-                      ) : null}
-
-                      <Button
-                        type="submit"
-                        size="lg"
-                        className="w-full"
-                        disabled={mock || submitting || !supabaseReady}
-                      >
-                        {submitting ? (
-                          <>
-                            <Spinner data-icon="inline-start" aria-hidden="true" />
-                            <span>
-                              {mode === "login" ? "Entrando…" : "Creando cuenta…"}
-                            </span>
-                          </>
-                        ) : mode === "login" ? (
-                          "Entrar"
-                        ) : (
-                          "Crear cuenta"
-                        )}
-                      </Button>
-                    </FieldGroup>
-                  </form>
-                </CardContent>
-
-                <CardFooter className="flex-col gap-4 pt-0">
-                  <Separator />
-                  <p className="text-center text-sm text-muted-foreground">
-                    {mode === "login" ? (
-                      <>
-                        ¿Todavía no tienes cuenta?{" "}
-                        <Link
-                          href="/auth/register"
-                          className="font-medium text-primary underline-offset-4 transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover hover:underline"
-                        >
-                          Regístrate aquí
-                        </Link>
-                      </>
-                    ) : (
-                      <>
-                        ¿Ya tienes cuenta?{" "}
-                        <Link
-                          href="/auth/login"
-                          className="font-medium text-primary underline-offset-4 transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover hover:underline"
-                        >
-                          Entrar
-                        </Link>
-                      </>
-                    )}
-                  </p>
-                </CardFooter>
-              </Card>
-            )}
-          </div>
+              <Button className="auth-method" variant="ghost" type="button" disabled={!ready || busy} onClick={() => {
+                setMethod(passwordMode ? "link" : "password");
+                setFeedback(null);
+              }}>{passwordMode ? "Usar un enlace mágico" : "Usar contraseña"}</Button>
+              <p className="auth-legal">
+                Al continuar, aceptas los <Link href="/legal/terminos">términos de uso</Link>. Consulta la <Link href="/legal/privacidad">política de privacidad</Link>.
+              </p>
+            </>
+          )}
         </div>
+
+        <aside aria-label="Vista del estudio" className="auth-visual">
+          <div className="auth-visual-copy">
+            <p className="auth-visual-title">Cada revisión deja <em>un criterio para la próxima.</em></p>
+            <p>Revisa el montaje con tus propias tomas y guarda las indicaciones que definen cómo muestras tu negocio.</p>
+          </div>
+          <figure>
+            {/* eslint-disable-next-line @next/next/no-img-element -- Pre-encoded product capture. */}
+            <img src="/landing/studio-768.webp" width={1440} height={900} alt="Estudio de Marketing OS con la segunda revisión del reel de Fuoco Lento" />
+            <figcaption>Del banco al horno · Pizzeria Fuoco Lento</figcaption>
+          </figure>
+        </aside>
       </main>
     </div>
   );
 }
+
 
 function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
   const requestUrl = "/auth/login?recovery=request";
@@ -504,7 +288,7 @@ function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
       setNotice("Contraseña actualizada. Ya puedes entrar al estudio.");
     } catch (err) {
       setError(
-        err instanceof Error ? formatAuthError(err.message) : "No se pudo completar la recuperación."
+        err instanceof Error ? translatedError(err.message) : "No se pudo completar la recuperación."
       );
     } finally {
       setBusy(false);
