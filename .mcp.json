@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "marketing-os": {
+      "command": "pnpm",
+      "args": ["--silent", "--filter", "@mos/mcp", "start"]
+    }
+  }
+}

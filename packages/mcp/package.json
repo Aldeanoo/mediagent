@@ -1,0 +1,19 @@
+{
+  "name": "@mos/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "marketing-os-mcp": "./src/stdio.ts" },
+  "scripts": { "start": "tsx src/stdio.ts", "typecheck": "tsc --noEmit", "test": "vitest run" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@mos/core": "workspace:*",
+    "@mos/schemas": "workspace:*",
+    "@mos/workspace": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": { "tsx": "^4.23.15" }
+}
