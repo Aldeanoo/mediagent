@@ -32,7 +32,7 @@ En [Discord Developer Portal](https://discord.com/developers/applications), crea
 | `spotify` | [Spotify Dashboard](https://developer.spotify.com/dashboard) → Create app → Redirect URIs. Añade usuarios de prueba si la app está en modo de desarrollo | Client ID y Client Secret. |
 | `twitch` | [Twitch Developer Console](https://dev.twitch.tv/console/apps) → Register Your Application → OAuth Redirect URLs | Client ID y Client Secret. |
 | `workos` | [WorkOS Dashboard](https://dashboard.workos.com/) → configura el redirect y crea la conexión SSO o social | Client ID y API Key. Define también el identificador público de la conexión en `NEXT_PUBLIC_AUTH_WORKOS_CONNECTION`. |
-| `x` | [X Developer Console](https://developer.x.com/) → Project → App → User authentication settings → OAuth 2.0, aplicación web, callback de Supabase | OAuth 2.0 Client ID y Client Secret. |
+| `x` | [X Developer Console](https://developer.x.com/) → Project → App → User authentication settings → OAuth 2.0, aplicación web, callback de Supabase y permiso para solicitar el correo | OAuth 2.0 Client ID y Client Secret. |
 | `twitter` | User authentication settings de X → OAuth 1.0a. Activa acceso de lectura y permiso para solicitar correo | API Key y API Key Secret en Twitter heredado. Para configuraciones nuevas usa `x`. |
 | `zoom` | [Zoom App Marketplace](https://marketplace.zoom.us/) → Develop → Build App → General App, autorización gestionada por usuario. Registra y autoriza el callback en OAuth | Client ID y Client Secret. Configura permisos para leer el perfil del usuario. |
 
@@ -42,7 +42,7 @@ Para ajustes específicos del proveedor, consulta el [índice de guías de Supab
 
 - **Snapchat** (`snapchat`). En [Snap Kit Developer Portal](https://kit.snapchat.com/), crea un proyecto de Login Kit, registra el callback y copia sus credenciales confidenciales. Configura Client ID y Secret con `GOTRUE_EXTERNAL_SNAPCHAT_*` en una instancia que admita ese proveedor. Comprueba los requisitos de correo de esa instancia.
 - **Fly.io** (`fly`). Usa las credenciales OAuth de integración que proporcione Fly.io y habilita `GOTRUE_EXTERNAL_FLY_*` en el servidor propio que lo admita. Este identificador está en el SDK y en la configuración del servidor, fuera del catálogo social alojado.
-- **OAuth/OIDC personalizado** (`custom:<slug>`). Crea la aplicación con tu proveedor y autoriza el callback de Supabase. Registra un Custom OAuth/OIDC Provider en Supabase con ese identificador, credenciales y URL de emisor o endpoints. Añade el identificador exacto a la lista pública de la aplicación.
+- **OAuth/OIDC personalizado** (`custom:<slug>`). Crea la aplicación con tu proveedor y autoriza el callback de Supabase. Registra un Custom OAuth/OIDC Provider en Supabase con ese identificador, credenciales y URL de emisor o endpoints. Añade el identificador exacto a la lista pública de la aplicación. Supabase admite hasta 50 caracteres incluido el prefijo `custom:` y usa minúsculas, números, guiones y dos puntos.
 
 [Configuración self-hosted de Supabase](https://supabase.com/docs/guides/self-hosting/self-hosted-oauth) · [Configuración de proveedores personalizados](https://supabase.com/docs/guides/auth/custom-oauth-providers)
 

@@ -41,8 +41,8 @@ export function configuredProviders(value = process.env.NEXT_PUBLIC_AUTH_PROVIDE
   const custom = [...enabled].flatMap((id): OAuthOption[] => {
     if (!id.startsWith("custom:")) return [];
     const slug = id.slice(7);
-    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return [];
-    return [{ id: `custom:${slug}`, name: slug.split("-").filter(Boolean).map((part) => part[0]!.toUpperCase() + part.slice(1)).join(" ") }];
+    if (!/^[a-z0-9][a-z0-9:-]{0,42}$/.test(slug)) return [];
+    return [{ id: `custom:${slug}`, name: slug.split(/[:-]/).filter(Boolean).map((part) => part[0]!.toUpperCase() + part.slice(1)).join(" ") }];
   });
   return [...builtin, ...custom];
 }

@@ -12,6 +12,11 @@ test("the business selector changes the reel and editorial workflow", async ({ p
   await expect(page.getByRole("heading", { name: /Enseña la reparación/ })).toBeVisible();
   await expect(page.getByText("Ejemplo ilustrativo").first()).toBeVisible();
   const gallery = page.getByRole("group", { name: "Pasos en el estudio" });
+  await expect(gallery.getByRole("radio", { name: "Panel" })).toBeChecked();
+  await gallery.getByRole("radio", { name: "Panel" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(gallery.getByRole("radio", { name: "Estudio" })).toBeChecked();
+  await expect(gallery.getByText("Así detectamos el desgaste", { exact: true })).toBeVisible();
   await gallery.locator('label[for="lp-view-rules"]').click();
   await expect(gallery.getByText(/Descarta tomas donde se lean matrículas/).first()).toBeVisible();
   await gallery.locator('label[for="lp-view-chat"]').click();
@@ -42,7 +47,13 @@ test("footer leads to each legal page and the public sitemap lists the verticals
     expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
   }
   const sitemap = await request.get(`${authURL}/sitemap.xml`);
-  expect(await sitemap.text()).toContain(`<loc>${authURL}/para/talleres</loc>`);
+  const sitemapXML = await sitemap.text();
+  for (const slug of ["pizzerias", "restaurantes", "cafeterias", "talleres", "peluquerias-barberias", "panaderias", "gimnasios", "tiendas"]) {
+    expect(sitemapXML).toContain(`<loc>${authURL}/para/${slug}</loc>`);
+  }
+  await page.goto(`${authURL}/para/talleres`);
+  const schema = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent() ?? "{}");
+  expect(schema).toMatchObject({ "@type": "WebPage", url: `${authURL}/para/talleres`, inLanguage: "es" });
   const vertical = await request.get(`${authURL}/para/talleres`);
   expect(await vertical.text()).toContain(`content="${authURL}/para/talleres/opengraph-image"`);
   const image = await request.get(`${authURL}/para/talleres/opengraph-image`);
@@ -78,11 +89,42 @@ test("only configured OAuth providers render and Supabase receives a PKCE author
   await page.goto(`${authURL}/auth/callback?error=access_denied&next=%2F%2Fexample.invalid`);
   await expect(page).toHaveURL(/\/auth\/login\?error=cancelled&next=%2Fonboarding$/);
   await expect(page.getByRole("main").getByRole("alert")).toContainText("Cancelaste el acceso");
+});
 
-  await page.goto(`${authURL}/auth/register`);
-  await expect(page.getByRole("heading", { name: "Crea tu cuenta", level: 1 })).toBeVisible();
-  await page.getByRole("button", { name: "Usar un enlace mágico" }).click();
-  await expect(page.getByRole("button", { name: "Enviar enlace mágico" })).toBeVisible();
-  await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
-  expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
+test("magic links use PKCE and only registration can create a user", async ({ page, makeAxeBuilder }) => {
+  const otpURL = "https://auth-test.supabase.co/auth/v1/otp";
+  const otpRequest = `${otpURL}?**`;
+  await page.route(otpRequest, (route) =>
+    route.fulfill({
+      json: {},
+      headers: {
+        "access-control-allow-origin": authURL,
+        "access-control-allow-headers": "apikey, authorization, content-type, x-client-info, x-supabase-api-version",
+        "access-control-allow-methods": "POST",
+      },
+    }),
+  );
+
+  for (const [mode, title] of [["login", "Entra a tu estudio"], ["register", "Crea tu cuenta"]]) {
+    await page.goto(`${authURL}/auth/${mode}?next=%2Fapp%2Fstudio`);
+    await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
+    await page.getByRole("button", { name: "Usar un enlace mágico" }).click();
+    await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
+    await page.getByLabel("Correo electrónico").fill("demo@example.test");
+    const request = page.waitForRequest((request) => request.url().startsWith(`${otpURL}?`) && request.method() === "POST");
+    await page.getByRole("button", { name: "Enviar enlace mágico" }).click();
+
+    const sent = await request;
+    expect(sent.postDataJSON()).toMatchObject({
+      email: "demo@example.test",
+      create_user: mode === "register",
+      code_challenge_method: "s256",
+    });
+    const callback = new URL(new URL(sent.url()).searchParams.get("redirect_to")!);
+    expect(callback.pathname).toBe("/auth/callback");
+    expect(callback.searchParams.get("mode")).toBe(mode);
+    expect(callback.searchParams.get("next")).toBe("/app/studio");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("Revisa tu correo");
+    expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
+  }
 });
