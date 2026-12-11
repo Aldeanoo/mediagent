@@ -699,6 +699,14 @@
   outline-offset: 2px;
 }
 
+@media (max-width: 640px) {
+  .lp-view-options { gap: 2px; }
+  .lp-view-options label {
+    padding-inline: clamp(5px, 1.9vw, 9px);
+    font-size: 12px;
+  }
+}
+
 .lp-gallery-devices {
   position: relative;
   display: none;
@@ -711,7 +719,8 @@
 .lp-gallery:has(#lp-view-overview:checked) [data-view="overview"],
 .lp-gallery:has(#lp-view-studio:checked) [data-view="studio"],
 .lp-gallery:has(#lp-view-rules:checked) [data-view="rules"],
-.lp-gallery:has(#lp-view-chat:checked) [data-view="chat"] {
+.lp-gallery:has(#lp-view-chat:checked) [data-view="chat"],
+.lp-gallery:has(#lp-view-analytics:checked) [data-view="analytics"] {
   display: block;
 }
 

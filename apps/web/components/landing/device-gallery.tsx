@@ -6,6 +6,7 @@ const views = [
   { id: "studio", label: "Estudio", alt: "Estudio de contenido con la revisión de Dal banco al forno" },
   { id: "rules", label: "Reglas", alt: "Listado de reglas editoriales del negocio" },
   { id: "chat", label: "Chat", alt: "Conversación de ejemplo con el agente del estudio" },
+  { id: "analytics", label: "Analíticas", alt: "Resumen de analíticas de redes y del sitio web" },
 ] as const;
 
 export function DeviceGallery() {

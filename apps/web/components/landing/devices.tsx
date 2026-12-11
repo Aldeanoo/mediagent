@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-type CaptureView = "overview" | "studio" | "rules" | "chat";
+type CaptureView = "overview" | "studio" | "rules" | "chat" | "analytics";
 
 export function LaptopCapture({ view, alt, hero = false }: { view: CaptureView; alt: string; hero?: boolean }) {
   return (

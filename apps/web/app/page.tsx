@@ -28,7 +28,7 @@ export const metadata: Metadata = {
 
 const stages = [
   ["Material", "Elige la carpeta de tus tomas. Los originales se quedan intactos."],
-  ["Preview 720p", "Revisa un primer montaje ligero antes de exportar."],
+  ["Vista previa 720p", "Revisa un primer montaje ligero antes de exportar."],
   ["Corrección", "Pide el cambio en español sobre la versión que estás viendo."],
   ["Regla aprendida", "Guarda esa indicación para que guíe los próximos montajes."],
   ["Final 4K", "Aprueba la pieza para exportar desde los originales, hasta 4K."],
@@ -117,7 +117,7 @@ export default function LandingPage() {
             </svg>
             <div className="lp-callout lp-callout-preview">
               <span className="lp-callout-icon"><Film size={16} aria-hidden="true" /></span>
-              <div><strong>Preview 720p</strong><span>Lista para revisar</span></div>
+              <div><strong>Vista previa 720p</strong><span>Lista para revisar</span></div>
             </div>
             <CraftSeal />
             <div className="lp-hero-laptop">
@@ -210,9 +210,9 @@ export default function LandingPage() {
                 <a className="lp-text-link" href="https://github.com/Aldeanoo/Deskathon-Marketing">Ver repositorio <ArrowUpRight size={16} aria-hidden="true" /></a>
               </article>
               <article className="lp-entry">
-                <div className="lp-entry-heading"><PanelsTopLeft size={24} aria-hidden="true" /><h3>Web App</h3></div>
+                <div className="lp-entry-heading"><PanelsTopLeft size={24} aria-hidden="true" /><h3>Aplicación web</h3></div>
                 <p>Abre el estudio en el navegador para revisar vídeos, gestionar el calendario o preparar la web de tu local.</p>
-                <a className="lp-text-link" href={mock ? "/app" : "/auth/login"}>Abrir Web App <ArrowUpRight size={16} aria-hidden="true" /></a>
+                <a className="lp-text-link" href={mock ? "/app" : "/auth/login"}>Abrir aplicación web <ArrowUpRight size={16} aria-hidden="true" /></a>
               </article>
               <article className="lp-entry">
                 <div className="lp-entry-heading"><Clapperboard size={24} aria-hidden="true" /><h3>Panel de Deska</h3></div>
