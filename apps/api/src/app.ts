@@ -6,7 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import {
-  API_ROUTES, AssetId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, DeviceId, WebsiteBuildResult,
+  API_ROUTES, AnalyticsQuery, AssetId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, DeviceId, WebsiteBuildResult,
   IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, websiteArchive, type Deliverable, type SignedUrl, type UploadRequestBody, type UploadTicket,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, scoped } from "./auth.ts";
@@ -19,6 +19,8 @@ import { publishRender } from "./render-result.ts";
 import { pullChanges, pushChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
+import { editorialAnalytics } from "./analytics-report.ts";
+import { umamiTraffic } from "./analytics-umami.ts";
 
 interface Storage {
   upload(businessId: string, kind: string, id: string, input: z.output<typeof UploadRequestBody>): Promise<z.output<typeof UploadTicket>>;
@@ -34,6 +36,7 @@ export interface AppOptions {
   webOrigin?: string;
   chat?: (context: AppContext, options: AppOptions) => Promise<Response>;
   linkVerifyUrl?: string;
+  analytics?: ReturnType<typeof editorialAnalytics>;
 }
 
 type Env = { Variables: { actor: Actor } };
@@ -91,6 +94,9 @@ export function createApp(options: AppOptions) {
   const app = new Hono<Env>();
   const r = API_ROUTES;
   const link = deviceLink(repo, options.linkVerifyUrl ?? new URL("/app/settings", options.webOrigin ?? "http://localhost:3000").href);
+  const analytics = options.analytics ?? editorialAnalytics(
+    repo, umamiTraffic(process.env), process.env.MOS_ANALYTICS_MANUAL_PREPARATION !== "0",
+  );
 
   app.use("/v1/*", cors({
     origin: options.webOrigin ? ["http://localhost:3000", options.webOrigin] : "http://localhost:3000",
@@ -146,6 +152,16 @@ export function createApp(options: AppOptions) {
     return repo.run((tx) => createBusiness(tx, actor(c), body));
   }, 201);
   route("getBusiness", (c) => repo.run((tx) => bundle(tx, actor(c), id(c, "businessId"))));
+  route("analyticsReport", (c) => {
+    c.header("Cache-Control", "no-store");
+    const { days } = AnalyticsQuery.parse(c.req.query());
+    return analytics.report({ businessId: id(c, "businessId"), actor: actor(c), days: Number(days) });
+  });
+  route("confirmManualPreparation", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const body = await readBody(c, r.confirmManualPreparation.body);
+    return analytics.confirm(id(c, "businessId"), actor(c), body);
+  });
   route("updateBusiness", async (c) => {
     const body = await readPatch(c, r.updateBusiness.body);
     return repo.run((tx) => patchBusiness(tx, actor(c), id(c, "businessId"), body));
