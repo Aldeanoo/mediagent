@@ -90,26 +90,34 @@ export function cleanPhoneForLinks(phone: string | undefined): { telHref?: strin
   };
 }
 
-export function normalizeSocialUrl(network: string, rawHandle: string): { network: string; handle: string; href: string } {
+export function normalizeSocialUrl(network: string, rawHandle: string): { network: string; handle: string; href: string } | undefined {
   const cleanNetwork = network.trim().toLowerCase();
   const trimmed = rawHandle.trim();
-  if (/^https?:\/\//i.test(trimmed)) {
-    return { network: capitalize(cleanNetwork), handle: trimmed.replace(/^https?:\/\//i, ""), href: trimmed };
+  const url = parseWebUrl(trimmed);
+  if (url) {
+    return { network: capitalize(cleanNetwork), handle: trimmed.replace(/^https?:\/\//i, ""), href: url.href };
   }
   const user = trimmed.replace(/^@+/, "");
-  const bases: Record<string, string> = {
-    instagram: `https://instagram.com/${user}`,
-    tiktok: `https://tiktok.com/@${user}`,
-    facebook: `https://facebook.com/${user}`,
-    youtube: `https://youtube.com/@${user}`,
-    x: `https://x.com/${user}`,
-    twitter: `https://x.com/${user}`,
-    whatsapp: `https://wa.me/${user.replace(/\D/g, "")}`,
-  };
+  if (cleanNetwork === "whatsapp") {
+    const phone = cleanPhoneForLinks(user);
+    if (!phone.waDigits || !/^\+?[\d\s().-]+$/.test(user)) return undefined;
+    return { network: "WhatsApp", handle: trimmed, href: `https://wa.me/${phone.waDigits}` };
+  }
+  if (!/^[\w.-]+$/.test(user) || /^\.+$/.test(user)) return undefined;
+  const bases = new Map([
+    ["instagram", "https://instagram.com/"],
+    ["tiktok", "https://tiktok.com/@"],
+    ["facebook", "https://facebook.com/"],
+    ["youtube", "https://youtube.com/@"],
+    ["x", "https://x.com/"],
+    ["twitter", "https://x.com/"],
+  ]);
+  const base = bases.get(cleanNetwork);
+  if (!base) return undefined;
   return {
     network: capitalize(cleanNetwork),
     handle: trimmed.startsWith("@") ? trimmed : `@${user}`,
-    href: bases[cleanNetwork] ?? `https://${trimmed}`,
+    href: base + user,
   };
 }
 
@@ -117,13 +125,13 @@ function capitalize(str: string): string {
   return str.length > 0 ? str[0]!.toUpperCase() + str.slice(1) : str;
 }
 
-function buildActions(business: Business, copy: SiteCopy, settings: Partial<WebsiteSettings>): SiteAction[] {
+function buildActions(business: Business, copy: SiteCopy, settings: Partial<WebsiteSettings>, socialLinks: SiteModel["visit"]["socialLinks"]): SiteAction[] {
   const actions: SiteAction[] = [];
   const phone = cleanPhoneForLinks(business.contact?.phone);
   const whatsapp = settings.whatsappPhone ? cleanPhoneForLinks(settings.whatsappPhone) : phone;
   const isFood = FOOD_SECTOR_RE.test(`${business.sector ?? ""} ${business.offering ?? ""}`);
   const isExamplePhone = business.isExample || phone.looksExample;
-  const reservation = normalizeSiteUrl(settings.reservationUrl, undefined);
+  const reservation = parseWebUrl(settings.reservationUrl)?.href;
 
   if (reservation) {
     actions.push({
@@ -133,11 +141,8 @@ function buildActions(business: Business, copy: SiteCopy, settings: Partial<Webs
   }
 
   if (whatsapp.waDigits) {
-    const prefill = encodeURIComponent(
-      isFood
-        ? `Hola ${business.name}, me gustaría reservar o consultar disponibilidad.`
-        : `Hola ${business.name}, me gustaría pedir información.`,
-    );
+    const message = isFood ? copy.whatsappBooking : copy.whatsappInquiry;
+    const prefill = encodeURIComponent(message.replace("{name}", () => business.name));
     actions.push({
       id: "whatsapp",
       label: isFood && !reservation ? copy.ctaReserve : copy.ctaWhatsapp,
@@ -173,9 +178,8 @@ function buildActions(business: Business, copy: SiteCopy, settings: Partial<Webs
     });
   }
 
-  const instagramHandle = business.contact?.social?.instagram;
-  if (instagramHandle) {
-    const ig = normalizeSocialUrl("instagram", instagramHandle);
+  const ig = socialLinks.find((link) => link.network === "Instagram");
+  if (ig) {
     actions.push({
       id: "instagram",
       label: copy.ctaInstagram,
@@ -211,12 +215,24 @@ function buildLocationLines(location: Business["location"]): string[] {
   return lines;
 }
 
-function normalizeSiteUrl(siteUrl: string | undefined, websiteField: string | undefined): string | undefined {
-  const raw = siteUrl?.trim() || websiteField?.trim();
-  if (!raw) return undefined;
-  const parsed = URL.parse(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+function parseWebUrl(value: string | undefined, allowBareDomain = false): URL | undefined {
+  const raw = value?.trim();
+  if (!raw || /[\s\\]/u.test(raw)) return undefined;
+  const hasProtocol = /^https?:\/\/[^/]/i.test(raw);
+  const bareDomain = /^[^/:?#@]+\.[^/:?#@]+(?::\d+)?(?:[/?#]|$)/u.test(raw);
+  if (!hasProtocol && !(allowBareDomain && bareDomain)) return undefined;
+  const parsed = URL.parse(hasProtocol ? raw : `https://${raw}`);
   if (!parsed || parsed.username || parsed.password) return undefined;
-  return parsed.href.replace(/\/+$/, "");
+  return parsed;
+}
+
+function canonicalSiteUrl(siteUrl: string | undefined, publicWebsite: URL | undefined): string | undefined {
+  const url = parseWebUrl(siteUrl) ?? (publicWebsite && new URL(publicWebsite));
+  if (!url) return undefined;
+  url.search = "";
+  url.hash = "";
+  url.pathname = url.pathname.replace(/\/+$/, "") + "/";
+  return url.href;
 }
 
 function inferSchemaOrgType(sector: string | undefined, offering: string | undefined): string {
@@ -235,13 +251,12 @@ function buildJsonLd(params: {
   socialUrls: string[];
 }): Record<string, unknown> {
   const { business, description, canonicalUrl, ogImage, hours, socialUrls } = params;
-  const image = canonicalUrl ? new URL(ogImage, `${canonicalUrl}/`).href : ogImage;
   const ld: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": inferSchemaOrgType(business.sector, business.offering),
     name: business.name,
     description,
-    image,
+    image: ogImage,
   };
   if (canonicalUrl) ld.url = canonicalUrl;
   if (business.contact?.phone) ld.telephone = business.contact.phone;
@@ -263,7 +278,7 @@ function buildJsonLd(params: {
  * Pure deterministic data mapper from Marketing OS workspace entities to the static Astro `SiteModel`.
  */
 export function buildSiteModel(input: SiteMapperInput): SiteModel {
-  const { business, brand, media, preferences, options, env = process.env } = input;
+  const { business, brand, media, preferences, options, env = {} } = input;
   const settings = options?.websiteSettings ?? { ...business.website, ...preferences.website };
   const locale = resolveSiteLocale(business.languages, options?.locale ?? settings.locale);
   const copy = SITE_COPY[locale];
@@ -303,10 +318,10 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   }
 
   const socialLinks = Object.entries(business.contact?.social ?? {})
-    .filter(([, value]) => Boolean(value?.trim()))
-    .map(([network, handle]) => normalizeSocialUrl(network, handle));
+    .map(([network, handle]) => normalizeSocialUrl(network, handle))
+    .filter((link) => link !== undefined);
 
-  const actions = buildActions(business, copy, settings);
+  const actions = buildActions(business, copy, settings, socialLinks);
 
   // SEO & Analytics
   const tagline = business.sector?.trim() || business.offering?.trim() || business.name;
@@ -314,37 +329,38 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   const subheadline = business.offering?.trim() || business.sector?.trim() || copy.menuSubtitle;
   const locationHint = business.location?.city?.trim();
   const seoTitle = locationHint
-    ? `${business.name} — ${tagline} en ${locationHint}`
+    ? `${business.name} — ${tagline} ${copy.seoLocation.replace("{city}", () => locationHint)}`
     : `${business.name} — ${tagline}`;
   const rawDesc = [business.sector, business.offering, locationHint ? `${locationHint}.` : ""]
     .filter(Boolean)
     .join(". ");
   const seoDescription = rawDesc.length > 160 ? `${rawDesc.slice(0, 157).trimEnd()}...` : rawDesc || business.name;
 
-  const canonicalUrl = normalizeSiteUrl(options?.siteUrl ?? settings.siteUrl, business.isExample ? undefined : business.contact?.website);
+  const publicWebsite = parseWebUrl(business.contact?.website, true);
+  const canonicalUrl = canonicalSiteUrl(options?.siteUrl ?? settings.siteUrl, business.isExample ? undefined : publicWebsite);
+  const ogImage = canonicalUrl ? new URL(media.ogImageSrc.replace(/^\/+/, ""), canonicalUrl).href : media.ogImageSrc;
   const jsonLd = buildJsonLd({
     business,
     description: seoDescription,
     canonicalUrl,
-    ogImage: media.ogImageSrc,
+    ogImage,
     hours: hoursPending ? undefined : business.contact?.hours?.trim(),
     socialUrls: socialLinks.map((s) => s.href),
   });
 
-  // Umami analytics ONLY if an env var (or explicit option) with the website ID exists
-  const umamiWebsiteId = (
+  const analyticsId = (
     options?.umamiWebsiteId
     ?? env.MOS_UMAMI_WEBSITE_ID
     ?? env.UMAMI_WEBSITE_ID
     ?? ""
   ).trim() || undefined;
-  const umamiScriptUrl = umamiWebsiteId
-    ? ((
+  const umamiScriptUrl = analyticsId
+    ? parseWebUrl(
         options?.umamiScriptUrl
         ?? env.MOS_UMAMI_SCRIPT_URL
         ?? env.UMAMI_SCRIPT_URL
         ?? "https://cloud.umami.is/script.js"
-      ).trim() || "https://cloud.umami.is/script.js")
+      )?.href
     : undefined;
 
   const protagonists = (brand.protagonists ?? []).map((p) => ({
@@ -373,7 +389,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
     goals: business.goals ?? [],
     pending: business.pending ?? [],
     logoSrc: media.logoSrc,
-    logoAlt: media.logoSrc ? `Logotipo de ${business.name}` : undefined,
+    logoAlt: media.logoSrc ? copy.logoAlt.replace("{name}", () => business.name) : undefined,
     theme,
     hero: {
       headline,
@@ -420,7 +436,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
       phone: business.contact?.phone?.trim() || undefined,
       phoneHref: phone.telHref,
       email: business.contact?.email?.trim() || undefined,
-      website: business.contact?.website?.trim() || undefined,
+      website: publicWebsite?.href,
       socialLinks,
       ctaTitle: copy.visitCtaTitle,
       ctaBody: business.audience?.trim()
@@ -432,12 +448,12 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
       title: seoTitle,
       description: seoDescription,
       canonicalUrl,
-      ogImage: media.ogImageSrc,
+      ogImage,
       ogLocale: copy.ogLocale,
       jsonLd,
     },
     analytics: {
-      umamiWebsiteId,
+      umamiWebsiteId: umamiScriptUrl ? analyticsId : undefined,
       umamiScriptUrl,
     },
     copy: { ...copy },

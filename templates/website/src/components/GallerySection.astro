@@ -14,12 +14,6 @@ const isMulti = gallery.items.length >= 3;
       <p class="section__subtitle">{gallery.subtitle}</p>
     </div>
 
-    {gallery.usingPlaceholders && gallery.placeholderNotice && (
-      <div class="notice-box" role="note" style="margin-top: 0; margin-bottom: 2rem;">
-        {gallery.placeholderNotice}
-      </div>
-    )}
-
     {gallery.items.length > 0 ? (
       <div class:list={["gallery-grid", { "gallery-grid--single": isSingle, "gallery-grid--multi": isMulti }]}>
         {gallery.items.map((item: any) => {

@@ -84,7 +84,8 @@ describe("data mapping", () => {
     expect(model.monogram).toBe("FL");
     expect(model.isExample).toBe(true);
     expect(model.visit.isExample).toBe(true);
-    expect(model.visit.exampleBadge).toBe("Datos de ejemplo");
+    expect(model.locale).toBe("it");
+    expect(model.visit.exampleBadge).toBe("Dati di esempio");
     expect(model.visit.hoursPending).toBe(true);
     expect(model.visit.hours).toBeUndefined();
     expect(model.menu.isPending).toBe(false);
@@ -124,6 +125,44 @@ describe("data mapping", () => {
 
     expect(model.analytics.umamiWebsiteId).toBe("site-abc-123");
     expect(model.analytics.umamiScriptUrl).toBe("https://analytics.example/script.js");
+  });
+
+  it("uses a clean deployment base and safe public links with localized copy", () => {
+    const { business, brand, preferences } = makeFuocoFixtures();
+    const model = buildSiteModel({
+      business: Business.parse({
+        ...business,
+        isExample: false,
+        contact: {
+          ...business.contact,
+          social: {
+            instagram: "https://user:pass@instagram.example/profile",
+            youtube: "javascript:alert(1)",
+            tiktok: "@fuocolento",
+          },
+        },
+      }),
+      brand,
+      preferences,
+      media: { ogImageSrc: "media/og-image.jpg", logoSrc: "media/logo.png", galleryItems: [], usingPlaceholders: false, warnings: [] },
+      options: {
+        locale: "en",
+        siteUrl: "https://example.test/restaurant?source=test#menu",
+        websiteSettings: { reservationUrl: "https://booking.test/reserve?table=2#slot" },
+        umamiWebsiteId: "test-id",
+        umamiScriptUrl: "https://user:pass@analytics.test/script.js",
+      },
+    });
+    expect(model.seo.canonicalUrl).toBe("https://example.test/restaurant/");
+    expect(model.seo.ogImage).toBe("https://example.test/restaurant/media/og-image.jpg");
+    expect(model.seo.jsonLd.image).toBe(model.seo.ogImage);
+    expect(model.seo.title).toContain(" in Borgo Lieto");
+    expect(model.logoAlt).toBe("Pizzeria Fuoco Lento logo");
+    expect(model.visit.ctaActions[0]?.href).toBe("https://booking.test/reserve?table=2#slot");
+    const whatsapp = model.visit.ctaActions.find((action) => action.id === "whatsapp")!;
+    expect(new URL(whatsapp.href).searchParams.get("text")).toBe("Hi Pizzeria Fuoco Lento, I'd like to book or check availability.");
+    expect(model.visit.socialLinks.map((link) => link.href)).toEqual(["https://tiktok.com/@fuocolento"]);
+    expect(model.analytics.umamiWebsiteId).toBeUndefined();
   });
 
   it("marks menu as pending when offering is missing", () => {
