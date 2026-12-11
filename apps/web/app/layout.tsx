@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
 const headingFont = Fraunces({
@@ -33,7 +35,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#FAF8F4",
+  themeColor: "#F7F3EC",
 };
 
 export default function RootLayout({
@@ -46,8 +48,11 @@ export default function RootLayout({
       lang="es"
       className={`${headingFont.variable} ${bodyFont.variable} ${codeFont.variable}`}
     >
-      <body className="min-h-dvh bg-canvas text-ink antialiased overflow-x-clip">
-        {children}
+      <body className="min-h-dvh bg-background text-foreground antialiased overflow-x-clip">
+        <TooltipProvider delayDuration={300}>
+          {children}
+        </TooltipProvider>
+        <Toaster position="bottom-right" />
       </body>
     </html>
   );

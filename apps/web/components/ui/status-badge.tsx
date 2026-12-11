@@ -1,5 +1,5 @@
 import type { ContentStatus, JobStatus } from "@mos/schemas";
-import { Badge } from "./badge.tsx";
+import { Badge } from "@/components/ui/badge";
 import {
   CAMPAIGN_STATUS_LABELS,
   CONTENT_STATUS_LABELS,
@@ -9,9 +9,9 @@ import {
 export function ContentStatusBadge({ status }: { status: ContentStatus }) {
   const variant =
     status === "approved" || status === "final_ready" || status === "published"
-      ? "ok"
+      ? "success"
       : status === "in_review" || status === "changes_requested" || status === "rendering"
-        ? "warn"
+        ? "warning"
         : status === "rejected"
           ? "error"
           : "neutral";
@@ -22,9 +22,9 @@ export function ContentStatusBadge({ status }: { status: ContentStatus }) {
 export function JobStatusBadge({ status }: { status: JobStatus }) {
   const variant =
     status === "completed" || status === "approved"
-      ? "ok"
+      ? "success"
       : status === "review" || status === "processing" || status === "analyzing"
-        ? "warn"
+        ? "warning"
         : status === "failed"
           ? "error"
           : "neutral";
@@ -35,9 +35,9 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
 export function CampaignStatusBadge({ status }: { status: string }) {
   const variant =
     status === "approved" || status === "done" || status === "scheduled"
-      ? "ok"
+      ? "success"
       : status === "in_review" || status === "producing"
-        ? "warn"
+        ? "warning"
         : "neutral";
 
   return <Badge variant={variant}>{CAMPAIGN_STATUS_LABELS[status] ?? status}</Badge>;
