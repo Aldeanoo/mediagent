@@ -1,5 +1,5 @@
-import { activeJobs, createStore, enqueueDecision, enqueueWebsiteBuild, execute, failureAnswer, matchesRevision } from "./state.js";
-import { calendarView, contentDetail, contentList, el, headerText, homeView, reviewState, rulesView, tabs, webView } from "./views.js";
+import { actionErrors, activeJobs, createStore, enqueueDecision, enqueueWebsiteBuild, execute, failureAnswer, isActionAnswer, matchesRevision, pendingForBusiness } from "./state.js";
+import { calendarView, contentDetail, contentList, el, emptyWorkspace, headerText, homeView, reviewState, rulesView, tabs, webView } from "./views.js";
 
 export function start(deska, shell, resolveAsset) {
   if (!deska) {
@@ -7,7 +7,8 @@ export function start(deska, shell, resolveAsset) {
     return;
   }
   const store = createStore(deska.storage);
-  const title = el("h1", {}, "Marketing OS");
+  const title = el("h1", {}, "Conectando con Deska");
+  const brand = el("div", { class: "brand" }, "Marketing OS");
   const business = el("div", { class: "line business" }, title);
   const timestamp = el("p", { class: "muted" });
   const disconnected = el("p", { class: "notice", role: "status", hidden: "" },
@@ -20,15 +21,17 @@ export function start(deska, shell, resolveAsset) {
   const migrationNotice = el("p", { class: "notice", role: "status", hidden: "" },
     "Hay decisiones de una versión anterior cuyo negocio no se pudo identificar. Revisa esas fichas desde el negocio correspondiente.");
   const nav = el("nav", { "aria-label": "Secciones" });
-  const main = el("main", { class: "main" });
+  const main = el("main", { class: "main", "aria-busy": "true" },
+    el("p", { class: "empty", role: "status" }, "Consultando el estado guardado…"));
   const controls = tabs.map(([id, name]) => {
     const button = el("button", { type: "button" }, name);
     button.addEventListener("click", () => selectTab(id));
     nav.append(button);
     return [id, button];
   });
+  nav.hidden = true;
   const frame = el("div", { class: "frame" },
-    el("header", { class: "header" }, business, timestamp), nav, disconnected, storageNotice, migrationNotice, actionNotice, main);
+    el("header", { class: "header" }, brand, business, timestamp), nav, disconnected, storageNotice, migrationNotice, actionNotice, main);
   let init;
   let state;
   let connection;
@@ -39,19 +42,29 @@ export function start(deska, shell, resolveAsset) {
   let renderedCard;
   let renderedBusinessId;
   let lastNotice = 0;
+  let latestAction = 0;
 
   async function handleAction({ callId, action, input }) {
+    const sequence = ++latestAction;
+    const deadline = performance.now() + 27_000;
     let result;
     let change;
+    let timerId;
     try {
-      await ready;
-      change = await store.transaction(latest => execute(latest, action, input));
-      result = change.result;
+      const task = ready.then(() => store.transaction(latest =>
+        performance.now() < deadline ? execute(latest, action, input) : { result: failureAnswer(action) }));
+      const timeout = new Promise((_, reject) => {
+        timerId = setTimeout(() => reject(new Error("Panel action deadline")), 27_000);
+      });
+      change = await Promise.race([task, timeout]);
+      result = isActionAnswer(action, change.result) ? change.result : failureAnswer(action);
       storageNotice.hidden = true;
     } catch (error) {
       console.warn("Panel action failed", action, error?.code);
       result = failureAnswer(action);
       if (init?.place !== "connector") storageNotice.hidden = false;
+    } finally {
+      clearTimeout(timerId);
     }
     try {
       await deska.agent.respond(callId, result);
@@ -63,6 +76,10 @@ export function start(deska, shell, resolveAsset) {
       if (change.autoplay && isVisible() && change.state.serial >= state.serial) {
         main.querySelector("video")?.play().catch(() => {});
       }
+    }
+    if (sequence === latestAction && init?.place !== "connector") {
+      if (result.error) report(actionErrors[result.error] ?? actionErrors.failed);
+      else actionNotice.hidden = true;
     }
   }
 
@@ -78,13 +95,11 @@ export function start(deska, shell, resolveAsset) {
     visibility = next;
     visibilityChanged();
   });
-  deska.on("theme", ({ mode }) => { shell.dataset.theme = mode; });
   document.addEventListener("visibilitychange", visibilityChanged);
 
   const ready = deska.ready().then(payload => {
     init = payload;
     visibility = init.visibility;
-    shell.dataset.theme = init.theme?.mode ?? "light";
     if (init.place !== "connector") shell.replaceChildren(frame);
   });
   refresh();
@@ -112,6 +127,8 @@ export function start(deska, shell, resolveAsset) {
       if (init?.place !== "connector") {
         if (!init) shell.replaceChildren(el("p", { class: "notice", role: "status" },
           "No se pudo conectar con Deska. Vuelve a abrir el panel."));
+        else if (!state) main.replaceChildren();
+        main.removeAttribute("aria-busy");
         storageNotice.hidden = false;
       }
     }
@@ -121,13 +138,16 @@ export function start(deska, shell, resolveAsset) {
     if (state && next.serial < state.serial) return;
     state = next;
     if (init.place === "connector") return;
+    main.removeAttribute("aria-busy");
+    nav.hidden = !state.business;
     disconnected.hidden = connection !== false;
     migrationNotice.hidden = !state.unassignedDecisions.length;
-    title.textContent = state.business?.name ?? "Marketing OS";
+    title.textContent = state.business?.name ?? "Tu estudio de contenido";
     const example = business.querySelector(".example");
     if (state.business?.isExample && !example) business.append(el("span", { class: "badge example" }, "Ejemplo"));
     if (!state.business?.isExample) example?.remove();
     timestamp.textContent = headerText(state);
+    timestamp.hidden = !state.updatedAt;
     for (const [tab, button] of controls) {
       if (tab === state.tab) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
@@ -136,8 +156,9 @@ export function start(deska, shell, resolveAsset) {
     const card = state.contents.find(card => card.contentId === state.focusedId);
     const businessId = state.business?.id;
     const visibleJobs = activeJobs(state);
+    const pending = pendingForBusiness(state).length;
     const data = {
-      home: [state.inventory, visibleJobs],
+      home: [state.inventory, visibleJobs, pending],
       content: card ? [card, reviewState(state, card)] : state.contents.map(item => [item, reviewState(state, item)]),
       calendar: [state.calendar, state.contents],
       rules: state.rules,
@@ -150,17 +171,18 @@ export function start(deska, shell, resolveAsset) {
       const sameVideo = renderedBusinessId === businessId && renderedTab === "content" &&
         state.tab === "content" && renderedCard && card &&
         matchesRevision(renderedCard, card) && renderedCard.videoFile === card.videoFile &&
-        renderedCard.posterFile === card.posterFile;
+        renderedCard.posterFile === card.posterFile &&
+        (renderedCard.status === "final_ready") === (card.status === "final_ready");
       const openCard = contentId => selectContent(businessId, contentId);
       const views = {
-        home: () => homeView(state, init.panel.dev, resolveAsset),
+        home: () => homeView(state, init.panel?.dev, resolveAsset, pending, () => selectTab("content")),
         content: () => card ? contentDetail(state, card, () => selectTab("content"),
           (...args) => submitDecision(businessId, ...args), resolveAsset) : contentList(state, openCard),
         calendar: () => calendarView(state, openCard),
         rules: () => rulesView(state),
         web: () => webView(state, () => requestWebsiteBuild(businessId), resolveAsset),
       };
-      const view = (views[state.tab] ?? views.home)();
+      const view = state.business ? (views[state.tab] ?? views.home)() : emptyWorkspace();
       const newMedia = view.querySelector(".media");
       if (sameVideo && currentVideo && !currentVideo.error && newMedia &&
           JSON.stringify(renderedCard.storyboardFiles) === JSON.stringify(card.storyboardFiles)) {

@@ -6,11 +6,19 @@ const labels = new Map(Object.entries({
   final_ready: "Final listo", scheduled: "Programado", published: "Publicado", rejected: "Rechazado",
   queued: "En cola", analyzing: "Analizando", processing: "Procesando", completed: "Completado",
   failed: "Fallido", cancelled: "Cancelado", planned: "Planificado", pending: "Pendiente",
-  correction: "Corrección", onboarding: "Onboarding", manual: "Añadida manualmente", example: "Ejemplo",
+  correction: "Corrección", onboarding: "Configuración inicial", manual: "Añadida manualmente", example: "Ejemplo",
   render_preview: "Generar previsualización", render_final: "Renderizar versión final",
   analyze: "Analizar material", build_website: "Generar sitio web",
+  import: "Importar material", proxy: "Preparar copias de revisión", contact_sheet: "Preparar fotogramas",
+  transcribe: "Transcribir vídeo", photo_enhance: "Preparar fotos", qa: "Control de calidad", report: "Generar informe",
+  reel: "Reel", photo: "Foto", carousel: "Carrusel", story: "Historia", post: "Publicación",
+  instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube",
+  website: "Sitio web", google_business: "Perfil de Empresa en Google",
+  prepared: "Preparado", awaiting_confirmation: "Por confirmar", proposed: "Propuesto", confirmed: "Confirmado",
 }));
-const label = value => labels.get(value) ?? value.replaceAll("_", " ");
+const label = value => labels.get(value) ?? "Estado desconocido";
+const titles = card => card.title.trim() || "Contenido sin título";
+const resolveLocalAsset = path => new URL(path, import.meta.url).href;
 const decimal = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 const dateOnly = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeZone: "UTC" });
@@ -53,18 +61,48 @@ function jobRows(state) {
   const jobs = activeJobs(state);
   if (!jobs.length) return empty("No hay trabajos recientes.");
   return el("ul", { class: "rows" }, ...jobs.map(job => {
-    const title = job.label || label(job.type);
+    const title = labels.get(job.type) ?? "Trabajo de Marketing OS";
     const progress = Math.round(job.progress * 100);
     return el("li", { class: "row job" },
-      el("div", { class: "line" }, el("strong", {}, title), badge(label(job.status))),
-      el("div", { class: "line progress" },
+      el("div", { class: "line" }, el("strong", {}, title), badge(label(job.status), job.status === "failed" ? "error" : "")),
+      ...(job.label ? [muted(job.label)] : []),
+      ...(job.status === "failed" ? [] : [el("div", { class: "line progress" },
         el("progress", { value: job.progress, max: "1", "aria-label": title }),
-        el("span", {}, progress + "%")));
+        el("span", {}, progress + "%"))]));
   }));
 }
 
-export function homeView(state, showSpike, resolveAsset) {
+export function emptyWorkspace() {
+  return el("section", { class: "stack empty empty-workspace" },
+    el("h2", {}, "Aún no hay un negocio conectado"),
+    el("p", {}, "Abre una tarea de Marketing OS en Deska y permite el acceso al MCP del panel. Pide a tu agente que envíe el estado del negocio."),
+    el("details", { class: "technical" }, el("summary", {}, "Acciones para el agente"),
+      el("p", {}, el("code", {}, "get_panel_snapshot"), " → ", el("code", {}, "set_snapshot"))));
+}
+
+function inventoryPreviews(files, resolveAsset) {
+  const strip = el("div", { class: "inventory-previews" });
+  const fallback = muted("El agente aún no ha enviado miniaturas del inventario.");
+  for (const [index, file] of files.entries()) {
+    const path = mediaPath(file, "image");
+    if (!path) continue;
+    const image = el("img", { alt: `Miniatura ${index + 1} del inventario`, src: resolveAsset(path) });
+    image.addEventListener("error", () => {
+      image.remove();
+      fallback.hidden = strip.children.length > 0;
+      fallback.textContent = "Las miniaturas del inventario no están disponibles.";
+    }, { once: true });
+    strip.append(image);
+  }
+  fallback.hidden = strip.children.length > 0;
+  return el("div", { class: "stack" }, strip, fallback);
+}
+
+export function homeView(state, showSpike, resolveAsset = resolveLocalAsset, pending, openContent) {
   const view = el("section", { class: "stack" });
+  if (pending) view.append(el("section", { class: "line notice" },
+    el("p", {}, pending === 1 ? "1 decisión pendiente de procesar" : `${pending} decisiones pendientes de procesar`),
+    button("Ver contenido", openContent, "secondary")));
   if (state.inventory) {
     view.append(el("section", { class: "stack" },
       el("h2", {}, "Inventario"),
@@ -73,7 +111,9 @@ export function homeView(state, showSpike, resolveAsset) {
           ["Vídeos", state.inventory.videos], ["Fotos", state.inventory.photos],
           ["Analizados", state.inventory.analyzed], ["Minutos", state.inventory.totalMinutes],
         ].map(([name, value]) => el("div", {},
-          el("dt", {}, name), el("dd", {}, decimal.format(value)))))));
+          el("dt", {}, name), el("dd", {}, decimal.format(value)))),
+      ),
+      inventoryPreviews(state.inventory.thumbnailFiles ?? [], resolveAsset)));
   } else {
     view.append(empty("El inventario aparecerá cuando tu agente envíe el estado del negocio."));
   }
@@ -101,7 +141,7 @@ export function reviewState(state, card) {
 
 function reviewStatus(card, review) {
   if (review) return [reviewNotices[review][0], ["pending", "applied"].includes(review) ? "pending" : ""];
-  return [label(card.status), canReview(card) ? "review" : ""];
+  return [label(card.status), canReview(card) ? "review" : ["approved", "final_ready"].includes(card.status) ? "positive" : ""];
 }
 
 export function contentList(state, select) {
@@ -110,7 +150,7 @@ export function contentList(state, select) {
     empty("Tu agente puede enviar aquí contenido para revisar."));
   const list = el("ul", { class: "rows" }, ...state.contents.map(card => {
     const control = button("", () => select(card.contentId), "card");
-    control.append(el("span", { class: "line" }, el("strong", {}, card.title || card.contentId),
+    control.append(el("span", { class: "line" }, el("strong", {}, titles(card)),
       el("span", { class: "arrow", "aria-hidden": "true" }, "›")),
       el("span", { class: "card-meta" }, badge(...reviewStatus(card, reviewState(state, card))), "Versión " + card.revision));
     return el("li", {}, control);
@@ -118,18 +158,19 @@ export function contentList(state, select) {
   return el("section", { class: "stack" }, title, list);
 }
 
-function media(card, resolveAsset = path => new URL(path, import.meta.url).href) {
+function media(card, resolveAsset = resolveLocalAsset) {
   function asset(value, kind) {
     const path = mediaPath(value, kind);
     return path && resolveAsset(path);
   }
   const src = asset(card.videoFile, "video");
   const poster = asset(card.posterFile, "image");
-  const strip = el("div", { class: "storyboard", "aria-label": "Storyboard" });
+  const strip = el("div", { class: "storyboard", "aria-label": "Fotogramas" });
+  const frames = el("section", { class: "stack frames", hidden: "" }, el("h3", {}, "Fotogramas"), strip);
   const message = muted("El agente aún no ha enviado una previsualización.");
   message.setAttribute("role", "status");
   message.hidden = Boolean(src);
-  const container = el("section", { class: "stack media", "aria-label": "Previsualización" }, message, strip);
+  const container = el("section", { class: "stack media", "aria-label": card.status === "final_ready" ? "Vídeo final" : "Previsualización" }, message, frames);
   function showPlaybackError() {
     message.textContent = strip.children.length
       ? "No se pudo reproducir el vídeo. Puedes revisar los fotogramas disponibles."
@@ -143,29 +184,41 @@ function media(card, resolveAsset = path => new URL(path, import.meta.url).href)
     const image = el("img", { alt: `Fotograma ${index + 1}`, loading: "lazy", src: path });
     image.addEventListener("error", () => {
       image.remove();
+      frames.hidden = !strip.children.length;
       if (src && !message.hidden) showPlaybackError();
     }, { once: true });
     strip.append(image);
   });
+  frames.hidden = !strip.children.length;
   if (src) {
     const video = el("video", {
       controls: "", playsinline: "", preload: "metadata", "aria-label": "Previsualización de vídeo",
       ...(poster && { poster }),
     });
+    const duration = el("span", { class: "duration", hidden: "" });
+    const player = el("figure", { class: "player" }, video,
+      el("figcaption", { class: "line" }, card.status === "final_ready" ? "Entrega final" : "Previsualización", duration));
+    video.addEventListener("loadedmetadata", () => {
+      if (!Number.isFinite(video.duration)) return;
+      const seconds = Math.round(video.duration);
+      duration.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      duration.hidden = false;
+    });
     const retry = button("Reintentar vídeo", () => {
       retry.hidden = true;
       message.hidden = true;
-      video.hidden = false;
+      player.hidden = false;
+      duration.hidden = true;
       video.load();
     }, "secondary");
     retry.hidden = true;
     video.addEventListener("error", () => {
       showPlaybackError();
-      video.hidden = true;
+      player.hidden = true;
       retry.hidden = false;
     });
     video.src = src;
-    container.prepend(video);
+    container.prepend(player);
     container.append(retry);
   }
   return container;
@@ -174,16 +227,13 @@ function media(card, resolveAsset = path => new URL(path, import.meta.url).href)
 export function contentDetail(state, card, back, submit, resolveAsset) {
   const review = reviewState(state, card);
   const [status, kind] = reviewStatus(card, review);
-  const view = el("article", { class: "stack" },
+  const view = el("article", { class: "stack review-detail" },
     button("‹ Todo el contenido", back, "back"),
     el("div", { class: "stack detail-heading" },
-      el("h2", { tabindex: "-1" }, card.title || card.contentId),
-      el("div", { class: "card-meta" }, badge(status, kind), "Versión " + card.revision)),
-    media(card, resolveAsset));
-  if (card.caption) view.append(el("section", { class: "stack note" },
-    el("h3", {}, "Texto de la publicación"), el("p", { class: "copy" }, card.caption)));
-  if (card.qaSummary) view.append(el("section", { class: "stack note" },
-    el("h3", {}, "Control de calidad"), el("p", { class: "copy" }, card.qaSummary)));
+      el("h2", { tabindex: "-1" }, titles(card)),
+      el("div", { class: "card-meta" }, badge(status, kind),
+        el("span", {}, "Versión ", el("span", { class: "version" }, String(card.revision))))));
+  const notes = el("div", { class: "stack review-notes" });
   const decision = el("section", { class: "stack", "aria-label": "Revisión" });
   if (review) decision.append(el("p", { class: "notice", role: "status" }, reviewNotices[review][1]));
   if (canReview(card) && (!review || review === "rejected")) {
@@ -199,7 +249,7 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
       if (!changeBox.hidden) feedback.focus();
     }, "secondary");
     request.setAttribute("aria-expanded", "false");
-    const error = el("p", { class: "muted", role: "alert", hidden: "" });
+    const error = el("p", { class: "notice error", role: "alert", hidden: "" });
     const save = el("button", { class: "primary", type: "submit" }, "Enviar cambios");
     const controls = [approve, request, save];
     async function send(choice) {
@@ -221,7 +271,13 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
     });
     decision.append(el("div", { class: "actions" }, approve, request), changeBox, error);
   }
-  view.append(decision);
+  if (decision.children.length) notes.append(decision);
+  if (card.caption) notes.append(el("section", { class: "stack note" },
+    el("h3", {}, "Texto de la publicación"), el("p", { class: "copy" }, card.caption)));
+  if (card.qaSummary) notes.append(el("section", { class: "stack note" },
+    el("h3", {}, "Control de calidad"), el("p", { class: "copy" }, card.qaSummary)));
+  notes.append(el("details", { class: "technical" }, el("summary", {}, "Detalle técnico"), el("code", {}, card.contentId)));
+  view.append(el("div", { class: "review-layout" }, media(card, resolveAsset), notes));
   return view;
 }
 
@@ -236,8 +292,9 @@ export function calendarView(state, select) {
     return el("li", { class: "row stack" },
       el("div", { class: "line" }, el("time", { datetime: entry.date }, formatDate(entry.date)),
         badge(label(entry.status))),
-      el("div", { class: "line" }, card ? button(card.title || card.contentId, () => select(card.contentId), "link")
-        : el("span", {}, entry.contentId), el("span", { class: "muted" }, entry.platform)));
+      el("div", { class: "line" }, card ? button(titles(card), () => select(card.contentId), "link")
+        : el("span", {}, "Publicación sin ficha"), el("span", { class: "muted" }, labels.get(entry.platform.toLowerCase()) ?? "Otra plataforma")),
+      ...(!card ? [el("details", { class: "technical" }, el("summary", {}, "Detalle técnico"), el("code", {}, entry.contentId))] : []));
   })));
   return view;
 }
@@ -246,11 +303,12 @@ export function rulesView(state) {
   const view = el("section", { class: "stack" }, el("h2", {}, "Reglas"));
   view.append(state.rules.length ? el("ul", { class: "rows" }, ...state.rules.map(rule =>
     el("li", { class: "row stack" }, el("p", { class: "copy" }, rule.text),
-      muted("Origen: " + label(rule.source))))) : empty("Aquí aparecerán las reglas del negocio y su origen."));
+      el("div", { class: "line" }, muted(labels.get(rule.source) ?? "Origen sin especificar"),
+        rule.active === false ? badge("Desactivada") : badge("Activa", "positive"))))) : empty("El agente aún no ha enviado reglas para este negocio."));
   return view;
 }
 
-export function webView(state, onBuild, resolveAsset = path => new URL(path, import.meta.url).href) {
+export function webView(state, onBuild, resolveAsset = resolveLocalAsset) {
   const view = el("section", { class: "stack" }, el("h2", {}, "Sitio web"));
   if (!state.business) {
     view.append(empty("Conecta un negocio para generar su sitio web."));
@@ -265,7 +323,7 @@ export function webView(state, onBuild, resolveAsset = path => new URL(path, imp
   if (!website) return view;
 
   view.append(el("p", { role: "status" }, label(website.status)));
-  if (website.error) view.append(el("p", { class: "notice" }, website.error));
+  if (website.error) view.append(el("p", { class: "notice error" }, website.error));
   if (website.sizeBytes !== undefined) view.append(muted(`${decimal.format(website.sizeBytes / 1_000_000)} MB`));
   const poster = mediaPath(website.posterFile, "image");
   if (poster) {
@@ -275,8 +333,8 @@ export function webView(state, onBuild, resolveAsset = path => new URL(path, imp
   } else if (website.status === "completed") {
     view.append(muted("Captura no disponible."));
   }
-  if (website.localPath) view.append(el("div", { class: "stack" },
-    el("strong", {}, "Ruta local"), el("code", { class: "website-path" }, website.localPath)));
+  if (website.localPath) view.append(el("details", { class: "technical" },
+    el("summary", {}, "Ruta local"), el("code", {}, website.localPath)));
   return view;
 }
 
