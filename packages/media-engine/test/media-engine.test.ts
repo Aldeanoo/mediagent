@@ -86,6 +86,11 @@ describe("local media engine with generated fixtures", () => {
     const sheet = await mediaEngine.makeContactSheet(source, join(workspaceDir, "contact.jpg"), { frames: 4 });
     expect(sheet.timestamps).toEqual([.25, .75, 1.25, 1.75]);
     expect(await sharp(sheet.path).metadata()).toMatchObject({ width: 540, height: 576, format: "jpeg" });
+    const sparseTail = { ...source, probe: { ...source.probe, durationSec: 2.3 } };
+    const recovered = await mediaEngine.makeContactSheet(sparseTail, join(workspaceDir, "contact-tail.jpg"), { frames: 4 });
+    expect(recovered.timestamps).toHaveLength(4);
+    expect(recovered.timestamps.at(-1)).toBeLessThan(2);
+    expect(recovered.timestamps.toSorted((a, b) => a - b)).toEqual(recovered.timestamps);
   }, 30_000);
 
   it("reports all independent plan errors and protects the original", async () => {

@@ -123,6 +123,6 @@ export function frameArgs(input: string, time: number, output: string, filters?:
     "-ss", (Math.floor(time * 1e6) / 1e6).toFixed(6), ...fileInput, "-i", input,
     "-map", "0:V:0", "-frames:v", "1",
     ...(filters ? ["-vf", filters] : []),
-    "-q:v", "2", "-threads", "1", "-update", "1", output,
+    "-pix_fmt", "yuvj420p", "-color_range", "pc", "-q:v", "2", "-threads", "1", "-update", "1", output,
   ];
 }

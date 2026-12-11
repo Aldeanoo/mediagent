@@ -1,7 +1,8 @@
-import { copyFile, mkdir, readdir, stat, unlink } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
+import { dirname, join, relative, resolve } from "node:path";
 import { PanelSnapshot, PanelSnapshotInput, type PanelContentCard } from "@mos/schemas";
-import { Workspace } from "@mos/workspace";
+import { Workspace, withLock } from "@mos/workspace";
 import { inventorySummary } from "./ops.ts";
 
 /** Root of the Deska panel package that the user loaded with "Load a folder". */
@@ -9,27 +10,102 @@ export function panelDir(): string {
   return resolve(process.env.MOS_PANEL_DIR ?? join(process.cwd(), "apps", "deska-panel"));
 }
 
-/** Panel package limit is 20 MB incl. media: keep the newest few previews only. */
-const MAX_MEDIA_FILES = Number(process.env.MOS_PANEL_MAX_MEDIA ?? 3);
+const PACKAGE_LIMIT = 20_000_000;
+const MEDIA_LIMIT = 18_000_000;
+const RESPONSE_LIMIT = 64_000;
+const managedName = /^(cnt_[0-9A-HJKMNP-TV-Z]{26}-r\d+(?:-final)?)(?:\.mp4|-(?:poster|sb\d{2})\.jpg)$/i;
 
-/** Copy a workspace file into the panel's media/ folder; returns the package-relative path. */
-async function publishToPanel(ws: Workspace, workspaceRelPath: string, name: string): Promise<string> {
-  const dir = join(panelDir(), "media");
-  await mkdir(dir, { recursive: true });
-  const target = join(dir, name);
-  const src = join(ws.dir, workspaceRelPath);
-  const [s, t] = await Promise.all([stat(src), stat(target).catch(() => null)]);
-  if (!t || t.size !== s.size) await copyFile(src, target);
-  return `media/${name}`;
+type PanelFile = { name: string; source: string; bytes: number };
+type PanelMedia = { card: PanelContentCard; files: PanelFile[] };
+
+function mediaCountLimit() {
+  const count = Number(process.env.MOS_PANEL_MAX_MEDIA ?? 3);
+  return Number.isInteger(count) && count > 0 ? Math.min(count, 14) : 3;
 }
 
-/** Keep only the newest videos in media/ so the panel package stays small. */
-async function rotatePanelMedia(keep: Set<string>) {
-  const dir = join(panelDir(), "media");
-  const files = await readdir(dir).catch(() => [] as string[]);
-  const vids = await Promise.all(files.filter((f) => f.endsWith(".mp4")).map(async (f) => ({ f, m: (await stat(join(dir, f))).mtimeMs })));
-  vids.sort((a, b) => b.m - a.m);
-  for (const [i, v] of vids.entries()) if (i >= MAX_MEDIA_FILES && !keep.has(`media/${v.f}`)) await unlink(join(dir, v.f)).catch(() => undefined);
+async function mediaFile(source: string, name: string): Promise<PanelFile[]> {
+  const info = await stat(source).catch(() => null);
+  return info?.isFile() ? [{ source, name, bytes: info.size }] : [];
+}
+
+async function publishPanelMedia(candidates: PanelMedia[]) {
+  const root = panelDir();
+  await withLock(`panel:${root}`, async () => {
+    const dir = join(root, "media");
+    await mkdir(dir, { recursive: true });
+    const archive = new Map<string, { names: string[]; bytes: number; latest: number }>();
+    let unmanagedBytes = 0;
+    for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const path = join(entry.parentPath, entry.name);
+      const info = await stat(path);
+      const id = relative(root, entry.parentPath) === "media" ? managedName.exec(entry.name)?.[1] : undefined;
+      if (!id) {
+        unmanagedBytes += info.size;
+        continue;
+      }
+      const group = archive.get(id) ?? { names: [], bytes: 0, latest: 0 };
+      group.names.push(entry.name);
+      group.bytes += info.size;
+      group.latest = Math.max(group.latest, info.mtimeMs);
+      archive.set(id, group);
+    }
+
+    if (unmanagedBytes > PACKAGE_LIMIT) throw new Error("Los archivos del panel superan los 20 MB antes de publicar medios.");
+    const budget = Math.min(MEDIA_LIMIT, PACKAGE_LIMIT - unmanagedBytes);
+    const limit = mediaCountLimit();
+    const keep = new Set<string>();
+    const selected: PanelMedia[] = [];
+    let used = 0;
+    for (const { card, files } of candidates) {
+      if (selected.length >= limit) break;
+      const video = files.find((f) => f.name.endsWith(".mp4"));
+      const maxBytes = budget - files.filter((f) => f !== video).reduce((sum, f) => sum + f.bytes, 0);
+      if (video && selected.length === 0 && video.bytes > maxBytes && maxBytes >= 512_000) {
+        const path = join(dirname(video.source), `panel-${card.revision}-${video.name.endsWith("-final.mp4") ? "final" : "preview"}.mp4`);
+        const existing = (await mediaFile(path, video.name))[0];
+        const bytes = existing && existing.bytes <= maxBytes ? existing.bytes : await (await import("@mos/media-engine")).makePanelVideo(video.source, path, maxBytes);
+        Object.assign(video, { source: path, bytes });
+      }
+      const fitted = files.filter(({ bytes }) => {
+        if (used + bytes > budget) return false;
+        used += bytes;
+        return true;
+      });
+      if (!fitted.length) continue;
+      selected.push({ card, files: fitted });
+      for (const file of fitted) keep.add(file.name);
+    }
+    let groups = selected.length;
+    for (const group of [...archive.values()].sort((a, b) => b.latest - a.latest)) {
+      if (group.names.some((name) => keep.has(name))) continue;
+      if (groups >= limit || used + group.bytes > budget || !group.names.some((name) => name.endsWith(".mp4"))) continue;
+      for (const name of group.names) keep.add(name);
+      groups++;
+      used += group.bytes;
+    }
+    for (const group of archive.values()) {
+      for (const name of group.names) if (!keep.has(name)) await rm(join(dir, name), { force: true });
+    }
+    for (const { card, files } of selected) {
+      for (const { name, source, bytes } of files) {
+        const target = join(dir, name);
+        if ((await stat(target).catch(() => null))?.size !== bytes) {
+          const draft = join(dir, `.${randomUUID()}.part`);
+          try {
+            await copyFile(source, draft);
+            await rename(draft, target);
+          } finally {
+            await rm(draft, { force: true });
+          }
+        }
+        const ref = `media/${name}`;
+        if (name.endsWith(".mp4")) card.videoFile = ref;
+        else if (name.endsWith("-poster.jpg")) card.posterFile = ref;
+        else card.storyboardFiles.push(ref);
+      }
+    }
+  });
 }
 
 /**
@@ -39,11 +115,14 @@ async function rotatePanelMedia(keep: Set<string>) {
 export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: boolean; focusContentId?: string } = {}): Promise<PanelSnapshot> {
   const [business, prefs, contents, jobs, cal, inv] = await Promise.all([ws.business(), ws.preferences(), ws.contents(), ws.jobs(), ws.calendar(), inventorySummary(ws)]);
   const cards: PanelContentCard[] = [];
-  const keep = new Set<string>();
-  const recent = contents.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 50);
+  const candidates: PanelMedia[] = [];
+  const recent = contents.sort((a, b) =>
+    Number(b.id === opts.focusContentId) - Number(a.id === opts.focusContentId) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, 50);
   for (const c of recent) {
     const revs = await ws.revisions(c.id);
     const rev = revs.find((r) => r.id === c.currentRevisionId) ?? revs.at(-1);
+    const deliverable = rev?.final?.qa?.passed ? rev.final : rev?.preview;
+    const qa = (rev?.final ?? deliverable)?.qa;
     const card: PanelContentCard = {
       contentId: c.id,
       title: c.title.slice(0, 120),
@@ -51,27 +130,29 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
       revision: rev?.number ?? 0,
       storyboardFiles: [],
       caption: c.copy.caption ? c.copy.caption.slice(0, 2000) : undefined,
-      qaSummary: rev?.preview?.qa ? `${rev.preview.qa.passed ? "QA superado" : "QA con avisos"} · ${rev.preview.qa.checks.filter((x) => x.passed).length}/${rev.preview.qa.checks.length} comprobaciones`.slice(0, 500) : undefined,
+      qaSummary: qa ? `${qa.passed ? "QA superado" : "QA bloqueado"} · ${qa.checks.filter((x) => x.passed).length}/${qa.checks.length} comprobaciones` : undefined,
       updatedAt: c.updatedAt,
     };
-    const publish = opts.publishMedia !== false && rev && (opts.focusContentId ? opts.focusContentId === c.id : cards.length < MAX_MEDIA_FILES);
+    const publish = opts.publishMedia !== false && (opts.focusContentId ? opts.focusContentId === c.id : candidates.length < mediaCountLimit());
     if (publish && rev) {
-      const video = rev.final?.path ?? rev.preview?.path;
-      if (video) card.videoFile = await publishToPanel(ws, video, `${c.id}-r${rev.number}${rev.final ? "-final" : ""}.mp4`);
-      if (rev.posterPath) card.posterFile = await publishToPanel(ws, rev.posterPath, `${c.id}-r${rev.number}-poster.jpg`);
-      for (const [i, sb] of rev.storyboardPaths.entries()) card.storyboardFiles.push(await publishToPanel(ws, sb, `${c.id}-r${rev.number}-sb${String(i + 1).padStart(2, "0")}.jpg`));
-      if (card.videoFile) keep.add(card.videoFile);
+      const prefix = `${c.id}-r${rev.number}${deliverable?.kind === "final" ? "-final" : ""}`;
+      const files = (await Promise.all([
+        deliverable?.path && deliverable.qa?.passed !== false ? mediaFile(join(ws.dir, deliverable.path), `${prefix}.mp4`) : [],
+        rev.posterPath ? mediaFile(join(ws.dir, rev.posterPath), `${prefix}-poster.jpg`) : [],
+        ...rev.storyboardPaths.map((path, i) => mediaFile(join(ws.dir, path), `${prefix}-sb${String(i + 1).padStart(2, "0")}.jpg`)),
+      ])).flat();
+      if (files.length) candidates.push({ card, files });
     }
     cards.push(card);
   }
-  if (opts.publishMedia !== false) await rotatePanelMedia(keep);
+  if (opts.publishMedia !== false) await publishPanelMedia(candidates);
   return PanelSnapshot.parse({
     business: { id: business.id, name: business.name.slice(0, 80), isExample: business.isExample },
     inventory: { videos: inv.videos, photos: inv.photos, analyzed: inv.analyzed, totalMinutes: inv.totalVideoMinutes },
     contents: cards,
     jobs: jobs
       .filter((j) => !["completed", "cancelled"].includes(j.status) || Date.now() - Date.parse(j.updatedAt) < 10 * 60_000)
-      .slice(-30)
+      .slice(-30).reverse()
       .map((j) => ({ jobId: j.id, type: j.type, status: j.status, progress: j.progress, label: (j.progressLabel ?? j.error?.message)?.slice(0, 200) })),
     rules: prefs.rules.filter((r) => r.active).slice(-50).map((r) => ({ id: r.id, text: r.text.slice(0, 300), source: r.source.kind })),
     calendar: cal.entries.slice(0, 60).map((e) => ({ date: e.date, contentId: e.contentId, platform: e.platform, status: e.status })),
@@ -84,8 +165,36 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
  * each card that has storyboard frames is sent again with `upsert_content`.
  */
 export function toPanelTransport(snapshot: PanelSnapshot): { setSnapshot: PanelSnapshotInput; upsertContents: PanelContentCard[] } {
-  return {
-    setSnapshot: PanelSnapshotInput.parse({ ...snapshot, contents: snapshot.contents.map(({ storyboardFiles: _sb, ...c }) => c) }),
-    upsertContents: snapshot.contents.filter((c) => c.storyboardFiles.length > 0),
+  const { contents, rules, jobs, calendar, ...rest } = PanelSnapshot.parse(snapshot);
+  const setSnapshot: PanelSnapshotInput = { ...rest, contents: [], rules: [], jobs: [], calendar: [] };
+  const upsertContents: PanelContentCard[] = [];
+  const transport = { setSnapshot, upsertContents };
+  const fits = () => {
+    const envelope = { content: [{ type: "text", text: JSON.stringify(transport) }], structuredContent: transport };
+    return Buffer.byteLength(JSON.stringify(envelope)) <= RESPONSE_LIMIT;
   };
+  const addCard = (card: PanelContentCard) => {
+    const { storyboardFiles, ...base } = card;
+    setSnapshot.contents.push(base);
+    const upsert = storyboardFiles.length > 0 && upsertContents.length < 14;
+    if (upsert) upsertContents.push(card);
+    if (!fits()) {
+      setSnapshot.contents.pop();
+      if (upsert) upsertContents.pop();
+    }
+  };
+  const addEntries = <T>(target: T[], entries: T[]) => {
+    for (const entry of entries) {
+      target.push(entry);
+      if (!fits()) target.pop();
+    }
+  };
+  if (contents[0]) addCard(contents[0]);
+  // Show the newest rules in the available space, retaining their display order.
+  addEntries(setSnapshot.rules, rules.toReversed());
+  setSnapshot.rules.reverse();
+  addEntries(setSnapshot.jobs, jobs);
+  addEntries(setSnapshot.calendar, calendar);
+  for (const card of contents.slice(1)) addCard(card);
+  return transport;
 }

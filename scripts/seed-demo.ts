@@ -1,11 +1,15 @@
 // Creates the fictional demo business "Pizzeria Fuoco Lento" (sample data, real footage folder).
-import { join } from "node:path";
-import { Workspace } from "@mos/workspace";
+import { copyFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { exists, Workspace } from "@mos/workspace";
 
-const root = join(import.meta.dirname, "..", "workspaces");
+const repositoryWorkspaces = join(import.meta.dirname, "..", "workspaces");
+const root = resolve(process.env.MOS_WORKSPACES_DIR ?? repositoryWorkspaces);
 const footage = process.argv[2] ?? "C:/Users/Aldea/Desktop/0112";
-
-const ws = await Workspace.create(
+const existing = new Workspace("fuoco-lento", root);
+const alreadySeeded = await exists(existing.p("business.json"));
+if (alreadySeeded && !(await existing.business()).isExample) throw new Error("fuoco-lento ya existe como negocio real.");
+const ws = alreadySeeded ? existing : await Workspace.create(
   {
     business: {
       slug: "fuoco-lento",
@@ -38,7 +42,7 @@ const ws = await Workspace.create(
         hookSeconds: 3,
         shotChangeSeconds: [2, 3],
         subtitles: { enabled: true, language: "it", position: "bottom", style: "karaoke", activeWordColor: "#E53935", font: "Nunito" },
-        closingCard: { enabled: false, durationSec: 4 },
+        closingCard: { enabled: true, durationSec: 4, assetPath: "brand/closing-card.png" },
         music: { enabled: true, source: "epidemic", mood: "Instrumental italiana viva (trattoria, mandolina, acordeón); nada genérico", duckUnderVoiceDb: -14 },
       },
     },
@@ -63,12 +67,16 @@ Visitas a la web y clics en "Reservar" (Umami), alcance y guardados por reel (in
   },
   root,
 );
-for (const text of [
-  "El pizzaiolo debe aparecer con la cara reconocible y hablando durante buena parte del vídeo; los planos de producto solo apoyan lo que explica.",
-  "Subtítulos en italiano abajo, grandes, con la palabra activa en rojo; deben terminar antes del cierre.",
-  "Gancho en los 3 primeros segundos con una acción clara (masa, horno, ingrediente).",
-  "Nada de zooms digitales grandes ni cortes rápidos sin motivo: ritmo natural y sonido de cocina real.",
-  "Nunca cortar una frase del pizzaiolo a medias.",
-]) await ws.addRule({ text, scope: "video", source: { kind: "onboarding" } });
+const card = ws.p("brand", "closing-card.png");
+if (!(await exists(card))) await copyFile(join(repositoryWorkspaces, "fuoco-lento", "brand", "closing-card.png"), card);
+if (!alreadySeeded) {
+  for (const text of [
+    "El pizzaiolo debe aparecer con la cara reconocible y hablando durante buena parte del vídeo; los planos de producto solo apoyan lo que explica.",
+    "Subtítulos en italiano abajo, grandes, con la palabra activa en rojo; deben terminar antes del cierre.",
+    "Gancho en los 3 primeros segundos con una acción clara (masa, horno, ingrediente).",
+    "Nada de zooms digitales grandes ni cortes rápidos sin motivo: ritmo natural y sonido de cocina real.",
+    "Nunca cortar una frase del pizzaiolo a medias.",
+  ]) await ws.addRule({ text, scope: "video", source: { kind: "onboarding" } });
+}
 await ws.addSource(footage, "Lote cocina (material real)");
-console.log(`Demo workspace at ${ws.dir}`);
+console.log(`Espacio de la demo en ${ws.dir}`);

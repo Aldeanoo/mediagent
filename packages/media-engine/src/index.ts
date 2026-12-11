@@ -17,3 +17,4 @@ export const mediaEngine = createMediaEngine();
 
 export { detectHardware, probe, makeProxy, makeContactSheet, transcribe, validatePlan, render, verify, enhancePhoto };
 export { EnginePlanError } from "./validate.ts";
+export { makePanelVideo } from "./panel-video.ts";

@@ -16,7 +16,11 @@ const wait = async (ids: string[]) => {
   for (;;) {
     const r = await call("wait_for_jobs", { jobIds: ids, seconds: 50 });
     console.log("  ", r.jobs.map((j: any) => `${j.type}:${j.status}:${Math.round(j.progress * 100)}%`).join(" "));
-    if (r.done) return r.jobs;
+    if (r.done) {
+      const failed = r.jobs.find((j: any) => j.status !== "completed");
+      if (failed) throw new Error(`${failed.type}: ${failed.error?.message ?? failed.status}`);
+      return r.jobs;
+    }
   }
 };
 const t0 = Date.now();
@@ -36,14 +40,16 @@ const plan = {
   title: "Prueba: masa y horno",
   format: "9:16",
   clips: [
-    { assetId: a1810.id, start: 5.5, end: 13, crop: "center", keepAudio: true, note: "habla y estira la masa" },
-    { assetId: a1810.id, start: 33, end: 40, crop: "center", keepAudio: true, note: "presenta las dos pizzas" },
-    { assetId: a1811.id, start: 0, end: 5, crop: "center", keepAudio: true, note: "horno: la gira" },
+    { assetId: a1810.id, start: 216.75, end: 219.35, crop: "center", keepAudio: true, note: "la pizza entra al horno" },
+    { assetId: a1810.id, start: 32.9, end: 47.15, crop: "center", keepAudio: true, note: "presenta las dos pizzas" },
+    { assetId: a1810.id, start: 224.2, end: 235.05, crop: "center", keepAudio: true, note: "explica el giro junto al horno" },
+    { assetId: a1811.id, start: 38.85, end: 41.25, crop: "center", keepAudio: true, note: "la pizza cocida" },
   ],
   subtitles: { enabled: true, language: "it", style: "karaoke", position: "bottom", activeWordColor: "#E53935" },
   closingCard: { enabled: true, durationSec: 3 },
   colorProfile: "natural",
-  rulesApplied: biz.activeRules.slice(1, 3).map((r: any) => r.id),
+  rulesApplied: biz.activeRules.filter((r: any) => r.scope === "video" || r.scope === "all").map((r: any) => r.id),
+  requireNarrationContinuity: true,
 };
 const rp = await call("render_preview", { contentId: cnt.id, plan });
 await wait([rp.jobId]);
