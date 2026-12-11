@@ -1,8 +1,7 @@
+import type AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "../fixtures/a11y.ts";
 
-async function expectNoAxeViolations(
-  makeAxeBuilder: Parameters<Parameters<typeof test>[1]>[0]["makeAxeBuilder"],
-) {
+async function expectNoAxeViolations(makeAxeBuilder: () => AxeBuilder) {
   const results = await makeAxeBuilder().analyze();
   const summary = results.violations.map((v) => ({
     id: v.id,
