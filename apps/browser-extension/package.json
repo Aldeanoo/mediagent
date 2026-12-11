@@ -1,0 +1,27 @@
+{
+  "name": "@mos/browser-extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "zip": "pnpm build && node scripts/zip.mjs"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.65.2",
+    "@types/chrome": "^0.3.10",
+    "@types/jsdom": "^21.1.7",
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
+    "jsdom": "^26.1.0",
+    "selfsigned": "^5.5.0"
+  }
+}
