@@ -4,12 +4,19 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  Activity,
   ArrowRight,
   BarChart3,
+  Clapperboard,
+  ClipboardList,
+  Database,
   Download,
   Globe,
+  Heart,
+  Play,
   RefreshCw,
   Share2,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import type {
@@ -25,6 +32,7 @@ import {
   LoadingSkeleton,
   ToneBadge,
 } from "@/components/studio/ui-primitives";
+import { PageBody } from "@/components/workspace/page-layout";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -93,9 +101,10 @@ function SummaryDelta({ metric }: { metric: PeriodMetric }) {
 function Operations({ operations }: { operations: AnalyticsReport["operations"] }) {
   const { pieces, renders, jobs, source } = operations;
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
-        <CardTitle className="font-sans text-base font-semibold">
+        <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+          <ClipboardList aria-hidden="true" className="size-4 shrink-0 text-primary" />
           Operaciones editoriales
         </CardTitle>
         <CardDescription>
@@ -435,11 +444,15 @@ export function AnalyticsDashboard({
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="resumen" className="flex flex-col gap-6">
-            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
+          <TabsContent value="resumen" className="workspace-view-enter min-w-0">
+            <PageBody>
+            <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-4">
+              <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
                 <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-                  <span>Reproducciones sociales</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Play aria-hidden="true" className="size-3.5 text-primary" />
+                    Reproducciones sociales
+                  </span>
                   {isMock || ready.social.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
                 </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
@@ -454,8 +467,11 @@ export function AnalyticsDashboard({
                 </dd>
               </div>
 
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="text-xs text-muted-foreground">Interacciones sociales</dt>
+              <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
+                <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Heart aria-hidden="true" className="size-3.5 text-primary" />
+                  Interacciones sociales
+                </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {hasSocialData ? numberLabel(ready.social.summary.interactions.current) : "—"}
                 </dd>
@@ -468,9 +484,12 @@ export function AnalyticsDashboard({
                 </dd>
               </div>
 
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
+              <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
                 <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-                  <span>Visitantes web</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Users aria-hidden="true" className="size-3.5 text-primary" />
+                    Visitantes web
+                  </span>
                   {webReady && (isMock || ready.web.isExample) ? (
                     <ToneBadge tone="warning">Ejemplo</ToneBadge>
                   ) : null}
@@ -485,8 +504,11 @@ export function AnalyticsDashboard({
                 </dd>
               </div>
 
-              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="text-xs text-muted-foreground">Piezas editoriales</dt>
+              <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
+                <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Clapperboard aria-hidden="true" className="size-3.5 text-primary" />
+                  Piezas editoriales
+                </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {numberLabel(ready.report.operations.pieces.length)}
                 </dd>
@@ -496,11 +518,12 @@ export function AnalyticsDashboard({
               </div>
             </dl>
 
-            <div className="grid gap-6 lg:grid-cols-3">
-              <Card className="lg:col-span-2 min-w-0">
+            <div className="grid gap-6 @5xl:grid-cols-12">
+              <Card className="@5xl:col-span-8 min-w-0">
                 <CardHeader className="flex flex-row items-start justify-between gap-3">
-                  <div>
-                    <CardTitle className="font-sans text-base font-semibold">
+                  <div className="flex flex-col gap-1">
+                    <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                      <Activity aria-hidden="true" className="size-4 shrink-0 text-primary" />
                       Pulso en redes sociales
                     </CardTitle>
                     <CardDescription>
@@ -538,9 +561,10 @@ export function AnalyticsDashboard({
                 </CardContent>
               </Card>
 
-              <Card className="min-w-0">
+              <Card className="@5xl:col-span-4 min-w-0">
                 <CardHeader>
-                  <CardTitle className="font-sans text-base font-semibold">
+                  <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                    <Database aria-hidden="true" className="size-4 shrink-0 text-primary" />
                     Fuentes de datos
                   </CardTitle>
                   <CardDescription>
@@ -611,14 +635,17 @@ export function AnalyticsDashboard({
               </Card>
             </div>
 
-            <Operations operations={ready.report.operations} />
-            <ManualPreparation
-              businessId={businessId}
-              preparation={ready.report.manualPreparation}
-            />
+            <div className="grid items-start gap-6 @6xl:grid-cols-2">
+              <Operations operations={ready.report.operations} />
+              <ManualPreparation
+                businessId={businessId}
+                preparation={ready.report.manualPreparation}
+              />
+            </div>
+            </PageBody>
           </TabsContent>
 
-          <TabsContent value="redes">
+          <TabsContent value="redes" className="workspace-view-enter min-w-0">
             {business ? (
               <SocialAnalyticsTab
                 business={business}
@@ -632,7 +659,7 @@ export function AnalyticsDashboard({
             )}
           </TabsContent>
 
-          <TabsContent value="web">
+          <TabsContent value="web" className="workspace-view-enter min-w-0">
             <WebAnalyticsTab web={ready.web} isMock={isMock} />
           </TabsContent>
         </Tabs>

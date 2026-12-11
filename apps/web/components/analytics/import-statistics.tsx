@@ -83,9 +83,12 @@ export function ImportStatistics({ businessId, onSaved }: { businessId: string; 
   }
 
   return (
-    <Card id="importar-estadisticas" className="scroll-mt-20">
+    <Card id="importar-estadisticas" className="scroll-mt-20 min-w-0">
       <CardHeader>
-        <CardTitle as="h2" className="text-lg">Importar estadísticas</CardTitle>
+        <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+          <FileUp aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          Importar estadísticas
+        </CardTitle>
         <CardDescription>Sube los informes de tus redes para conservar métricas como alcance, guardados y retención cuando el archivo las incluya.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
@@ -93,7 +96,7 @@ export function ImportStatistics({ businessId, onSaved }: { businessId: string; 
           {guides.map((guide) => (
             <details key={guide.key} id={"red-" + guide.key} className="group scroll-mt-20 rounded-lg border">
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium outline-offset-2">
-                {guide.name}<ChevronDown aria-hidden="true" className="size-4 text-muted-foreground group-open:rotate-180" />
+                {guide.name}<ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" />
               </summary>
               <div className="flex flex-col gap-3 border-t px-3 py-3 text-sm text-muted-foreground">
                 <p>{guide.requirement}</p>

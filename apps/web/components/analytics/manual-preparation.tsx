@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, Download } from "lucide-react";
+import { AlertCircle, CheckCircle2, Download, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Platform, type AnalyticsReport, type ManualPreparationReceipt } from "@mos/schemas";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -87,9 +87,10 @@ export function ManualPreparation({
   }
 
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
-        <CardTitle className="font-sans text-base font-semibold">
+        <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+          <Send aria-hidden="true" className="size-4 shrink-0 text-primary" />
           Preparación manual
         </CardTitle>
         <CardDescription>
@@ -202,7 +203,7 @@ export function ManualPreparation({
             <Separator />
             <div className="flex flex-col gap-2.5">
               <p role="status" className="flex items-center gap-2 text-xs text-foreground">
-                <CheckCircle2 aria-hidden="true" className="size-4 text-[#5A6B3A]" />
+                <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
                 <span>Preparación confirmada el {dateLabel(receipt.confirmedAt)}.</span>
               </p>
               <div>

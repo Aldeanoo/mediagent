@@ -5,6 +5,7 @@ import Link from "next/link";
 import { BarChart3 } from "lucide-react";
 import { AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import { PageBody } from "@/components/workspace/page-layout";
 import {
   EmptyStateCard,
   InfoBanner,
@@ -17,8 +18,9 @@ export default function AnalyticsPage() {
   const { activeBusinessId, activeBundle, isMock, loading, refreshAll } = useWorkspace();
 
   return (
-    <div className="flex flex-col gap-6 max-w-5xl">
+    <PageBody className="workspace-view-enter">
       <PageHeader
+        icon={BarChart3}
         title="Analíticas e informes"
         description="Seguimiento de redes sociales, tráfico web con Umami y producción editorial de tu negocio."
       />
@@ -55,6 +57,6 @@ export default function AnalyticsPage() {
           description="Selecciona un negocio para consultar sus analíticas e informes."
         />
       )}
-    </div>
+    </PageBody>
   );
 }

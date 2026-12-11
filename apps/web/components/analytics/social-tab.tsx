@@ -3,9 +3,18 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  BarChart3,
   ExternalLink,
+  Eye,
+  Heart,
   Link2,
+  Percent,
+  Play,
+  Radio,
   RefreshCw,
+  Sparkles,
+  TrendingUp,
+  Users,
 } from "lucide-react";
 import {
   type Business,
@@ -14,6 +23,7 @@ import {
   type SocialMetricProvenance,
 } from "@mos/schemas";
 import { EmptyStateCard, ToneBadge } from "@/components/studio/ui-primitives";
+import { PageBody } from "@/components/workspace/page-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -163,39 +173,49 @@ export function SocialAnalyticsTab({
   const hasSocialData = social.daily.length > 0 || social.topPosts.length > 0;
 
   return (
-    <div className="flex flex-col gap-6">
-      <ImportStatistics businessId={business.id} onSaved={onReload} />
-      <ExtensionSettings businessId={business.id} readings={readings} isMock={isMock} />
-      <Card id="respaldo-publico" className="scroll-mt-20">
-        <CardHeader>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <CardTitle as="h2">Respaldo automático público</CardTitle>
-              <CardDescription>El equipo local consulta los perfiles públicos si la extensión lleva 24 horas sin leerlos.</CardDescription>
+    <PageBody>
+      <div className="grid items-start gap-6 @5xl:grid-cols-2">
+        <ImportStatistics businessId={business.id} onSaved={onReload} />
+        <ExtensionSettings businessId={business.id} readings={readings} isMock={isMock} />
+      </div>
+      <div className="grid items-start gap-6 @5xl:grid-cols-2">
+        <Card id="respaldo-publico" className="scroll-mt-20 min-w-0">
+          <CardHeader>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                  <Radio aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                  Respaldo automático público
+                </CardTitle>
+                <CardDescription>El equipo local consulta los perfiles públicos si la extensión lleva 24 horas sin leerlos.</CardDescription>
+              </div>
+              <Button size="sm" variant="outline" disabled={syncing || Boolean(jobId)} onClick={() => void refreshPublic()}>
+                <RefreshCw aria-hidden="true" data-icon="inline-start" className={syncing ? "animate-spin" : undefined} /> {syncing ? "Solicitando…" : "Actualizar"}
+              </Button>
             </div>
-            <Button size="sm" variant="outline" disabled={syncing || Boolean(jobId)} onClick={() => void refreshPublic()}>
-              <RefreshCw aria-hidden="true" data-icon="inline-start" /> {syncing ? "Solicitando…" : "Actualizar"}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Button id="perfiles-del-negocio" variant="ghost" size="sm" onClick={() => setEditOpen(true)}>Editar enlaces del negocio</Button>
-            {isMock && <ToneBadge tone="warning">Ejemplo</ToneBadge>}
-          </div>
-          {notice && <p role={failed ? "alert" : "status"} className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{notice}</p>}
-          {blockedNetworks.size > 0 && <p className="text-sm text-warning-foreground">Lectura pública limitada por la red · {[...blockedNetworks].join(", ")}</p>}
-          <ReadingLog readings={publicReadings} />
-        </CardContent>
-      </Card>
-      <Competitors business={business} comparison={social.comparison} onSaved={updateBusiness} />
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button id="perfiles-del-negocio" variant="ghost" size="sm" onClick={() => setEditOpen(true)}>Editar enlaces del negocio</Button>
+              {isMock && <ToneBadge tone="warning">Ejemplo</ToneBadge>}
+            </div>
+            {notice && <p role={failed ? "alert" : "status"} className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{notice}</p>}
+            {blockedNetworks.size > 0 && <p className="text-sm text-warning-foreground">Lectura pública limitada por la red · {[...blockedNetworks].join(", ")}</p>}
+            <ReadingLog readings={publicReadings} />
+          </CardContent>
+        </Card>
+        <Competitors business={business} comparison={social.comparison} onSaved={updateBusiness} />
+      </div>
 
       {/* Social KPIs & Charts */}
       {hasSocialData ? (
         <>
-          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-              <dt className="text-xs text-muted-foreground">Reproducciones</dt>
+          <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-3 @6xl:grid-cols-5">
+            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
+              <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Play aria-hidden="true" className="size-3.5 text-primary" />
+                Reproducciones
+              </dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {numberLabel(social.summary.views.current)}
               </dd>
@@ -204,8 +224,11 @@ export function SocialAnalyticsTab({
               </dd>
               <MetricSource info={social.provenance?.views} />
             </div>
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-              <dt className="text-xs text-muted-foreground">Alcance</dt>
+            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
+              <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Eye aria-hidden="true" className="size-3.5 text-primary" />
+                Alcance
+              </dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {numberLabel(social.summary.reach.current)}
               </dd>
@@ -214,8 +237,11 @@ export function SocialAnalyticsTab({
               </dd>
               <MetricSource info={social.provenance?.reach} />
             </div>
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-              <dt className="text-xs text-muted-foreground">Interacciones</dt>
+            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
+              <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Heart aria-hidden="true" className="size-3.5 text-primary" />
+                Interacciones
+              </dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {numberLabel(social.summary.interactions.current)}
               </dd>
@@ -224,8 +250,11 @@ export function SocialAnalyticsTab({
               </dd>
               <MetricSource info={social.provenance?.interactions} />
             </div>
-            <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-              <dt className="text-xs text-muted-foreground">Seguidores</dt>
+            <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
+              <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Users aria-hidden="true" className="size-3.5 text-primary" />
+                Seguidores
+              </dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {social.summary.followers.current > 0 ? numberLabel(social.summary.followers.current) : "—"}
               </dd>
@@ -234,8 +263,11 @@ export function SocialAnalyticsTab({
               </dd>
               <MetricSource info={social.provenance?.followers} />
             </div>
-            <div className="col-span-2 flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel lg:col-span-1">
-              <dt className="text-xs text-muted-foreground">Retención media</dt>
+            <div className="col-span-2 flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel @3xl:col-span-1">
+              <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Percent aria-hidden="true" className="size-3.5 text-primary" />
+                Retención media
+              </dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {social.summary.avgRetentionPct !== null ? `${social.summary.avgRetentionPct} %` : "—"}
               </dd>
@@ -246,10 +278,11 @@ export function SocialAnalyticsTab({
             </div>
           </dl>
 
-          <div className="grid gap-6 lg:grid-cols-3">
-            <Card className="lg:col-span-2 min-w-0">
+          <div className="grid gap-6 @5xl:grid-cols-12">
+            <Card className="@5xl:col-span-8 min-w-0">
               <CardHeader>
-                <CardTitle className="font-sans text-base font-semibold">
+                <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                  <TrendingUp aria-hidden="true" className="size-4 shrink-0 text-primary" />
                   Evolución diaria en redes
                 </CardTitle>
                 <CardDescription>
@@ -267,9 +300,12 @@ export function SocialAnalyticsTab({
               </CardContent>
             </Card>
 
-            <Card className="min-w-0">
+            <Card className="@5xl:col-span-4 min-w-0">
               <CardHeader>
-                <CardTitle className="font-sans text-base font-semibold">Por red social</CardTitle>
+                <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                  <BarChart3 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                  Por red social
+                </CardTitle>
                 <CardDescription>Volumen comparado por plataforma.</CardDescription>
               </CardHeader>
               <CardContent className="min-w-0">
@@ -284,9 +320,10 @@ export function SocialAnalyticsTab({
             </Card>
           </div>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
-              <CardTitle className="font-sans text-base font-semibold">
+              <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                <Sparkles aria-hidden="true" className="size-4 shrink-0 text-primary" />
                 Publicaciones destacadas
               </CardTitle>
               <CardDescription>
@@ -400,6 +437,6 @@ export function SocialAnalyticsTab({
         onSaved={updateBusiness}
       />
 
-    </div>
+    </PageBody>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import {
   Area,
   AreaChart,
@@ -36,32 +37,47 @@ function formatShortDay(isoDay: string): string {
   return shortDateFormatter.format(new Date(parsed));
 }
 
+const axisTickStyle = { fill: "var(--muted-foreground)", fontSize: 12 };
+
 const socialTrendConfig = {
   views: { label: "Reproducciones", color: "var(--chart-1)" },
   interactions: { label: "Interacciones", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
 export function SocialTrendChart({ data }: { data: SocialDailyPoint[] }) {
+  const uid = useId().replace(/:/g, "");
   const chartData = data.map((point) => ({
     ...point,
     dayLabel: formatShortDay(point.date),
   }));
 
   return (
-    <ChartContainer config={socialTrendConfig} className="h-[260px] w-full aspect-auto">
+    <ChartContainer config={socialTrendConfig} className="h-[280px] w-full aspect-auto">
       <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} strokeDasharray="3 3" />
+        <defs>
+          <linearGradient id={`${uid}-views`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="var(--color-views)" stopOpacity={0.26} />
+            <stop offset="95%" stopColor="var(--color-views)" stopOpacity={0.02} />
+          </linearGradient>
+          <linearGradient id={`${uid}-interactions`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="var(--color-interactions)" stopOpacity={0.28} />
+            <stop offset="95%" stopColor="var(--color-interactions)" stopOpacity={0.03} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.85} />
         <XAxis
           dataKey="dayLabel"
           tickLine={false}
           axisLine={false}
           tickMargin={8}
           minTickGap={24}
+          tick={axisTickStyle}
         />
         <YAxis
           tickLine={false}
           axisLine={false}
           width={48}
+          tick={axisTickStyle}
           tickFormatter={(v: number) =>
             v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : String(v)
           }
@@ -72,8 +88,7 @@ export function SocialTrendChart({ data }: { data: SocialDailyPoint[] }) {
           type="monotone"
           dataKey="views"
           stroke="var(--color-views)"
-          fill="var(--color-views)"
-          fillOpacity={0.14}
+          fill={`url(#${uid}-views)`}
           strokeWidth={2}
           isAnimationActive={false}
         />
@@ -81,8 +96,7 @@ export function SocialTrendChart({ data }: { data: SocialDailyPoint[] }) {
           type="monotone"
           dataKey="interactions"
           stroke="var(--color-interactions)"
-          fill="var(--color-interactions)"
-          fillOpacity={0.18}
+          fill={`url(#${uid}-interactions)`}
           strokeWidth={2}
           isAnimationActive={false}
         />
@@ -104,14 +118,15 @@ export function PlatformBreakdownChart({ data }: { data: SocialPlatformRollup[] 
   }));
 
   return (
-    <ChartContainer config={platformBreakdownConfig} className="h-[240px] w-full aspect-auto">
+    <ChartContainer config={platformBreakdownConfig} className="h-[280px] w-full aspect-auto">
       <BarChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} strokeDasharray="3 3" />
-        <XAxis dataKey="platform" tickLine={false} axisLine={false} tickMargin={8} />
+        <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.85} />
+        <XAxis dataKey="platform" tickLine={false} axisLine={false} tickMargin={8} tick={axisTickStyle} />
         <YAxis
           tickLine={false}
           axisLine={false}
           width={48}
+          tick={axisTickStyle}
           tickFormatter={(v: number) =>
             v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : String(v)
           }
@@ -143,31 +158,42 @@ const webTrafficConfig = {
 } satisfies ChartConfig;
 
 export function WebTrafficChart({ data }: { data: WebTimeseriesPoint[] }) {
+  const uid = useId().replace(/:/g, "");
   const chartData = data.map((point) => ({
     ...point,
     dayLabel: formatShortDay(point.date),
   }));
 
   return (
-    <ChartContainer config={webTrafficConfig} className="h-[260px] w-full aspect-auto">
+    <ChartContainer config={webTrafficConfig} className="h-[280px] w-full aspect-auto">
       <AreaChart data={chartData} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid vertical={false} strokeDasharray="3 3" />
+        <defs>
+          <linearGradient id={`${uid}-pageviews`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="var(--color-pageviews)" stopOpacity={0.26} />
+            <stop offset="95%" stopColor="var(--color-pageviews)" stopOpacity={0.02} />
+          </linearGradient>
+          <linearGradient id={`${uid}-visitors`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor="var(--color-visitors)" stopOpacity={0.28} />
+            <stop offset="95%" stopColor="var(--color-visitors)" stopOpacity={0.03} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="var(--border)" strokeOpacity={0.85} />
         <XAxis
           dataKey="dayLabel"
           tickLine={false}
           axisLine={false}
           tickMargin={8}
           minTickGap={24}
+          tick={axisTickStyle}
         />
-        <YAxis tickLine={false} axisLine={false} width={44} />
+        <YAxis tickLine={false} axisLine={false} width={44} tick={axisTickStyle} />
         <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
         <ChartLegend content={<ChartLegendContent />} />
         <Area
           type="monotone"
           dataKey="pageviews"
           stroke="var(--color-pageviews)"
-          fill="var(--color-pageviews)"
-          fillOpacity={0.14}
+          fill={`url(#${uid}-pageviews)`}
           strokeWidth={2}
           isAnimationActive={false}
         />
@@ -175,8 +201,7 @@ export function WebTrafficChart({ data }: { data: WebTimeseriesPoint[] }) {
           type="monotone"
           dataKey="visitors"
           stroke="var(--color-visitors)"
-          fill="var(--color-visitors)"
-          fillOpacity={0.18}
+          fill={`url(#${uid}-visitors)`}
           strokeWidth={2}
           isAnimationActive={false}
         />

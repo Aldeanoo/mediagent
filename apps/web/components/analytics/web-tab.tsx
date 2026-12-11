@@ -1,9 +1,25 @@
 "use client";
 
 import Link from "next/link";
-import { AlertCircle, Globe, Settings2 } from "lucide-react";
+import {
+  Activity,
+  AlertCircle,
+  Clock3,
+  Compass,
+  Eye,
+  FileText,
+  Globe,
+  Laptop,
+  MapPin,
+  MousePointerClick,
+  Settings2,
+  TrendingDown,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import type { WebAnalyticsResponse, WebMetricItem } from "@mos/schemas";
 import { EmptyStateCard, ToneBadge } from "@/components/studio/ui-primitives";
+import { PageBody } from "@/components/workspace/page-layout";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,11 +69,13 @@ function deltaText(current: number, previous: number | undefined, invert = false
 }
 
 function DimensionListCard({
+  icon: Icon,
   title,
   description,
   items,
   emptyLabel,
 }: {
+  icon: LucideIcon;
   title: string;
   description: string;
   items: WebMetricItem[];
@@ -68,7 +86,10 @@ function DimensionListCard({
   return (
     <Card className="min-w-0">
       <CardHeader className="pb-3">
-        <CardTitle className="font-sans text-base font-semibold">{title}</CardTitle>
+        <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+          <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          {title}
+        </CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
       <CardContent>
@@ -131,7 +152,7 @@ export function WebAnalyticsTab({
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="font-sans text-base font-semibold">
+          <CardTitle as="h2" className="text-base font-semibold">
             No se pudieron leer las estadísticas de Umami
           </CardTitle>
           <CardDescription>
@@ -173,15 +194,15 @@ export function WebAnalyticsTab({
   const m = web.metrics;
   const prev = web.previous;
   const kpis = [
-    { label: "Visitantes", value: numberLabel(m.visitors), delta: deltaText(m.visitors, prev?.visitors) },
-    { label: "Visitas", value: numberLabel(m.visits), delta: deltaText(m.visits, prev?.visits) },
-    { label: "Páginas vistas", value: numberLabel(m.pageviews), delta: deltaText(m.pageviews, prev?.pageviews) },
-    { label: "Rebote", value: `${m.bounceRate} %`, delta: deltaText(m.bounceRate, prev?.bounceRate, true) },
-    { label: "Duración media", value: formatDurationLabel(m.avgDurationSec), delta: deltaText(m.avgDurationSec, prev?.avgDurationSec) },
+    { icon: Users, label: "Visitantes", value: numberLabel(m.visitors), delta: deltaText(m.visitors, prev?.visitors) },
+    { icon: MousePointerClick, label: "Visitas", value: numberLabel(m.visits), delta: deltaText(m.visits, prev?.visits) },
+    { icon: Eye, label: "Páginas vistas", value: numberLabel(m.pageviews), delta: deltaText(m.pageviews, prev?.pageviews) },
+    { icon: TrendingDown, label: "Rebote", value: `${m.bounceRate} %`, delta: deltaText(m.bounceRate, prev?.bounceRate, true) },
+    { icon: Clock3, label: "Duración media", value: formatDurationLabel(m.avgDurationSec), delta: deltaText(m.avgDurationSec, prev?.avgDurationSec) },
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <PageBody>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           <ToneBadge tone="success" dot>
@@ -199,15 +220,20 @@ export function WebAnalyticsTab({
         </Button>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        {kpis.map((item, idx) => (
+      <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-3 @6xl:grid-cols-5">
+        {kpis.map((item, idx) => {
+          const Icon = item.icon;
+          return (
           <div
             key={item.label}
-            className={`flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel ${
-              idx === 4 ? "col-span-2 lg:col-span-1" : ""
+            className={`flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel ${
+              idx === 4 ? "col-span-2 @3xl:col-span-1" : ""
             }`}
           >
-            <dt className="text-xs text-muted-foreground">{item.label}</dt>
+            <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Icon aria-hidden="true" className="size-3.5 text-primary" />
+              {item.label}
+            </dt>
             <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {item.value}
             </dd>
@@ -229,12 +255,14 @@ export function WebAnalyticsTab({
               )}
             </dd>
           </div>
-        ))}
+          );
+        })}
       </dl>
 
       <Card className="min-w-0">
         <CardHeader>
-          <CardTitle className="font-sans text-base font-semibold">
+          <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+            <Activity aria-hidden="true" className="size-4 shrink-0 text-primary" />
             Tráfico web diario
           </CardTitle>
           <CardDescription>
@@ -252,20 +280,23 @@ export function WebAnalyticsTab({
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 md:grid-cols-2">
+      <div className="grid gap-6 @2xl:grid-cols-2 @7xl:grid-cols-4">
         <DimensionListCard
+          icon={FileText}
           title="Páginas principales"
           description="Rutas con mayor volumen de visitas."
           items={web.topPages}
           emptyLabel="Sin desglose de páginas en este periodo."
         />
         <DimensionListCard
+          icon={Compass}
           title="Referentes"
           description="Orígenes desde los que llegan tus visitantes."
           items={web.referrers}
           emptyLabel="Sin referentes registrados en este periodo."
         />
         <DimensionListCard
+          icon={MapPin}
           title="Países"
           description="Distribución geográfica del tráfico."
           items={web.countries.map((item) => ({
@@ -275,12 +306,13 @@ export function WebAnalyticsTab({
           emptyLabel="Sin datos de países en este periodo."
         />
         <DimensionListCard
+          icon={Laptop}
           title="Dispositivos"
           description="Móvil, ordenador y tablet."
           items={web.devices}
           emptyLabel="Sin datos de dispositivos en este periodo."
         />
       </div>
-    </div>
+    </PageBody>
   );
 }

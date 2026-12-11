@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Users } from "lucide-react";
 import { AnalyticsPlatform, Competitor, type Business, type SocialAnalyticsResponse } from "@mos/schemas";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -61,11 +62,14 @@ export function Competitors({ business, comparison, onSaved }: {
   }
 
   return (
-    <Card id="competencia" className="scroll-mt-20">
+    <Card id="competencia" className="scroll-mt-20 min-w-0">
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
-            <CardTitle as="h2">Competencia</CardTitle>
+            <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+              <Users aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              Competencia
+            </CardTitle>
             <CardDescription>Compara los perfiles del negocio con otras cuentas del sector.</CardDescription>
           </div>
           <Button size="sm" variant="outline" disabled={competitors.length >= 11} onClick={() => open(competitors.length)}>Añadir competidor</Button>

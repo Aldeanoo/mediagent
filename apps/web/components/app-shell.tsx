@@ -667,7 +667,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const activeBusiness = activeBundle?.business;
   const crumbs = resolveBreadcrumbs(pathname);
-  const fluid = ["/app", "/app/settings", "/app/studio", "/app/website", "/app/rules", "/app/calendar"].includes(pathname);
+  const fluid = ["/app", "/app/settings", "/app/studio", "/app/website", "/app/rules", "/app/calendar", "/app/analytics"].includes(pathname);
 
   const handleResetDemo = () => {
     resetMockState();

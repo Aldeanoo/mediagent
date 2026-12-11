@@ -107,11 +107,11 @@ export function ExtensionSettings({ businessId, isMock, readings = [], settings 
   const attention = [...latest.values()].filter((reading) => reading.status === "login_wall" || reading.status === "captcha");
 
   return (
-    <Card id="extension-navegador" className="scroll-mt-20">
+    <Card id="extension-navegador" className="scroll-mt-20 min-w-0">
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
-          <Puzzle aria-hidden="true" className="size-4 text-muted-foreground" />
-          <CardTitle as="h2">{settings ? "Extensión del navegador" : "Extensión para Chrome/Edge"}</CardTitle>
+          <Puzzle aria-hidden="true" className="size-4 shrink-0 text-primary" />
+          <CardTitle as="h2" className="text-base font-semibold">{settings ? "Extensión del navegador" : "Extensión para Chrome/Edge"}</CardTitle>
           {isMock && settings && <ToneBadge tone="warning">Ejemplo</ToneBadge>}
         </div>
         <CardDescription>Recoge estadísticas de tus perfiles y de la competencia desde el navegador.</CardDescription>
@@ -154,7 +154,7 @@ export function ExtensionSettings({ businessId, isMock, readings = [], settings 
         {settings && active.length > 0 && (
           <ul className="flex flex-col gap-2">
             {active.map((device) => <li key={device.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2">
-              <span>{device.lastSeenAt ? "?ltimo acceso " + dateLabel(device.lastSeenAt) : "Acceso activo"}</span>
+              <span>{device.lastSeenAt ? "Último acceso " + dateLabel(device.lastSeenAt) : "Acceso activo"}</span>
               <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(async () => {
                 const revoked = await api.revokeDevice(device.id);
                 setDevices((items) => items?.map((item) => item.id === revoked.id ? revoked : item));
