@@ -4,11 +4,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { setTimeout as delay } from "node:timers/promises";
 import { Calendar, CalendarEntry, EditPlan, MediaAnalysis, type Job } from "@mos/schemas";
-import { Workspace, WorkspaceError } from "@mos/workspace";
+import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
+  WebsiteBuildInput,
   approveRevision,
   buildPanelSnapshot,
+  buildWebsitePanelState,
   businessContextMarkdown,
   getEngine,
   importFiles,
@@ -16,10 +19,13 @@ import {
   kickRunner,
   proposeRevision,
   queueFinalRender,
+  queueWebsiteBuild,
   recordAnalysis,
   requestChanges,
   scanFolder,
   toPanelTransport,
+  startWebsitePreview,
+  websitePreviewDirectory,
 } from "@mos/core";
 
 // ---------- environment ----------
@@ -64,8 +70,29 @@ function start(w: Workspace) {
   void kickRunner(w).catch((e) => console.error("[runner]", e));
 }
 
+const terminal = (job: Job) => ["completed", "failed", "cancelled"].includes(job.status);
+
+async function waitForJobs(w: Workspace, jobIds: string[], seconds: number): Promise<Job[]> {
+  const deadline = Date.now() + seconds * 1000;
+  for (;;) {
+    const jobs = await Promise.all(jobIds.map((id) => w.job(id)));
+    const remaining = deadline - Date.now();
+    if (jobs.every(terminal) || remaining <= 0) return jobs;
+    await delay(Math.min(remaining, 500));
+  }
+}
+
 export function createServer(): McpServer {
   const server = new McpServer({ name: "marketing-os", version: "0.1.0" }, { instructions: "Marketing OS: turn a business's real footage into reviewed reels. Start with list_businesses / get_business. Long operations return a jobId: poll get_job_status or wait_for_jobs. Always respect the active business rules returned by get_business when writing an EditPlan, and list their ids in rulesApplied. After each change, call get_panel_snapshot and pass it to the Deska panel action marketing_os__set_snapshot if the panel is connected." });
+  const previews = new Map<string, { distDir: string; handle: Awaited<ReturnType<typeof startWebsitePreview>> }>();
+  const pendingPreviews = new Set<Promise<unknown>>();
+  server.server.onclose = () => {
+    void Promise.allSettled(pendingPreviews).then(async () => {
+      const active = [...previews.values()];
+      previews.clear();
+      await Promise.allSettled(active.map(({ handle }) => handle.close()));
+    });
+  };
 
   // ===== Context =====
   server.registerTool("list_businesses", { description: "List the businesses (workspaces) available locally." }, safe(async () => ok({ businesses: (await Workspace.list()).map((b) => ({ id: b.id, slug: b.slug, name: b.name, isExample: b.isExample })) })));
@@ -278,6 +305,55 @@ export function createServer(): McpServer {
     }),
   );
 
+  // ===== Website Studio =====
+  server.registerTool(
+    "generate_website",
+    {
+      description: "Genera el sitio estático del negocio en la cola local. Devuelve jobId y estado. Con waitSeconds, incluye páginas, tamaño, avisos y ruta local si termina dentro de ese tiempo.",
+      inputSchema: { ...businessArg, ...WebsiteBuildInput.shape, waitSeconds: z.number().int().min(0).max(50).default(0) },
+    },
+    safe(async ({ business, waitSeconds, ...options }) => {
+      const w = await ws(business);
+      const job = await queueWebsiteBuild(w, options);
+      start(w);
+      const result = waitSeconds ? (await waitForJobs(w, [job.id], waitSeconds))[0]! : job;
+      return ok({ ...jobView(result), ...result.result });
+    }),
+  );
+
+  server.registerTool(
+    "preview_website",
+    {
+      description: "Abre la última compilación estática del negocio en un servidor local. Reutiliza una vista previa activa cuando coincide el puerto.",
+      inputSchema: { ...businessArg, port: z.number().int().min(0).max(65535).optional() },
+    },
+    safe(async ({ business, port }) => {
+      const w = await ws(business);
+      const opening = withLock(`website-preview:${w.dir}`, async () => {
+        const distDir = await websitePreviewDirectory(w);
+        const current = previews.get(w.dir);
+        if (current && current.distDir === distDir && (!port || port === current.handle.port)) {
+          return ok({ url: current.handle.url, port: current.handle.port, distDir });
+        }
+        // Release the old listener first only when the replacement needs its port.
+        if (current && port === current.handle.port) {
+          await current.handle.close();
+          previews.delete(w.dir);
+        }
+        const handle = await startWebsitePreview(distDir, port ?? 0);
+        if (previews.has(w.dir)) await current!.handle.close();
+        previews.set(w.dir, { distDir, handle });
+        return ok({ url: handle.url, port: handle.port, distDir });
+      });
+      pendingPreviews.add(opening);
+      try {
+        return await opening;
+      } finally {
+        pendingPreviews.delete(opening);
+      }
+    }),
+  );
+
   // ===== Organization =====
   server.registerTool(
     "get_job_status",
@@ -295,14 +371,8 @@ export function createServer(): McpServer {
     safe(async ({ business, jobIds, seconds }) => {
       const w = await ws(business);
       start(w);
-      const deadline = Date.now() + seconds * 1000;
-      let jobs: Job[] = [];
-      while (Date.now() < deadline) {
-        jobs = await Promise.all(jobIds.map((id) => w.job(id)));
-        if (jobs.every((j) => ["completed", "failed", "cancelled"].includes(j.status))) break;
-        await new Promise((r) => setTimeout(r, 1500));
-      }
-      return ok({ done: jobs.every((j) => ["completed", "failed", "cancelled"].includes(j.status)), jobs: jobs.map(jobView) });
+      const jobs = await waitForJobs(w, jobIds, seconds);
+      return ok({ done: jobs.every(terminal), jobs: jobs.map(jobView) });
     }),
   );
 
@@ -323,8 +393,13 @@ export function createServer(): McpServer {
   // ===== Deska panel =====
   server.registerTool(
     "get_panel_snapshot",
-    { description: "Build the Deska panel state and copy preview videos/storyboards into the panel package (media/). Then: call marketing_os__set_snapshot with `setSnapshot`, call marketing_os__upsert_content once per item of `upsertContents` (adds storyboards), and marketing_os__focus_content {contentId, autoplay:true} to play a video.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
-    safe(async ({ business, focusContentId }) => ok(toPanelTransport(await buildPanelSnapshot(await ws(business), { focusContentId })), undefined, true)),
+    { description: "Build the Deska panel state and copy local media. Send setSnapshot to marketing_os__set_snapshot, each upsertContents item to marketing_os__upsert_content, and setWebsite, when present, to marketing_os__set_website.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
+    safe(async ({ business, focusContentId }) => {
+      const w = await ws(business);
+      const snapshot = await buildPanelSnapshot(w, { focusContentId });
+      const setWebsite = await buildWebsitePanelState(w);
+      return ok(toPanelTransport(snapshot, setWebsite), undefined, true);
+    }),
   );
 
   return server;

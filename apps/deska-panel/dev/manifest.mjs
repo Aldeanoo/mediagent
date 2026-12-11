@@ -28,6 +28,8 @@ const decision = toSchema(PanelDecision);
 decision.properties.decision.maxLength = Math.max(...decision.properties.decision.enum.map(value => value.length));
 decision.properties.learnRule = { type: "boolean" };
 const error = { type: "string", maxLength: 6, enum: ["failed"] };
+const text = maxLength => ({ type: "string", maxLength });
+const websiteRequest = object({ businessId: text(40), requestedAt: text(40) });
 
 const actions = [
   ["set_snapshot", "Replace the workspace view. Omit storyboardFiles from contents and attach frames separately with upsert_content.", snapshot],
@@ -52,6 +54,14 @@ const actions = [
     object(), object({ decisions: list(decision, 4), hasMore: { type: "boolean" }, error }, ["decisions", "hasMore"])],
   ["ack_decisions", "Acknowledge applied decisions by content ID and revision. A matching current card displays Procesando until the agent updates it.",
     object({ decisions: list(reference, 100) })],
+  ["get_website_request", "Read the pending request from Generar sitio web. Call generate_website through Marketing OS for that business and send the job status with set_website.",
+    object(), object({ request: websiteRequest, error }, [])],
+  ["set_website", "Show the website build status, local index.html path and optional screenshot served from media/.",
+    object({
+      businessId: text(40), jobId: text(40), createdAt: text(40),
+      status: toSchema(PanelJob).properties.status,
+      localPath: text(1024), sizeBytes: count, posterFile: text(200), error: text(400),
+    }, ["businessId", "jobId", "createdAt", "status"])],
 ].map(([name, description, input, output]) => ({
   name, description, kind: output ? "read" : "write", input, ...(output && { output }),
 }));

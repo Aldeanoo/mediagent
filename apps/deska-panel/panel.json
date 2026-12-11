@@ -614,12 +614,12 @@
                     "type": "string",
                     "maxLength": 2000
                   },
+                  "learnRule": {
+                    "type": "boolean"
+                  },
                   "at": {
                     "type": "string",
                     "maxLength": 40
-                  },
-                  "learnRule": {
-                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -680,6 +680,94 @@
           },
           "required": [
             "decisions"
+          ]
+        }
+      },
+      {
+        "name": "get_website_request",
+        "description": "Read the pending request from Generar sitio web. Call generate_website through Marketing OS for that business and send the job status with set_website.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "object",
+              "properties": {
+                "businessId": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "requestedAt": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              },
+              "required": [
+                "businessId",
+                "requestedAt"
+              ]
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 6,
+              "enum": [
+                "failed"
+              ]
+            }
+          },
+          "required": []
+        }
+      },
+      {
+        "name": "set_website",
+        "description": "Show the website build status, local index.html path and optional screenshot served from media/.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "jobId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "createdAt": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "localPath": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "posterFile": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "businessId",
+            "jobId",
+            "createdAt",
+            "status"
           ]
         }
       }

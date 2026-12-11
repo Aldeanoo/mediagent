@@ -1,4 +1,4 @@
-import { activeJobs, createStore, enqueueDecision, execute, failureAnswer, matchesRevision } from "./state.js";
+import { activeJobs, createStore, enqueueDecision, enqueueWebsiteBuild, execute, failureAnswer, matchesRevision } from "./state.js";
 import { calendarView, contentDetail, contentList, el, headerText, homeView, rulesView, tabs, webView } from "./views.js";
 
 export function start(deska, shell, resolveAsset) {
@@ -132,7 +132,7 @@ export function start(deska, shell, resolveAsset) {
       content: card ? [card, review] : [state.contents, state.pendingDecisions, state.processing],
       calendar: [state.calendar, state.contents],
       rules: state.rules,
-      web: [],
+      web: [state.business, state.website, state.websiteRequest],
     };
     const nextKey = JSON.stringify([state.tab, data[state.tab]]);
     if (nextKey !== viewKey) {
@@ -146,7 +146,7 @@ export function start(deska, shell, resolveAsset) {
           : contentList(state, selectContent),
         calendar: () => calendarView(state, selectContent),
         rules: () => rulesView(state),
-        web: webView,
+        web: () => webView(state, requestWebsiteBuild, resolveAsset),
       };
       const view = (views[state.tab] ?? views.home)();
       const newMedia = view.querySelector(".media");
@@ -199,16 +199,22 @@ export function start(deska, shell, resolveAsset) {
     return localAction(latest => execute(latest, "focus_content", { contentId, autoplay: false }));
   }
 
+  async function requestWebsiteBuild() {
+    const saved = await localAction(latest => enqueueWebsiteBuild(latest));
+    if (saved) notify("Sitio web solicitado", "Pídele a tu agente que procese la solicitud de la web.");
+  }
+
   async function submitDecision(card, decision, feedback, learnRule) {
     const saved = await localAction(latest => enqueueDecision(latest, card, decision, feedback, learnRule));
-    if (saved && init.permissions.includes("notify") && typeof deska.notify === "function" &&
+    if (saved) notify("Revisión guardada", "Pendiente: pídele a tu agente que procese la decisión.");
+    return saved;
+  }
+
+  function notify(title, body) {
+    if (init.permissions.includes("notify") && typeof deska.notify === "function" &&
         Date.now() - lastNotice >= 10_000) {
       lastNotice = Date.now();
-      deska.notify({
-        title: "Revisión guardada",
-        body: "Pendiente: pídele a tu agente que procese la decisión.",
-      }).catch(() => {});
+      deska.notify({ title, body }).catch(() => {});
     }
-    return saved;
   }
 }

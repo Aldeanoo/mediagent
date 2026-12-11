@@ -13,7 +13,9 @@ export function panelDir(): string {
 const PACKAGE_LIMIT = 20_000_000;
 const MEDIA_LIMIT = 18_000_000;
 const RESPONSE_LIMIT = 64_000;
+const WEBSITE_POSTER_LIMIT = 250_000;
 const managedName = /^(cnt_[0-9A-HJKMNP-TV-Z]{26}-r\d+(?:-final)?)(?:\.mp4|-(?:poster|sb\d{2})\.jpg)$/i;
+const websitePosterName = /^website-job_[0-9A-HJKMNP-TV-Z]{26}\.jpg$/i;
 
 type PanelFile = { name: string; source: string; bytes: number };
 type PanelMedia = { card: PanelContentCard; files: PanelFile[] };
@@ -39,6 +41,7 @@ async function publishPanelMedia(candidates: PanelMedia[]) {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);
       const info = await stat(path);
+      if (relative(root, entry.parentPath) === "media" && websitePosterName.test(entry.name)) continue;
       const id = relative(root, entry.parentPath) === "media" ? managedName.exec(entry.name)?.[1] : undefined;
       if (!id) {
         unmanagedBytes += info.size;
@@ -52,7 +55,7 @@ async function publishPanelMedia(candidates: PanelMedia[]) {
     }
 
     if (unmanagedBytes > PACKAGE_LIMIT) throw new Error("Los archivos del panel superan los 20 MB antes de publicar medios.");
-    const budget = Math.min(MEDIA_LIMIT, PACKAGE_LIMIT - unmanagedBytes);
+    const budget = Math.max(0, Math.min(MEDIA_LIMIT, PACKAGE_LIMIT - unmanagedBytes) - WEBSITE_POSTER_LIMIT);
     const limit = mediaCountLimit();
     const keep = new Set<string>();
     const selected: PanelMedia[] = [];
@@ -88,17 +91,9 @@ async function publishPanelMedia(candidates: PanelMedia[]) {
       for (const name of group.names) if (!keep.has(name)) await rm(join(dir, name), { force: true });
     }
     for (const { card, files } of selected) {
-      for (const { name, source, bytes } of files) {
-        const target = join(dir, name);
-        if ((await stat(target).catch(() => null))?.size !== bytes) {
-          const draft = join(dir, `.${randomUUID()}.part`);
-          try {
-            await copyFile(source, draft);
-            await rename(draft, target);
-          } finally {
-            await rm(draft, { force: true });
-          }
-        }
+      for (const file of files) {
+        const { name } = file;
+        await replacePanelFile(file, dir);
         const ref = `media/${name}`;
         if (name.endsWith(".mp4")) card.videoFile = ref;
         else if (name.endsWith("-poster.jpg")) card.posterFile = ref;
@@ -106,6 +101,66 @@ async function publishPanelMedia(candidates: PanelMedia[]) {
       }
     }
   });
+}
+
+export async function buildWebsitePanelState(ws: Workspace) {
+  const latest = (await ws.jobs()).findLast((job) => job.type === "build_website" && job.compute === "local");
+  if (!latest) return undefined;
+  const { id: jobId, businessId, status, createdAt, error, result } = latest;
+  const screenshot = typeof result?.screenshotPath === "string" ? result.screenshotPath : undefined;
+  let posterFile: string | undefined;
+  if (screenshot) {
+    try {
+      const root = panelDir();
+      posterFile = await withLock(`panel:${root}`, async () => {
+        const name = `website-${jobId}.jpg`;
+        const source = (await mediaFile(screenshot, name))[0];
+        if (!source || source.bytes > WEBSITE_POSTER_LIMIT) return undefined;
+        const dir = join(root, "media");
+        await mkdir(dir, { recursive: true });
+        const old: string[] = [];
+        let packageBytes = source.bytes;
+        let mediaBytes = source.bytes;
+        for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          const path = join(entry.parentPath, entry.name);
+          const inMedia = relative(root, entry.parentPath) === "media";
+          if (inMedia && websitePosterName.test(entry.name)) {
+            if (entry.name !== name) old.push(path);
+            continue;
+          }
+          const { size } = await stat(path);
+          packageBytes += size;
+          if (inMedia) mediaBytes += size;
+        }
+        if (packageBytes > PACKAGE_LIMIT || mediaBytes > MEDIA_LIMIT) return undefined;
+        await replacePanelFile(source, dir);
+        await Promise.all(old.map((path) => rm(path, { force: true })));
+        return `media/${name}`;
+      });
+    } catch {
+      // The build and its local path stay available when the panel cannot copy the image.
+    }
+  }
+  return {
+    businessId, jobId, status, createdAt,
+    ...(typeof result?.previewPath === "string" && { localPath: result.previewPath }),
+    ...(typeof result?.sizeBytes === "number" && { sizeBytes: result.sizeBytes }),
+    ...(posterFile && { posterFile }),
+    ...(error && { error: error.message.slice(0, 400) }),
+  };
+}
+
+async function replacePanelFile({ name, source, bytes }: PanelFile, dir: string) {
+  const target = join(dir, name);
+  if ((await stat(target).catch(() => null))?.size === bytes) return;
+  const draft = join(dir, `.${randomUUID()}.part`);
+  try {
+    await copyFile(source, draft);
+    await rename(draft, target);
+  } finally {
+    await rm(draft, { force: true });
+  }
 }
 
 /**
@@ -164,11 +219,11 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
  * Split a snapshot for the Deska actions: `set_snapshot` gets the transport shape, then
  * each card that has storyboard frames is sent again with `upsert_content`.
  */
-export function toPanelTransport(snapshot: PanelSnapshot): { setSnapshot: PanelSnapshotInput; upsertContents: PanelContentCard[] } {
+export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: Awaited<ReturnType<typeof buildWebsitePanelState>>) {
   const { contents, rules, jobs, calendar, ...rest } = PanelSnapshot.parse(snapshot);
   const setSnapshot: PanelSnapshotInput = { ...rest, contents: [], rules: [], jobs: [], calendar: [] };
   const upsertContents: PanelContentCard[] = [];
-  const transport = { setSnapshot, upsertContents };
+  const transport = { setSnapshot, upsertContents, ...(setWebsite && { setWebsite }) };
   const fits = () => {
     const envelope = { content: [{ type: "text", text: JSON.stringify(transport) }], structuredContent: transport };
     return Buffer.byteLength(JSON.stringify(envelope)) <= RESPONSE_LIMIT;

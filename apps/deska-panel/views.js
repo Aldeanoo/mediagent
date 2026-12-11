@@ -8,7 +8,7 @@ const labels = new Map(Object.entries({
   failed: "Fallido", cancelled: "Cancelado", planned: "Planificado", pending: "Pendiente",
   correction: "Corrección", onboarding: "Onboarding", manual: "Añadida manualmente", example: "Ejemplo",
   render_preview: "Generar previsualización", render_final: "Renderizar versión final",
-  analyze: "Analizar material",
+  analyze: "Analizar material", build_website: "Generar sitio web",
 }));
 const label = value => labels.get(value) ?? value.replaceAll("_", " ");
 const decimal = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
@@ -18,7 +18,7 @@ const pendingText = "Pendiente: pídele a tu agente que lo procese";
 
 export const tabs = [
   ["home", "Inicio"], ["content", "Contenido"], ["calendar", "Calendario"],
-  ["rules", "Reglas"], ["web", "Web y analíticas"],
+  ["rules", "Reglas"], ["web", "Sitio web"],
 ];
 
 export function el(tag, attrs, ...children) {
@@ -231,8 +231,34 @@ export function rulesView(state) {
   return view;
 }
 
-export function webView() {
-  return el("section", { class: "stack" }, el("h2", {}, "Web y analíticas"), empty("Próximamente."));
+export function webView(state, onBuild, resolveAsset = path => new URL(path, import.meta.url).href) {
+  const view = el("section", { class: "stack" }, el("h2", {}, "Sitio web"));
+  if (!state.business) {
+    view.append(empty("Conecta un negocio para generar su sitio web."));
+    return view;
+  }
+  const { website, websiteRequest } = state;
+  const building = website && !["completed", "failed", "cancelled"].includes(website.status);
+  const build = button(website?.status === "completed" ? "Volver a generar" : "Generar sitio web", onBuild, "primary");
+  build.disabled = Boolean(websiteRequest || building);
+  view.append(build);
+  if (websiteRequest) view.append(el("p", { role: "status", class: "notice" }, "Solicitud guardada. Pídele a tu agente que genere el sitio web."));
+  if (!website) return view;
+
+  view.append(el("p", { role: "status" }, label(website.status)));
+  if (website.error) view.append(el("p", { class: "notice" }, website.error));
+  if (website.sizeBytes !== undefined) view.append(muted(`${decimal.format(website.sizeBytes / 1_000_000)} MB`));
+  const poster = mediaPath(website.posterFile, "image");
+  if (poster) {
+    const image = el("img", { class: "website-poster", src: resolveAsset(poster), alt: "Captura del sitio web" });
+    image.addEventListener("error", () => image.replaceWith(muted("Captura no disponible.")), { once: true });
+    view.append(image);
+  } else if (website.status === "completed") {
+    view.append(muted("Captura no disponible."));
+  }
+  if (website.localPath) view.append(el("div", { class: "stack" },
+    el("strong", {}, "Ruta local"), el("code", { class: "website-path" }, website.localPath)));
+  return view;
 }
 
 export function headerText(state) {
