@@ -328,6 +328,8 @@ export function GlobalSearch() {
     [activeBusinessId, router]
   );
 
+  const activeRules = activeBundle?.preferences.rules;
+
   // Build full client index
   const clientItems = React.useMemo<PaletteItem[]>(() => {
     const items: PaletteItem[] = [];
@@ -567,7 +569,7 @@ export function GlobalSearch() {
     }
 
     // Active business rules (always in memory from WorkspaceContext)
-    for (const rule of activeBundle?.preferences.rules ?? []) {
+    for (const rule of activeRules ?? []) {
       const feedback = rule.source.kind === "correction" ? rule.source.feedback : undefined;
       const attCaptions = (rule.attachments ?? []).map((a) => a.caption ?? "").filter(Boolean);
       const href = `/app/rules?rule=${rule.id}`;
@@ -752,7 +754,7 @@ export function GlobalSearch() {
     return items;
   }, [
     activeBusinessId,
-    activeBundle?.preferences.rules,
+    activeRules,
     businesses,
     isMock,
     loadedData,
