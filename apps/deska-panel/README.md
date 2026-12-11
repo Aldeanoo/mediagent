@@ -1,17 +1,64 @@
 # Marketing OS para Deska
 
-Desde la raíz del worktree, prepara la muestra sintética con FFmpeg en el PATH.
+Panel comunitario de revisión, con HTML, CSS y módulos JavaScript. Deska sirve el SDK en `/__deska/sdk.js`, que instala `window.deska`. La revisión funciona sin red y se guarda en el almacenamiento local del SDK. [SDK](https://www.deska.dev/docs/panel-sdk) · [Ejemplo oficial](https://github.com/0xPasho/deska-panels-examples/blob/main/starter/index.html)
+
+## Cargar y probar el vídeo en Deska
+
+1. Desde la raíz del worktree, con Node y FFmpeg en el PATH, ejecuta `node apps/deska-panel/dev/generate-media.mjs`. Esto crea `media/spike.mp4` y dos JPG sintéticos.
+2. En la app de Deska, abre **Marketplace → Yours → My panels → Create a panel → Load a folder**. Según la versión, también puedes abrir la biblioteca de paneles con `Ctrl+Shift+E` y entrar por **Community → Build a panel → Load a folder**.
+3. Selecciona la carpeta `apps/deska-panel` de este worktree, donde está `panel.json`. Si Deska muestra **What to fix**, revisa ahí el resultado de sus comprobaciones. Añade el panel al canvas y permite el MCP del panel si Deska te lo pide. El permiso de avisos es opcional para usar el flujo de revisión.
+4. En **Inicio**, abre **Prueba de vídeo local** y pulsa reproducir. Debes ver el patrón en movimiento durante cinco segundos y oír un tono. El control es el reproductor nativo de vídeo.
+5. Para comprobar el flujo normal, desde una tarea de Deska pide al agente que ejecute `panels_connected`, envíe `set_snapshot` con `snapshot` de `dev/fixtures.js`, envíe `upsert_content` con `card` y `storyboardFiles` de ese mismo archivo, y llame a `focus_content` con `{ "contentId": "cnt_fuoco_01", "autoplay": false }`. El vídeo debe reproducirse en la ficha. Para comprobar el respaldo, repite el upsert con `videoFile: "media/ausente.mp4"`. Los fotogramas deben quedar disponibles junto al aviso de error.
+6. Para comprobar copias nuevas, copia `media/spike.mp4` como `media/spike-copia.mp4` con la carpeta ya cargada. Repite el upsert apuntando al nombre nuevo y abre la ficha. Si aún no aparece, guarda un cambio en el HTML y comprueba después de la recarga. Conserva la misma carpeta para mantener el estado de desarrollo.
+
+**Try an action** ejecuta las mismas validaciones que una tarea. Para datos anidados como el snapshot usa una tarea, porque el formulario de Deska admite solo campos sencillos. Si las herramientas directas tardan en aparecer, usa `panel_action` con el identificador que devuelva `panels_connected`. En instalaciones de `marketing-os`, los nombres directos tienen el prefijo `marketing_os__`. [Pruebas con carpetas](https://www.deska.dev/docs/panel-debugging) · [Acciones MCP](https://www.deska.dev/docs/panel-mcp)
+
+## Límites y rotación
+
+FFprobe verificó H.264 + AAC, yuv420p, 720 × 1280, 5,00 s y 139 548 bytes. El generador habilita `faststart`. La política del sandbox permite vídeo de la misma procedencia que el paquete. En la documentación vigente, el límite de 20 MB cubre páginas y código, mientras que los MP4 y JPG cuentan para los límites totales del paquete (1 GB comprimido, 2 GB descomprimido en publicación). Deska documenta la recarga de las carpetas al cambiar un archivo. Queda por comprobar en la app que detecta archivos nuevos y sirve el MP4 tras esa recarga. [Manifiesto y límites](https://www.deska.dev/docs/panel-manifest) · [Sandbox](https://www.deska.dev/docs/panel-sandbox) · [Recarga de carpetas](https://www.deska.dev/docs/panel-debugging)
+
+Política local propuesta para el agente que copia los archivos. Conservar como máximo las últimas **tres** previsualizaciones vigentes con sus imágenes y un presupuesto de **18 MB** para todo `media/`, incluida la muestra si se conserva. Usar nombres por revisión (`media/<contentId>-r<N>.mp4`). Cuando se alcance el presupuesto, retirar primero los archivos de revisiones antiguas y actualizar sus tarjetas para omitir rutas retiradas. Copiar solo derivados. El contenido de `media/` está ignorado por Git.
+
+## Contrato de acciones
+
+Los esquemas JSON completos están en [panel.json](panel.json) y se generan a partir de `packages/schemas/src/panel.ts`. Un campo con `?` es opcional. `Ref` equivale a `{ contentId, revision }`, con identificador de hasta 40 caracteres y revisión entera.
+
+| Acción | Entrada | Salida |
+| --- | --- | --- |
+| `set_snapshot` | `PanelSnapshot` con fichas que omiten `storyboardFiles` | Escritura |
+| `upsert_content` | `PanelContentCard` completo. `storyboardFiles?` admite hasta 10 rutas | Escritura |
+| `remove_content` | `{ contentId }` | Escritura |
+| `set_job` | `PanelJob` | Escritura |
+| `set_rules` | `{ rules: PanelSnapshot.rules }` | Escritura |
+| `set_calendar` | `{ entries: PanelSnapshot.calendar }` | Escritura |
+| `focus_content` | `{ contentId, autoplay: boolean }` | Escritura |
+| `get_panel_state` | `{}` | `{ counts, contents: Ref[], focusedContent?: Ref, error?: "failed" }` |
+| `get_pending_decisions` | `{}` | `{ decisions: (PanelDecision & { learnRule?: boolean })[], hasMore: boolean, error?: "failed" }` |
+| `ack_decisions` | `{ decisions: Ref[] }` (hasta 100 pares) | Escritura |
+
+Una escritura responde `{ ok, revision?, error? }`. El valor de `revision` de la respuesta es el del estado del panel, independiente de la revisión de contenido. `counts` contiene enteros para vídeos, fotos, analizados, fichas, trabajos visibles, reglas, calendario y decisiones pendientes.
+
+Deska exige un objeto raíz para las lecturas y un máximo de cuatro niveles en cada esquema. Por eso el snapshot se envía sin `storyboardFiles`. A continuación, se envían las tarjetas con fotogramas mediante `upsert_content`. Las fichas aceptan rutas relativas a `media/`, y el reproductor usa `controls` y `playsinline`. Si Chromium rechaza `autoplay`, sigue disponible el botón nativo de reproducción.
+
+Las decisiones salen por orden de llegada en lotes de hasta cuatro para respetar el tope de 65 536 caracteres de una lectura. Verifica la revisión y aplica cada decisión con el núcleo antes de confirmarla. Envía el par `contentId` + `revision` de cada éxito a `ack_decisions`. Después, usa `upsert_content` con el estado obtenido del núcleo. Al marcar «Guardar como regla», la decisión lleva `learnRule: true`, que el agente debe transmitir al núcleo con el feedback. La cola persiste al cambiar de pestaña, recargar o recibir otro snapshot. Hay una decisión pendiente por ficha y revisión, hasta 100 en total. Los trabajos completados, fallidos y cancelados dejan de aparecer en Inicio después de cinco minutos. El panel intenta avisar una vez tras guardar una decisión, respetando la ventana de diez segundos de `notify`.
+
+## Banco de pruebas local
 
 ```powershell
+pnpm install --frozen-lockfile
 node apps/deska-panel/dev/generate-media.mjs
+node apps/deska-panel/dev/serve.mjs
 ```
 
-En Deska, abre **Marketplace → Yours → My panels → Create a panel → Load a folder** y elige `apps/deska-panel`, la carpeta que contiene `panel.json`. En la biblioteca de paneles (`Ctrl+Shift+E`), la ruta documentada es **Community → Build a panel → Load a folder**. Añade el panel al canvas y pulsa reproducir.
+Abre `http://127.0.0.1:4173/dev/harness.html`. **Cargar ejemplo** emite un snapshot de la pizzería ficticia **Pizzeria Fuoco Lento** y añade su storyboard. **Abrir vídeo** y **Vídeo ausente** prueban la reproducción y el respaldo. Para probar la cola, pide cambios en la ficha marcando «Guardar como regla», pulsa **Leer decisiones**, recarga, lee otra vez y pulsa **Confirmar decisiones**. Los botones restantes prueban las demás acciones y la desconexión del agente. El SDK de esta página es simulado y su persistencia pertenece al navegador.
 
-El MP4 mide 720 × 1280, dura cinco segundos y usa H.264 + AAC, con `faststart`. Si el MP4 falla, se muestran los fotogramas de prueba.
+`node apps/deska-panel/dev/export-harness.mjs` prepara la entrada del banco de pruebas para Deska Artifacts. Esa entrada incluye la muestra sintética como un blob de vídeo para cumplir el comprobador de publicación de artefactos. La versión que se carga como panel usa el MP4 de `media/`.
 
-La política de Deska permite vídeo de la misma procedencia que el paquete. El límite de 20 MB se aplica al código y las páginas. El MP4 y los JPG cuentan para los límites totales del paquete (1 GB comprimido, 2 GB descomprimido en publicación). Deska documenta la recarga de la carpeta al cambiar un archivo. Queda por comprobar en la app si copiar un archivo nuevo desencadena esa recarga automáticamente.
+```powershell
+node apps/deska-panel/dev/validate-manifest.mjs
+node --test apps/deska-panel/dev/state.test.mjs
+pnpm -r typecheck
+pnpm -r test
+```
 
-Política propuesta para `media/`: conservar las últimas tres previsualizaciones con nombre por revisión y sus imágenes, hasta 18 MB en total. Retirar primero las revisiones antiguas y conservar los originales fuera del panel.
-
-[Manifiesto y límites](https://www.deska.dev/docs/panel-manifest) · [Sandbox](https://www.deska.dev/docs/panel-sandbox) · [Pruebas con carpetas](https://www.deska.dev/docs/panel-debugging)
+Para regenerar `panel.json` tras un cambio de contrato, ejecuta `node apps/deska-panel/dev/manifest.mjs --write`.

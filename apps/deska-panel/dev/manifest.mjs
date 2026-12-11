@@ -25,6 +25,7 @@ const card = toSchema(PanelContentCard);
 const { contentId, revision } = card.properties;
 const reference = object({ contentId, revision });
 const decision = toSchema(PanelDecision);
+decision.properties.decision.maxLength = Math.max(...decision.properties.decision.enum.map(value => value.length));
 decision.properties.learnRule = { type: "boolean" };
 const error = { type: "string", maxLength: 6, enum: ["failed"] };
 
