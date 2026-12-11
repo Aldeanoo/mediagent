@@ -9,7 +9,7 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 
 ## Antes de planificar
 
-1. `get_business`: lee el perfil, el idioma del contenido, las preferencias de edición y, sobre todo, las **reglas activas**. Son obligatorias.
+1. `get_business`: lee el perfil, el idioma del contenido, las preferencias de edición y, sobre todo, las **reglas activas**. Son obligatorias. Si alguna regla incluye `attachments[]` (`do` = «así sí», `dont` = «así no», `reference` = «referencia»), inspecciona las imágenes usando `absolutePath` / `localPath` antes de redactar el `EditPlan`.
 2. `list_media` con `analyzed: true`: elige clips por su análisis, sus `moments` y su transcripción (`get_transcript` con `words: true` para cortar en límites de frase).
 3. Crea la campaña y el contenido (`create_campaign`, `create_content`) con concepto, copy y plataformas.
 

@@ -1,5 +1,5 @@
 import {
-  AddRuleBody, Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, StyleRule, UpdateBrandBody, UpdateBusinessBody, newId,
+  AddRuleBody, Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, RuleAttachment, StyleRule, UpdateBrandBody, UpdateBusinessBody, UpdateRuleAttachmentBody, newId,
   type BusinessBundle, type Deliverable,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -107,6 +107,112 @@ export async function addRule(tx: Transaction, actor: Actor, id: string, input: 
   const rule = StyleRule.parse({ ...fields, id: newId("rule"), source: { kind: "manual" }, createdAt: await tx.now() });
   await compareAndPut(tx, "preferences", row, { ...row.data, rules: [...row.data.rules, rule] }, expected);
   return rule;
+}
+
+export async function attachRuleImageToPreferences(
+  tx: Transaction,
+  actor: Actor,
+  businessId: string,
+  ruleId: string,
+  attachment: RuleAttachment
+) {
+  const row = await getRow(tx, actor, "preferences", businessId, true);
+  const current = row.data.rules.find((rule) => rule.id === ruleId);
+  if (!current) throw missing();
+  const existing = current.attachments.find((att) => att.id === attachment.id);
+  if (existing) return existing;
+  if (current.attachments.length >= 20) {
+    throw invalid("Cada regla admite como máximo 20 imágenes adjuntas.");
+  }
+  const updatedRule = StyleRule.parse({
+    ...current,
+    attachments: [...current.attachments, attachment],
+  });
+  await compareAndPut(tx, "preferences", row, {
+    ...row.data,
+    rules: row.data.rules.map((rule) => (rule.id === ruleId ? updatedRule : rule)),
+  });
+  return attachment;
+}
+
+export async function updateRuleAttachment(
+  tx: Transaction,
+  actor: Actor,
+  businessId: string,
+  ruleId: string,
+  attachmentId: string,
+  body: UpdateRuleAttachmentBody
+) {
+  const row = await getRow(tx, actor, "preferences", businessId, true);
+  const current = row.data.rules.find((rule) => rule.id === ruleId);
+  if (!current) throw missing();
+  const target = current.attachments.find((att) => att.id === attachmentId);
+  if (!target) throw missing();
+  const updatedAttachment = RuleAttachment.parse({
+    ...target,
+    ...(body.kind !== undefined && { kind: body.kind }),
+    ...(body.caption !== undefined && { caption: body.caption.trim() || undefined }),
+  });
+  const updatedRule = StyleRule.parse({
+    ...current,
+    attachments: current.attachments.map((att) => (att.id === attachmentId ? updatedAttachment : att)),
+  });
+  await compareAndPut(
+    tx,
+    "preferences",
+    row,
+    {
+      ...row.data,
+      rules: row.data.rules.map((rule) => (rule.id === ruleId ? updatedRule : rule)),
+    },
+    body.expectedVersion
+  );
+  const record = await tx.get("rule_attachment", attachmentId, true);
+  if (record && record.businessId === businessId) {
+    await compareAndPut(tx, "rule_attachment", record, {
+      ...record.data,
+      kind: updatedAttachment.kind,
+      caption: updatedAttachment.caption,
+    });
+  }
+  return updatedAttachment;
+}
+
+export async function deleteRuleAttachment(
+  tx: Transaction,
+  actor: Actor,
+  businessId: string,
+  ruleId: string,
+  attachmentId: string,
+  expectedVersion?: number
+) {
+  const row = await getRow(tx, actor, "preferences", businessId, true);
+  const current = row.data.rules.find((rule) => rule.id === ruleId);
+  if (!current) throw missing();
+  const target = current.attachments.find((att) => att.id === attachmentId);
+  if (!target) throw missing();
+  const updatedRule = StyleRule.parse({
+    ...current,
+    attachments: current.attachments.filter((att) => att.id !== attachmentId),
+  });
+  await compareAndPut(
+    tx,
+    "preferences",
+    row,
+    {
+      ...row.data,
+      rules: row.data.rules.map((rule) => (rule.id === ruleId ? updatedRule : rule)),
+    },
+    expectedVersion
+  );
+  const record = await tx.get("rule_attachment", attachmentId, true);
+  if (record && record.businessId === businessId) {
+    await compareAndPut(tx, "rule_attachment", record, {
+      ...record.data,
+      status: "deleted",
+    });
+  }
+  return updatedRule;
 }
 
 async function currentReview(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {

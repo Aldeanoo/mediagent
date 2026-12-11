@@ -220,8 +220,24 @@ export async function reopenLegacyRevision(ws: Workspace, contentId: string, rev
   });
 }
 
+const ATTACHMENT_KIND_ES: Record<"do" | "dont" | "reference", string> = {
+  do: "así sí",
+  dont: "así no",
+  reference: "referencia",
+};
+
 export function businessContextMarkdown(b: Business, rules: StyleRule[]): string {
   const lines = [`# ${b.name}${b.isExample ? " (ejemplo)" : ""}`, b.sector && `Sector: ${b.sector}`, b.offering && `Ofrece: ${b.offering}`, b.audience && `Público: ${b.audience}`, `Idioma del contenido: ${b.languages.content}`, b.goals.length ? `Objetivos: ${b.goals.join("; ")}` : null, b.pending.length ? `Pendiente: ${b.pending.join(", ")}` : null];
-  if (rules.length) lines.push("", "## Reglas activas", ...rules.map((r) => `- [${r.id}] (${r.scope}) ${r.text}`));
+  if (rules.length) {
+    lines.push("", "## Reglas activas");
+    for (const r of rules) {
+      lines.push(`- [${r.id}] (${r.scope}) ${r.text}`);
+      for (const att of r.attachments ?? []) {
+        const refPath = att.localPath ?? att.objectKey ?? "";
+        const label = ATTACHMENT_KIND_ES[att.kind] ?? att.kind;
+        lines.push(`  - Imagen (${label})${att.caption ? `: ${att.caption}` : ""}${refPath ? ` — \`${refPath}\`` : ""}`);
+      }
+    }
+  }
   return lines.filter(Boolean).join("\n");
 }

@@ -1,4 +1,4 @@
-import { card, job, rules, scenarios, snapshot, storyboardFiles, website } from "./fixtures.js";
+import { card, job, ruleAttachments, rules, scenarios, snapshot, storyboardFiles, website } from "./fixtures.js";
 import { createStore, enqueueDecision } from "../state.js";
 
 const listeners = new Map();
@@ -123,6 +123,9 @@ async function loadScenario() {
   }];
   if (scenario === "reglas") projection.rules = rules;
   await call("set_snapshot", projection);
+  if (scenario === "reglas") {
+    await call("set_rules", { businessId: snapshot.business.id, rules, attachments: ruleAttachments });
+  }
   if (["revision", "aprobado", "final", "pendiente", "cola", "no-aplicada", "error-video"].includes(scenario)) {
     const status = { aprobado: "approved", final: "final_ready" }[scenario] ?? card.status;
     await call("upsert_content", { ...card, status, storyboardFiles,

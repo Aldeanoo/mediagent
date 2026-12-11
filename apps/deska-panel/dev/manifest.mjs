@@ -35,6 +35,13 @@ const decisionItem = object({ ...decision.properties, decisionId }, [...decision
 const outcome = { type: "string", maxLength: 9, enum: ["applied", "stale", "not_found", "rejected"] };
 const resolution = object({ contentId, revision, decisionId, outcome }, ["contentId", "revision"]);
 const websiteRequest = object({ businessId, requestedAt: { type: "string", maxLength: 40 } });
+const ruleAttachment = object({
+  id: { type: "string", maxLength: 40 },
+  ruleId: { type: "string", maxLength: 40 },
+  kind: { type: "string", maxLength: 9, enum: ["do", "dont", "reference"] },
+  file: { type: "string", maxLength: 200 },
+  caption: { type: "string", maxLength: 300 },
+}, ["ruleId", "file"]);
 const scoped = schema => ({ ...schema, properties: { ...schema.properties, businessId } });
 
 const actions = [
@@ -60,7 +67,7 @@ const actions = [
   ["upsert_content", "Añade o actualiza una ficha con medios locales opcionales. Envía businessId para acotar la escritura al negocio.", scoped(card)],
   ["remove_content", "Retira una ficha de la vista.", scoped(object({ contentId }))],
   ["set_job", "Añade o actualiza un trabajo. Los trabajos cerrados siguen visibles durante cinco minutos.", scoped(toSchema(PanelJob))],
-  ["set_rules", "Reemplaza las reglas que se muestran para el negocio.", scoped(object({ rules: snapshot.properties.rules }))],
+  ["set_rules", "Reemplaza las reglas que se muestran para el negocio y sus miniaturas locales opcionales.", scoped(object({ rules: snapshot.properties.rules, attachments: list(ruleAttachment, 50) }, ["rules"]))],
   ["set_calendar", "Reemplaza las entradas del calendario que se muestran.", scoped(object({ entries: snapshot.properties.calendar }))],
   ["focus_content", "Abre una ficha e intenta reproducir su vídeo si se solicita.", scoped(object({ contentId, autoplay: { type: "boolean" } }))],
   ["get_website_request", "Lee la solicitud de Generar sitio web. Llama a generate_website en Marketing OS para ese negocio y envía el estado del trabajo con set_website.",

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { PanelSnapshot, PanelSnapshotInput, PanelWebsiteState, type PanelContentCard } from "@mos/schemas";
 import { Workspace, withLock } from "@mos/workspace";
 import { inventorySummary } from "./ops.ts";
@@ -14,8 +14,24 @@ const PACKAGE_LIMIT = 20_000_000;
 const MEDIA_LIMIT = 18_000_000;
 const RESPONSE_LIMIT = 64_000;
 const WEBSITE_POSTER_LIMIT = 250_000;
+const RULE_ATTACHMENTS_BUDGET = 2_000_000;
 const managedName = /^(cnt_[0-9A-HJKMNP-TV-Z]{26}-r\d+(?:-final)?)(?:\.mp4|-(?:poster|sb\d{2})\.jpg)$/i;
 const websitePosterName = /^website-job_[0-9A-HJKMNP-TV-Z]{26}\.jpg$/i;
+const ruleAttachmentName = /^rule-att_[0-9A-HJKMNP-TV-Z]{26}\.(?:jpg|jpeg|png|webp)$/i;
+
+export interface PanelRuleAttachment {
+  id: string;
+  ruleId: string;
+  kind: "do" | "dont" | "reference";
+  file: string;
+  caption?: string;
+}
+
+export interface PanelRulesPayload {
+  businessId: string;
+  rules: Array<{ id: string; text: string; source: string; active?: boolean }>;
+  attachments: PanelRuleAttachment[];
+}
 
 type PanelFile = { name: string; source: string; bytes: number };
 type PanelMedia = { card: PanelContentCard; files: PanelFile[] };
@@ -41,7 +57,7 @@ async function publishPanelMedia(candidates: PanelMedia[]) {
       if (!entry.isFile()) continue;
       const path = join(entry.parentPath, entry.name);
       const info = await stat(path);
-      if (relative(root, entry.parentPath) === "media" && websitePosterName.test(entry.name)) continue;
+      if (relative(root, entry.parentPath) === "media" && (websitePosterName.test(entry.name) || ruleAttachmentName.test(entry.name))) continue;
       const id = relative(root, entry.parentPath) === "media" ? managedName.exec(entry.name)?.[1] : undefined;
       if (!id) {
         unmanagedBytes += info.size;
@@ -215,15 +231,97 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
   });
 }
 
+export async function buildRuleAttachmentsPanelState(ws: Workspace): Promise<PanelRulesPayload | undefined> {
+  const [business, prefs] = await Promise.all([ws.business(), ws.preferences()]);
+  const activeRules = prefs.rules.slice(-50);
+  const candidates: Array<{ att: PanelRuleAttachment; source: string; name: string; bytes: number }> = [];
+  for (const rule of activeRules) {
+    for (const att of rule.attachments ?? []) {
+      if (!att.localPath) continue;
+      const ext = extname(att.localPath).toLowerCase();
+      if (![".jpg", ".jpeg", ".png", ".webp"].includes(ext)) continue;
+      const source = ws.p(att.localPath);
+      const name = `rule-${att.id}${ext}`;
+      const info = (await mediaFile(source, name))[0];
+      if (!info) continue;
+      candidates.push({
+        source: info.source,
+        name: info.name,
+        bytes: info.bytes,
+        att: {
+          id: att.id,
+          ruleId: rule.id,
+          kind: att.kind,
+          file: `media/${info.name}`,
+          ...(att.caption ? { caption: att.caption.slice(0, 300) } : {}),
+        },
+      });
+    }
+  }
+  if (!candidates.length) return undefined;
+
+  const published: PanelRuleAttachment[] = [];
+  const root = panelDir();
+  try {
+    await withLock(`panel:${root}`, async () => {
+      const dir = join(root, "media");
+      await mkdir(dir, { recursive: true });
+      const old: string[] = [];
+      let packageBytes = 0;
+      let mediaBytes = 0;
+      for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const path = join(entry.parentPath, entry.name);
+        const inMedia = relative(root, entry.parentPath) === "media";
+        if (inMedia && ruleAttachmentName.test(entry.name)) {
+          old.push(path);
+          continue;
+        }
+        const { size } = await stat(path);
+        packageBytes += size;
+        if (inMedia) mediaBytes += size;
+      }
+      const keep = new Set<string>();
+      let used = 0;
+      for (const item of candidates.slice(0, 50)) {
+        if (used + item.bytes > RULE_ATTACHMENTS_BUDGET) continue;
+        if (packageBytes + used + item.bytes > PACKAGE_LIMIT || mediaBytes + used + item.bytes > MEDIA_LIMIT) continue;
+        await replacePanelFile({ name: item.name, source: item.source, bytes: item.bytes }, dir);
+        keep.add(join(dir, item.name));
+        used += item.bytes;
+        published.push(item.att);
+      }
+      await Promise.all(old.filter((p) => !keep.has(p)).map((p) => rm(p, { force: true })));
+    });
+  } catch {
+    return undefined;
+  }
+
+  if (!published.length) return undefined;
+  return {
+    businessId: business.id,
+    rules: activeRules.map((r) => ({ id: r.id, text: r.text.slice(0, 300), source: r.source.kind, active: r.active })),
+    attachments: published,
+  };
+}
+
 /**
  * Split a snapshot for the Deska actions: `set_snapshot` gets the transport shape, then
  * each card that has storyboard frames is sent again with `upsert_content`.
  */
-export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: PanelWebsiteState) {
+export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: PanelWebsiteState, setRules?: PanelRulesPayload) {
   const { contents, rules, jobs, calendar, ...rest } = PanelSnapshot.parse(snapshot);
   const setSnapshot: PanelSnapshotInput = { ...rest, contents: [], rules: [], jobs: [], calendar: [] };
   const upsertContents: PanelContentCard[] = [];
-  const transport = { setSnapshot, upsertContents, ...(setWebsite && { setWebsite }) };
+  const rulesTransport: PanelRulesPayload | undefined = setRules
+    ? { businessId: setRules.businessId, rules: setRules.rules, attachments: [] }
+    : undefined;
+  const transport = {
+    setSnapshot,
+    upsertContents,
+    ...(setWebsite && { setWebsite }),
+    ...(rulesTransport && { setRules: rulesTransport }),
+  };
   const fits = () => {
     const envelope = { content: [{ type: "text", text: JSON.stringify(transport) }], structuredContent: transport };
     return Buffer.byteLength(JSON.stringify(envelope)) <= RESPONSE_LIMIT;
@@ -248,6 +346,10 @@ export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: PanelWebs
   // Show the newest rules in the available space, retaining their display order.
   addEntries(setSnapshot.rules, rules.toReversed());
   setSnapshot.rules.reverse();
+  if (rulesTransport && setRules) {
+    addEntries(rulesTransport.attachments, setRules.attachments);
+    if (!rulesTransport.attachments.length) delete transport.setRules;
+  }
   addEntries(setSnapshot.jobs, jobs);
   addEntries(setSnapshot.calendar, calendar);
   for (const card of contents.slice(1)) addCard(card);

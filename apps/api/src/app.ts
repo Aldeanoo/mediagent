@@ -6,14 +6,14 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import {
-  API_ROUTES, AnalyticsQuery, AssetId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
+  API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
   EditPlan, LocalWorkerJobType, WebsiteBuildResult,
   IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, websiteArchive,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BrandPatch, CreateBusinessInput, RuleBody, addRule, approve, bundle, compareAndPut, createBusiness, feedback, getRow,
-  patchBrand, patchBusiness, renderFinal, requireScope, setRuleActive, updatePreferences,
+import { BrandPatch, CreateBusinessInput, RuleBody, addRule, approve, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, feedback, getRow,
+  patchBrand, patchBusiness, renderFinal, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
 } from "./operations.ts";
 import { assertLease, enqueue, enqueueRender, finishJob, guardDevice } from "./queue.ts";
 import { assertRenderObject, publishRender, renderAttemptFile } from "./render-result.ts";
@@ -25,6 +25,8 @@ import { editorialAnalytics } from "./analytics-report.ts";
 import { umamiTraffic } from "./analytics-umami.ts";
 import { assetKeyParts, inspectAsset, sharedAsset, uploadFormat } from "./asset-upload.ts";
 import { ComputeJobBody, createCompute, type Compute } from "./compute.ts";
+import { inspectRuleAttachment, ruleAttachmentKeyParts, validateRuleAttachmentFormat } from "./rule-attachments.ts";
+import { searchBusiness } from "./search.ts";
 
 export interface AppOptions {
   repo: Repo;
@@ -55,7 +57,7 @@ async function readPatch<S extends z.ZodType<Record<string, unknown>>>(context: 
 }
 
 const ids = { businessId: BusinessId, campaignId: CampaignId, contentId: ContentId, revisionId: RevisionId,
-  jobId: JobId, deliverableId: DeliverableId, assetId: AssetId, ruleId: RuleId, notificationId: NotificationId, deviceId: DeviceId };
+  jobId: JobId, deliverableId: DeliverableId, assetId: AssetId, ruleId: RuleId, attachmentId: AttachmentId, notificationId: NotificationId, deviceId: DeviceId };
 const id = (c: AppContext, key: keyof typeof ids) => ids[key].parse(c.req.param(key));
 const actor = (c: AppContext) => c.get("actor");
 const unavailable = (code: string, message: string) => { throw new ApiFailure(503, code, message); };
@@ -114,7 +116,7 @@ export function createApp(options: AppOptions) {
   app.use("/v1/*", cors({
     origin: options.webOrigin ? ["http://localhost:3000", options.webOrigin] : "http://localhost:3000",
     allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt", "Idempotency-Key"],
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     exposeHeaders: ["x-vercel-ai-ui-message-stream"],
   }));
   app.use("/v1/*", async (c, next) => {
@@ -165,6 +167,12 @@ export function createApp(options: AppOptions) {
     return repo.run((tx) => createBusiness(tx, actor(c), body));
   }, 201);
   route("getBusiness", (c) => repo.run((tx) => bundle(tx, actor(c), id(c, "businessId"))));
+  route("searchBusiness", (c) => {
+    c.header("Cache-Control", "no-store");
+    const q = z.string().max(200).default("").parse(c.req.query("q") ?? "");
+    const limit = z.coerce.number().int().min(1).max(100).default(30).parse(c.req.query("limit"));
+    return repo.run((tx) => searchBusiness(tx, actor(c), id(c, "businessId"), q, limit));
+  });
   route("analyticsReport", (c) => {
     c.header("Cache-Control", "no-store");
     const { days } = AnalyticsQuery.parse(c.req.query());
@@ -195,6 +203,134 @@ export function createApp(options: AppOptions) {
   route("setRuleActive", async (c) => {
     const { active, expectedVersion } = await readBody(c, r.setRuleActive.body.extend({ expectedVersion: z.number().int().nonnegative().optional() }));
     return repo.run((tx) => setRuleActive(tx, actor(c), id(c, "businessId"), id(c, "ruleId"), active, expectedVersion));
+  });
+  route("requestRuleAttachmentUpload", async (c) => {
+    const businessId = id(c, "businessId");
+    const ruleId = id(c, "ruleId");
+    const body = await readBody(c, r.requestRuleAttachmentUpload.body);
+    validateRuleAttachmentFormat(body);
+    const attachmentId = newId("attachment");
+    return repo.run(async (tx) => {
+      const prefs = await getRow(tx, actor(c), "preferences", businessId);
+      const rule = prefs.data.rules.find((item) => item.id === ruleId);
+      if (!rule) throw missing();
+      if (rule.attachments.length >= 20) throw invalid("Cada regla admite como máximo 20 imágenes adjuntas.");
+      if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para subir imágenes a reglas.");
+      const ticket = await options.storage.upload(businessId, "rule-attachment", attachmentId, {
+        fileName: body.fileName,
+        sizeBytes: body.sizeBytes,
+        mime: body.mime,
+      });
+      if (
+        !(await tx.put(
+          "rule_attachment",
+          attachmentId,
+          businessId,
+          {
+            id: attachmentId,
+            ruleId,
+            fileName: body.fileName,
+            objectKey: ticket.objectKey,
+            mime: body.mime,
+            sizeBytes: body.sizeBytes,
+            kind: body.kind,
+            caption: body.caption?.trim() || undefined,
+            width: body.width,
+            height: body.height,
+            status: "pending",
+            expiresAt: ticket.expiresAt,
+          },
+          null
+        ))
+      ) {
+        throw conflict(null);
+      }
+      return ticket;
+    });
+  });
+  route("completeRuleAttachmentUpload", async (c) => {
+    const businessId = id(c, "businessId");
+    const ruleId = id(c, "ruleId");
+    const body = await readBody(c, r.completeRuleAttachmentUpload.body);
+    const { id: attachmentId, file } = ruleAttachmentKeyParts(businessId, body.objectKey);
+    const { existing, upload, now } = await repo.run(async (tx) => {
+      const prefs = await getRow(tx, actor(c), "preferences", businessId);
+      const rule = prefs.data.rules.find((item) => item.id === ruleId);
+      if (!rule) throw missing();
+      const record = await getRow(tx, actor(c), "rule_attachment", attachmentId);
+      if (record.businessId !== businessId || record.data.ruleId !== ruleId || record.data.fileName !== file) {
+        throw missing();
+      }
+      const already = rule.attachments.find((att) => att.id === attachmentId);
+      return { existing: already, upload: record.data, now: await tx.now() };
+    });
+    if (existing) return existing;
+    if (upload.status === "deleted") throw missing();
+    if (Date.parse(upload.expiresAt) <= Date.parse(now)) {
+      throw new ApiFailure(410, "upload_expired", "La reserva de subida de la imagen ha caducado.");
+    }
+    if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para confirmar la imagen.");
+    const confirmed = await inspectRuleAttachment(
+      options.storage,
+      businessId,
+      attachmentId,
+      {
+        fileName: upload.fileName,
+        sizeBytes: upload.sizeBytes,
+        mime: upload.mime,
+        kind: body.kind ?? upload.kind,
+        caption: body.caption ?? upload.caption,
+        width: body.width ?? upload.width,
+        height: body.height ?? upload.height,
+      },
+      now
+    );
+    return repo.run(async (tx) => {
+      const record = await getRow(tx, actor(c), "rule_attachment", attachmentId, true);
+      if (record.businessId !== businessId || record.data.ruleId !== ruleId) throw missing();
+      const saved = await attachRuleImageToPreferences(tx, actor(c), businessId, ruleId, confirmed);
+      if (record.data.status !== "confirmed") {
+        await compareAndPut(tx, "rule_attachment", record, {
+          ...record.data,
+          kind: saved.kind,
+          caption: saved.caption,
+          width: saved.width,
+          height: saved.height,
+          status: "confirmed",
+          confirmedAt: now,
+        });
+      }
+      return saved;
+    });
+  });
+  route("updateRuleAttachment", async (c) => {
+    const body = await readBody(c, r.updateRuleAttachment.body);
+    return repo.run((tx) =>
+      updateRuleAttachment(tx, actor(c), id(c, "businessId"), id(c, "ruleId"), id(c, "attachmentId"), body)
+    );
+  });
+  route("deleteRuleAttachment", async (c) => {
+    const expectedVersion = z.coerce.number().int().nonnegative().optional().parse(c.req.query("expectedVersion"));
+    return repo.run((tx) =>
+      deleteRuleAttachment(tx, actor(c), id(c, "businessId"), id(c, "ruleId"), id(c, "attachmentId"), expectedVersion)
+    );
+  });
+  route("ruleAttachmentUrl", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const businessId = id(c, "businessId");
+    const ruleId = id(c, "ruleId");
+    const attachmentId = id(c, "attachmentId");
+    const attachment = await repo.run(async (tx) => {
+      const prefs = await getRow(tx, actor(c), "preferences", businessId);
+      const rule = prefs.data.rules.find((item) => item.id === ruleId);
+      const found = rule?.attachments.find((att) => att.id === attachmentId);
+      if (!found) throw missing();
+      return found;
+    });
+    if (!attachment.objectKey) return { location: "local" };
+    if (!options.storage) return { location: "local" };
+    const { file } = ruleAttachmentKeyParts(businessId, attachment.objectKey);
+    return options.storage.signedUrl(businessId, "rule-attachment", attachmentId, file);
   });
 
   route("listAssets", (c) => repo.run(async (tx) => {

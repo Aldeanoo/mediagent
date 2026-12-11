@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { Brand, Business, Preferences, StyleRule, WebsiteSettings } from "./business.ts";
+import { Brand, Business, MAX_RULE_ATTACHMENT_BYTES, Preferences, RULE_ATTACHMENT_MIMES, RuleAttachment, RuleAttachmentKind, StyleRule, WebsiteSettings } from "./business.ts";
 import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Revision } from "./content.ts";
 import { EditPlan } from "./edit-plan.ts";
 import { BusinessId, ContentId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
@@ -146,7 +146,59 @@ export const JobProgressBody = z.object({ progress: z.number().min(0).max(1), la
 
 export const UpdateBusinessBody = Business.omit({ id: true, slug: true, createdAt: true, updatedAt: true, version: true }).partial().extend({ expectedVersion: z.number().int().nonnegative() });
 export const UpdateBrandBody = Brand.omit({ businessId: true, version: true }).partial();
-export const AddRuleBody = z.object({ text: z.string().min(3).max(300), scope: StyleRule.shape.scope, active: z.boolean().default(true) });
+export const AddRuleBody = z.object({
+  text: z.string().min(3).max(300),
+  scope: StyleRule.shape.scope,
+  active: z.boolean().default(true),
+  attachments: z.array(RuleAttachment).max(20).optional(),
+});
+
+export const RequestRuleAttachmentUploadBody = z.object({
+  fileName: z.string().min(1).max(255),
+  sizeBytes: z.number().int().positive().max(MAX_RULE_ATTACHMENT_BYTES),
+  mime: z.enum(RULE_ATTACHMENT_MIMES),
+  kind: RuleAttachmentKind.default("reference"),
+  caption: z.string().max(300).optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+});
+export type RequestRuleAttachmentUploadBody = z.infer<typeof RequestRuleAttachmentUploadBody>;
+
+export const CompleteRuleAttachmentUploadBody = z.object({
+  objectKey: z.string().min(1).max(512),
+  kind: RuleAttachmentKind.optional(),
+  caption: z.string().max(300).optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+}).strict();
+export type CompleteRuleAttachmentUploadBody = z.infer<typeof CompleteRuleAttachmentUploadBody>;
+
+export const UpdateRuleAttachmentBody = z.object({
+  kind: RuleAttachmentKind.optional(),
+  caption: z.string().max(300).optional(),
+  expectedVersion: z.number().int().nonnegative().optional(),
+}).strict();
+export type UpdateRuleAttachmentBody = z.infer<typeof UpdateRuleAttachmentBody>;
+
+export const SearchResultKind = z.enum(["content", "revision", "rule", "asset", "campaign", "calendar"]);
+export type SearchResultKind = z.infer<typeof SearchResultKind>;
+export const SearchResultItem = z.object({
+  id: z.string().min(1),
+  kind: SearchResultKind,
+  title: z.string(),
+  subtitle: z.string().optional(),
+  snippet: z.string().optional(),
+  href: z.string(),
+  status: z.string().optional(),
+  score: z.number().nonnegative(),
+});
+export type SearchResultItem = z.infer<typeof SearchResultItem>;
+export const SearchResponse = z.object({
+  query: z.string(),
+  results: z.array(SearchResultItem),
+  total: z.number().int().nonnegative(),
+});
+export type SearchResponse = z.infer<typeof SearchResponse>;
 
 export type CreateBusinessBody = z.infer<typeof CreateBusinessBody>;
 export type UpdateBusinessBody = z.infer<typeof UpdateBusinessBody>;
@@ -175,6 +227,7 @@ export const API_ROUTES = {
   listBusinesses: { method: "GET", path: "/v1/businesses", res: z.array(Business) },
   createBusiness: { method: "POST", path: "/v1/businesses", body: CreateBusinessBody, res: BusinessBundle },
   getBusiness: { method: "GET", path: "/v1/businesses/:businessId", res: BusinessBundle },
+  searchBusiness: { method: "GET", path: "/v1/businesses/:businessId/search", res: SearchResponse },
   updateBusiness: { method: "PATCH", path: "/v1/businesses/:businessId", body: UpdateBusinessBody, res: Business },
   updateBrand: { method: "PATCH", path: "/v1/businesses/:businessId/brand", body: UpdateBrandBody, res: Brand },
   updatePreferences: { method: "PUT", path: "/v1/businesses/:businessId/preferences", body: Preferences, res: Preferences },
@@ -187,6 +240,11 @@ export const API_ROUTES = {
   computeCapabilities: { method: "GET", path: "/v1/businesses/:businessId/compute/capabilities", res: ComputeCapabilities },
   addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", body: AddRuleBody, res: StyleRule },
   setRuleActive: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId", body: z.object({ active: z.boolean() }), res: StyleRule },
+  requestRuleAttachmentUpload: { method: "POST", path: "/v1/businesses/:businessId/rules/:ruleId/attachments/upload", body: RequestRuleAttachmentUploadBody, res: UploadTicket },
+  completeRuleAttachmentUpload: { method: "POST", path: "/v1/businesses/:businessId/rules/:ruleId/attachments/complete", body: CompleteRuleAttachmentUploadBody, res: RuleAttachment },
+  updateRuleAttachment: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId/attachments/:attachmentId", body: UpdateRuleAttachmentBody, res: RuleAttachment },
+  deleteRuleAttachment: { method: "DELETE", path: "/v1/businesses/:businessId/rules/:ruleId/attachments/:attachmentId", res: StyleRule },
+  ruleAttachmentUrl: { method: "GET", path: "/v1/businesses/:businessId/rules/:ruleId/attachments/:attachmentId/url", res: SignedUrl },
   listAssets: { method: "GET", path: "/v1/businesses/:businessId/assets", res: z.array(MediaAsset) },
   requestUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads", body: UploadRequestBody, res: UploadTicket },
   completeAssetUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads/complete", body: CompleteAssetUploadBody, res: MediaAsset },

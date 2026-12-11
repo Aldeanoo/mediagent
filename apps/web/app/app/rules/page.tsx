@@ -2,10 +2,19 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowUpRight, BookMarked, Plus, Repeat } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { AlertCircle, ArrowUpRight, BookMarked, ImagePlus, Plus, Repeat, X } from "lucide-react";
 import { toast } from "sonner";
-import type { StyleRule } from "@mos/schemas";
+import type { RuleAttachmentKind, StyleRule } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import {
+  ATTACHMENT_KIND_META,
+  RuleAttachmentDropzone,
+  RuleAttachmentsPanel,
+  uploadValidatedAttachment,
+  validateImageFile,
+  type StagedAttachment,
+} from "@/components/rules/rule-attachments";
 import {
   EmptyStateCard,
   LoadingSkeleton,
@@ -52,14 +61,29 @@ const SCOPE_OPTIONS: Array<{ value: StyleRule["scope"]; label: string }> = [
   { value: "web", label: "Sitio web" },
 ];
 
-export default function RulesPage() {
-  const { activeBusinessId, activeBundle, loading, refreshAll } = useWorkspace();
+function RulesPageInner() {
+  const { activeBusinessId, activeBundle, loading, isMock, refreshAll } = useWorkspace();
+  const searchParams = useSearchParams();
+  const highlightedRuleId = searchParams.get("rule");
+
   const [scopeFilter, setScopeFilter] = React.useState<string>("all_filter");
   const [newText, setNewText] = React.useState("");
   const [newScope, setNewScope] = React.useState<StyleRule["scope"]>("video");
+  const [showNewAttachments, setShowNewAttachments] = React.useState(false);
+  const [stagedKind, setStagedKind] = React.useState<RuleAttachmentKind>("do");
+  const [stagedCaption, setStagedCaption] = React.useState("");
+  const [stagedAttachments, setStagedAttachments] = React.useState<StagedAttachment[]>([]);
+  const [stageError, setStageError] = React.useState<string | null>(null);
+
   const [saving, setSaving] = React.useState(false);
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!highlightedRuleId) return;
+    const el = document.getElementById(`rule-row-${highlightedRuleId}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightedRuleId]);
 
   if (!activeBusinessId || !activeBundle) {
     return loading ? (
@@ -89,6 +113,26 @@ export default function RulesPage() {
           ? rules.filter((r) => r.source.kind === "onboarding")
           : rules.filter((r) => r.scope === scopeFilter);
 
+  const handleStageFiles = async (files: File[]) => {
+    setStageError(null);
+    try {
+      const next: StagedAttachment[] = [];
+      for (const file of files) {
+        const validated = await validateImageFile(file);
+        next.push({
+          tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          validated,
+          kind: stagedKind,
+          caption: stagedCaption.trim(),
+        });
+      }
+      setStagedAttachments((prev) => [...prev, ...next].slice(0, 20));
+      setStagedCaption("");
+    } catch (err) {
+      setStageError(err instanceof Error ? err.message : "No se pudo añadir la imagen.");
+    }
+  };
+
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -100,14 +144,29 @@ export default function RulesPage() {
 
     setSaving(true);
     try {
-      await api.addRule(activeBusinessId, {
+      const created = await api.addRule(activeBusinessId, {
         text: trimmed,
         scope: newScope,
         active: true,
         expectedVersion: activeBundle.preferences.version,
       });
+
+      for (const staged of stagedAttachments) {
+        await uploadValidatedAttachment(activeBusinessId, created.id, staged.validated, {
+          kind: staged.kind,
+          caption: staged.caption || undefined,
+          isMock,
+        });
+      }
+
       setNewText("");
-      toast.success("Regla añadida a la memoria editorial");
+      setStagedAttachments([]);
+      setShowNewAttachments(false);
+      toast.success(
+        stagedAttachments.length > 0
+          ? `Regla añadida con ${stagedAttachments.length} ${stagedAttachments.length === 1 ? "imagen" : "imágenes"}`
+          : "Regla añadida a la memoria editorial"
+      );
       await refreshAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar la regla.");
@@ -145,7 +204,7 @@ export default function RulesPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Reglas del negocio"
-        description="Criterios que el agente aplica al planificar cada pieza y comprueba antes de enviarte una vista previa."
+        description="Criterios e imágenes de referencia que el agente aplica al planificar cada pieza y comprueba antes de enviarte una vista previa."
         badge={
           <ToneBadge tone="neutral" className="font-mono text-[11px] tabular-nums">
             {activeCount}/{rules.length} activas
@@ -156,16 +215,35 @@ export default function RulesPage() {
       {/* Add manual rule */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle as="h2" className="font-sans text-sm font-semibold">
-            Añadir regla manual
-          </CardTitle>
-          <CardDescription className="text-xs">
-            Anota cualquier criterio editorial, de ritmo o de marca que el estudio deba respetar siempre.
-          </CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="flex flex-col gap-1">
+              <CardTitle as="h2" className="font-sans text-sm font-semibold">
+                Añadir regla manual
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Anota cualquier criterio editorial, de ritmo o de marca y adjunta referencias visuales («así sí» / «así no»).
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setShowNewAttachments((prev) => !prev)}
+              aria-expanded={showNewAttachments}
+              className="h-8 text-xs shrink-0"
+            >
+              <ImagePlus aria-hidden="true" data-icon="inline-start" />
+              {stagedAttachments.length > 0
+                ? `Imágenes (${stagedAttachments.length})`
+                : showNewAttachments
+                  ? "Ocultar imágenes"
+                  : "Adjuntar referencia"}
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           {error ? (
-            <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+            <Alert variant="destructive" className="border-destructive/30 bg-destructive-soft py-2.5">
               <AlertCircle aria-hidden="true" />
               <AlertDescription className="text-xs text-destructive">
                 {error}
@@ -173,47 +251,109 @@ export default function RulesPage() {
             </Alert>
           ) : null}
 
-          <form onSubmit={handleAddRule} className="grid gap-3 lg:grid-cols-12 items-end">
-            <div className="lg:col-span-7 flex flex-col gap-1.5">
-              <Label htmlFor="new-rule-text">Indicación</Label>
-              <Input
-                id="new-rule-text"
-                name="ruleText"
-                autoComplete="off"
-                placeholder="Ej. Abrir los reels de horno con el plano de la pala entrando al fuego…"
-                value={newText}
-                onChange={(e) => setNewText(e.target.value)}
-                disabled={saving}
-                className="h-9"
-              />
+          <form onSubmit={handleAddRule} className="flex flex-col gap-3">
+            <div className="grid gap-3 lg:grid-cols-12 items-end">
+              <div className="lg:col-span-7 flex flex-col gap-1.5">
+                <Label htmlFor="new-rule-text">Indicación</Label>
+                <Input
+                  id="new-rule-text"
+                  name="ruleText"
+                  autoComplete="off"
+                  placeholder="Ej. Abrir los reels de horno con el plano de la pala entrando al fuego…"
+                  value={newText}
+                  onChange={(e) => setNewText(e.target.value)}
+                  disabled={saving}
+                  className="h-9"
+                />
+              </div>
+              <div className="lg:col-span-3 flex flex-col gap-1.5">
+                <Label htmlFor="new-rule-scope">Aplica a</Label>
+                <Select
+                  value={newScope}
+                  onValueChange={(v) => setNewScope(v as StyleRule["scope"])}
+                  disabled={saving}
+                >
+                  <SelectTrigger id="new-rule-scope" className="h-9 w-full">
+                    <SelectValue placeholder="Selecciona ámbito" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {SCOPE_OPTIONS.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="lg:col-span-2">
+                <Button type="submit" className="w-full h-9" disabled={saving}>
+                  <Plus aria-hidden="true" data-icon="inline-start" />
+                  {saving ? "Guardando…" : "Añadir"}
+                </Button>
+              </div>
             </div>
-            <div className="lg:col-span-3 flex flex-col gap-1.5">
-              <Label htmlFor="new-rule-scope">Aplica a</Label>
-              <Select
-                value={newScope}
-                onValueChange={(v) => setNewScope(v as StyleRule["scope"])}
-                disabled={saving}
-              >
-                <SelectTrigger id="new-rule-scope" className="h-9 w-full">
-                  <SelectValue placeholder="Selecciona ámbito" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {SCOPE_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
+
+            {showNewAttachments ? (
+              <div className="flex flex-col gap-2.5">
+                <RuleAttachmentDropzone
+                  inputId="new-rule-attachments"
+                  kind={stagedKind}
+                  onKindChange={setStagedKind}
+                  caption={stagedCaption}
+                  onCaptionChange={setStagedCaption}
+                  onFilesSelected={(files) => void handleStageFiles(files)}
+                  busy={saving}
+                  error={stageError}
+                  compact
+                />
+                {stagedAttachments.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {stagedAttachments.map((item) => (
+                      <div
+                        key={item.tempId}
+                        className="relative flex w-32 flex-col overflow-hidden rounded-lg border border-border bg-card"
+                      >
+                        <div className="relative aspect-[4/3] w-full bg-muted">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.validated.previewDataUrl}
+                            alt={item.caption || item.validated.file.name}
+                            width={item.validated.width ?? 128}
+                            height={item.validated.height ?? 96}
+                            className="size-full object-cover"
+                          />
+                          <span className="absolute left-1.5 top-1.5">
+                            <ToneBadge
+                              tone={ATTACHMENT_KIND_META[item.kind].tone}
+                              className="px-1.5 py-0 text-[10px]"
+                            >
+                              {ATTACHMENT_KIND_META[item.kind].label}
+                            </ToneBadge>
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Quitar imagen ${item.validated.file.name}`}
+                            onClick={() =>
+                              setStagedAttachments((prev) =>
+                                prev.filter((s) => s.tempId !== item.tempId)
+                              )
+                            }
+                            className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-foreground/80 text-background hover:bg-foreground cursor-pointer"
+                          >
+                            <X aria-hidden="true" className="size-3.5" />
+                          </button>
+                        </div>
+                        <span className="truncate px-2 py-1 text-[11px] text-muted-foreground">
+                          {item.caption || item.validated.file.name}
+                        </span>
+                      </div>
                     ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="lg:col-span-2">
-              <Button type="submit" className="w-full h-9" disabled={saving}>
-                <Plus aria-hidden="true" data-icon="inline-start" />
-                Añadir
-              </Button>
-            </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </form>
         </CardContent>
       </Card>
@@ -221,37 +361,37 @@ export default function RulesPage() {
       {/* Filter tabs */}
       <Tabs value={scopeFilter} onValueChange={setScopeFilter} className="flex flex-col gap-4">
         <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1">
-            <TabsTrigger value="all_filter" className="flex-none h-8 gap-1.5">
-              <span>Todas</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {rules.length}
-              </span>
-            </TabsTrigger>
-            <TabsTrigger value="onboarding" className="flex-none h-8 gap-1.5">
-              <span>Onboarding</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {onboardingCount}
-              </span>
-            </TabsTrigger>
-            <TabsTrigger value="learned" className="flex-none h-8 gap-1.5">
-              <span>Aprendidas</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {learnedCount}
-              </span>
-            </TabsTrigger>
-            <TabsTrigger value="video" className="flex-none h-8 gap-1.5">
-              <span>Vídeo</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {videoCount}
-              </span>
-            </TabsTrigger>
-            <TabsTrigger value="copy" className="flex-none h-8 gap-1.5">
-              <span>Copy</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {copyCount}
-              </span>
-            </TabsTrigger>
-          </TabsList>
+          <TabsTrigger value="all_filter" className="flex-none h-8 gap-1.5">
+            <span>Todas</span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {rules.length}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="onboarding" className="flex-none h-8 gap-1.5">
+            <span>Onboarding</span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {onboardingCount}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="learned" className="flex-none h-8 gap-1.5">
+            <span>Aprendidas</span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {learnedCount}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="video" className="flex-none h-8 gap-1.5">
+            <span>Vídeo</span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {videoCount}
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="copy" className="flex-none h-8 gap-1.5">
+            <span>Copy</span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {copyCount}
+            </span>
+          </TabsTrigger>
+        </TabsList>
 
         {/* Rules Table */}
         <TabsContent value={scopeFilter} className="mt-0">
@@ -266,7 +406,7 @@ export default function RulesPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="pl-4">Regla y origen</TableHead>
+                    <TableHead className="pl-4">Regla, origen y referencias</TableHead>
                     <TableHead className="hidden lg:table-cell">Ámbito</TableHead>
                     <TableHead className="hidden xl:table-cell">Fecha</TableHead>
                     <TableHead className="pr-4 text-right">Estado</TableHead>
@@ -275,12 +415,15 @@ export default function RulesPage() {
                 <TableBody>
                   {filteredRules.map((rule) => {
                     const isLearned = rule.source.kind === "correction";
+                    const isHighlighted = highlightedRuleId === rule.id;
                     return (
                       <TableRow
                         key={rule.id}
+                        id={`rule-row-${rule.id}`}
                         className={cn(
-                          !rule.active && "opacity-65 bg-muted/35",
-                          rule.active && isLearned && "bg-primary/5"
+                          !rule.active && "opacity-65 bg-muted/40",
+                          rule.active && isLearned && "bg-primary-soft/35",
+                          isHighlighted && "ring-2 ring-inset ring-primary/50"
                         )}
                       >
                         <TableCell className="pl-4 py-3.5 whitespace-normal">
@@ -301,6 +444,12 @@ export default function RulesPage() {
                                   {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
                                 </ToneBadge>
                               </span>
+                              {(rule.attachments?.length ?? 0) > 0 ? (
+                                <ToneBadge tone="neutral" className="font-mono text-[11px] tabular-nums">
+                                  {rule.attachments.length}{" "}
+                                  {rule.attachments.length === 1 ? "imagen" : "imágenes"}
+                                </ToneBadge>
+                              ) : null}
                             </div>
 
                             <p className="text-sm font-medium text-foreground leading-relaxed text-pretty">
@@ -322,6 +471,14 @@ export default function RulesPage() {
                                 </Link>
                               </div>
                             ) : null}
+
+                            <RuleAttachmentsPanel
+                              businessId={activeBusinessId}
+                              rule={rule}
+                              preferencesVersion={activeBundle.preferences.version}
+                              isMock={isMock}
+                              onMutated={refreshAll}
+                            />
                           </div>
                         </TableCell>
                         <TableCell className="hidden lg:table-cell align-top pt-4">
@@ -355,5 +512,13 @@ export default function RulesPage() {
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+export default function RulesPage() {
+  return (
+    <React.Suspense fallback={<LoadingSkeleton rows={3} />}>
+      <RulesPageInner />
+    </React.Suspense>
   );
 }

@@ -18,7 +18,8 @@ export default defineConfig({
   use: {
     baseURL,
     actionTimeout: 10_000,
-    navigationTimeout: 20_000,
+    // First hits compile routes on demand in `next dev`; leave headroom for cold starts.
+    navigationTimeout: 45_000,
     trace: "on-first-retry",
     screenshot: "only-on-failure",
     locale: "es-ES",

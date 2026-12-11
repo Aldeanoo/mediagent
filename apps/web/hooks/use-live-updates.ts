@@ -1,15 +1,27 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isMockMode } from "@/lib/env";
 
-export type LiveConnectionMode = "mock" | "realtime" | "polling";
+export type LiveConnectionMode = "mock" | "realtime" | "polling" | "offline";
+
+function subscribeOnlineStatus(onChange: () => void): () => void {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+const getOnlineSnapshot = () => window.navigator.onLine;
+const getServerOnlineSnapshot = () => true;
 
 /**
  * Subscribes to Supabase Realtime changes on `jobs`, `contents`, and `notifications`
  * for the active business, falling back cleanly to periodic polling if Supabase is
- * unconfigured or Realtime cannot connect.
+ * unconfigured or Realtime cannot connect, and reflecting browser offline state.
  */
 export function useLiveUpdates(
   businessId: string | null,
@@ -19,19 +31,30 @@ export function useLiveUpdates(
   const [mode, setMode] = useState<LiveConnectionMode>(
     isMockMode() ? "mock" : "polling"
   );
+  const isOnline = useSyncExternalStore(
+    subscribeOnlineStatus,
+    getOnlineSnapshot,
+    getServerOnlineSnapshot
+  );
   const refreshRef = useRef(onRefresh);
 
   useEffect(() => {
     refreshRef.current = onRefresh;
   }, [onRefresh]);
 
+  // Refetch as soon as the browser comes back online.
+  useEffect(() => {
+    if (isMockMode()) return;
+    const handleOnline = () => refreshRef.current();
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, []);
+
   useEffect(() => {
     if (!businessId) return;
 
-    if (isMockMode()) {
-      setMode("mock");
-      return;
-    }
+    // Demo mode never subscribes; the initial state is already "mock".
+    if (isMockMode()) return;
 
     const supabase = getSupabaseBrowserClient();
     let active = true;
@@ -111,5 +134,6 @@ export function useLiveUpdates(
     };
   }, [businessId, pollIntervalMs]);
 
+  if (!isMockMode() && !isOnline) return "offline";
   return mode;
 }

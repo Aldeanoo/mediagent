@@ -21,6 +21,7 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `listBusinesses` | `GET` | `/v1/businesses` | Ámbito | Lista negocios accesibles. |
 | `createBusiness` | `POST` | `/v1/businesses` | Usuario | Crea un negocio, marca y preferencias. Acepta el ID del espacio local. |
 | `getBusiness` | `GET` | `/v1/businesses/:businessId` | Ámbito | Lee perfil, marca y preferencias. |
+| `searchBusiness` | `GET` | `/v1/businesses/:businessId/search` | Ámbito | Búsqueda difusa tolerante a acentos sobre piezas, revisiones, reglas, inventario, campañas y calendario (`?q=&limit=`). |
 | `updateBusiness` | `PATCH` | `/v1/businesses/:businessId` | Ámbito | Edita el perfil con versión esperada. |
 | `updateBrand` | `PATCH` | `/v1/businesses/:businessId/brand` | Ámbito | Edita la marca. |
 | `updatePreferences` | `PUT` | `/v1/businesses/:businessId/preferences` | Ámbito | Sustituye preferencias con control de versión. |
@@ -30,8 +31,13 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `confirmManualPreparation` | `POST` | `/v1/businesses/:businessId/analytics/manual-preparation` | Usuario | Registra un comprobante de publicación preparada. |
 | `websiteZipUrl` | `GET` | `/v1/businesses/:businessId/website/builds/:jobId/zip-url` | Ámbito | Firma el ZIP del build solicitado. |
 | `computeCapabilities` | `GET` | `/v1/businesses/:businessId/compute/capabilities` | Ámbito | Consulta disponibilidad y tipos por destino. |
-| `addRule` | `POST` | `/v1/businesses/:businessId/rules` | Ámbito | Añade una regla a preferencias. |
+| `addRule` | `POST` | `/v1/businesses/:businessId/rules` | Ámbito | Añade una regla a preferencias (admite `attachments[]` opcional). |
 | `setRuleActive` | `PATCH` | `/v1/businesses/:businessId/rules/:ruleId` | Ámbito | Activa o desactiva una regla. |
+| `requestRuleAttachmentUpload` | `POST` | `/v1/businesses/:businessId/rules/:ruleId/attachments/upload` | Ámbito | Reserva subida firmada (JPG/PNG/WebP/HEIC, máx. 10 MB) para una imagen adjunta a una regla. |
+| `completeRuleAttachmentUpload` | `POST` | `/v1/businesses/:businessId/rules/:ruleId/attachments/complete` | Ámbito | Valida magic bytes, tamaño y dimensiones tras el PUT firmado y confirma el adjunto en la regla. |
+| `updateRuleAttachment` | `PATCH` | `/v1/businesses/:businessId/rules/:ruleId/attachments/:attachmentId` | Ámbito | Actualiza clasificación (`do`/`dont`/`reference`) o pie de foto de una imagen adjunta. |
+| `deleteRuleAttachment` | `DELETE` | `/v1/businesses/:businessId/rules/:ruleId/attachments/:attachmentId` | Ámbito | Elimina una imagen adjunta de la regla y devuelve la regla actualizada. |
+| `ruleAttachmentUrl` | `GET` | `/v1/businesses/:businessId/rules/:ruleId/attachments/:attachmentId/url` | Ámbito | Firma temporalmente la imagen adjunta o devuelve `{ location: "local" }`. |
 | `listAssets` | `GET` | `/v1/businesses/:businessId/assets` | Ámbito | Lista el inventario. |
 | `requestUpload` | `POST` | `/v1/businesses/:businessId/uploads` | Ámbito / intento | Reserva la subida. Admite `kind` e `id` según el recurso. |
 | `completeAssetUpload` | `POST` | `/v1/businesses/:businessId/uploads/complete` | Ámbito | Verifica la subida y registra un recurso remoto. |

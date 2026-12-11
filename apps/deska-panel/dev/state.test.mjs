@@ -295,3 +295,32 @@ test("terminal job expiry is stable across duplicate updates", async () => {
   const failed = await call("set_job", { ...job, status: "failed" }, 310_000);
   assert.equal(activeJobs(failed.state, 310_000).length, 1);
 });
+
+test("set_rules validates local attachment paths and resets attachments on business switch", async () => {
+  const { call } = fixture();
+  await call("set_snapshot", snapshot);
+  const bad = await call("set_rules", {
+    businessId,
+    rules: snapshot.rules,
+    attachments: [{ ruleId: snapshot.rules[0].id, kind: "do", file: "https://example.com/img.png" }],
+  });
+  assert.equal(bad.result.ok, false);
+  assert.equal(bad.result.error, "invalid");
+
+  const ok = await call("set_rules", {
+    businessId,
+    rules: snapshot.rules,
+    attachments: [
+      { id: "att_1", ruleId: snapshot.rules[0].id, kind: "do", file: "media/review-poster.jpg", caption: "Así sí" },
+    ],
+  });
+  assert.equal(ok.result.ok, true);
+  assert.equal(ok.state.ruleAttachments.length, 1);
+
+  const switched = await call("set_snapshot", {
+    ...snapshot,
+    business: { id: "biz_other", name: "Otro", isExample: false },
+  });
+  assert.equal(switched.result.ok, true);
+  assert.deepEqual(switched.state.ruleAttachments, []);
+});

@@ -9,10 +9,10 @@ La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_busi
 | Herramienta | Entrada | Salida |
 | --- | --- | --- |
 | `list_businesses` | Vacía | `businesses` con ID, slug, nombre e indicador de ejemplo. |
-| `get_business` | Selector de negocio | Negocio, marca, preferencias, reglas activas, estrategia, resumen de inventario y contexto Markdown. |
+| `get_business` | Selector de negocio | Negocio, marca, preferencias, reglas activas (con `attachments[]`, `localPath` y `absolutePath` para inspección visual), estrategia, resumen de inventario y contexto Markdown. |
 | `create_business` | `business`, `brand?`, `preferences?`, `rules?`, `strategy?` | Negocio, marca y preferencias iniciales. |
 | `update_business` | `business_patch?`, `brand_patch?`, `editing_patch?`, `strategy?` | Negocio, marca y preferencias actualizados. |
-| `add_rule` | `text`, `scope?`, `source?` (`manual` u `onboarding`) | Regla persistida. |
+| `add_rule` | `text`, `scope?`, `source?` (`manual` u `onboarding`), `attachments?` (`[{ sourcePath, kind?, caption? }]`) | Regla persistida con copias locales en `rules/attachments/` cuando se incluyen imágenes. |
 | `set_rule_active` | `ruleId`, `active` | Regla actualizada. |
 | `add_source_folder` | `path`, `label?` | Fuente autorizada, total de archivos y muestra de nombres. |
 | `import_media` | `folder`, `files?`, `recursive?` | Trabajo de importación y cantidad encontrada. |
@@ -50,6 +50,6 @@ La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_busi
 | `list_reports` | Selector de negocio | `reports` con el historial. |
 | `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |
 | `preview_website` | `port?` | `url`, `port`, `distDir` de la vista local. |
-| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents` y `setWebsite` cuando procede. También prepara medios para empaquetar localmente. |
+| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setRules` (cuando hay miniaturas de reglas) y `setWebsite` cuando procede. También prepara medios para empaquetar localmente. |
 
 Las acciones `get_pending_decisions`, `ack_decisions` y `get_website_request` pertenecen al panel. El agente llama a las herramientas MCP adecuadas y comunica el resultado al panel. [Acciones y protocolo](../apps/deska-panel/README.md#acciones).

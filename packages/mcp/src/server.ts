@@ -5,12 +5,13 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
-import { CalendarEntry, MediaAnalysis, Report, TranscriptSelection, type Job } from "@mos/schemas";
+import { CalendarEntry, MediaAnalysis, Report, RuleAttachmentKind, TranscriptSelection, type Job } from "@mos/schemas";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
   approveRevision,
   buildPanelSnapshot,
+  buildRuleAttachmentsPanelState,
   buildWebsitePanelState,
   businessContextMarkdown,
   getEngine,
@@ -106,12 +107,26 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "get_business",
-    { description: "Business profile, brand, editing preferences, ACTIVE RULES (must be respected), strategy and inventory summary.", inputSchema: businessArg },
+    { description: "Business profile, brand, editing preferences, ACTIVE RULES (must be respected, including local visual attachment paths), strategy and inventory summary.", inputSchema: businessArg },
     safe(async ({ business }) => {
       const w = await ws(business);
       const bundle = await w.bundle();
-      const rules = bundle.preferences.rules.filter((r) => r.active);
-      return ok({ ...bundle, activeRules: rules, strategy: await w.strategy(), inventory: await inventorySummary(w), contextMarkdown: businessContextMarkdown(bundle.business, rules) });
+      const enrichRule = (r: (typeof bundle.preferences.rules)[number]) => ({
+        ...r,
+        attachments: (r.attachments ?? []).map((att) => ({
+          ...att,
+          ...(att.localPath ? { absolutePath: w.p(att.localPath) } : {}),
+        })),
+      });
+      const rules = bundle.preferences.rules.filter((r) => r.active).map(enrichRule);
+      const enrichedBundle = {
+        ...bundle,
+        preferences: {
+          ...bundle.preferences,
+          rules: bundle.preferences.rules.map(enrichRule),
+        },
+      };
+      return ok({ ...enrichedBundle, workspaceDir: w.dir, activeRules: rules, strategy: await w.strategy(), inventory: await inventorySummary(w), contextMarkdown: businessContextMarkdown(bundle.business, bundle.preferences.rules.filter((r) => r.active)) });
     }),
   );
 
@@ -149,8 +164,40 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "add_rule",
-    { description: "Add a persistent business rule (manual or onboarding). Corrections on a revision should use request_changes instead, which links the rule to that revision.", inputSchema: { ...businessArg, text: z.string().min(3), scope: z.enum(["video", "photo", "copy", "web", "all"]).default("all"), source: z.enum(["manual", "onboarding"]).default("manual") } },
-    safe(async ({ business, text, scope, source }) => ok(await (await ws(business)).addRule({ text, scope, source: { kind: source } }))),
+    {
+      description: "Add a persistent business rule (manual or onboarding), optionally attaching local reference images ('do', 'dont', 'reference') copied into workspaces/<slug>/rules/attachments/. Corrections on a revision should use request_changes instead, which links the rule to that revision.",
+      inputSchema: {
+        ...businessArg,
+        text: z.string().min(3),
+        scope: z.enum(["video", "photo", "copy", "web", "all"]).default("all"),
+        source: z.enum(["manual", "onboarding"]).default("manual"),
+        attachments: z
+          .array(
+            z.object({
+              sourcePath: z.string().min(1).describe("Absolute or relative local path to a JPG/PNG/WebP/HEIC image (max 10 MB); original is copied, never modified."),
+              kind: RuleAttachmentKind.default("reference"),
+              caption: z.string().max(300).optional(),
+            })
+          )
+          .max(20)
+          .optional(),
+      },
+    },
+    safe(async ({ business, text, scope, source, attachments }) => {
+      const w = await ws(business);
+      const copied = [];
+      for (const att of attachments ?? []) {
+        copied.push(await w.copyRuleAttachment(att));
+      }
+      const created = await w.addRule({ text, scope, source: { kind: source }, attachments: copied });
+      return ok({
+        ...created,
+        attachments: created.attachments.map((att) => ({
+          ...att,
+          ...(att.localPath ? { absolutePath: w.p(att.localPath) } : {}),
+        })),
+      });
+    }),
   );
 
   server.registerTool(
@@ -448,12 +495,12 @@ export function createServer(): McpServer {
   // ===== Deska panel =====
   server.registerTool(
     "get_panel_snapshot",
-    { description: "Build the Deska panel state and copy local media. Send setSnapshot to marketing_os__set_snapshot, each upsertContents item to marketing_os__upsert_content, and setWebsite, when present, to marketing_os__set_website.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
+    { description: "Build the Deska panel state and copy local media. Send setSnapshot to marketing_os__set_snapshot, each upsertContents item to marketing_os__upsert_content, setRules (when present) to marketing_os__set_rules, and setWebsite (when present) to marketing_os__set_website.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
     safe(async ({ business, focusContentId }) => {
       const w = await ws(business);
       const snapshot = await buildPanelSnapshot(w, { focusContentId });
-      const setWebsite = await buildWebsitePanelState(w);
-      return ok(toPanelTransport(snapshot, setWebsite), undefined, true);
+      const [setWebsite, setRules] = await Promise.all([buildWebsitePanelState(w), buildRuleAttachmentsPanelState(w)]);
+      return ok(toPanelTransport(snapshot, setWebsite, setRules), undefined, true);
     }),
   );
 

@@ -86,6 +86,48 @@
   --status-error-soft: var(--destructive-soft);
 }
 
+/* Workspace (/app/*) — crisp white surface for Operate mode.
+   Applied from apps/web/app/app/layout.tsx via .theme-workspace. Using
+   :root:has() lets portalled overlays (dialogs, popovers, the command palette)
+   and <body> pick up the same tokens. The public landing keeps :root as is. */
+:root:has(.theme-workspace),
+.theme-workspace {
+  --background: #FFFFFF;
+  --card: #FFFFFF;
+  --popover: #FFFFFF;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F5F5F4;
+  --muted: #F5F5F4;
+  --muted-foreground: #57534E;
+  --accent: #F0EFED;
+  --destructive-foreground: #FFFFFF;
+  --border: #E7E5E4;
+  --input: #D6D3D1;
+  --success-foreground: #FFFFFF;
+  --success-soft: #EEF4E8;
+  --warning-soft: #FEF7E6;
+  --destructive-soft: #FEF2F2;
+  --primary-soft: #FDF2F0;
+  --chart-4: #57534E;
+  --chart-5: #A8A29E;
+  --sidebar: #FAFAF9;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #F0EFED;
+  --sidebar-border: #E7E5E4;
+  --shadow-frame: 0 24px 48px -28px rgba(28, 25, 23, 0.28), 0 2px 8px rgba(28, 25, 23, 0.07);
+  --surface-canvas: var(--background);
+  --surface-panel: var(--card);
+  --surface-muted: var(--muted);
+  --surface-subtle: var(--accent);
+  --surface-border: var(--border);
+  --surface-border-strong: #C7C3BE;
+  --ink-muted: var(--muted-foreground);
+  --ink-subtle: var(--muted-foreground);
+  --status-ok-soft: var(--success-soft);
+  --status-warn-soft: var(--warning-soft);
+  --status-error-soft: var(--destructive-soft);
+}
+
 @theme inline {
   /* Core shadcn/ui Tailwind v4 color mapping */
   --color-background: var(--background);

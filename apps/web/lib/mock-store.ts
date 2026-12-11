@@ -14,8 +14,11 @@ import {
   Notification,
   Preferences,
   Revision,
+  RuleAttachment,
+  SearchResponse,
   SignedUrl,
   StyleRule,
+  type RuleAttachmentKind,
   UpdateBrandBody,
   UpdateBusinessBody,
   UploadRequestBody,
@@ -26,6 +29,16 @@ import {
 } from "@mos/schemas";
 import type { z } from "zod";
 import { createInitialMockState, type MockState } from "./mock-data.ts";
+import { scoreTextMatch } from "./search-index.ts";
+
+const DEMO_TRANSCRIPTS: Record<string, string> = {
+  ast_01M9HS07T9EV996WYQGZECBK35:
+    "Oggi prepariamo due pizze con un solo impasto maturato 24 ore. Stendiamo sul banco, condiamo con pomodoro San Marzano e inforniamo nel forno a legna.",
+  ast_01M9HS08FDTD7TBGNXV64YXZJ6:
+    "Giriamo la pizza vicino alle braci, controlliamo il cornicione dorato e la portiamo subito sul banco.",
+  ast_01M9HV2CH1Q3SMPBYJQC9104VT:
+    "Tagliamo la focaccia calda appena sfornata e la serviamo direttamente al tavolo.",
+};
 
 const STORAGE_KEY = "mos_web_mock_state_v2";
 
@@ -228,6 +241,117 @@ export const mockStore = {
     });
     persistState(state);
     return updated;
+  },
+
+  addRuleAttachment(
+    businessId: string,
+    ruleId: string,
+    input: {
+      kind: RuleAttachmentKind;
+      caption?: string;
+      mime: RuleAttachment["mime"];
+      width?: number;
+      height?: number;
+      sizeBytes?: number;
+      previewUrl: string;
+    }
+  ): RuleAttachment {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const existing = bundle.preferences.rules.find((r) => r.id === ruleId);
+    if (!existing) throw new Error(`Regla no encontrada: ${ruleId}`);
+    const id = newId("attachment");
+    const attachment = RuleAttachment.parse({
+      id,
+      kind: input.kind,
+      caption: input.caption?.trim() || undefined,
+      localPath: `rules/attachments/${id}`,
+      width: input.width,
+      height: input.height,
+      mime: input.mime,
+      sizeBytes: input.sizeBytes,
+      createdAt: nowIso(),
+    });
+    const updatedRule = StyleRule.parse({
+      ...existing,
+      attachments: [...(existing.attachments ?? []), attachment],
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: bundle.preferences.rules.map((r) => (r.id === ruleId ? updatedRule : r)),
+      version: bundle.preferences.version + 1,
+    });
+    state.ruleAttachmentUrls = {
+      ...(state.ruleAttachmentUrls ?? {}),
+      [id]: input.previewUrl,
+    };
+    persistState(state);
+    return attachment;
+  },
+
+  updateRuleAttachment(
+    businessId: string,
+    ruleId: string,
+    attachmentId: string,
+    patch: { kind?: RuleAttachmentKind; caption?: string }
+  ): RuleAttachment {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const rule = bundle.preferences.rules.find((r) => r.id === ruleId);
+    if (!rule) throw new Error(`Regla no encontrada: ${ruleId}`);
+    const current = (rule.attachments ?? []).find((a) => a.id === attachmentId);
+    if (!current) throw new Error(`Imagen adjunta no encontrada: ${attachmentId}`);
+    const updated = RuleAttachment.parse({
+      ...current,
+      ...(patch.kind !== undefined && { kind: patch.kind }),
+      ...(patch.caption !== undefined && { caption: patch.caption.trim() || undefined }),
+    });
+    const updatedRule = StyleRule.parse({
+      ...rule,
+      attachments: (rule.attachments ?? []).map((a) => (a.id === attachmentId ? updated : a)),
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: bundle.preferences.rules.map((r) => (r.id === ruleId ? updatedRule : r)),
+      version: bundle.preferences.version + 1,
+    });
+    persistState(state);
+    return updated;
+  },
+
+  deleteRuleAttachment(businessId: string, ruleId: string, attachmentId: string): StyleRule {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const rule = bundle.preferences.rules.find((r) => r.id === ruleId);
+    if (!rule) throw new Error(`Regla no encontrada: ${ruleId}`);
+    const updatedRule = StyleRule.parse({
+      ...rule,
+      attachments: (rule.attachments ?? []).filter((a) => a.id !== attachmentId),
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: bundle.preferences.rules.map((r) => (r.id === ruleId ? updatedRule : r)),
+      version: bundle.preferences.version + 1,
+    });
+    if (state.ruleAttachmentUrls) {
+      delete state.ruleAttachmentUrls[attachmentId];
+    }
+    persistState(state);
+    return updatedRule;
+  },
+
+  ruleAttachmentUrl(businessId: string, ruleId: string, attachmentId: string): string | null {
+    const state = readState();
+    const mapped = state.ruleAttachmentUrls?.[attachmentId];
+    if (mapped) return mapped;
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    const rule = bundle?.preferences.rules.find((r) => r.id === ruleId);
+    const att = rule?.attachments?.find((a) => a.id === attachmentId);
+    if (att?.localPath?.startsWith("/demo/")) return att.localPath;
+    return null;
   },
 
   listAssets(businessId: string): MediaAsset[] {
@@ -547,5 +671,194 @@ export const mockStore = {
     found.workerOnline = false;
     persistState(state);
     return found;
+  },
+
+  searchBusiness(businessId: string, rawQuery: string, limit = 30): z.infer<typeof SearchResponse> {
+    const query = rawQuery.trim();
+    if (!query) return { query: "", results: [], total: 0 };
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    const contents = state.contents.filter((c) => c.businessId === businessId);
+    const contentIds = new Set(contents.map((c) => c.id));
+    const contentsById = new Map(contents.map((c) => [c.id, c]));
+    const revisions = state.revisions.filter((r) => contentIds.has(r.contentId));
+    const assets = state.assets.filter((a) => a.businessId === businessId);
+    const campaigns = state.campaigns.filter((c) => c.businessId === businessId);
+    const calendar = state.calendars.find((c) => c.businessId === businessId);
+
+    const results: z.infer<typeof SearchResponse>["results"] = [];
+
+    for (const item of contents) {
+      const revTexts = revisions
+        .filter((r) => r.contentId === item.id)
+        .flatMap((r) => [
+          r.feedback,
+          r.editPlan?.title,
+          ...(r.editPlan?.overlays.map((o) => o.text) ?? []),
+          ...(r.editPlan?.clips.map((c) => DEMO_TRANSCRIPTS[c.assetId]) ?? []),
+        ]);
+      const fields = [
+        { text: item.title, weight: 1.4 },
+        { text: item.copy.caption, weight: 1.1 },
+        { text: item.concept, weight: 1.0 },
+        { text: item.status, weight: 0.7 },
+        ...revTexts.map((text) => ({ text, weight: 0.9 })),
+      ];
+      let best = 0;
+      let snippet: string | undefined;
+      for (const f of fields) {
+        const s = scoreTextMatch(query, f.text, f.weight);
+        if (s > best) {
+          best = s;
+          if (f.text && f.text !== item.title) snippet = f.text.slice(0, 120);
+        }
+      }
+      if (best > 0) {
+        results.push({
+          id: item.id,
+          kind: "content",
+          title: item.title,
+          subtitle: item.copy.caption || item.concept || item.kind,
+          snippet,
+          href: `/app/studio/${item.id}`,
+          status: item.status,
+          score: best,
+        });
+      }
+    }
+
+    for (const rev of revisions) {
+      const content = contentsById.get(rev.contentId);
+      const candidates = [
+        { text: `${content?.title ?? ""} v${rev.number}`, weight: 1.15 },
+        { text: rev.feedback, weight: 1.1 },
+        { text: rev.editPlan?.title, weight: 1.0 },
+      ];
+      let best = 0;
+      let snippet: string | undefined;
+      for (const f of candidates) {
+        const s = scoreTextMatch(query, f.text, f.weight);
+        if (s > best) {
+          best = s;
+          if (f.text) snippet = f.text.slice(0, 120);
+        }
+      }
+      if (best > 0) {
+        results.push({
+          id: rev.id,
+          kind: "revision",
+          title: content ? `${content.title} · v${rev.number}` : `Revisión v${rev.number}`,
+          subtitle: rev.feedback ? `Corrección: ${rev.feedback}` : `Revisión ${rev.number}`,
+          snippet,
+          href: `/app/studio/${rev.contentId}?rev=${rev.id}`,
+          status: rev.final ? "final_ready" : rev.preview ? "in_review" : "draft",
+          score: best,
+        });
+      }
+    }
+
+    for (const rule of bundle?.preferences.rules ?? []) {
+      const feedback = rule.source.kind === "correction" ? rule.source.feedback : undefined;
+      const captions = (rule.attachments ?? []).map((a) => a.caption).filter(Boolean).join(" · ");
+      const best = Math.max(
+        scoreTextMatch(query, rule.text, 1.3),
+        scoreTextMatch(query, feedback, 1.0),
+        scoreTextMatch(query, captions, 0.9),
+        scoreTextMatch(query, rule.scope, 0.65)
+      );
+      if (best > 0) {
+        results.push({
+          id: rule.id,
+          kind: "rule",
+          title: rule.text,
+          subtitle: `${rule.scope} · ${rule.active ? "Activa" : "Pausada"}`,
+          snippet: feedback || captions || undefined,
+          href: `/app/rules?rule=${rule.id}`,
+          status: rule.active ? "active" : "paused",
+          score: best,
+        });
+      }
+    }
+
+    for (const asset of assets) {
+      const transcript = DEMO_TRANSCRIPTS[asset.id];
+      const analysis = asset.analysis;
+      const fields = [
+        { text: asset.fileName, weight: 1.3 },
+        { text: analysis?.description, weight: 1.15 },
+        { text: analysis?.tags.join(", "), weight: 1.05 },
+        { text: analysis?.moments.map((m) => m.label).join(" · "), weight: 1.0 },
+        { text: analysis?.category, weight: 0.9 },
+        { text: transcript, weight: 0.95 },
+      ];
+      let best = 0;
+      let snippet: string | undefined;
+      for (const f of fields) {
+        const s = scoreTextMatch(query, f.text, f.weight);
+        if (s > best) {
+          best = s;
+          if (f.text && f.text !== asset.fileName) snippet = f.text.slice(0, 120);
+        }
+      }
+      if (best > 0) {
+        results.push({
+          id: asset.id,
+          kind: "asset",
+          title: asset.fileName,
+          subtitle: analysis?.description ?? asset.kind,
+          snippet,
+          href: `/app/studio?tab=inventory&asset=${asset.id}`,
+          status: analysis?.quality ?? asset.location,
+          score: best,
+        });
+      }
+    }
+
+    for (const camp of campaigns) {
+      const best = Math.max(
+        scoreTextMatch(query, camp.title, 1.3),
+        scoreTextMatch(query, camp.objective, 1.05)
+      );
+      if (best > 0) {
+        results.push({
+          id: camp.id,
+          kind: "campaign",
+          title: camp.title,
+          subtitle: camp.objective,
+          href: `/app/studio?campaign=${camp.id}`,
+          status: camp.status,
+          score: best,
+        });
+      }
+    }
+
+    for (const entry of calendar?.entries ?? []) {
+      const content = contentsById.get(entry.contentId);
+      const title = content?.title ?? entry.contentId;
+      const best = Math.max(
+        scoreTextMatch(query, title, 1.05),
+        scoreTextMatch(query, entry.platform, 1.0),
+        scoreTextMatch(query, entry.date, 0.95),
+        scoreTextMatch(query, entry.note, 1.0)
+      );
+      if (best > 0) {
+        results.push({
+          id: `${entry.contentId}:${entry.platform}:${entry.date}`,
+          kind: "calendar",
+          title: `${title} (${entry.platform})`,
+          subtitle: entry.date,
+          href: "/app/calendar",
+          status: entry.status,
+          score: best,
+        });
+      }
+    }
+
+    results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
+    return SearchResponse.parse({
+      query,
+      results: results.slice(0, Math.max(1, Math.min(limit, 100))),
+      total: results.length,
+    });
   },
 };
