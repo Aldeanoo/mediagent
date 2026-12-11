@@ -90,6 +90,9 @@ export function OnboardingWizard() {
   const mock = isMockMode();
   const [authReady, setAuthReady] = React.useState(() => mock);
   const [stepIndex, setStepIndex] = React.useState(0);
+  const submittingRef = React.useRef(false);
+  const [authAttempt, retryAuth] = React.useReducer((count: number) => count + 1, 0);
+  const [authError, setAuthError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -98,25 +101,28 @@ export function OnboardingWizard() {
       setAuthReady(true);
       return;
     }
+    setAuthError(null);
     const client = getSupabaseBrowserClient();
     if (!client) {
-      setError("Supabase Auth no está configurado en .env.");
-      setAuthReady(true);
+      setAuthError("Supabase Auth todavía no está configurado.");
       return;
     }
     let mounted = true;
-    void client.auth.getSession().then(({ data }) => {
+    void client.auth.getSession().then(({ data, error: sessionError }) => {
+      if (sessionError) throw sessionError;
       if (!mounted) return;
       if (!data.session?.access_token) {
         router.replace("/auth/login?next=/onboarding");
         return;
       }
       setAuthReady(true);
+    }).catch(() => {
+      if (mounted) setAuthError("No se pudo comprobar tu sesión. Vuelve a intentarlo.");
     });
     return () => {
       mounted = false;
     };
-  }, [mock, router]);
+  }, [authAttempt, mock, router]);
 
   // Step 1: Business basics
   const [name, setName] = React.useState("");
@@ -125,21 +131,19 @@ export function OnboardingWizard() {
   const [audience, setAudience] = React.useState("");
   const [city, setCity] = React.useState("");
   const [region, setRegion] = React.useState("");
-  const [country, setCountry] = React.useState("España");
+  const [country, setCountry] = React.useState("");
   const [address, setAddress] = React.useState("");
 
   // Step 2: Languages, goals, channels
   const [uiLang, setUiLang] = React.useState("es");
   const [contentLang, setContentLang] = React.useState("es");
   const [goalInput, setGoalInput] = React.useState("");
-  const [goals, setGoals] = React.useState<string[]>([
-    "Atraer clientes nuevos de la zona",
-  ]);
+  const [goals, setGoals] = React.useState<string[]>([]);
   const [channels, setChannels] = React.useState<Channel[]>(["instagram", "tiktok"]);
 
   // Step 3: Brand & protagonists
   const [tone, setTone] = React.useState("");
-  const [colors, setColors] = React.useState<string[]>(["#B83823", "#1D1916"]);
+  const [colors, setColors] = React.useState<string[]>([]);
   const [newColor, setNewColor] = React.useState("#2D6A4F");
   const [protagonists, setProtagonists] = React.useState<ProtagonistDraft[]>([
     { name: "", role: "", mustAppear: true },
@@ -234,6 +238,11 @@ export function OnboardingWizard() {
 
   const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!authReady || submittingRef.current) return;
+    if (stepIndex < STEPS.length - 1) {
+      handleNext();
+      return;
+    }
     setError(null);
 
     if (name.trim().length < 2) {
@@ -260,7 +269,7 @@ export function OnboardingWizard() {
       business: {
         slug: slugify(name),
         name: name.trim(),
-        isExample: false,
+        isExample: mock,
         sector: pending.has("sector") ? undefined : sector.trim() || undefined,
         offering: pending.has("offering") ? undefined : offering.trim() || undefined,
         audience: pending.has("audience") ? undefined : audience.trim() || undefined,
@@ -302,7 +311,7 @@ export function OnboardingWizard() {
           hookSeconds: Math.max(1, Number(hookSeconds) || 3),
           shotChangeSeconds: [
             Math.max(1, Number(shotMin) || 2),
-            Math.max(Number(shotMin) || 2, Number(shotMax) || 3),
+            Math.max(1, Number(shotMin) || 2, Number(shotMax) || 3),
           ],
           subtitles: {
             enabled: subtitlesEnabled,
@@ -334,11 +343,14 @@ export function OnboardingWizard() {
       },
     };
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const created = await api.createBusiness(payload);
-      if (typeof window !== "undefined") {
+      try {
         window.localStorage.setItem("mos_active_business_id", created.business.id);
+      } catch {
+        // Profile creation succeeded even if browser storage is disabled.
       }
       router.push("/app");
       router.refresh();
@@ -351,6 +363,7 @@ export function OnboardingWizard() {
         setError("No se pudo crear el negocio.");
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -360,7 +373,12 @@ export function OnboardingWizard() {
   if (!authReady) {
     return (
       <div className="min-h-dvh bg-canvas text-ink flex items-center justify-center px-4">
-        <p className="text-sm text-ink-muted">Comprobando sesión...</p>
+        {authError ? (
+          <div className="space-y-3">
+            <p role="alert" className="text-sm text-error">{authError}</p>
+            <Button type="button" variant="outline" onClick={retryAuth}>Reintentar</Button>
+          </div>
+        ) : <p className="text-sm text-ink-muted">Comprobando sesión…</p>}
       </div>
     );
   }
@@ -392,7 +410,7 @@ export function OnboardingWizard() {
           </h1>
           <p className="text-sm sm:text-base text-ink-muted leading-relaxed">
             Cuéntanos lo esencial para que el agente edite, escriba y proponga campañas con tu voz.
-            Si algo no lo sabes ahora, pulsa <strong className="font-medium text-ink">Lo dejo pendiente</strong> y podrás completarlo en Configuración.
+            Si algo no lo sabes ahora, pulsa <strong className="font-medium text-ink">Lo dejo pendiente</strong> para retomarlo más adelante.
           </p>
         </div>
 
@@ -405,6 +423,7 @@ export function OnboardingWizard() {
               <li key={step.id} className="min-w-0">
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => {
                     if (idx <= stepIndex || canContinueStep()) setStepIndex(idx);
                   }}
@@ -1221,8 +1240,7 @@ export function OnboardingWizard() {
                         {pending.size === 1 ? "" : "s"}
                       </p>
                       <p className="text-ink-muted">
-                        El agente nunca inventará estos campos. Podrás completarlos cuando quieras
-                        en Configuración.
+                        Puedes consultar los campos pendientes en Configuración.
                       </p>
                     </div>
                   ) : null}
@@ -1242,7 +1260,7 @@ export function OnboardingWizard() {
                 </Button>
 
                 {stepIndex < STEPS.length - 1 ? (
-                  <Button type="button" variant="primary" onClick={handleNext}>
+                  <Button type="submit" variant="primary">
                     Siguiente
                     <ArrowRight className="h-4 w-4" />
                   </Button>

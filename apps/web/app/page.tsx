@@ -359,14 +359,13 @@ export default function LandingPage() {
               </div>
 
               <h2 className="font-display text-3xl font-semibold text-ink sm:text-4xl">
-                Cada corrección se convierte en una regla del negocio.
+                Guarda criterios de edición a partir de tus correcciones.
               </h2>
 
               <p className="text-base leading-relaxed text-ink-muted">
                 Cuando pides un cambio sobre una preview —por ejemplo, bajar los subtítulos para no
                 tapar la pala del horno— Marketing OS puede guardar esa indicación como regla activa.
-                La revisión siguiente y todos los reels futuros nacen ya corregidos y pasan control de
-                calidad frente a tus reglas.
+                El agente puede consultar la corrección y las reglas activas al preparar la siguiente revisión.
               </p>
 
               <div className="space-y-3 pt-1">
@@ -384,7 +383,7 @@ export default function LandingPage() {
                   <CheckCircle2 className="h-5 w-5 shrink-0 text-ok mt-0.5" />
                   <div>
                     <p className="text-xs font-medium text-ok">
-                      Regla guardada y aplicada automáticamente desde v2
+                      Ejemplo de regla aplicada en la revisión v2
                     </p>
                     <p className="mt-1 text-sm text-ink">
                       Subtítulos karaoke en italiano siempre en el tercio inferior, palabra activa{" "}
@@ -429,14 +428,10 @@ export default function LandingPage() {
                   Código abierto y flujo local-first
                 </div>
                 <h2 className="font-display text-2xl font-semibold text-ink sm:text-3xl">
-                  Empieza desde la web o vincula tu repositorio local en un minuto.
+                  Empieza desde la web y vincula tu repositorio local.
                 </h2>
                 <p className="text-sm sm:text-base leading-relaxed text-ink-muted">
-                  Crea tu negocio con el asistente guiado, o enlaza tu estación local con{" "}
-                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-ink">
-                    marketing-os link --code XXXXXXXX
-                  </code>{" "}
-                  para renderizar desde tus archivos originales sin subir gigabytes innecesarios.
+                  Crea tu negocio con el asistente. En Configuración puedes generar el comando para vincular tu estación local y renderizar desde tus archivos originales.
                 </p>
               </div>
 
