@@ -1,96 +1,128 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("Marketing OS demo E2E flow", () => {
-  test("landing loads with primary CTAs and enters the demo workspace", async ({ page }) => {
+  test("landing loads with localized status, primary CTAs, and enters the demo workspace", async ({
+    page,
+  }) => {
     await page.goto("/");
 
     await expect(
       page.getByRole("heading", {
         level: 1,
-        name: /Tu material real de cocina o taller/i,
+        name: /De tu cocina al reel final, sin perder tu oficio\./i,
       }),
     ).toBeVisible();
+    await expect(page.getByText("Versión 2 · Final listo")).toBeVisible();
     await expect(page.getByRole("link", { name: "Crear cuenta gratis" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Entrar a mi estudio" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Entrar" }).first()).toBeVisible();
 
-    const demoCta = page.getByRole("link", { name: /Ver demo: Fuoco Lento/i });
+    const demoCta = page.getByRole("link", { name: /Explorar demo: Fuoco Lento/i });
     await expect(demoCta).toBeVisible();
     await demoCta.click();
 
     await expect(page).toHaveURL(/\/app$/);
-    await expect(page.getByRole("status").filter({ hasText: "Datos de demostración" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 1, name: "Pizzeria Fuoco Lento" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Campañas" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Trabajos en curso" })).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Modo demostración" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Pizzeria Fuoco Lento" }),
+    ).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: /Campañas/i })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: /Actividad del estudio/i }),
+    ).toBeVisible();
   });
 
-  test("Content Studio opens a piece and approving updates its status", async ({ page }) => {
+  test("Content Studio inspects Dal banco al forno revisions, QA and standalone detail", async ({
+    page,
+  }) => {
     await page.goto("/app/studio");
 
     await expect(page.getByRole("heading", { level: 1, name: "Content Studio" })).toBeVisible();
 
-    const ovenPieceButton = page.getByRole("button", {
-      name: /90 secondi a 480 gradi — la pala entra al forno/i,
-    });
-    await expect(ovenPieceButton).toBeVisible();
-    await ovenPieceButton.click();
+    const pieceButton = page.getByRole("button", { name: "Dal banco al forno" });
+    await expect(pieceButton).toBeVisible();
+    await pieceButton.click();
 
     await expect(
-      page.getByRole("heading", {
-        level: 2,
-        name: "90 secondi a 480 gradi — la pala entra al forno",
-      }),
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { level: 3, name: /Decisión sobre revisión v2/i })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 3, name: /Control de calidad \(QA\)/i })).toBeVisible();
-
-    const approveButton = page.getByRole("button", { name: "Aprobar esta versión" });
-    await expect(approveButton).toBeEnabled();
-    await approveButton.click();
-
-    await expect(
-      page.getByRole("status").filter({ hasText: /Revisión v2 aprobada/i }),
+      page.getByRole("heading", { level: 2, name: "Dal banco al forno" }),
     ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Versión v2 aprobada" }),
     ).toBeDisabled();
     await expect(
-      page.getByRole("button", { name: /Renderizar versión final/i }),
+      page.getByRole("button", { name: "Versión final lista" }),
+    ).toBeDisabled();
+    await expect(page.getByRole("tab", { name: /Control QA/i })).toBeVisible();
+
+    const standaloneLink = page.getByRole("link", { name: /Ficha completa/i });
+    await standaloneLink.click();
+    await expect(page).toHaveURL(/\/app\/studio\/cnt_01M9HVSFDJ713KNY193AW061VN$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Dal banco al forno" }),
     ).toBeVisible();
   });
 
-  test("requesting changes on a revision persists feedback and updates status", async ({ page }) => {
+  test("requesting changes on v2 persists feedback as a rule and appears in Rules", async ({
+    page,
+  }) => {
     await page.goto("/app/studio");
 
     await expect(
-      page.getByRole("heading", {
-        level: 2,
-        name: "90 secondi a 480 gradi — la pala entra al forno",
-      }),
+      page.getByRole("heading", { level: 2, name: "Dal banco al forno" }),
     ).toBeVisible();
 
-    const feedbackField = page.getByLabel(/Pedir cambios sobre la revisión v2/i);
-    await expect(feedbackField).toBeVisible();
-    await feedbackField.fill("Baja el volumen de la música cuando Matteo abre la puerta del horno.");
+    await page.getByRole("button", { name: "Pedir cambios" }).click();
 
-    const learnRuleCheckbox = page.getByRole("checkbox", {
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+
+    const feedbackField = dialog.getByLabel(/Pedir cambios sobre la revisión v2/i);
+    await expect(feedbackField).toBeVisible();
+    await feedbackField.fill(
+      "Baja el volumen de la música cuando Matteo abre la puerta del horno.",
+    );
+
+    const learnRuleCheckbox = dialog.getByRole("checkbox", {
       name: /Guardar como regla del negocio/i,
     });
     await expect(learnRuleCheckbox).toBeChecked();
 
-    await page.getByRole("button", { name: "Pedir cambios" }).click();
+    await dialog.getByRole("button", { name: "Pedir cambios" }).click();
 
     await expect(page.getByText("Corrección registrada en v2")).toBeVisible();
     await expect(
-      page.getByText(/Baja el volumen de la música cuando Matteo abre la puerta del horno\./i).first(),
+      page
+        .getByText(/Baja el volumen de la música cuando Matteo abre la puerta del horno\./i)
+        .first(),
     ).toBeVisible();
     await expect(page.getByText("Cambios pedidos").first()).toBeVisible();
+
+    await page.goto("/app/rules");
+    await expect(
+      page.getByText(
+        "Baja el volumen de la música cuando Matteo abre la puerta del horno.",
+        { exact: true },
+      ),
+    ).toBeVisible();
   });
 
-  test("toggling a business rule switches between Activa and Pausada", async ({ page }) => {
+  test("toggling a business rule switches between Activa and Pausada and filter tabs work via keyboard", async ({
+    page,
+  }) => {
     await page.goto("/app/rules");
 
-    await expect(page.getByRole("heading", { level: 1, name: "Reglas del negocio" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Reglas del negocio" }),
+    ).toBeVisible();
+
+    const allTab = page.getByRole("tab", { name: /Todas/i });
+    await allTab.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: /Onboarding/i })).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(allTab).toBeFocused();
+    await expect(page.getByRole("tabpanel")).toBeVisible();
 
     const firstRuleSwitch = page
       .getByRole("switch", { name: /Activar o desactivar regla:/i })
