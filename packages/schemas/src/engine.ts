@@ -74,7 +74,7 @@ export interface MediaEngine {
   validatePlan(plan: EditPlan, ctx: RenderContext): Promise<{ ok: true; estimatedDurationSec: number } | { ok: false; errors: string[] }>;
   render(plan: EditPlan, kind: RenderKind, ctx: RenderContext): Promise<RenderResult>;
   /** ffprobe-based verification + audio/narration guards when requested */
-  verify(outputPath: string, plan: EditPlan, ctx: RenderContext): Promise<QaReport>;
+  verify(outputPath: string, plan: EditPlan, ctx: RenderContext, kind?: RenderKind): Promise<QaReport>;
   /** HEIC/JPG → enhanced JPG (natural color, crop to aspect) */
   enhancePhoto(asset: MediaAsset, outPath: string, opts: { aspect: "4:5" | "1:1" | "9:16" | "original" }): Promise<{ path: string; width: number; height: number }>;
 }

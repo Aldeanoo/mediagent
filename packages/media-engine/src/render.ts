@@ -6,6 +6,7 @@ import { masterFilter } from "./loudness.ts";
 import { probe } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
 import { buildAss } from "./subtitles.ts";
+import { renderReceipt, renderReceiptPath } from "./render-receipt.ts";
 import { cardFrames, clipFrames, contentFrames, durationSec, outputSize } from "./timeline.ts";
 import { EnginePlanError, inspectPlan } from "./validate.ts";
 import { aac, checkOutputs, colorParams, cudaDecode, cudaVideo, draftPath, encodeH264, fileInput, frameArgs, inside, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
@@ -62,7 +63,7 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
   const assPath = join(ctx.outDir, kind + ".ass");
   const filterPath = join(ctx.outDir, kind + ".ffgraph");
   const audioFilterPath = join(ctx.outDir, kind + "-audio.ffgraph");
-  await checkOutputs([outputPath, posterPath, ...storyboardPaths, assPath, filterPath, audioFilterPath], sources);
+  await checkOutputs([outputPath, posterPath, ...storyboardPaths, assPath, filterPath, audioFilterPath, renderReceiptPath(outputPath)], sources);
   await mkdir(storyboardDir, { recursive: true });
 
   const args = [...ffmpegBase, "-filter_complex_threads", "4", "-progress", "pipe:1"];
@@ -200,12 +201,14 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
       report(0.9 + 0.09 * (index + 1) / frames.length, "Extrayendo storyboard");
     }
     const result = await probe(video!.draft);
+    const receipt = await renderReceipt({ plan, kind, ctx, assets, ass, music, closing: closing?.path, fileSha256: result.sha256 });
     ctx.signal?.throwIfAborted();
     for (const { path, draft } of [...outputs.slice(1), video!]) {
       await mkdir(dirname(path), { recursive: true });
       await rename(draft, path);
     }
     if (!ass) await rm(assPath, { force: true });
+    await writeOutput(renderReceiptPath(outputPath), (draft) => writeFile(draft, JSON.stringify(receipt), "utf8"));
     report(1, "Render listo");
     return {
       deliverable: {
