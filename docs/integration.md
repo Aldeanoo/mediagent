@@ -65,7 +65,7 @@ The panel uses the `agent` permission, so it has **no network**. The agent pushe
 
 ## 8. API
 
-Route table `API_ROUTES` in `packages/schemas/src/api.ts`. Hono on port 8787. Auth is a Supabase JWT (web) or a revocable device token (CLI/worker). Files go to private R2 through short-lived signed URLs. Files that only exist locally return `{ location: "local" }`, and the UI shows "solo local".
+Route table `API_ROUTES` in `packages/schemas/src/api.ts`. Hono on port 8787. Auth is a Supabase JWT (web) or a revocable device token (CLI/worker). Files go to a private Supabase Storage bucket (`marketing-os`, 50 MB/file, 1 GB free) through short-lived signed URLs, behind the provider-agnostic `@mos/storage` interface. Files that only exist locally return `{ location: "local" }`, and the UI shows "solo local".
 
 ## 9. Demo business
 
