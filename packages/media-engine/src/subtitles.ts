@@ -58,7 +58,7 @@ export async function buildAss(
       "{\\an" + align[overlay.position] + "}" + escapeText(overlay.text));
   }
 
-  const sizePx = ctx.editing.subtitles.sizePx ?? Math.round(Math.min(size.width, size.height) * 0.0625);
+  const sizePx = ctx.editing.subtitles.sizePx ?? Math.round(Math.min(size.width, size.height) * 0.085);
   if (plan.subtitles.enabled) {
     const highlight = assColor(plan.subtitles.activeWordColor);
     const maxChars = Math.max(12, Math.floor(size.width * 1.6 / sizePx));

@@ -36,8 +36,9 @@ const plan = {
   title: "Prueba: masa y horno",
   format: "9:16",
   clips: [
-    { assetId: a1810.id, start: 20, end: 32, crop: "center", keepAudio: true, note: "habla y estira la masa" },
-    { assetId: a1811.id, start: 10, end: 15, crop: "center", keepAudio: true, note: "horno" },
+    { assetId: a1810.id, start: 5.5, end: 13, crop: "center", keepAudio: true, note: "habla y estira la masa" },
+    { assetId: a1810.id, start: 33, end: 40, crop: "center", keepAudio: true, note: "presenta las dos pizzas" },
+    { assetId: a1811.id, start: 0, end: 5, crop: "center", keepAudio: true, note: "horno: la gira" },
   ],
   subtitles: { enabled: true, language: "it", style: "karaoke", position: "bottom", activeWordColor: "#E53935" },
   closingCard: { enabled: true, durationSec: 3 },
