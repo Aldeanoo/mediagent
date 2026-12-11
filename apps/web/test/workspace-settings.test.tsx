@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { newId, type BusinessBundle, type Job } from "@mos/schemas";
 import SettingsPage from "../app/app/settings/page.tsx";
@@ -107,12 +108,13 @@ it("shows only the active business's available compute destinations and keeps lo
   vi.mocked(api.listBusinesses).mockResolvedValue([first.business, last.business]);
   vi.mocked(api.getBusiness).mockImplementation(async (id) => id === first.business.id ? first : last);
   vi.mocked(api.computeCapabilities).mockImplementation(async (id) => id === first.business.id ? late.promise : unavailable);
+  const user = userEvent.setup();
   render(<WorkspaceProvider><Harness /></WorkspaceProvider>);
-  fireEvent.click(await screen.findByText("Cómputo"));
+  await user.click(await screen.findByRole("tab", { name: "Cómputo" }));
   expect(api.computeCapabilities).toHaveBeenCalledWith(first.business.id);
   fireEvent.change(screen.getByLabelText("Negocio"), { target: { value: last.business.id } });
   await screen.findByDisplayValue("Último");
-  fireEvent.click(screen.getByText("Cómputo"));
+  await user.click(screen.getByRole("tab", { name: "Cómputo" }));
   expect((await screen.findByText("Modal sin proveedor activo.")).closest("li")).toHaveTextContent("Modal · Desactivado");
   expect(screen.getByText("Colab sin proveedor activo.").closest("li")).toHaveTextContent("Colab · Desactivado");
   expect(screen.getByText(/Predeterminado/)).toHaveTextContent("Equipo local");

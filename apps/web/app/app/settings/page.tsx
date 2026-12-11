@@ -10,34 +10,90 @@ import {
   Link2,
   RefreshCw,
   Save,
+  Settings,
   ShieldOff,
   Terminal,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { BusinessBundle, ComputeCapabilities, Device } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
-import { Badge } from "@/components/ui/badge";
+import {
+  CopyableId,
+  EmptyStateCard,
+  InfoBanner,
+  LoadingSkeleton,
+  PageHeader,
+  ToneBadge,
+} from "@/components/studio/ui-primitives";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { SegmentedTabs, SelectField } from "@/components/ui/controls";
-import { Input, Label, Textarea } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError, type LinkStartResult } from "@/lib/api";
 import { isExpired } from "@/lib/signed-media";
 import { getApiBaseUrl } from "@/lib/env";
-import { formatDateShort, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
+import { cn, formatDateShort, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
 
 export default function SettingsPage() {
   const { activeBusinessId, activeBundle, loading } = useWorkspace();
-  if (!activeBundle || activeBusinessId !== activeBundle.business.id ||
-      activeBusinessId !== activeBundle.brand.businessId) {
-    return <p role="status" className="text-sm text-ink-muted">
-      {activeBusinessId && loading ? "Cargando la configuración…" : "Selecciona un negocio para editar su configuración."}
-    </p>;
+  if (
+    !activeBundle ||
+    activeBusinessId !== activeBundle.business.id ||
+    activeBusinessId !== activeBundle.brand.businessId
+  ) {
+    if (activeBusinessId && loading) {
+      return (
+        <div className="flex flex-col gap-3">
+          <p role="status" className="text-xs text-muted-foreground">
+            Cargando la configuración…
+          </p>
+          <LoadingSkeleton rows={3} />
+        </div>
+      );
+    }
+    return (
+      <EmptyStateCard
+        icon={Settings}
+        title="Sin negocio seleccionado"
+        description="Selecciona un negocio para editar su configuración."
+      />
+    );
   }
   return <BusinessSettings key={activeBusinessId} initialBundle={activeBundle} />;
 }
@@ -49,35 +105,85 @@ function ComputeSettings({ businessId }: { businessId: string }) {
   React.useEffect(() => {
     let active = true;
     void api.computeCapabilities(businessId).then(
-      (result) => { if (active) setCapabilities(result); },
-      () => { if (active) setFailed(true); },
+      (result) => {
+        if (active) setCapabilities(result);
+      },
+      () => {
+        if (active) setFailed(true);
+      }
     );
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [businessId]);
 
   return (
-    <Card>
+    <Card className="max-w-2xl">
       <CardHeader>
-        <CardTitle>Destinos de cómputo</CardTitle>
+        <CardTitle className="font-sans text-base font-semibold">
+          Destinos de cómputo
+        </CardTitle>
+        <CardDescription>
+          Disponibilidad del equipo local y proveedores remotos de renderizado para este negocio.
+        </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3 text-sm">
-        <p><strong>Equipo local</strong> · Predeterminado</p>
-        {capabilities && !capabilities.local.available ? (
-          <p>Equipo sin conexión. Los trabajos esperan en la cola local.</p>
+      <CardContent className="flex flex-col gap-4 text-sm">
+        <div className="rounded-lg border border-border bg-secondary/40 p-3.5 flex flex-col gap-1">
+          <p className="text-foreground">
+            <strong>Equipo local</strong> · Predeterminado
+          </p>
+          {capabilities && !capabilities.local.available ? (
+            <p className="text-xs text-muted-foreground">
+              Equipo sin conexión. Los trabajos esperan en la cola local.
+            </p>
+          ) : null}
+        </div>
+
+        {failed ? (
+          <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+            <AlertCircle aria-hidden="true" />
+            <AlertDescription className="text-xs text-destructive">
+              No se pudo consultar la disponibilidad de los destinos remotos.
+            </AlertDescription>
+          </Alert>
         ) : null}
-        {failed ? <p role="alert">No se pudo consultar la disponibilidad de los destinos remotos.</p> : null}
-        {!failed && !capabilities ? <p role="status">Consultando disponibilidad…</p> : null}
-        <ul className="space-y-3">
+
+        {!failed && !capabilities ? (
+          <p role="status" className="text-xs text-muted-foreground">
+            Consultando disponibilidad…
+          </p>
+        ) : null}
+
+        <ul className="flex flex-col gap-3">
           {(["modal", "colab"] as const).map((target) => {
             const capability = capabilities?.[target];
             const available = capability?.available === true;
             const detail = available
               ? capability.types.map((type) => JOB_TYPE_LABELS[type]).join(", ")
-              : capability?.reason ?? (capability ? "Sin proveedor de cómputo activo para este negocio." : "Disponibilidad sin confirmar.");
+              : capability?.reason ??
+                (capability
+                  ? "Sin proveedor de cómputo activo para este negocio."
+                  : "Disponibilidad sin confirmar.");
             return (
-              <li key={target} className={available ? "text-ink" : "text-ink-muted"}>
-                <strong>{target === "modal" ? "Modal" : "Colab"}</strong> · {available ? "Disponible" : "Desactivado"}
-                <p>{detail}</p>
+              <li
+                key={target}
+                className={cn(
+                  "rounded-lg border border-border p-3.5 flex flex-col gap-1",
+                  available ? "bg-card text-foreground" : "bg-background/70 text-muted-foreground"
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span>
+                    <strong className="font-medium text-foreground">
+                      {target === "modal" ? "Modal" : "Colab"}
+                    </strong>{" "}
+                    · {available ? "Disponible" : "Desactivado"}
+                  </span>
+                  <ToneBadge tone={available ? "success" : "neutral"} dot>
+                    {available ? "Activo" : "Inactivo"}
+                  </ToneBadge>
+                </div>
+                <p className="text-xs leading-relaxed">{detail}</p>
               </li>
             );
           })}
@@ -131,6 +237,7 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
   const [devicesLoading, setDevicesLoading] = React.useState(false);
   const [devicesErr, setDevicesErr] = React.useState<string | null>(null);
   const [revokingId, setRevokingId] = React.useState<string | null>(null);
+  const [deviceToRevoke, setDeviceToRevoke] = React.useState<Device | null>(null);
 
   const [reloading, setReloading] = React.useState(false);
 
@@ -165,7 +272,8 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
       setProfileConflict(false);
       setProfileErr(null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "No se pudo cargar la versión actual.";
+      const message =
+        err instanceof Error ? err.message : "No se pudo cargar la versión actual.";
       if (target === "brand") setBrandErr(message);
       else setProfileErr(message);
     } finally {
@@ -173,11 +281,11 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
     }
   };
 
-  const loadDevices = React.useCallback(async (businessId: string) => {
+  const loadDevices = React.useCallback(async (bizId: string) => {
     setDevicesLoading(true);
     setDevicesErr(null);
     try {
-      const list = await api.listDevices(businessId);
+      const list = await api.listDevices(bizId);
       setDevices(list);
     } catch (err) {
       setDevicesErr(
@@ -212,7 +320,6 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
       return;
     }
 
-    // Automatically remove pending markers for fields that now have values.
     const nextPending = business.pending.filter((field) => {
       if (field === "sector" && sector.trim()) return false;
       if (field === "offering" && offering.trim()) return false;
@@ -251,16 +358,23 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
         pending: nextPending,
         expectedVersion: business.version,
       });
-      if (updated.id !== businessId) throw new Error("La API devolvió datos de otro negocio.");
+      if (updated.id !== businessId) {
+        throw new Error("La API devolvió datos de otro negocio.");
+      }
       setBusiness(updated);
       void refreshAll();
       setProfileMsg("Cambios guardados correctamente.");
+      toast.success("Perfil del negocio actualizado");
     } catch (err) {
       if (err instanceof ApiClientError && err.isVersionConflict) {
         setProfileConflict(true);
-        setProfileErr("El perfil cambió mientras lo editabas. Puedes copiar tu borrador antes de cargar la versión actual.");
+        setProfileErr(
+          "El perfil cambió mientras lo editabas. Puedes copiar tu borrador antes de cargar la versión actual."
+        );
       } else {
-        setProfileErr(err instanceof Error ? err.message : "No se pudieron guardar los cambios.");
+        setProfileErr(
+          err instanceof Error ? err.message : "No se pudieron guardar los cambios."
+        );
       }
     } finally {
       setSavingProfile(false);
@@ -277,16 +391,25 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
         tone: brandTone.trim(),
         expectedVersion: brand.version,
       });
-      if (updated.businessId !== businessId) throw new Error("La API devolvió datos de otro negocio.");
+      if (updated.businessId !== businessId) {
+        throw new Error("La API devolvió datos de otro negocio.");
+      }
       setBrand(updated);
       void refreshAll();
       setBrandMsg("Identidad de marca actualizada.");
+      toast.success("Tono de marca guardado");
     } catch (err) {
       if (err instanceof ApiClientError && err.isVersionConflict) {
         setBrandConflict(true);
-        setBrandErr("La marca cambió mientras la editabas. Puedes copiar tu borrador antes de cargar la versión actual.");
+        setBrandErr(
+          "La marca cambió mientras la editabas. Puedes copiar tu borrador antes de cargar la versión actual."
+        );
       } else {
-        setBrandErr(err instanceof Error ? err.message : "No se pudo actualizar la identidad de marca.");
+        setBrandErr(
+          err instanceof Error
+            ? err.message
+            : "No se pudo actualizar la identidad de marca."
+        );
       }
     } finally {
       setSavingBrand(false);
@@ -299,6 +422,8 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
     try {
       const updated = await api.revokeDevice(deviceId);
       setDevices((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+      setDeviceToRevoke(null);
+      toast.success("Acceso del dispositivo revocado");
     } catch (err) {
       setDevicesErr(
         err instanceof Error ? err.message : "No se pudo revocar el dispositivo."
@@ -317,6 +442,7 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
     try {
       const res = await api.linkStart(businessId);
       setLinkTicket(res);
+      toast.success("Código temporal de vinculación generado");
     } catch (err) {
       setLinkErr(
         err instanceof Error ? err.message : "No se pudo generar el código de vinculación."
@@ -326,222 +452,270 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
     }
   };
 
-  // Only print an argument that is safe to paste in a shell.
   const cliApiUrl = getApiBaseUrl();
-  const linkCommand = linkTicket && /^[A-Z0-9]{8}$/i.test(linkTicket.code) &&
+  const linkCommand =
+    linkTicket &&
+    /^[A-Z0-9]{8}$/i.test(linkTicket.code) &&
     /^https?:\/\/[\w.:[\]-]+(?:\/[\w./-]*)?$/.test(cliApiUrl)
-    ? `pnpm --filter @mos/cli start --api-url "${cliApiUrl}" link --code ${linkTicket.code}`
-    : null;
+      ? `pnpm --filter @mos/cli start --api-url "${cliApiUrl}" link --code ${linkTicket.code}`
+      : null;
 
   const handleCopyCommand = async () => {
     if (!linkCommand || !linkTicket || isExpired(linkTicket.expiresAt)) return;
     try {
       await navigator.clipboard.writeText(linkCommand);
       setCopied(true);
+      toast.success("Comando copiado al portapapeles");
     } catch {
       setLinkErr("No se pudo copiar. Selecciona el comando y cópialo desde la pantalla.");
     }
   };
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-4">
-        <div className="space-y-1">
-          <h1 className="font-display text-3xl font-semibold text-ink">
-            Configuración
-          </h1>
-          <p className="text-sm text-ink-muted">
-            Perfil del negocio, vinculación con tu repositorio local y dispositivos.
-          </p>
-        </div>
+    <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-6">
+      <PageHeader
+        title="Configuración"
+        description="Perfil del negocio, vinculación con tu repositorio local y dispositivos."
+      />
 
-        <SegmentedTabs
-          value={tab}
-          onValueChange={setTab}
-          items={[
-            { value: "profile", label: "Perfil del negocio" },
-            { value: "repo", label: "Conectar repositorio" },
-            { value: "devices", label: "Dispositivos", count: devices.length },
-            { value: "compute", label: "Cómputo" },
-          ]}
-        />
-      </div>
-
-      {tab === "compute" ? <ComputeSettings businessId={businessId} /> : null}
+      <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1">
+        <TabsTrigger value="profile" className="flex-none h-8">Perfil del negocio</TabsTrigger>
+        <TabsTrigger value="repo" className="flex-none h-8">Conectar repositorio</TabsTrigger>
+        <TabsTrigger value="devices" className="flex-none h-8 gap-1.5">
+          <span>Dispositivos</span>
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+            {devices.length}
+          </span>
+        </TabsTrigger>
+        <TabsTrigger value="compute" className="flex-none h-8">Cómputo</TabsTrigger>
+      </TabsList>
 
       {/* TAB 1: PROFILE */}
-      {tab === "profile" ? (
-        <form onSubmit={handleSaveProfile} className="space-y-6">
+      <TabsContent value="profile" className="mt-0">
+        <form onSubmit={handleSaveProfile} noValidate className="flex flex-col gap-6">
           {business.pending.length > 0 ? (
-            <div className="rounded-xl border border-[#ebd2a2] bg-warn-soft/75 p-4 text-xs text-ink space-y-1">
-              <p className="font-medium">Campos marcados como pendientes en el onboarding</p>
-              <p className="text-ink-muted">
-                {business.pending.map((p) => PENDING_FIELD_LABELS[p] ?? p).join(" · ")}. Los datos de perfil que completes aquí se quitarán de la lista.
-              </p>
-            </div>
+            <InfoBanner
+              tone="warning"
+              title="Campos marcados como pendientes en el onboarding"
+              description={`${business.pending
+                .map((p) => PENDING_FIELD_LABELS[p] ?? p)
+                .join(" · ")}. Los datos de perfil que completes aquí se quitarán de la lista.`}
+            />
           ) : null}
 
           <Card>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="text-lg">Datos generales</CardTitle>
-                  <CardDescription>
-                    Versión actual del perfil: v{business.version} · ID{" "}
-                    <code className="font-mono">{business.id}</code>
+                <div className="flex flex-col gap-1 min-w-0">
+                  <CardTitle className="font-sans text-base font-semibold">
+                    Datos generales
+                  </CardTitle>
+                  <CardDescription className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="tabular-nums">
+                      Versión actual del perfil: v{business.version}
+                    </span>
+                    <CopyableId label="ID negocio" value={business.id} compact />
                   </CardDescription>
                 </div>
-                {business.isExample ? <Badge variant="warn">Ejemplo</Badge> : null}
+                {business.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
               </div>
             </CardHeader>
-            <CardContent className="space-y-4">
+            <CardContent className="flex flex-col gap-4">
               {profileErr ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-xs text-error"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{profileErr}</span>
-                  {profileConflict ? (
-                    <Button type="button" variant="outline" size="sm" disabled={reloading} onClick={() => void reloadVersion("profile")}>
-                      Cargar versión actual
-                    </Button>
-                  ) : null}
-                </div>
+                <Alert variant="destructive" className="border-destructive/30 bg-destructive/5">
+                  <AlertCircle aria-hidden="true" />
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs text-destructive">
+                    <span>{profileErr}</span>
+                    {profileConflict ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={reloading}
+                        onClick={() => void reloadVersion("profile")}
+                      >
+                        Cargar versión actual
+                      </Button>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
               ) : null}
+
               {profileMsg ? (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-lg border border-[#bdd9ca] bg-ok-soft p-3 text-xs text-ok"
+                  className="flex items-start gap-2 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3 text-xs text-foreground"
                 >
-                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
                   <span>{profileMsg}</span>
                 </div>
               ) : null}
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-name">Nombre del negocio</Label>
                   <Input
                     id="set-name"
+                    name="name"
+                    autoComplete="organization"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    className="h-9"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-sector">Sector</Label>
                   <Input
                     id="set-sector"
+                    name="sector"
+                    autoComplete="off"
                     value={sector}
                     onChange={(e) => setSector(e.target.value)}
+                    className="h-9"
                   />
                 </div>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="set-offering">Qué vendes</Label>
                 <Textarea
                   id="set-offering"
+                  name="offering"
                   value={offering}
                   onChange={(e) => setOffering(e.target.value)}
                 />
               </div>
 
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-1.5">
                 <Label htmlFor="set-audience">Público objetivo</Label>
                 <Textarea
                   id="set-audience"
+                  name="audience"
                   value={audience}
                   onChange={(e) => setAudience(e.target.value)}
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
+              <div className="grid gap-4 sm:grid-cols-2 items-end">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-ui-lang">Idioma de la interfaz</Label>
-                  <SelectField
-                    id="set-ui-lang"
-                    value={uiLang}
-                    onValueChange={setUiLang}
-                    options={[
-                      { value: "es", label: "Español" },
-                      { value: "it", label: "Italiano" },
-                      { value: "en", label: "Inglés" },
-                    ]}
-                  />
+                  <Select value={uiLang} onValueChange={setUiLang}>
+                    <SelectTrigger id="set-ui-lang" className="h-9 w-full">
+                      <SelectValue placeholder="Selecciona idioma" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="es">Español</SelectItem>
+                        <SelectItem value="it">Italiano</SelectItem>
+                        <SelectItem value="en">Inglés</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="set-content-lang">Idioma de subtítulos y publicaciones</Label>
-                  <SelectField
-                    id="set-content-lang"
-                    value={contentLang}
-                    onValueChange={setContentLang}
-                    options={[
-                      { value: "es", label: "Español" },
-                      { value: "it", label: "Italiano" },
-                      { value: "en", label: "Inglés" },
-                      { value: "fr", label: "Francés" },
-                    ]}
-                  />
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="set-content-lang">
+                    Idioma de subtítulos y publicaciones
+                  </Label>
+                  <Select value={contentLang} onValueChange={setContentLang}>
+                    <SelectTrigger id="set-content-lang" className="h-9 w-full">
+                      <SelectValue placeholder="Selecciona idioma" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        <SelectItem value="es">Español</SelectItem>
+                        <SelectItem value="it">Italiano</SelectItem>
+                        <SelectItem value="en">Inglés</SelectItem>
+                        <SelectItem value="fr">Francés</SelectItem>
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-border">
-                <div className="space-y-1.5">
+              <Separator />
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-city">Ciudad</Label>
                   <Input
                     id="set-city"
+                    name="city"
+                    autoComplete="address-level2"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
+                    className="h-9"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-address">Dirección</Label>
                   <Input
                     id="set-address"
+                    name="address"
+                    autoComplete="street-address"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
+                    className="h-9"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-hours">Horarios</Label>
                   <Input
                     id="set-hours"
+                    name="hours"
+                    autoComplete="off"
+                    placeholder="Ej. Mar–Dom 19:00–23:30…"
                     value={hours}
                     onChange={(e) => setHours(e.target.value)}
+                    className="h-9"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-phone">Teléfono</Label>
                   <Input
                     id="set-phone"
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
+                    className="h-9"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-email">Correo de contacto</Label>
                   <Input
                     id="set-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
+                    spellCheck={false}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
+                    className="h-9"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-web">Web</Label>
                   <Input
                     id="set-web"
+                    name="website"
+                    autoComplete="url"
+                    spellCheck={false}
                     value={website}
                     onChange={(e) => setWebsite(e.target.value)}
+                    className="h-9"
                   />
                 </div>
               </div>
 
-              <div className="pt-2">
-                <Button type="submit" variant="primary" disabled={savingProfile || profileConflict || reloading}>
-                  <Save className="h-4 w-4" />
-                  {savingProfile ? "Guardando..." : "Guardar cambios"}
+              <div className="pt-1">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={savingProfile || profileConflict || reloading}
+                >
+                  <Save aria-hidden="true" data-icon="inline-start" />
+                  {savingProfile ? "Guardando…" : "Guardar cambios"}
                 </Button>
               </div>
             </CardContent>
@@ -550,45 +724,58 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
           {/* Brand summary & tone editor */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-lg">Identidad visual y protagonistas</CardTitle>
+              <CardTitle className="font-sans text-base font-semibold">
+                Identidad visual y protagonistas
+              </CardTitle>
               <CardDescription>
-                Definidos en el onboarding o en <code className="font-mono">brand.json</code>.
+                Definidos en el onboarding o en{" "}
+                <code translate="no" className="font-mono text-foreground">
+                  brand.json
+                </code>
+                .
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4 text-sm">
+            <CardContent className="flex flex-col gap-4 text-sm">
               {brandErr ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-xs text-error"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{brandErr}</span>
-                  {brandConflict ? (
-                    <Button type="button" variant="outline" size="sm" disabled={reloading} onClick={() => void reloadVersion("brand")}>
-                      Cargar versión actual
-                    </Button>
-                  ) : null}
-                </div>
+                <Alert variant="destructive" className="border-destructive/30 bg-destructive/5">
+                  <AlertCircle aria-hidden="true" />
+                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2 text-xs text-destructive">
+                    <span>{brandErr}</span>
+                    {brandConflict ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={reloading}
+                        onClick={() => void reloadVersion("brand")}
+                      >
+                        Cargar versión actual
+                      </Button>
+                    ) : null}
+                  </AlertDescription>
+                </Alert>
               ) : null}
+
               {brandMsg ? (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-lg border border-[#bdd9ca] bg-ok-soft p-3 text-xs text-ok"
+                  className="flex items-start gap-2 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3 text-xs text-foreground"
                 >
-                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
                   <span>{brandMsg}</span>
                 </div>
               ) : null}
 
-              <div className="space-y-1.5">
+              <div className="flex flex-col gap-2">
                 <Label htmlFor="set-brand-tone">Tono de voz</Label>
                 <Textarea
                   id="set-brand-tone"
-                  placeholder="Ej. Cercano, orgulloso del oficio y sin frases vacías de marketing."
+                  name="brandTone"
+                  placeholder="Ej. Cercano, orgulloso del oficio y sin frases vacías de marketing…"
                   value={brandTone}
                   onChange={(e) => setBrandTone(e.target.value)}
                 />
-                <div className="pt-1">
+                <div>
                   <Button
                     type="button"
                     variant="secondary"
@@ -596,23 +783,25 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
                     disabled={savingBrand || brandConflict || reloading}
                     onClick={() => void handleSaveBrand()}
                   >
-                    <Save className="h-4 w-4" />
-                    {savingBrand ? "Guardando tono..." : "Guardar tono de marca"}
+                    <Save aria-hidden="true" data-icon="inline-start" />
+                    {savingBrand ? "Guardando tono…" : "Guardar tono de marca"}
                   </Button>
                 </div>
               </div>
 
               {brand.colors.length > 0 ? (
-                <div>
-                  <p className="text-xs font-medium text-ink-muted mb-2">Colores</p>
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">Colores</p>
                   <div className="flex flex-wrap gap-2">
                     {brand.colors.map((hex) => (
                       <span
                         key={hex}
-                        className="inline-flex items-center gap-2 rounded-lg border border-border bg-canvas px-2.5 py-1 text-xs font-mono"
+                        translate="no"
+                        className="inline-flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-mono"
                       >
                         <span
-                          className="h-3.5 w-3.5 rounded-sm border border-border"
+                          aria-hidden="true"
+                          className="size-3.5 rounded-sm border border-border"
                           style={{ backgroundColor: hex }}
                         />
                         {hex}
@@ -623,18 +812,22 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
               ) : null}
 
               {brand.protagonists.length > 0 ? (
-                <div>
-                  <p className="text-xs font-medium text-ink-muted mb-2">Protagonistas</p>
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">Protagonistas</p>
                   <div className="flex flex-wrap gap-2">
                     {brand.protagonists.map((p) => (
                       <div
                         key={p.name}
-                        className="rounded-lg border border-border bg-canvas px-3 py-2 text-xs"
+                        className="rounded-md border border-border bg-background px-3 py-2 text-xs flex flex-wrap items-center gap-1.5"
                       >
-                        <span className="font-medium text-ink">{p.name}</span>
-                        {p.role ? <span className="text-ink-muted"> · {p.role}</span> : null}
+                        <span className="font-medium text-foreground">{p.name}</span>
+                        {p.role ? (
+                          <span className="text-muted-foreground">· {p.role}</span>
+                        ) : null}
                         {p.mustAppear ? (
-                          <span className="ml-2 text-accent font-medium">Siempre en cámara</span>
+                          <ToneBadge tone="primary" className="text-[11px]">
+                            Siempre en cámara
+                          </ToneBadge>
                         ) : null}
                       </div>
                     ))}
@@ -644,112 +837,124 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
             </CardContent>
           </Card>
         </form>
-      ) : null}
+      </TabsContent>
 
       {/* TAB 2: LINK REPOSITORY */}
-      {tab === "repo" ? (
+      <TabsContent value="repo" className="mt-0">
         <Card className="max-w-2xl">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-xl">
-              <Link2 className="h-5 w-5 text-accent" />
+            <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
+              <Link2 aria-hidden="true" className="size-4 text-primary" />
               Conectar repositorio local
             </CardTitle>
             <CardDescription>
-              Vincula tu ordenador o estación de edición con este negocio para sincronizar
-              proxies, revisiones y renderizar finales desde los originales sin subirlos enteros.
+              Vincula tu ordenador o estación de edición con este negocio para sincronizar proxies, revisiones y renderizar finales desde los originales sin subirlos enteros.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent className="flex flex-col gap-5">
             {linkErr ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-xs text-error"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{linkErr}</span>
-              </div>
+              <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+                <AlertCircle aria-hidden="true" />
+                <AlertDescription className="text-xs text-destructive">
+                  {linkErr}
+                </AlertDescription>
+              </Alert>
             ) : null}
 
-            <Button
-              type="button"
-              variant="primary"
-              disabled={linking || isMock}
-              onClick={() => void handleStartLink()}
-            >
-              <Terminal className="h-4 w-4" />
-              {linking ? "Generando código..." : "Generar código de vinculación"}
-            </Button>
+            <div>
+              <Button
+                type="button"
+                size="sm"
+                disabled={linking || isMock}
+                onClick={() => void handleStartLink()}
+              >
+                <Terminal aria-hidden="true" data-icon="inline-start" />
+                {linking ? "Generando código…" : "Generar código de vinculación"}
+              </Button>
+            </div>
 
             {isMock ? (
-              <p className="text-sm text-ink-muted">La vinculación está disponible al conectar la API real.</p>
+              <InfoBanner
+                description="La vinculación está disponible al conectar la API real."
+              />
             ) : linkTicket ? (
-              <div className="rounded-xl border border-border bg-canvas p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-ink-muted">
+              <div className="rounded-lg border border-border bg-secondary/40 p-5 flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-muted-foreground">
                     Código de un solo uso (8 caracteres)
                   </span>
-                  <span className="text-xs text-ink-subtle">
+                  <span className="text-muted-foreground tabular-nums">
                     Caduca a las {new Date(linkTicket.expiresAt).toLocaleTimeString("es")}
                   </span>
                 </div>
 
                 <p
+                  translate="no"
                   aria-label="Código de vinculación"
-                  className="font-mono text-3xl font-semibold tracking-[0.22em] text-ink"
+                  className="font-mono text-3xl font-semibold tracking-[0.22em] text-foreground"
                 >
                   {linkTicket.code}
                 </p>
 
-                {linkCommand ? <div className="space-y-2 pt-2 border-t border-border">
-                  <p className="text-xs font-medium text-ink">
-                    Ejecuta este comando en la raíz de tu repositorio local:
-                  </p>
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-ink px-3.5 py-2.5 text-canvas">
-                    <code className="font-mono text-xs sm:text-sm overflow-x-auto">
-                      {linkCommand}
-                    </code>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void handleCopyCommand()}
-                      className="shrink-0"
-                    >
-                      {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copied ? "Copiado" : "Copiar"}
-                    </Button>
+                {linkCommand ? (
+                  <div className="flex flex-col gap-2 pt-3 border-t border-border">
+                    <p className="text-xs font-medium text-foreground">
+                      Ejecuta este comando en la raíz de tu repositorio local:
+                    </p>
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-foreground px-3.5 py-2.5 text-background">
+                      <code translate="no" className="font-mono text-xs overflow-x-auto">
+                        {linkCommand}
+                      </code>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void handleCopyCommand()}
+                        className="h-7 shrink-0 text-xs"
+                      >
+                        {copied ? (
+                          <Check aria-hidden="true" data-icon="inline-start" />
+                        ) : (
+                          <Copy aria-hidden="true" data-icon="inline-start" />
+                        )}
+                        {copied ? "Copiado" : "Copiar"}
+                      </Button>
+                    </div>
                   </div>
-                </div> : <p className="text-sm text-error">No se pudo generar un comando válido para esta API.</p>}
+                ) : (
+                  <p className="text-xs text-destructive">
+                    No se pudo generar un comando válido para esta API.
+                  </p>
+                )}
               </div>
             ) : (
-              <div className="rounded-xl border border-border bg-muted/45 p-4 text-xs text-ink-muted space-y-1.5">
-                <p className="font-medium text-ink">¿Cómo funciona?</p>
-                <p>
+              <div className="rounded-lg border border-border bg-secondary/40 p-4 text-xs text-muted-foreground flex flex-col gap-1.5">
+                <p className="font-medium text-foreground">¿Cómo funciona?</p>
+                <p className="leading-relaxed">
                   Al pulsar el botón generamos un código temporal de 8 caracteres. Después ejecutas{" "}
-                  <code className="font-mono text-ink">pnpm --filter @mos/cli start link --code CÓDIGO</code> en
-                  tu terminal para emitir un token de dispositivo revocable.
+                  <code translate="no" className="font-mono text-foreground">
+                    pnpm --filter @mos/cli start link --code CÓDIGO
+                  </code>{" "}
+                  en tu terminal para emitir un token de dispositivo revocable.
                 </p>
               </div>
             )}
           </CardContent>
         </Card>
-      ) : null}
+      </TabsContent>
 
       {/* TAB 3: DEVICES */}
-      {tab === "devices" ? (
-        <Card className="max-w-2xl">
+      <TabsContent value="devices" className="mt-0">
+        <Card className="max-w-3xl overflow-hidden">
           <CardHeader>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-xl">
-                  <Laptop className="h-5 w-5 text-accent" />
-                  Dispositivos vinculados
-                </CardTitle>
-                <CardDescription>
-                  Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo
-                  para {business.name}.
-                </CardDescription>
-              </div>
+            <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
+              <Laptop aria-hidden="true" className="size-4 text-primary" />
+              Dispositivos vinculados
+            </CardTitle>
+            <CardDescription>
+              Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo para {business.name}.
+            </CardDescription>
+            <CardAction>
               <Button
                 type="button"
                 variant="outline"
@@ -757,79 +962,140 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
                 disabled={devicesLoading || revokingId !== null}
                 onClick={() => void loadDevices(businessId)}
               >
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw aria-hidden="true" data-icon="inline-start" />
                 Actualizar
               </Button>
-            </div>
+            </CardAction>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="flex flex-col gap-3">
             {devicesErr ? (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-xs text-error"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{devicesErr}</span>
-              </div>
+              <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+                <AlertCircle aria-hidden="true" />
+                <AlertDescription className="text-xs text-destructive">
+                  {devicesErr}
+                </AlertDescription>
+              </Alert>
             ) : null}
 
             {devicesLoading && devices.length === 0 ? (
-              <div className="h-24 rounded-xl bg-muted" />
+              <Skeleton className="h-24 w-full rounded-lg" />
             ) : devices.length === 0 && !devicesErr ? (
-              <p className="text-sm text-ink-muted">
+              <p className="text-sm text-muted-foreground">
                 No hay equipos vinculados todavía. Genera un código en «Conectar repositorio».
               </p>
             ) : (
-              devices.map((dev) => {
-                const isRevoked = Boolean(dev.revokedAt);
-                return (
-                  <div
-                    key={dev.id}
-                    className={`rounded-xl border border-border bg-canvas p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
-                      isRevoked ? "opacity-70" : ""
-                    }`}
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium text-ink">{dev.name}</p>
-                        {isRevoked ? (
-                          <Badge variant="error">Revocado</Badge>
-                        ) : (
-                          <Badge variant={dev.workerOnline ? "ok" : "neutral"}>
-                            {dev.workerOnline ? "Worker conectado" : "Sin conexión"}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-ink-subtle font-mono">
-                        {dev.id}
-                        {dev.revokedAt
-                          ? ` · Revocado: ${formatDateShort(dev.revokedAt)}`
-                          : dev.lastSeenAt
-                            ? ` · Última señal: ${formatDateShort(dev.lastSeenAt)}`
-                            : ""}
-                      </p>
-                    </div>
-                    {!isRevoked ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={revokingId !== null || devicesLoading || isMock}
-                        onClick={() => void handleRevokeDevice(dev.id)}
-                        className="shrink-0 text-error hover:text-error"
-                      >
-                        <ShieldOff className="h-3.5 w-3.5" />
-                        {revokingId === dev.id ? "Revocando..." : "Revocar acceso"}
-                      </Button>
-                    ) : null}
-                  </div>
-                );
-              })
+              <div className="rounded-lg border border-border overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-3.5">Dispositivo</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead className="hidden sm:table-cell">Identificador</TableHead>
+                      <TableHead className="pr-3.5 text-right">Acción</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {devices.map((dev) => {
+                      const isRevoked = Boolean(dev.revokedAt);
+                      return (
+                        <TableRow key={dev.id} className={cn(isRevoked && "opacity-65")}>
+                          <TableCell className="pl-3.5 whitespace-normal">
+                            <p className="text-sm font-medium text-foreground">{dev.name}</p>
+                            <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                              {dev.revokedAt
+                                ? `Revocado: ${formatDateShort(dev.revokedAt)}`
+                                : dev.lastSeenAt
+                                  ? `Última señal: ${formatDateShort(dev.lastSeenAt)}`
+                                  : "Sin señal reciente"}
+                            </p>
+                          </TableCell>
+                          <TableCell>
+                            {isRevoked ? (
+                              <ToneBadge tone="destructive" dot>
+                                Revocado
+                              </ToneBadge>
+                            ) : (
+                              <ToneBadge tone={dev.workerOnline ? "success" : "neutral"} dot>
+                                {dev.workerOnline ? "Worker conectado" : "Sin conexión"}
+                              </ToneBadge>
+                            )}
+                          </TableCell>
+                          <TableCell className="hidden sm:table-cell">
+                            <CopyableId label="ID dispositivo" value={dev.id} compact />
+                          </TableCell>
+                          <TableCell className="pr-3.5 text-right">
+                            {!isRevoked ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={revokingId !== null || devicesLoading || isMock}
+                                onClick={() => setDeviceToRevoke(dev)}
+                                className="text-destructive hover:text-destructive"
+                              >
+                                <ShieldOff aria-hidden="true" data-icon="inline-start" />
+                                {revokingId === dev.id ? "Revocando…" : "Revocar acceso"}
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
             )}
           </CardContent>
         </Card>
-      ) : null}
 
-    </div>
+        {/* Destructive action confirmation Dialog */}
+        <Dialog
+          open={Boolean(deviceToRevoke)}
+          onOpenChange={(open) => {
+            if (!open) setDeviceToRevoke(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="font-sans text-base">
+                ¿Revocar acceso de «{deviceToRevoke?.name}»?
+              </DialogTitle>
+              <DialogDescription>
+                El token de este equipo dejará de funcionar de inmediato y no podrá sincronizar archivos ni ejecutar renders hasta vincularse de nuevo.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDeviceToRevoke(null)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={revokingId !== null}
+                onClick={() => {
+                  if (deviceToRevoke) void handleRevokeDevice(deviceToRevoke.id);
+                }}
+              >
+                <ShieldOff aria-hidden="true" data-icon="inline-start" />
+                Confirmar revocación
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </TabsContent>
+
+      {/* TAB 4: COMPUTE */}
+      <TabsContent value="compute" className="mt-0">
+        <ComputeSettings businessId={businessId} />
+      </TabsContent>
+    </Tabs>
   );
 }

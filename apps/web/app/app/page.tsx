@@ -3,27 +3,46 @@
 import * as React from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
+  ArrowRight,
   BookMarked,
   Clapperboard,
-  Clock,
   FolderOpen,
   MessageSquareText,
   Plus,
   RefreshCw,
 } from "lucide-react";
+import { toast } from "sonner";
 import type { Campaign } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
-import { Badge } from "@/components/ui/badge";
+import {
+  CopyableId,
+  EmptyStateCard,
+  EntityStatusBadge,
+  ErrorBanner,
+  InfoBanner,
+  LoadingSkeleton,
+  PageHeader,
+  SectionHeading,
+  ToneBadge,
+} from "@/components/studio/ui-primitives";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { CampaignStatusBadge, JobStatusBadge } from "@/components/ui/status-badge";
+import { Progress } from "@/components/ui/progress";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { api } from "@/lib/api";
 import {
   formatDateShort,
@@ -48,6 +67,7 @@ export default function DashboardPage() {
   const [campaigns, setCampaigns] = React.useState<Campaign[]>([]);
   const [campaignsLoading, setCampaignsLoading] = React.useState(false);
   const [campaignsError, setCampaignsError] = React.useState<string | null>(null);
+  const [refreshing, setRefreshing] = React.useState(false);
 
   React.useEffect(() => {
     if (!activeBusinessId) {
@@ -79,296 +99,343 @@ export default function DashboardPage() {
     };
   }, [activeBusinessId]);
 
+  const handleRefreshLive = async () => {
+    setRefreshing(true);
+    try {
+      await refreshLive();
+      toast.success("Estado del estudio actualizado");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   if (loading && !activeBundle) {
-    return (
-      <div className="space-y-4">
-        <div className="h-8 w-56 rounded-lg bg-muted" />
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="h-28 rounded-xl bg-muted" />
-          <div className="h-28 rounded-xl bg-muted" />
-          <div className="h-28 rounded-xl bg-muted" />
-        </div>
-      </div>
-    );
+    return <LoadingSkeleton rows={4} />;
   }
 
   if (error) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-error">
-            <AlertCircle className="h-5 w-5" />
-            No se pudo cargar el estudio
-          </CardTitle>
-          <CardDescription>{error}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-3">
-          <Button variant="primary" onClick={() => void refreshAll()}>
-            <RefreshCw className="h-4 w-4" />
-            Reintentar
-          </Button>
-          <Button variant="outline" asChild>
+      <div className="flex flex-col gap-4">
+        <ErrorBanner message={error} onRetry={() => void refreshAll()} />
+        <div>
+          <Button variant="outline" size="sm" asChild>
             <Link href="/auth/login">Revisar sesión</Link>
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     );
   }
 
   if (!activeBundle) {
     return (
-      <Card className="max-w-xl">
-        <CardHeader>
-          <CardTitle className="text-2xl">Crea tu primer negocio</CardTitle>
-          <CardDescription>
-            Todavía no tienes ningún espacio creado. Completa el asistente inicial para definir
-            tus idiomas, canales y estilo de edición.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button variant="primary" asChild>
+      <EmptyStateCard
+        icon={Clapperboard}
+        title="Crea tu primer negocio"
+        description="Todavía no tienes ningún espacio creado. Completa el asistente inicial para definir idiomas, canales y estilo de edición."
+        action={
+          <Button size="sm" asChild>
             <Link href="/onboarding">
-              <Plus className="h-4 w-4" />
+              <Plus aria-hidden="true" data-icon="inline-start" />
               Empezar configuración
             </Link>
           </Button>
-        </CardContent>
-      </Card>
+        }
+        className="max-w-xl"
+      />
     );
   }
 
   const { business, preferences } = activeBundle;
-  const activeRulesCount = preferences.rules.filter((r) => r.active).length;
+  const activeRules = preferences.rules.filter((r) => r.active);
+  const learnedRulesCount = activeRules.filter((r) => r.source.kind === "correction").length;
   const activeJobs = jobs.filter(
-    (j) => j.status === "queued" || j.status === "analyzing" || j.status === "processing" || j.status === "review"
+    (j) =>
+      j.status === "queued" ||
+      j.status === "analyzing" ||
+      j.status === "processing" ||
+      j.status === "review"
   );
+  const completedJobsCount = jobs.filter((j) => j.status === "completed").length;
   const unreadNotifications = notifications.filter((n) => !n.read);
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-display text-3xl font-semibold text-ink">
-              {business.name}
-            </h1>
-            {business.isExample ? <Badge variant="warn">Ejemplo</Badge> : null}
-          </div>
-          <p className="text-sm text-ink-muted max-w-2xl">
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={business.name}
+        badge={business.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
+        description={
+          <>
             {business.sector || "Espacio de marketing"}
             {business.location.city ? ` · ${business.location.city}` : ""}
             {` · Subtítulos y copy en ${business.languages.content.toUpperCase()}`}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void refreshLive()}>
-            <RefreshCw className="h-4 w-4" />
-            Actualizar
-          </Button>
-          <Button variant="primary" size="sm" asChild>
-            <Link href="/app/studio">
-              <Clapperboard className="h-4 w-4" />
-              Abrir Content Studio
-            </Link>
-          </Button>
-        </div>
-      </div>
+          </>
+        }
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={refreshing}
+              onClick={() => void handleRefreshLive()}
+            >
+              <RefreshCw
+                aria-hidden="true"
+                data-icon="inline-start"
+                className={refreshing ? "animate-spin" : undefined}
+              />
+              Actualizar
+            </Button>
+            <Button size="sm" asChild>
+              <Link href="/app/studio">
+                <Clapperboard aria-hidden="true" data-icon="inline-start" />
+                Abrir Content Studio
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
       {/* Pending onboarding fields reminder */}
       {business.pending.length > 0 ? (
-        <div className="rounded-xl border border-[#ebd2a2] bg-warn-soft/75 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <Clock className="h-4 w-4 shrink-0 text-warn mt-0.5" />
-            <div className="text-sm">
-              <p className="font-medium text-ink">
-                Tienes {business.pending.length} dato{business.pending.length === 1 ? "" : "s"}{" "}
-                pendiente{business.pending.length === 1 ? "" : "s"} del onboarding
-              </p>
-              <p className="text-xs text-ink-muted mt-0.5">
-                {business.pending
-                  .map((p) => PENDING_FIELD_LABELS[p] ?? p)
-                  .join(", ")}
-              </p>
-            </div>
-          </div>
-          <Button variant="outline" size="sm" asChild className="bg-panel shrink-0">
-            <Link href="/app/settings">Completar en Configuración</Link>
-          </Button>
-        </div>
+        <InfoBanner
+          tone="warning"
+          title={`Tienes ${business.pending.length} dato${business.pending.length === 1 ? "" : "s"} pendiente${business.pending.length === 1 ? "" : "s"} del onboarding`}
+          description={business.pending
+            .map((p) => PENDING_FIELD_LABELS[p] ?? p)
+            .join(", ")}
+          action={
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/app/settings">Completar en Configuración</Link>
+            </Button>
+          }
+        />
       ) : null}
 
-      {/* Summary metrics */}
+      {/* Summary metrics (uniform height & rhythm) */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Campañas</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{campaigns.length}</CardTitle>
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
+            <CardDescription className="text-xs font-medium">Campañas</CardDescription>
+            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+              {campaigns.length}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-ink-muted">
-            <Link href="/app/studio" className="text-accent hover:text-accent-hover font-medium">
+          <CardFooter className="px-5">
+            <Link
+              href="/app/studio"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline underline-offset-4"
+            >
               Ver lotes y revisiones
+              <ArrowRight aria-hidden="true" className="size-3.5" />
             </Link>
-          </CardContent>
+          </CardFooter>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Trabajos activos o por revisar</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{activeJobs.length}</CardTitle>
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
+            <CardDescription className="text-xs font-medium">
+              {activeJobs.length > 0 ? "Trabajos activos" : "Trabajos completados"}
+            </CardDescription>
+            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+              {activeJobs.length > 0 ? activeJobs.length : completedJobsCount}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-ink-muted">
-            {liveMode === "realtime"
-              ? "Actualización en tiempo real"
-              : liveMode === "mock"
-                ? "Simulación local activa"
-                : "Sincronización periódica"}
-          </CardContent>
+          <CardFooter className="px-5">
+            <span className="text-xs text-muted-foreground truncate">
+              {liveMode === "realtime"
+                ? "Actualización en tiempo real"
+                : liveMode === "mock"
+                  ? "Historial de demostración"
+                  : "Sincronización periódica"}
+            </span>
+          </CardFooter>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Reglas del negocio activas</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{activeRulesCount}</CardTitle>
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
+            <CardDescription className="text-xs font-medium">Reglas activas</CardDescription>
+            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+              {activeRules.length}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-ink-muted">
-            <Link href="/app/rules" className="text-accent hover:text-accent-hover font-medium">
-              Gestionar memoria editorial
+          <CardFooter className="px-5">
+            <Link
+              href="/app/rules"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline underline-offset-4"
+            >
+              {learnedRulesCount > 0
+                ? `Incluye ${learnedRulesCount} aprendida${learnedRulesCount === 1 ? "" : "s"}`
+                : "Gestionar memoria editorial"}
+              <ArrowRight aria-hidden="true" className="size-3.5" />
             </Link>
-          </CardContent>
+          </CardFooter>
         </Card>
 
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Avisos sin leer</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{unreadNotifications.length}</CardTitle>
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
+            <CardDescription className="text-xs font-medium">Avisos sin leer</CardDescription>
+            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+              {unreadNotifications.length}
+            </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-ink-muted">
-            {unreadNotifications[0]?.title ?? "Todo revisado"}
-          </CardContent>
+          <CardFooter className="px-5">
+            <span className="text-xs text-muted-foreground truncate">
+              {unreadNotifications[0]?.title ?? "Todo revisado"}
+            </span>
+          </CardFooter>
         </Card>
       </div>
 
-      {/* Main two-column area: Campaigns & Jobs */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Campaigns */}
-        <section className="lg:col-span-7 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold text-ink">Campañas</h2>
-            <Link
-              href="/app/studio"
-              className="text-sm font-medium text-accent hover:text-accent-hover"
-            >
-              Ir a Content Studio
-            </Link>
+      {/* Main two-column workspace */}
+      <div className="grid gap-6 lg:grid-cols-12 items-start">
+        {/* Campaigns table & Recent notifications */}
+        <section className="lg:col-span-7 flex flex-col gap-6 min-w-0">
+          <div className="flex flex-col gap-3">
+            <SectionHeading
+              title="Campañas"
+              count={campaigns.length}
+              action={
+                <Link
+                  href="/app/studio"
+                  className="text-xs font-medium text-primary hover:underline underline-offset-4"
+                >
+                  Ir a Content Studio
+                </Link>
+              }
+            />
+
+            {campaignsError ? (
+              <ErrorBanner message={campaignsError} />
+            ) : campaignsLoading ? (
+              <LoadingSkeleton rows={2} />
+            ) : campaigns.length === 0 ? (
+              <EmptyStateCard
+                icon={FolderOpen}
+                title="Aún no hay campañas"
+                description="Pide al agente en el Chat que analice tu material y proponga el primer lote."
+                action={
+                  <Button size="sm" asChild>
+                    <Link href="/app/chat">
+                      <MessageSquareText aria-hidden="true" data-icon="inline-start" />
+                      Abrir chat con el agente
+                    </Link>
+                  </Button>
+                }
+              />
+            ) : (
+              <Card className="overflow-hidden py-0 gap-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="pl-4">Campaña</TableHead>
+                      <TableHead>Estado</TableHead>
+                      <TableHead className="hidden sm:table-cell">Material</TableHead>
+                      <TableHead className="pr-4 text-right">Acción</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {campaigns.map((camp) => (
+                      <TableRow key={camp.id}>
+                        <TableCell className="pl-4 whitespace-normal">
+                          <div className="flex flex-col gap-0.5 min-w-0">
+                            <Link
+                              href={`/app/studio?campaign=${camp.id}`}
+                              className="font-medium text-foreground hover:text-primary transition-colors"
+                            >
+                              {camp.title}
+                            </Link>
+                            <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                              {camp.objective}
+                            </p>
+                          </div>
+                        </TableCell>
+                        <TableCell>
+                          <EntityStatusBadge domain="campaign" status={camp.status} />
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          <div className="flex flex-col gap-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                            <span>
+                              {camp.contentIds.length} pieza
+                              {camp.contentIds.length === 1 ? "" : "s"} ·{" "}
+                              {camp.sourceAssetIds.length} tomas
+                            </span>
+                            <span>{formatDateShort(camp.updatedAt)}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="pr-4 text-right">
+                          <Button variant="outline" size="sm" asChild>
+                            <Link href={`/app/studio?campaign=${camp.id}`}>Revisar</Link>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Card>
+            )}
           </div>
 
-          {campaignsError ? (
-            <div
-              role="alert"
-              className="flex items-start gap-2 rounded-xl border border-[#ecc0c0] bg-error-soft p-4 text-sm text-error"
-            >
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{campaignsError}</span>
-            </div>
-          ) : campaignsLoading ? (
-            <div className="h-32 rounded-xl bg-muted" />
-          ) : campaigns.length === 0 ? (
-            <Card>
-              <CardContent className="py-8 text-center space-y-3">
-                <FolderOpen className="h-8 w-8 mx-auto text-ink-subtle" />
-                <p className="text-sm text-ink-muted">
-                  Aún no hay campañas para este negocio. Pide al agente en el Chat que analice tu
-                  material y proponga el primer lote.
-                </p>
-                <Button variant="primary" size="sm" asChild>
-                  <Link href="/app/chat">
-                    <MessageSquareText className="h-4 w-4" />
-                    Abrir chat con el agente
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="space-y-3">
-              {campaigns.map((camp) => (
-                <Card key={camp.id} className="hover:border-[#cfc4b2] transition-colors">
-                  <CardContent className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link
-                          href={`/app/studio?campaign=${camp.id}`}
-                          className="font-display text-lg font-semibold text-ink hover:text-accent"
-                        >
-                          {camp.title}
-                        </Link>
-                        <CampaignStatusBadge status={camp.status} />
-                      </div>
-                      <p className="text-sm text-ink-muted leading-relaxed">
-                        {camp.objective}
-                      </p>
-                      <p className="text-xs text-ink-subtle">
-                        {camp.contentIds.length} pieza{camp.contentIds.length === 1 ? "" : "s"} ·{" "}
-                        {camp.sourceAssetIds.length} archivo
-                        {camp.sourceAssetIds.length === 1 ? "" : "s"} fuente · Actualizada{" "}
-                        {formatDateShort(camp.updatedAt)}
-                      </p>
-                    </div>
-                    <Button variant="outline" size="sm" asChild className="shrink-0">
-                      <Link href={`/app/studio?campaign=${camp.id}`}>Revisar lote</Link>
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-
-          {/* Recent notifications feed */}
           {notifications.length > 0 ? (
-            <div className="pt-2 space-y-3">
-              <h2 className="font-display text-xl font-semibold text-ink">
-                Últimos avisos
-              </h2>
-              <Card>
-                <div className="divide-y divide-border">
+            <div className="flex flex-col gap-3">
+              <SectionHeading title="Últimos avisos" count={notifications.length} />
+              <Card className="overflow-hidden py-0 gap-0">
+                <div className="flex flex-col divide-y divide-border">
                   {notifications.slice(0, 4).map((ntf) => (
                     <div
                       key={ntf.id}
-                      className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+                      className="p-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
                     >
-                      <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-col gap-0.5 min-w-0">
                         <div className="flex items-center gap-2">
                           {!ntf.read ? (
-                            <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
+                            <span
+                              aria-hidden="true"
+                              className="size-2 shrink-0 rounded-full bg-primary"
+                            />
                           ) : null}
-                          <p className="text-sm font-medium text-ink">{ntf.title}</p>
+                          <p className="text-sm font-medium text-foreground leading-snug">
+                            {ntf.title}
+                          </p>
                         </div>
-                        <p className="text-xs text-ink-muted leading-relaxed">{ntf.body}</p>
+                        <p className="text-xs text-muted-foreground leading-relaxed text-pretty">
+                          {ntf.body}
+                        </p>
                       </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-xs text-ink-subtle">
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono text-[11px] text-muted-foreground whitespace-nowrap tabular-nums">
                           {formatDateShort(ntf.createdAt)}
                         </span>
                         {!ntf.read ? (
-                          <button
+                          <Button
                             type="button"
-                            onClick={() => void markNotificationRead(ntf.id)}
-                            className="text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              void markNotificationRead(ntf.id);
+                              toast.success("Aviso marcado como leído");
+                            }}
+                            className="h-7 px-2 text-xs"
                           >
-                            Marcar leída
-                          </button>
+                            Leído
+                          </Button>
                         ) : null}
                         {ntf.link ? (
-                          <Link
-                            href={ntf.link}
-                            onClick={() => {
-                              if (!ntf.read) void markNotificationRead(ntf.id);
-                            }}
-                            className="text-xs font-medium text-accent hover:text-accent-hover"
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            asChild
+                            className="h-7 px-2.5 text-xs"
                           >
-                            Ver
-                          </Link>
+                            <Link
+                              href={ntf.link}
+                              onClick={() => {
+                                if (!ntf.read) void markNotificationRead(ntf.id);
+                              }}
+                            >
+                              Ver
+                            </Link>
+                          </Button>
                         ) : null}
                       </div>
                     </div>
@@ -379,83 +446,106 @@ export default function DashboardPage() {
           ) : null}
         </section>
 
-        {/* Live Jobs */}
-        <section className="lg:col-span-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold text-ink">
-              Trabajos en curso
-            </h2>
-            <span className="text-xs text-ink-muted">
-              {liveMode === "realtime"
-                ? "Realtime conectado"
-                : liveMode === "mock"
-                  ? "Datos de demo"
-                  : "Polling 15 s"}
-            </span>
-          </div>
+        {/* Live & Recent Jobs */}
+        <section className="lg:col-span-5 flex flex-col gap-4 min-w-0">
+          <SectionHeading
+            title="Actividad del estudio"
+            count={jobs.length}
+            action={
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {liveMode === "realtime"
+                  ? "Tiempo real"
+                  : liveMode === "mock"
+                    ? "Demo"
+                    : "Polling 15 s"}
+              </span>
+            }
+          />
 
-          <Card>
-            <CardContent className="p-0 divide-y divide-border">
-              {jobs.length === 0 ? (
-                <p className="p-6 text-sm text-ink-muted">
-                  No hay trabajos registrados para este negocio todavía.
-                </p>
-              ) : (
-                jobs.slice(0, 8).map((job) => {
-                  const pct = Math.round(job.progress * 100);
-                  return (
-                    <div key={job.id} className="p-4 space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-ink">
-                            {JOB_TYPE_LABELS[job.type] ?? job.type}
-                          </p>
-                          <p className="text-xs text-ink-muted truncate">
-                            {job.progressLabel ?? "En ejecución"}
-                          </p>
-                        </div>
-                        <JobStatusBadge status={job.status} />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
-                          <div
-                            className="h-full rounded-full bg-accent transition-all"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-ink-subtle">
-                          <span className="font-mono">{job.id.slice(0, 14)}…</span>
-                          <span>
-                            {pct}% · {job.compute === "local" ? "Equipo local" : job.compute}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </CardContent>
+          <Card className="overflow-hidden py-0 gap-0">
+            {jobs.length === 0 ? (
+              <CardContent className="p-6 text-sm text-muted-foreground">
+                No hay trabajos registrados para este negocio todavía.
+              </CardContent>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-4">Trabajo</TableHead>
+                    <TableHead className="pr-4 text-right">Estado</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {jobs.slice(0, 6).map((job) => {
+                    const pct = Math.round(job.progress * 100);
+                    const isRunning =
+                      job.status === "queued" ||
+                      job.status === "analyzing" ||
+                      job.status === "processing";
+                    return (
+                      <TableRow key={job.id}>
+                        <TableCell className="pl-4 whitespace-normal">
+                          <div className="flex flex-col gap-1.5 min-w-0">
+                            <p className="text-sm font-medium text-foreground leading-snug">
+                              {JOB_TYPE_LABELS[job.type] ?? job.type}
+                            </p>
+                            <p className="text-xs text-muted-foreground leading-snug">
+                              {job.progressLabel ?? "En ejecución"}
+                            </p>
+                            {isRunning ? (
+                              <div className="flex items-center gap-2 pt-0.5">
+                                <Progress
+                                  value={pct}
+                                  aria-label={`Progreso de ${JOB_TYPE_LABELS[job.type] ?? job.type}`}
+                                  className="h-1.5 flex-1"
+                                />
+                                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                                  {pct}%
+                                </span>
+                              </div>
+                            ) : null}
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
+                              <span className="font-mono tabular-nums">
+                                {formatDateShort(job.finishedAt ?? job.updatedAt)} ·{" "}
+                                {job.compute === "local" ? "Equipo local" : job.compute}
+                              </span>
+                              <CopyableId label="ID trabajo" value={job.id} compact />
+                            </div>
+                          </div>
+                        </TableCell>
+                        <TableCell className="pr-4 text-right align-top pt-3">
+                          <EntityStatusBadge domain="job" status={job.status} />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
           </Card>
 
-          <Card className="bg-muted/45">
-            <CardContent className="p-5 flex items-start gap-3">
-              <BookMarked className="h-5 w-5 shrink-0 text-accent mt-0.5" />
-              <div className="space-y-1.5">
-                <p className="text-sm font-medium text-ink">
-                  Memoria editorial activa ({activeRulesCount} reglas)
-                </p>
-                <p className="text-xs text-ink-muted leading-relaxed">
-                  Cada nueva pieza y revisión respeta tus reglas activas de edición, copy y tono.
-                </p>
-                <Link
-                  href="/app/rules"
-                  className="inline-block text-xs font-medium text-accent hover:text-accent-hover pt-1"
-                >
-                  Revisar o añadir reglas
-                </Link>
+          <Card className="py-5 gap-3">
+            <CardHeader className="px-5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-secondary text-primary">
+                  <BookMarked aria-hidden="true" className="size-4" />
+                </div>
+                <CardTitle className="font-sans text-sm font-semibold">
+                  Memoria editorial ({activeRules.length} reglas)
+                </CardTitle>
               </div>
-            </CardContent>
+              <CardDescription className="text-xs leading-relaxed">
+                Cada nueva pieza respeta tus criterios de onboarding y las correcciones guardadas.
+              </CardDescription>
+            </CardHeader>
+            <CardFooter className="px-5">
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/app/rules">
+                  Revisar o añadir reglas
+                  <ArrowRight aria-hidden="true" data-icon="inline-end" />
+                </Link>
+              </Button>
+            </CardFooter>
           </Card>
         </section>
       </div>

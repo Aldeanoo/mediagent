@@ -27,7 +27,7 @@ import {
 import type { z } from "zod";
 import { createInitialMockState, type MockState } from "./mock-data.ts";
 
-const STORAGE_KEY = "mos_web_mock_state_v1";
+const STORAGE_KEY = "mos_web_mock_state_v2";
 
 let memoryState: MockState | null = null;
 
@@ -363,7 +363,7 @@ export const mockStore = {
       type: "render_final",
       status: "processing",
       progress: 0.42,
-      progressLabel: "Renderizando máster 4K desde originales (NVENC)",
+      progressLabel: "Renderizando máster 1080×1920 desde originales (NVENC)",
       compute: "local",
       idempotencyKey: `render_final:${content.businessId}:${revision.id}:${Date.now()}`,
       attempts: 1,

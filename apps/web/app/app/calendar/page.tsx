@@ -2,13 +2,33 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertCircle, CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Calendar } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
-import { Badge } from "@/components/ui/badge";
+import {
+  EmptyStateCard,
+  EntityStatusBadge,
+  ErrorBanner,
+  LoadingSkeleton,
+  PageHeader,
+  ToneBadge,
+} from "@/components/studio/ui-primitives";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { SegmentedTabs } from "@/components/ui/controls";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api } from "@/lib/api";
 import {
   CALENDAR_STATUS_LABELS,
@@ -18,6 +38,10 @@ import {
 } from "@/lib/utils";
 
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+
+function capitalizeFirst(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
 
 function dateKey(date: Date): string {
   const y = date.getFullYear();
@@ -32,7 +56,7 @@ export default function CalendarPage() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [reloadTick, setReloadTick] = React.useState(0);
-  const [view, setView] = React.useState<string>("month");
+  const [view, setView] = React.useState<"month" | "list">("month");
   const [monthCursor, setMonthCursor] = React.useState<Date>(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -107,126 +131,158 @@ export default function CalendarPage() {
     return cells;
   }, [monthCursor]);
 
-  const statusVariant = (status: string) =>
-    status === "published" ? "ok" : status === "confirmed" ? "accent" : "warn";
-
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="font-display text-3xl font-semibold text-ink">Calendario</h1>
-          <p className="text-sm text-ink-muted">
-            Planificación de salidas por canal, formato y estado de confirmación.
-          </p>
-        </div>
-
-        <SegmentedTabs
-          value={view}
-          onValueChange={setView}
-          items={[
-            { value: "month", label: "Mes" },
-            { value: "list", label: "Lista", count: entries.length },
-          ]}
-        />
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Calendario"
+        description="Planificación de salidas por canal, formato y estado de confirmación."
+        actions={
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            size="sm"
+            value={view}
+            onValueChange={(next) => {
+              if (next === "month" || next === "list") setView(next);
+            }}
+            aria-label="Cambiar vista del calendario"
+          >
+            <ToggleGroupItem value="month" className="text-xs px-3">
+              Mes
+            </ToggleGroupItem>
+            <ToggleGroupItem value="list" className="text-xs px-3 gap-1.5">
+              <span>Lista</span>
+              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                {entries.length}
+              </span>
+            </ToggleGroupItem>
+          </ToggleGroup>
+        }
+      />
 
       {error ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ecc0c0] bg-error-soft p-4 text-sm text-error"
-        >
-          <div className="flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{error}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => setReloadTick((t) => t + 1)}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Reintentar
-          </Button>
-        </div>
+        <ErrorBanner
+          message={error}
+          onRetry={() => setReloadTick((t) => t + 1)}
+        />
       ) : loading ? (
-        <div className="h-80 rounded-xl bg-muted" />
+        <LoadingSkeleton rows={3} />
       ) : entries.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center space-y-2">
-            <CalendarDays className="h-8 w-8 mx-auto text-ink-subtle" />
-            <p className="text-sm text-ink-muted">
-              No hay publicaciones programadas todavía para este negocio.
-            </p>
-          </CardContent>
-        </Card>
+        <EmptyStateCard
+          icon={CalendarDays}
+          title="Sin publicaciones programadas"
+          description="Cuando apruebes una pieza en Content Studio podrás proponer o confirmar su fecha de salida aquí."
+          action={
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/app/studio">Ir a Content Studio</Link>
+            </Button>
+          }
+        />
       ) : view === "list" ? (
-        <div className="space-y-3">
-          {entries.map((entry, idx) => (
-            <Card key={`${entry.contentId}-${entry.platform}-${idx}`}>
-              <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={statusVariant(entry.status)}>
-                      {CALENDAR_STATUS_LABELS[entry.status] ?? entry.status}
-                    </Badge>
-                    <Badge variant="neutral">
-                      {PLATFORM_LABELS[entry.platform] ?? entry.platform}
-                    </Badge>
-                    <span className="text-xs text-ink-subtle">{entry.format}</span>
-                  </div>
-                  <p className="text-sm font-medium text-ink capitalize">
-                    {formatDayMonth(entry.date)}
-                  </p>
-                  {entry.note ? (
-                    <p className="text-xs text-ink-muted leading-relaxed">{entry.note}</p>
-                  ) : null}
-                </div>
-                <Button variant="outline" size="sm" asChild className="shrink-0">
-                  <Link href={`/app/studio/${entry.contentId}`}>Ver pieza</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <Card className="overflow-hidden py-0 gap-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="pl-4">Fecha</TableHead>
+                <TableHead>Canal y formato</TableHead>
+                <TableHead>Estado</TableHead>
+                <TableHead className="hidden md:table-cell">Nota</TableHead>
+                <TableHead className="pr-4 text-right">Pieza</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {entries.map((entry, idx) => (
+                <TableRow key={`${entry.contentId}-${entry.platform}-${idx}`}>
+                  <TableCell className="pl-4 font-medium text-foreground">
+                    {capitalizeFirst(formatDayMonth(entry.date))}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <ToneBadge tone="neutral">
+                        {PLATFORM_LABELS[entry.platform] ?? entry.platform}
+                      </ToneBadge>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {entry.format}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <EntityStatusBadge domain="calendar" status={entry.status} />
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell whitespace-normal text-xs text-muted-foreground max-w-sm">
+                    {entry.note ?? "—"}
+                  </TableCell>
+                  <TableCell className="pr-4 text-right">
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href={`/app/studio/${entry.contentId}`}>
+                        Ver pieza
+                        <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
+                      </Link>
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
       ) : (
-        <Card>
-          <CardContent className="p-4 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-ink">
-                {monthLabel}
-              </h2>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="Mes anterior"
-                  onClick={() =>
-                    setMonthCursor(
-                      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
-                    )
-                  }
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="Mes siguiente"
-                  onClick={() =>
-                    setMonthCursor(
-                      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
-                    )
-                  }
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
+        <Card className="overflow-hidden py-5 gap-4">
+          <CardHeader className="px-5 flex flex-row items-center justify-between gap-2">
+            <CardTitle className="font-sans text-base font-semibold">
+              {monthLabel}
+            </CardTitle>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 px-2.5 text-xs"
+                onClick={() => {
+                  const now = new Date();
+                  setMonthCursor(new Date(now.getFullYear(), now.getMonth(), 1));
+                }}
+              >
+                Hoy
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-8"
+                aria-label="Mes anterior"
+                onClick={() =>
+                  setMonthCursor(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                  )
+                }
+              >
+                <ChevronLeft aria-hidden="true" className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-8"
+                aria-label="Mes siguiente"
+                onClick={() =>
+                  setMonthCursor(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                  )
+                }
+              >
+                <ChevronRight aria-hidden="true" className="size-4" />
+              </Button>
             </div>
+          </CardHeader>
 
-            {/* Responsive month grid (scrolls gracefully on narrow screens, readable list fallback hint) */}
+          <CardContent className="px-5 pt-0">
             <div className="overflow-x-auto -mx-2 px-2">
-              <div className="min-w-[600px]">
+              <div className="min-w-[580px]">
                 <div className="grid grid-cols-7 gap-1.5 mb-1.5">
                   {WEEKDAYS.map((day) => (
                     <div
                       key={day}
-                      className="text-center text-xs font-medium text-ink-muted py-1"
+                      className="text-center text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground py-1"
                     >
                       {day}
                     </div>
@@ -238,7 +294,7 @@ export default function CalendarPage() {
                       return (
                         <div
                           key={`empty-${i}`}
-                          className="min-h-[96px] rounded-lg bg-muted/35"
+                          className="min-h-[92px] rounded-lg bg-muted/40"
                         />
                       );
                     }
@@ -249,36 +305,64 @@ export default function CalendarPage() {
                       <div
                         key={key}
                         className={cn(
-                          "min-h-[96px] rounded-lg border p-2 space-y-1.5",
+                          "min-h-[92px] rounded-lg border p-2 flex flex-col gap-1.5",
                           isToday
-                            ? "border-accent bg-accent-soft/25"
-                            : "border-border bg-canvas/70"
+                            ? "border-primary bg-primary/5"
+                            : "border-border bg-background/80"
                         )}
                       >
                         <span
                           className={cn(
-                            "inline-block text-xs font-medium tabular-nums",
-                            isToday ? "text-accent font-semibold" : "text-ink-muted"
+                            "inline-block font-mono text-xs tabular-nums",
+                            isToday
+                              ? "text-primary font-semibold"
+                              : "text-muted-foreground"
                           )}
                         >
                           {day.getDate()}
                         </span>
 
-                        <div className="space-y-1">
+                        <div className="flex flex-col gap-1">
                           {dayEntries.map((entry, idx) => (
-                            <Link
-                              key={`${entry.contentId}-${idx}`}
-                              href={`/app/studio/${entry.contentId}`}
-                              className="block rounded-md border border-border bg-panel p-1.5 text-[11px] hover:border-accent transition-colors"
-                            >
-                              <span className="font-medium text-ink block truncate">
-                                {PLATFORM_LABELS[entry.platform] ?? entry.platform}
-                              </span>
-                              <span className="text-ink-subtle block truncate">
-                                {entry.format} ·{" "}
-                                {CALENDAR_STATUS_LABELS[entry.status] ?? entry.status}
-                              </span>
-                            </Link>
+                            <HoverCard key={`${entry.contentId}-${idx}`} openDelay={150}>
+                              <HoverCardTrigger asChild>
+                                <Link
+                                  href={`/app/studio/${entry.contentId}`}
+                                  className="block rounded-md border border-border bg-card p-1.5 text-[11px] transition-colors duration-150 ease-out hover:border-primary"
+                                >
+                                  <span className="font-medium text-foreground block truncate">
+                                    {PLATFORM_LABELS[entry.platform] ?? entry.platform}
+                                  </span>
+                                  <span className="text-muted-foreground block truncate">
+                                    {entry.format} ·{" "}
+                                    {CALENDAR_STATUS_LABELS[entry.status] ?? entry.status}
+                                  </span>
+                                </Link>
+                              </HoverCardTrigger>
+                              <HoverCardContent align="start" className="w-64 p-3.5">
+                                <div className="flex flex-col gap-2">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-foreground">
+                                      {capitalizeFirst(formatDayMonth(entry.date))}
+                                    </span>
+                                    <EntityStatusBadge domain="calendar" status={entry.status} />
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-xs">
+                                    <ToneBadge tone="neutral">
+                                      {PLATFORM_LABELS[entry.platform] ?? entry.platform}
+                                    </ToneBadge>
+                                    <span className="font-mono text-[11px] text-muted-foreground">
+                                      {entry.format}
+                                    </span>
+                                  </div>
+                                  {entry.note ? (
+                                    <p className="text-xs text-muted-foreground leading-relaxed">
+                                      {entry.note}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              </HoverCardContent>
+                            </HoverCard>
                           ))}
                         </div>
                       </div>

@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Toaster } from "@/components/ui/sonner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
 const headingFont = Fraunces({
@@ -25,15 +27,15 @@ const codeFont = JetBrains_Mono({
 
 export const metadata: Metadata = {
   referrer: "no-referrer",
-  title: "Marketing OS — Tu estudio de contenido guiado por agentes",
+  title: "Marketing OS — De tus grabaciones al reel final",
   description:
-    "Convierte material real grabado de tu negocio en reels revisados, fotos, calendario, web e informes con un núcleo compartido entre tu repositorio, la web y Deska.",
+    "Estudio de contenido guiado por agentes para pequeños negocios. Convierte material real en reels revisados, calendario y web con un núcleo compartido entre tu repositorio, la web y Deska.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#FAF8F4",
+  themeColor: "#F7F3EC",
 };
 
 export default function RootLayout({
@@ -46,7 +48,12 @@ export default function RootLayout({
       lang="es"
       className={`${headingFont.variable} ${bodyFont.variable} ${codeFont.variable}`}
     >
-      <body className="min-h-dvh bg-canvas text-ink antialiased">{children}</body>
+      <body className="min-h-dvh bg-background text-foreground antialiased overflow-x-clip">
+        <TooltipProvider delayDuration={300}>
+          {children}
+        </TooltipProvider>
+        <Toaster position="bottom-right" />
+      </body>
     </html>
   );
 }

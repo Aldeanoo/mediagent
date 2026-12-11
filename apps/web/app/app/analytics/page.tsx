@@ -1,27 +1,46 @@
 "use client";
 
+import Link from "next/link";
+import { BarChart3 } from "lucide-react";
 import { AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import {
+  EmptyStateCard,
+  InfoBanner,
+  LoadingSkeleton,
+  PageHeader,
+} from "@/components/studio/ui-primitives";
+import { Button } from "@/components/ui/button";
 
 export default function AnalyticsPage() {
   const { activeBusinessId, isMock, loading } = useWorkspace();
 
   return (
-    <div className="max-w-5xl space-y-6">
-      <header className="space-y-2">
-        <h1 className="font-display text-3xl font-semibold text-ink">Analíticas e informes</h1>
-        <p className="text-sm text-ink-muted">Consulta el tráfico web y revisa la producción editorial de tu negocio.</p>
-      </header>
+    <div className="flex flex-col gap-6 max-w-5xl">
+      <PageHeader
+        title="Analíticas e informes"
+        description="Consulta el tráfico web y revisa la producción editorial de tu negocio."
+      />
       {isMock ? (
-        <p role="status" className="rounded-xl border border-border bg-panel p-5 text-sm text-ink-muted">
-          Modo demostración. Conecta la API para consultar datos verificados.
-        </p>
+        <InfoBanner
+          title="Datos en vivo no disponibles en demostración"
+          description="Modo demostración. Conecta la API para consultar datos verificados."
+          action={
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/app/studio">Ir a Content Studio</Link>
+            </Button>
+          }
+        />
       ) : activeBusinessId ? (
         <AnalyticsDashboard key={activeBusinessId} businessId={activeBusinessId} />
+      ) : loading ? (
+        <LoadingSkeleton rows={3} />
       ) : (
-        <p role="status" className="text-sm text-ink-muted">
-          {loading ? "Cargando negocios…" : "Selecciona un negocio para consultar su informe."}
-        </p>
+        <EmptyStateCard
+          icon={BarChart3}
+          title="Selecciona un negocio"
+          description="Selecciona un negocio para consultar su informe."
+        />
       )}
     </div>
   );

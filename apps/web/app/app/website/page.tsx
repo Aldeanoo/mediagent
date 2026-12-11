@@ -2,12 +2,31 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Download, Globe, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, Copy, Download, Globe, RefreshCw, Terminal } from "lucide-react";
+import { toast } from "sonner";
 import { BuildWebsiteBody, type LatestWebsiteBuild } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import {
+  EmptyStateCard,
+  EntityStatusBadge,
+  ErrorBanner,
+  InfoBanner,
+  LoadingSkeleton,
+  PageHeader,
+} from "@/components/studio/ui-primitives";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { JobStatusBadge } from "@/components/ui/status-badge";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
+import { Separator } from "@/components/ui/separator";
 import { isExpired } from "@/lib/signed-media";
 import { api } from "@/lib/api";
 import { formatBytes, formatDateShort } from "@/lib/utils";
@@ -16,6 +35,9 @@ function isRunning(build: LatestWebsiteBuild | undefined) {
   return build?.status === "queued" || build?.status === "processing" || build?.status === "analyzing";
 }
 
+const nativeSelectClass =
+  "flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+
 function WebsiteBuilds({ businessId }: { businessId: string }) {
   const [build, setBuild] = useState<LatestWebsiteBuild>();
   const [refresh, setRefresh] = useState(0);
@@ -23,10 +45,13 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
   const [actionError, setActionError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+    };
   }, []);
   const submission = useRef<{ key: string; settings: string } | null>(null);
 
@@ -78,8 +103,11 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
       submission.current = null;
       setBuild({ ...queued, progress: 0 });
       setRefresh((value) => value + 1);
+      toast.success("Compilación del sitio web enviada a cola");
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : "No se pudo solicitar la compilación.");
+      setActionError(
+        error instanceof Error ? error.message : "No se pudo solicitar la compilación."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -94,7 +122,9 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
       if (!mounted.current) return;
       if (latest?.jobId !== build.jobId || latest.status !== "completed") {
         setRefresh((value) => value + 1);
-        setActionError("La compilación más reciente ha cambiado. Revisa su estado antes de descargarla.");
+        setActionError(
+          "La compilación más reciente ha cambiado. Revisa su estado antes de descargarla."
+        );
         return;
       }
       if (latest.result?.zipLocation !== "remote") {
@@ -104,7 +134,9 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
       const zip = await api.websiteZipUrl(businessId, latest.jobId);
       if (!mounted.current) return;
       if (zip.location !== "remote") {
-        setActionError("El ZIP remoto no está disponible. Comprueba el archivo en el equipo que generó el sitio.");
+        setActionError(
+          "El ZIP remoto no está disponible. Comprueba el archivo en el equipo que generó el sitio."
+        );
         return;
       }
       if (isExpired(zip.expiresAt)) {
@@ -121,14 +153,28 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
 
   const running = isRunning(build);
   const progress = Math.round((build?.progress ?? 0) * 100);
-  const fieldClass = "h-10 w-full rounded-lg border border-border bg-panel px-3 text-sm text-ink";
+  const previewCmd = build?.result
+    ? `pnpm --filter @mos/website cli preview "<espacio de trabajo>/${build.result.distDir}"`
+    : null;
+
+  const handleCopyPreview = async () => {
+    if (!previewCmd) return;
+    try {
+      await navigator.clipboard.writeText(previewCmd);
+      setCopiedCmd(true);
+      toast.success("Comando copiado");
+      window.setTimeout(() => setCopiedCmd(false), 1800);
+    } catch {
+      toast.error("No se pudo copiar el comando.");
+    }
+  };
 
   return (
-    <div className="space-y-5">
+    <div className="flex flex-col gap-6">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <Globe aria-hidden="true" className="size-5 text-accent" />
+          <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
+            <Globe aria-hidden="true" className="size-4 text-primary" />
             Generar sitio
           </CardTitle>
           <CardDescription>
@@ -136,99 +182,203 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={generate} className="space-y-4">
-            <fieldset disabled={submitting || running} className="grid gap-4 sm:grid-cols-2 disabled:opacity-65">
-              <label className="space-y-1.5 text-sm font-medium">
-                <span>Idioma del sitio</span>
-                <select name="locale" className={fieldClass}>
+          <form onSubmit={generate} className="flex flex-col gap-4">
+            <fieldset
+              disabled={submitting || running}
+              className="grid gap-4 sm:grid-cols-2 disabled:opacity-65"
+            >
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="website-locale">Idioma del sitio</Label>
+                <select id="website-locale" name="locale" className={nativeSelectClass}>
                   <option value="">Según el perfil</option>
                   <option value="es">Español</option>
                   <option value="it">Italiano</option>
                   <option value="en">Inglés</option>
                 </select>
-              </label>
-              <label className="space-y-1.5 text-sm font-medium">
-                <span>Estilo visual</span>
-                <select name="themeVariant" className={fieldClass}>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="website-theme">Estilo visual</Label>
+                <select id="website-theme" name="themeVariant" className={nativeSelectClass}>
                   <option value="">Según la marca</option>
                   <option value="artisan">Artesanal</option>
                   <option value="modern">Moderno</option>
                   <option value="bold">Expresivo</option>
                 </select>
-              </label>
-              <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
-                <span>Dirección pública prevista <span className="font-normal text-ink-muted">(opcional)</span></span>
-                <input name="siteUrl" type="url" placeholder="https://tudominio.com" className={fieldClass} />
-              </label>
+              </div>
+              <div className="flex flex-col gap-1.5 sm:col-span-2">
+                <Label htmlFor="website-url">
+                  Dirección pública prevista{" "}
+                  <span className="font-normal text-muted-foreground">(opcional)</span>
+                </Label>
+                <Input
+                  id="website-url"
+                  name="siteUrl"
+                  type="url"
+                  autoComplete="url"
+                  spellCheck={false}
+                  placeholder="https://tudominio.com…"
+                  className="h-9"
+                />
+              </div>
             </fieldset>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={submitting || running || build === undefined}>
+
+            {actionError ? (
+              <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+                <AlertCircle aria-hidden="true" />
+                <AlertDescription className="text-xs text-destructive">
+                  {actionError}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Button type="submit" size="sm" disabled={submitting || running || build === undefined}>
                 {submitting ? "Enviando…" : running ? "Generación en curso" : "Generar sitio web"}
               </Button>
-              <Button variant="outline" asChild>
+              <Button variant="outline" size="sm" asChild>
                 <Link href="/app/settings">Gestionar equipo vinculado</Link>
               </Button>
             </div>
-            {actionError ? <p role="alert" className="text-sm text-error">{actionError}</p> : null}
           </form>
         </CardContent>
       </Card>
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between gap-3">
-          <CardTitle className="text-lg">Última compilación</CardTitle>
-          {build ? <JobStatusBadge status={build.status} /> : null}
+          <CardTitle className="font-sans text-base font-semibold">Última compilación</CardTitle>
+          {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
         </CardHeader>
-        <CardContent className="space-y-4 text-sm">
+        <CardContent className="flex flex-col gap-4 text-sm">
           {loadError ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p role="alert" className="text-error">No se pudo consultar la compilación.</p>
-              <Button variant="outline" size="sm" onClick={() => setRefresh((value) => value + 1)}>
-                <RefreshCw aria-hidden="true" className="size-3.5" /> Actualizar
-              </Button>
-            </div>
+            <ErrorBanner
+              message="No se pudo consultar la compilación."
+              onRetry={() => setRefresh((value) => value + 1)}
+              retryLabel="Actualizar"
+            />
           ) : build === undefined ? (
-            <p role="status" className="text-ink-muted">Consultando la compilación…</p>
+            <div className="flex flex-col gap-2">
+              <p role="status" className="text-xs text-muted-foreground">
+                Consultando la compilación…
+              </p>
+              <LoadingSkeleton rows={1} />
+            </div>
           ) : build === null ? (
-            <p className="text-ink-muted">Este negocio todavía no tiene un sitio generado.</p>
+            <p className="text-sm text-muted-foreground">
+              Este negocio todavía no tiene un sitio generado.
+            </p>
           ) : null}
+
           {running ? (
-            <>
-              <div className="flex justify-between gap-3" role="status">
-                <span>{build?.progressLabel ?? "Esperando al equipo vinculado"}</span>
-                <span>{progress} %</span>
+            <div className="flex flex-col gap-2">
+              <div className="flex justify-between gap-3 text-xs" role="status">
+                <span className="text-foreground">
+                  {build?.progressLabel ?? "Esperando al equipo vinculado"}
+                </span>
+                <span className="font-mono tabular-nums text-muted-foreground">
+                  {progress} %
+                </span>
               </div>
-              <progress aria-label="Progreso de compilación" max={100} value={progress} className="h-2 w-full accent-accent" />
-            </>
+              <Progress aria-label="Progreso de compilación" value={progress} className="h-2" />
+            </div>
           ) : null}
-          {build?.error ? <p role="alert" className="text-error">{build.error.message}</p> : null}
+
+          {build?.error ? (
+            <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+              <AlertCircle aria-hidden="true" />
+              <AlertDescription className="text-xs text-destructive">
+                {build.error.message}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+
           {build?.result ? (
             <>
               <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <div><dt className="text-ink-muted">Páginas</dt><dd>{build.result.pages.length}</dd></div>
-                <div><dt className="text-ink-muted">Tamaño del sitio</dt><dd>{formatBytes(build.result.sizeBytes)}</dd></div>
-                <div><dt className="text-ink-muted">Compilado</dt><dd>{formatDateShort(build.result.builtAt)}</dd></div>
+                <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5">
+                  <dt className="text-xs text-muted-foreground">Páginas</dt>
+                  <dd className="font-mono text-lg font-semibold tabular-nums text-foreground">
+                    {build.result.pages.length}
+                  </dd>
+                </div>
+                <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5">
+                  <dt className="text-xs text-muted-foreground">Tamaño del sitio</dt>
+                  <dd className="font-mono text-lg font-semibold tabular-nums text-foreground">
+                    {formatBytes(build.result.sizeBytes)}
+                  </dd>
+                </div>
+                <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5 col-span-2 sm:col-span-1">
+                  <dt className="text-xs text-muted-foreground">Compilado</dt>
+                  <dd className="font-mono text-sm font-medium tabular-nums text-foreground pt-1">
+                    {formatDateShort(build.result.builtAt)}
+                  </dd>
+                </div>
               </dl>
-              <p className="text-ink-muted">El ZIP incluye el proyecto Astro editable y el sitio compilado en <code>dist/</code>.</p>
+
+              <p className="text-xs text-muted-foreground">
+                El ZIP incluye el proyecto Astro editable y el sitio compilado en{" "}
+                <code translate="no" className="font-mono text-foreground">
+                  dist/
+                </code>
+                .
+              </p>
+
               {build.result.warnings.length > 0 ? (
-                <ul className="list-disc space-y-1 pl-5 text-ink-muted">
-                  {build.result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+                <ul className="list-disc flex flex-col gap-1 pl-5 text-xs text-muted-foreground">
+                  {build.result.warnings.map((warning, index) => (
+                    <li key={index}>{warning}</li>
+                  ))}
                 </ul>
               ) : null}
+
               {build.result.zipLocation === "remote" ? (
-                <Button onClick={() => void download()} disabled={downloading}>
-                  <Download aria-hidden="true" className="size-4" />
-                  {downloading ? "Preparando enlace…" : `Descargar ZIP · ${formatBytes(build.result.zipSizeBytes)}`}
-                </Button>
+                <div>
+                  <Button type="button" size="sm" onClick={() => void download()} disabled={downloading}>
+                    <Download aria-hidden="true" data-icon="inline-start" />
+                    {downloading
+                      ? "Preparando enlace…"
+                      : `Descargar ZIP · ${formatBytes(build.result.zipSizeBytes)}`}
+                  </Button>
+                </div>
               ) : (
-                <p className="text-ink-muted">ZIP solo local en <code className="break-all">{build.result.projectDir}</code>.</p>
+                <p className="text-xs text-muted-foreground">
+                  ZIP solo local en{" "}
+                  <code translate="no" className="break-all font-mono text-foreground">
+                    {build.result.projectDir}
+                  </code>
+                  .
+                </p>
               )}
-              <p className="text-ink-muted">
-                Para previsualizar en el equipo vinculado, ejecuta desde el repositorio
-                <code className="mt-1 block max-w-full overflow-x-auto rounded bg-muted p-2 text-xs">
-                  pnpm --filter @mos/website cli preview &quot;&lt;espacio de trabajo&gt;/{build.result.distDir}&quot;
-                </code>
-              </p>
+
+              <Separator />
+
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <Terminal aria-hidden="true" className="size-3.5" />
+                  Para previsualizar en el equipo vinculado, ejecuta desde el repositorio:
+                </p>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-foreground px-3 py-2 text-background">
+                  <code
+                    translate="no"
+                    className="block max-w-full overflow-x-auto font-mono text-xs"
+                  >
+                    {previewCmd}
+                  </code>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleCopyPreview()}
+                    className="h-7 shrink-0 text-xs"
+                  >
+                    {copiedCmd ? (
+                      <Check aria-hidden="true" data-icon="inline-start" />
+                    ) : (
+                      <Copy aria-hidden="true" data-icon="inline-start" />
+                    )}
+                    {copiedCmd ? "Copiado" : "Copiar"}
+                  </Button>
+                </div>
+              </div>
             </>
           ) : null}
         </CardContent>
@@ -241,16 +391,31 @@ export default function WebsiteStudioPage() {
   const { activeBusinessId, isMock, loading } = useWorkspace();
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <h1 className="font-display text-3xl font-semibold text-ink">Website Studio</h1>
+    <div className="flex flex-col gap-6 max-w-3xl">
+      <PageHeader
+        title="Website Studio"
+        description="Compila una web estática en Astro con la marca, el perfil y las piezas aprobadas de tu negocio."
+      />
       {isMock ? (
-        <p className="text-sm text-ink-muted">Conecta la API y vincula un equipo para generar un sitio real.</p>
+        <InfoBanner
+          title="Compilación web disponible con la API real"
+          description="Conecta la API y vincula un equipo para generar un sitio real."
+          action={
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/app/settings">Ver configuración</Link>
+            </Button>
+          }
+        />
       ) : activeBusinessId ? (
         <WebsiteBuilds key={activeBusinessId} businessId={activeBusinessId} />
+      ) : loading ? (
+        <LoadingSkeleton rows={2} />
       ) : (
-        <p role="status" className="text-sm text-ink-muted">
-          {loading ? "Cargando el negocio…" : "Selecciona o crea un negocio para abrir Website Studio."}
-        </p>
+        <EmptyStateCard
+          icon={Globe}
+          title="Selecciona o crea un negocio"
+          description="Selecciona o crea un negocio para abrir Website Studio."
+        />
       )}
     </div>
   );
