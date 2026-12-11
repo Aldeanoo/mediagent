@@ -29,3 +29,5 @@ apps/deska-panel/media/
 .claude/settings.local.json
 .tmp/
 .e2e.log
+playwright-report/
+test-results/
