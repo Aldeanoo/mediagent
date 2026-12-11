@@ -74,7 +74,12 @@ test("Deska panel previews a demo folder, displays its batch and offers piece cr
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.screenshot({ path: captures + "deska-1440.png", animations: "disabled" });
   await page.setViewportSize({ width: 390, height: 844 });
-  await dialog.getByRole("button", { name: "Confirmar importación" }).click();
+  const confirm = dialog.getByRole("button", { name: "Confirmar importación" });
+  await dialog.getByLabel("Ruta de la carpeta").fill("C:\\Users\\Demo\\Videos\\otro-lote");
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel("Ruta de la carpeta").fill("C:\\Users\\Demo\\Videos\\fuoco-lento");
+  await expect(confirm).toBeEnabled();
+  await confirm.click();
   await expect(dialog.getByRole("status")).toHaveText("Lote de ejemplo incorporado.");
   await dialog.getByRole("button", { name: "Cerrar" }).click();
   await page.getByRole("button", { name: "Crear pieza con este material" }).click();

@@ -227,6 +227,8 @@ export function execute(state, action, input, now = Date.now()) {
       return { next: { ...state, intakeCatalog: input } };
     case "set_intake_preview":
       if (state.intakeRequest?.requestId !== input.requestId) return failure("conflict");
+      if (!input.error && (!/^[a-f0-9]{64}$/.test(input.manifest ?? "") || !input.files ||
+          input.total === undefined || input.total < input.files.length)) return failure("invalid");
       return { next: { ...state, intakePreview: input } };
     case "set_intake_batch": {
       const previous = state.intakeBatches?.find((batch) => batch.requestId === input.requestId);

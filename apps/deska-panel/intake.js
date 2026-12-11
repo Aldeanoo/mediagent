@@ -57,7 +57,7 @@ export function createIntake(deska, save, sendAction) {
   function render() {
     title.textContent = dialogView === "piece" ? "Crear pieza" : "Subir contenido";
     const example = state.business?.isExample;
-    const label = example ? el("span", { class: "badge example", "data-tone": "warning" }, "Ejemplo") : null;
+    const label = example ? el("span", { class: "badge example intake-example", "data-tone": "warning" }, "Ejemplo") : null;
     const tabs = dialogView === "piece" ? null : el("div", { class: "actions", role: "group", "aria-label": "Origen del material" },
       button("Desde este navegador", () => open("browser"), dialogView === "browser" ? "" : "button-outline"),
       button("Desde una ruta del equipo vinculado", () => open("path"), dialogView === "path" ? "" : "button-outline"));
@@ -122,10 +122,14 @@ export function createIntake(deska, save, sendAction) {
       placeholder: "C:\\Users\\…\\Videos\\lote-12", value: existing?.path ?? "", required: "" });
     const recursive = checkbox("Incluir subcarpetas", "recursive");
     recursive.querySelector("input").checked = !!existing?.recursive;
+    const previewReady = !!result?.files?.length && !!result.manifest;
+    const submit = el("button", { type: "submit", class: previewReady ? "button button-outline button-sm" : "button" },
+      previewReady ? "Actualizar vista previa" : "Ver vista previa");
     const form = el("form", { class: "stack" },
-      field("Equipo vinculado", select), field("Ruta de la carpeta", path), recursive,
-      el("p", { class: "muted" }, "En Deska, el agente puede leer esta ruta con import_media y add_source_folder. Para vincular otro equipo, usa marketing-os link."),
-      el("button", { type: "submit", class: "button" }, "Ver vista previa"));
+      field("Equipo vinculado", select), field("Ruta de la carpeta", path), recursive);
+    if (!previewReady) form.append(
+      el("p", { class: "muted" }, "El agente de Deska puede leer esta ruta con import_media y add_source_folder. Para vincular otro equipo, usa marketing-os link."),
+      submit);
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const value = path.value.trim();
@@ -149,14 +153,17 @@ export function createIntake(deska, save, sendAction) {
       status.textContent = "Vista previa de ejemplo disponible.";
     });
     if (result?.error) form.append(el("p", { class: "alert error", role: "alert" }, result.error));
-    if (result?.files?.length) {
+    if (previewReady) {
       const preview = el("div", { class: "stack" },
         el("h3", {}, "Vista previa · " + result.total + " archivos"),
         el("ul", { class: "stack intake-files" }, ...result.files.map(file => el("li", {},
           file.name + " · " + displaySize(file.sizeBytes) + (file.durationSec === undefined ? "" : " · " + bytes.format(file.durationSec) + " s")))));
       const proxies = checkbox("Generar proxies", "proxies");
       const contactSheets = checkbox("Generar hojas de contacto", "contactSheets");
-      preview.append(proxies, contactSheets, button("Confirmar importación", async () => {
+      const currentPath = () => path.value.trim() === existing.path && select.value === existing.deviceId &&
+        recursive.querySelector("input").checked === existing.recursive;
+      const confirm = button("Confirmar importación", async () => {
+        if (!currentPath()) return;
         if (!example) {
           await offer("import_media", { ...existing, previewJobId: result.previewJobId, manifest: result.manifest, confirmed: true,
             proxies: proxies.querySelector("input").checked, contactSheets: contactSheets.querySelector("input").checked });
@@ -168,7 +175,13 @@ export function createIntake(deska, save, sendAction) {
         await mockDelay();
         await demoBatch("Lote de Fuoco Lento", demoFiles.length, id);
         status.textContent = "Lote de ejemplo incorporado.";
-      }));
+      });
+      form.addEventListener("input", (event) => {
+        if (![path, select, recursive.querySelector("input")].includes(event.target)) return;
+        confirm.disabled = !currentPath();
+        status.textContent = confirm.disabled ? "La selección cambió. Solicita otra vista previa." : "";
+      });
+      preview.append(proxies, contactSheets, el("div", { class: "actions" }, submit, confirm));
       form.append(preview);
     } else if (result?.total === 0) form.append(el("p", {}, "La carpeta no contiene archivos multimedia compatibles."));
     return form;
