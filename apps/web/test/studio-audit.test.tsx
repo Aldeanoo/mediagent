@@ -269,5 +269,5 @@ it("prepares a new preview from the feedback saved on the current revision", asy
   fireEvent.click(screen.getByRole("button", { name: "Pedir cambios" }));
   expect(await screen.findByText(`Revisión v${next.number} creada. Consulta el estado del trabajo de vista previa.`)).toBeVisible();
   expect(api.reviseContent).toHaveBeenCalledWith(content.id, { revisionId: revision.id, editPlan: undefined });
-  expect(api.sendFeedback).toHaveBeenCalledBefore(api.reviseContent);
+  expect(api.sendFeedback).toHaveBeenCalledBefore(vi.mocked(api.reviseContent));
 });
