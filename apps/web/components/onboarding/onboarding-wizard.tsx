@@ -771,7 +771,7 @@ export function OnboardingWizard() {
                   </Field>
 
                   <FieldSet className="gap-2.5">
-                    <FieldLegend variant="label" className="mb-0">
+                    <FieldLegend variant="label" className="mb-2.5">
                       Canales donde quieres publicar
                     </FieldLegend>
                     <ToggleGroup
@@ -1054,7 +1054,7 @@ export function OnboardingWizard() {
                                 setSubtitlesStyle(v as "karaoke" | "static" | "none")
                               }
                               options={[
-                                { value: "karaoke", label: "Karaoke palabra a palabra" },
+                                { value: "karaoke", label: "Karaoke por palabra" },
                                 { value: "static", label: "Estático por frase" },
                               ]}
                             />
@@ -1202,8 +1202,8 @@ export function OnboardingWizard() {
                   </div>
 
                   {/* Pace & hook */}
-                  <FieldSet className="gap-4">
-                    <FieldLegend variant="label" className="mb-0">
+                  <FieldSet className="gap-4 pt-1">
+                    <FieldLegend variant="label" className="mb-3">
                       Ritmo, gancho y acabado
                     </FieldLegend>
                     <div className="grid gap-4 sm:grid-cols-2">

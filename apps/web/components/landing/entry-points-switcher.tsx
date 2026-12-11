@@ -50,7 +50,7 @@ pnpm --filter @mos/worker start`,
     id: "web",
     icon: MonitorSmartphone,
     title: "Web App en móvil o escritorio",
-    tag: "Sin perfil técnico",
+    tag: "Navegador",
     summary:
       "Revisa previews 720p desde la barra del local, aprueba o pide cambios en español natural, activa o desactiva reglas y consulta el calendario sin tocar la terminal.",
     filename: "POST /v1/contents/:id/revisions/:n/request-changes",
@@ -72,7 +72,7 @@ pnpm --filter @mos/worker start`,
     id: "deska",
     icon: PanelRight,
     title: "Community Panel en Deska",
-    tag: "Local, sin red",
+    tag: "Local sin red",
     summary:
       "Previsualiza las piezas y su storyboard al lado de tu agente de escritorio. El panel no usa red: tus decisiones se encolan y el agente las aplica vía MCP.",
     filename: "Panel Actions · apps/deska-panel",
@@ -117,13 +117,13 @@ export function EntryPointsSwitcher() {
         setCopiedId(null);
       }}
       orientation="vertical"
-      className="grid gap-8 lg:grid-cols-12 lg:items-start"
+      className="grid min-w-0 gap-8 lg:grid-cols-12 lg:items-start"
     >
       {/* Left: hairline architectural index built on Radix TabsList */}
       <TabsList
         aria-label="Tres formas de usar Marketing OS"
         variant="line"
-        className="flex h-auto w-full flex-col gap-0 divide-y divide-border border-y border-border bg-transparent p-0 lg:col-span-5"
+        className="flex h-auto w-full min-w-0 flex-col gap-0 divide-y divide-border border-y border-border bg-transparent p-0 lg:col-span-5"
       >
         {ENTRIES.map((entry, idx) => {
           const Icon = entry.icon;
@@ -150,11 +150,11 @@ export function EntryPointsSwitcher() {
               </span>
 
               <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <span className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-baseline justify-between gap-2">
                   <span className="font-sans text-base font-semibold leading-snug text-foreground">
                     {entry.title}
                   </span>
-                  <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                     0{idx + 1} · {entry.tag}
                   </span>
                 </span>
@@ -168,7 +168,7 @@ export function EntryPointsSwitcher() {
       </TabsList>
 
       {/* Right: crisp obsidian code / protocol surface */}
-      <div className="lg:col-span-7">
+      <div className="min-w-0 lg:col-span-7">
         {ENTRIES.map((entry) => {
           const isCopied = copiedId === entry.id;
           return (

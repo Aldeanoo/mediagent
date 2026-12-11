@@ -217,21 +217,20 @@ export function HeroReelPlayer() {
       </div>
 
       {/* Concise metadata strip */}
-      <div className="flex items-center justify-between gap-3 px-1">
-        <div className="min-w-0 flex flex-col gap-0.5">
-          <p className="truncate text-sm font-medium text-foreground">
-            <span translate="no">Pizzeria Fuoco Lento</span>{" "}
-            <span className="font-normal text-muted-foreground">· Dal banco al forno</span>
+      <div className="flex flex-col gap-1 px-1">
+        <div className="flex items-center justify-between gap-2">
+          <p translate="no" className="truncate text-sm font-semibold text-foreground">
+            Pizzeria Fuoco Lento
           </p>
-          <p className="font-mono text-xs text-muted-foreground tabular-nums">
-            {reducedMotion
-              ? "En pausa (movimiento reducido)"
-              : "Reel real aprobado · Subtítulos karaoke IT"}
-          </p>
+          <Badge variant="warning" className="shrink-0">
+            Ejemplo
+          </Badge>
         </div>
-        <Badge variant="warning" className="shrink-0">
-          Ejemplo
-        </Badge>
+        <p className="truncate font-mono text-xs text-muted-foreground tabular-nums">
+          {reducedMotion
+            ? "Dal banco al forno · En pausa"
+            : "Dal banco al forno · Subtítulos karaoke IT"}
+        </p>
       </div>
     </div>
   );

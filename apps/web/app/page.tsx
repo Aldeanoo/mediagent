@@ -139,19 +139,19 @@ export default function LandingPage() {
                 siguiente montaje.
               </p>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Button size="lg" asChild>
+              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                <Button size="lg" className="w-full sm:w-auto" asChild>
                   <Link href="/auth/register">
                     Crear cuenta gratis
                     <ArrowRight data-icon="inline-end" aria-hidden="true" />
                   </Link>
                 </Button>
                 {mock ? (
-                  <Button variant="outline" size="lg" asChild>
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
                     <Link href="/app">Explorar demo: Fuoco Lento</Link>
                   </Button>
                 ) : (
-                  <Button variant="outline" size="lg" asChild>
+                  <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
                     <Link href="/auth/login">Entrar al estudio</Link>
                   </Button>
                 )}
@@ -275,11 +275,11 @@ export default function LandingPage() {
               </p>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-3">
-              <Button size="lg" asChild>
+            <div className="flex w-full shrink-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
+              <Button size="lg" className="w-full sm:w-auto" asChild>
                 <Link href="/auth/register">Crear cuenta</Link>
               </Button>
-              <Button variant="outline" size="lg" asChild>
+              <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
                 <Link href={mock ? "/app" : "/auth/login"}>
                   {mock ? "Abrir demo" : "Entrar"}
                 </Link>
@@ -302,29 +302,29 @@ export default function LandingPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-6">
+          <div className="flex shrink-0 flex-wrap items-center gap-5">
             <a
               href="#accesos"
-              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
             >
               MCP y CLI
             </a>
             <Link
               href="/auth/login"
-              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
             >
               Entrar
             </Link>
             <Link
               href="/auth/register"
-              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
             >
               Empezar
             </Link>
             {mock ? (
               <Link
                 href="/app"
-                className="font-medium text-primary transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover"
+                className="whitespace-nowrap font-medium text-primary transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover"
               >
                 Abrir demo
               </Link>

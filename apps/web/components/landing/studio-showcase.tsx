@@ -119,9 +119,9 @@ export function StudioShowcase() {
       </div>
 
       {/* Main Studio workspace */}
-      <div className="grid lg:grid-cols-12">
+      <div className="grid min-w-0 lg:grid-cols-12">
         {/* Left: faithful 9:16 keyframe preview */}
-        <div className="flex flex-col items-center justify-between gap-5 border-b border-border bg-muted/40 p-5 sm:p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
+        <div className="flex min-w-0 flex-col items-center justify-between gap-5 border-b border-border bg-muted/40 p-5 sm:p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
           <div className="w-full max-w-[232px]">
             <div className="overflow-hidden rounded-xl border border-border-strong/70 bg-code p-1.5">
               <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[8px] bg-code">
@@ -160,20 +160,20 @@ export function StudioShowcase() {
         </div>
 
         {/* Right: interactive storyboard timeline + QA panel */}
-        <div className="flex flex-col justify-between gap-6 p-5 sm:p-6 lg:col-span-8">
-          <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex flex-col gap-1">
+        <div className="flex min-w-0 flex-col justify-between gap-6 p-5 sm:p-6 lg:col-span-8">
+          <div className="flex min-w-0 flex-col gap-4">
+            <div className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <h3 className="type-heading text-foreground">
                   <span translate="no">Dal banco al forno</span>
                 </h3>
-                <p className="text-sm text-muted-foreground">
-                  Selecciona un plano del guion visual para inspeccionar el corte real en v2.
-                </p>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  1080×1920 · 30 fps · 34,1&nbsp;s
+                </span>
               </div>
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                1080×1920 · 30 fps · 34,1&nbsp;s
-              </span>
+              <p className="text-sm text-muted-foreground">
+                Selecciona un plano del guion visual para inspeccionar el corte real en v2.
+              </p>
             </div>
 
             {/* Interactive storyboard rows */}
@@ -193,7 +193,7 @@ export function StudioShowcase() {
                     onClick={() => setActiveId(beat.id)}
                     onKeyDown={(e) => handleKeyDown(e, index)}
                     className={cn(
-                      "flex w-full cursor-pointer items-center gap-3.5 px-3.5 py-2.5 text-left transition-[background-color,color] duration-150 ease-[var(--ease-out)] outline-none focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      "flex w-full min-w-0 cursor-pointer items-center gap-3.5 px-3.5 py-2.5 text-left transition-[background-color,color] duration-150 ease-[var(--ease-out)] outline-none focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                       selected
                         ? "bg-card text-foreground"
                         : "bg-transparent text-muted-foreground hover:bg-card/70 hover:text-foreground"
@@ -216,7 +216,12 @@ export function StudioShowcase() {
                         <span className="truncate text-sm font-medium text-foreground">
                           {beat.label}
                         </span>
-                        <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-xs tabular-nums",
+                            selected ? "font-medium text-primary" : "text-muted-foreground"
+                          )}
+                        >
                           {beat.timecode}
                         </span>
                       </div>

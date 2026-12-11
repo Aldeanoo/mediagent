@@ -218,12 +218,12 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
           <div className="mx-auto flex w-full max-w-md flex-col gap-4 lg:col-span-7 lg:ml-auto lg:mr-0">
             {mock ? (
               <Card className="gap-3 border-primary/25 bg-primary-soft/75 py-4">
-                <CardHeader className="flex flex-row items-center justify-between gap-2 px-5 py-0">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 px-5 py-0">
                   <Badge variant="accent" className="bg-card">
                     Datos de demostración
                   </Badge>
                   <span translate="no" className="font-mono text-xs text-primary">
-                    NEXT_PUBLIC_API_MOCK=1
+                    API_MOCK=1
                   </span>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3 px-5 py-0">
@@ -234,14 +234,14 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                     </strong>{" "}
                     o prueba el asistente de alta sin iniciar sesión en Supabase.
                   </p>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <Button size="default" className="flex-1" asChild>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2.5">
+                    <Button size="default" className="w-full sm:flex-1" asChild>
                       <Link href="/app">
                         Entrar al estudio demo
                         <ArrowRight data-icon="inline-end" aria-hidden="true" />
                       </Link>
                     </Button>
-                    <Button variant="outline" size="default" asChild>
+                    <Button variant="outline" size="default" className="w-full sm:w-auto" asChild>
                       <Link href="/onboarding">Probar alta</Link>
                     </Button>
                   </div>

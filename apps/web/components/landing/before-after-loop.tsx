@@ -5,9 +5,9 @@ import { Separator } from "@/components/ui/separator";
 
 export function BeforeAfterLoop() {
   return (
-    <div className="grid gap-10 lg:grid-cols-12 lg:items-start">
+    <div className="grid min-w-0 gap-10 lg:grid-cols-12 lg:items-start">
       {/* Left: real v1 vs v2 frame comparison */}
-      <div className="flex flex-col gap-4 lg:col-span-7">
+      <div className="flex min-w-0 flex-col gap-4 lg:col-span-7">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {/* Revision 1 */}
           <Card className="gap-0 overflow-hidden py-0">
@@ -23,7 +23,6 @@ export function BeforeAfterLoop() {
                 alt="Revisión v1 comenzando con manos estirando masa sobre el banco"
                 width={540}
                 height={720}
-                loading="lazy"
                 className="size-full object-cover object-center"
               />
               <span className="absolute left-3 top-3 rounded-sm bg-black/75 px-2 py-0.5 font-mono text-xs text-primary-foreground tabular-nums">
@@ -35,8 +34,9 @@ export function BeforeAfterLoop() {
                 Arranque lento en banco
               </p>
               <p className="text-[13px] leading-relaxed text-muted-foreground">
-                Empieza estirando masa en <span className="font-mono tabular-nums">32,9&nbsp;s</span> del
-                bruto, sin mostrar fuego ni horno.
+                Empieza estirando masa en el segundo{" "}
+                <span className="font-medium text-foreground tabular-nums">32,9</span> del bruto,
+                sin mostrar fuego ni horno.
               </p>
             </div>
           </Card>
@@ -55,7 +55,6 @@ export function BeforeAfterLoop() {
                 alt="Revisión v2 abriendo con la pizza entrando al horno de leña encendido"
                 width={540}
                 height={720}
-                loading="lazy"
                 className="size-full object-cover object-center"
               />
               <span className="absolute left-3 top-3 rounded-sm bg-success px-2 py-0.5 font-mono text-xs font-medium text-success-foreground tabular-nums">
@@ -67,15 +66,16 @@ export function BeforeAfterLoop() {
                 Pizza entrando al horno
               </p>
               <p className="text-[13px] leading-relaxed text-muted-foreground">
-                Inserta <span className="font-mono tabular-nums">2,6&nbsp;s</span> de pala en el horno de
-                leña antes de la narración en el banco.
+                Inserta{" "}
+                <span className="font-medium text-foreground tabular-nums">2,6&nbsp;s</span> de pala
+                en el horno de leña antes de la narración en el banco.
               </p>
             </div>
           </Card>
         </div>
 
         {/* Timeline diff bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-border bg-card px-4 py-3 text-[13px] text-muted-foreground">
           <div className="flex flex-wrap items-center gap-2">
             <code translate="no" className="font-mono text-xs font-medium text-foreground">
               plan.json
@@ -83,17 +83,17 @@ export function BeforeAfterLoop() {
             <span>v1 intacta (3 clips)</span>
             <ArrowRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
             <span className="font-medium text-success tabular-nums">
-              v2 creada aparte (4 clips, +2,6&nbsp;s)
+              v2 aparte (4 clips, +2,6&nbsp;s)
             </span>
           </div>
           <span translate="no" className="font-mono text-xs text-muted-foreground">
-            Pizzeria Fuoco Lento · Ejemplo
+            Fuoco Lento · Ejemplo
           </span>
         </div>
       </div>
 
       {/* Right: correction -> persisted StyleRule */}
-      <div className="flex flex-col gap-5 lg:col-span-5">
+      <div className="flex min-w-0 flex-col gap-5 lg:col-span-5">
         <div className="flex flex-col gap-3">
           <h2 className="type-display text-foreground">
             Una corrección que no vuelves a repetir.
