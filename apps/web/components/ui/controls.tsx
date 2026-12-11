@@ -29,12 +29,12 @@ export function Switch({
       onClick={() => onCheckedChange(!checked)}
       className={cn(
         "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-        checked ? "border-accent bg-accent" : "border-border bg-subtle"
+        checked ? "border-accent bg-accent" : "border-border-strong bg-subtle"
       )}
     >
       <span
         className={cn(
-          "pointer-events-none block h-4 w-4 rounded-full bg-white shadow-xs transition-transform",
+          "pointer-events-none block h-4 w-4 rounded-full bg-white shadow-panel transition-transform",
           checked ? "translate-x-5.5" : "translate-x-0.5"
         )}
       />
@@ -63,7 +63,7 @@ export function CheckboxField({
     <label
       htmlFor={id}
       className={cn(
-        "flex items-start gap-3 rounded-lg border border-border bg-canvas/70 p-3 cursor-pointer transition-colors hover:bg-muted/60",
+        "flex items-start gap-3 rounded-[var(--radius-md)] border border-border bg-canvas/70 p-3.5 cursor-pointer transition-colors hover:border-border-strong hover:bg-muted/60",
         disabled && "opacity-60 cursor-not-allowed"
       )}
     >
@@ -79,10 +79,10 @@ export function CheckboxField({
         <span
           aria-hidden="true"
           className={cn(
-            "flex h-5 w-5 items-center justify-center rounded border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
+            "flex h-5 w-5 items-center justify-center rounded-[var(--radius-sm)] border transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
             checked
               ? "border-accent bg-accent text-white"
-              : "border-border bg-panel text-transparent"
+              : "border-border-strong bg-panel text-transparent"
           )}
         >
           <Check className="h-3.5 w-3.5 stroke-[2.5]" />
@@ -130,7 +130,7 @@ export function SelectField({
         aria-label={ariaLabel}
         disabled={disabled}
         onChange={(e) => onValueChange(e.target.value)}
-        className="flex h-10 w-full appearance-none rounded-lg border border-border bg-panel py-2 pl-3 pr-9 text-sm text-ink transition-colors focus:border-accent disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-65"
+        className="flex h-10 w-full appearance-none rounded-[var(--radius-md)] border border-border bg-panel py-2 pl-3 pr-9 text-sm text-ink transition-colors hover:border-border-strong focus:border-accent focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-65"
       >
         {options.map((opt) => (
           <option key={opt.value} value={opt.value}>
@@ -167,7 +167,7 @@ export function SegmentedTabs({
     <div
       role="tablist"
       className={cn(
-        "inline-flex flex-wrap items-center gap-1 rounded-xl border border-border bg-muted/80 p-1",
+        "inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-lg)] border border-border bg-muted/80 p-1",
         className
       )}
     >
@@ -181,10 +181,10 @@ export function SegmentedTabs({
             aria-selected={active}
             onClick={() => onValueChange(item.value)}
             className={cn(
-              "inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors cursor-pointer",
+              "inline-flex h-8 items-center gap-2 rounded-[var(--radius-md)] px-3.5 text-sm font-medium transition-colors cursor-pointer",
               active
-                ? "bg-panel text-ink shadow-xs border border-border/80"
-                : "text-ink-muted hover:text-ink"
+                ? "bg-panel text-ink shadow-panel border border-border/90"
+                : "border border-transparent text-ink-muted hover:text-ink"
             )}
           >
             <span>{item.label}</span>
