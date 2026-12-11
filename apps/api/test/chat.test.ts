@@ -65,7 +65,8 @@ test("calls the existing scoped search and keeps reasoning and tools off the bro
       expect(body.reasoning_effort).toBe("low");
       expect(body.max_completion_tokens).toBeGreaterThan(0);
       expect(body.tools.map((item: { function: { name: string } }) => item.function.name)).toEqual([
-        "get_business", "list_contents", "get_content", "list_rules", "get_calendar", "list_assets", "search", "propose_change",
+        "get_business", "list_contents", "get_content", "list_rules", "get_calendar", "list_assets", "get_job_status", "search",
+        "approve", "propose_change",
       ]);
       expect(body.messages[0].content).toContain("Sobre Marketing OS");
       return functionCall("search", { query: "Dal banco al forno" });

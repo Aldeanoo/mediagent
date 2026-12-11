@@ -1,4 +1,4 @@
-import { Calendar, type ContentItem, type QaReport, type Revision } from "@mos/schemas";
+import { Calendar, JobId, type ContentItem, type QaReport, type Revision } from "@mos/schemas";
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import { createInitialMockState } from "../../web/lib/mock-data.ts";
@@ -127,6 +127,16 @@ export async function buildChatContext(
       list_rules: tool({ description: "Lista las reglas activas y las descripciones de sus adjuntos.", inputSchema: page, execute: async (input) => paginate(rules, input) }),
       get_calendar: tool({ description: "Consulta el calendario editorial del negocio.", inputSchema: page, execute: async (input) => paginate(calendar, input) }),
       list_assets: tool({ description: "Consulta las descripciones del inventario de medios.", inputSchema: page, execute: async (input) => paginate(inventory, input) }),
+      get_job_status: tool({
+        description: "Consulta el progreso de un trabajo del negocio por ID.",
+        inputSchema: z.object({ jobId: JobId }).strict(),
+        execute: ({ jobId }) => repo.run(async (tx) => {
+          const row = await tx.get("job", jobId);
+          if (!row || row.businessId !== businessId) return { found: false };
+          const { type, status, progress } = row.data;
+          return { jobId, type, status, progress };
+        }),
+      }),
       search: tool({
         description: "Busca términos en contenidos, reglas, inventario, transcripciones y calendario del negocio.",
         inputSchema: z.object({ query: z.string().trim().min(1).max(200) }).strict(),
