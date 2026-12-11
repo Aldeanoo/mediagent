@@ -38,6 +38,7 @@ test("opens with Ctrl+J, streams, docks, confirms a proposal and shows the quota
   await expect(drawer.getByText("Confirmada en el ensayo")).toBeVisible();
   await expect(drawer.getByText("Puedes confirmarla desde el chat.", { exact: false })).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Detener respuesta" })).toHaveCount(0);
+  expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 
   if (process.env.E2E_ASSISTANT_SCREENSHOTS === "1") {
     await page.screenshot({ path: path.join(screenshots, "desktop-1440.png"), animations: "disabled" });
@@ -48,7 +49,7 @@ test("opens with Ctrl+J, streams, docks, confirms a proposal and shows the quota
 
   await drawer.getByRole("button", { name: "Cerrar asistente" }).click();
   await expect(drawer).toBeHidden();
-  await expect(page.getByRole("button", { name: "Asistente del proyecto (Ctrl+J)" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Asistente", exact: true })).toBeFocused();
   await page.goto("/app/chat");
   await expect(page.getByRole("heading", { name: "Asistente del proyecto", level: 1 })).toBeVisible();
   await expect(page.getByText("Confirmada en el ensayo")).toBeVisible();
@@ -57,7 +58,7 @@ test("opens with Ctrl+J, streams, docks, confirms a proposal and shows the quota
 test("mobile assistant fills the screen and supports Escape and axe", async ({ page, makeAxeBuilder }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app/analytics");
-  await page.getByRole("button", { name: "Asistente del proyecto (Ctrl+J)" }).click();
+  await page.getByRole("button", { name: "Asistente", exact: true }).click();
   const drawer = page.getByRole("dialog", { name: "Asistente del proyecto" });
   await expect(drawer.getByRole("button", { name: "¿Qué reel funcionó mejor?" })).toBeEnabled();
   expect(await drawer.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
@@ -67,5 +68,5 @@ test("mobile assistant fills the screen and supports Escape and axe", async ({ p
   }
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
-  await expect(page.getByRole("button", { name: "Asistente del proyecto (Ctrl+J)" })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Asistente", exact: true })).toBeFocused();
 });

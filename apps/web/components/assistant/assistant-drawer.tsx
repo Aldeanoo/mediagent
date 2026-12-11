@@ -89,13 +89,12 @@ export function AssistantTrigger() {
   const onChatPage = usePathname() === "/app/chat";
   return (
     <Button id="assistant-trigger" type="button" variant={drawer.open && !onChatPage ? "secondary" : "outline"}
-      size="sm" onClick={drawer.toggle} aria-label="Asistente del proyecto (Ctrl+J)"
+      size="sm" onClick={drawer.toggle} aria-label="Asistente"
       aria-keyshortcuts="Control+J Meta+J" aria-expanded={onChatPage ? undefined : drawer.open}
       aria-haspopup={onChatPage ? undefined : "dialog"} aria-controls={onChatPage || !drawer.open ? undefined : "assistant-drawer"}
       title="Asistente del proyecto (Ctrl+J)" className="size-8 sm:h-8 sm:w-auto">
       <Sparkles aria-hidden="true" />
       <span className="hidden sm:inline">Asistente</span>
-      <kbd aria-hidden="true" className="hidden rounded border bg-background px-1 font-mono text-[10px] text-muted-foreground xl:inline">Ctrl J</kbd>
     </Button>
   );
 }
