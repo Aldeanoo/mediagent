@@ -1,0 +1,330 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useChat } from "@ai-sdk/react";
+import {
+  DefaultChatTransport,
+  getToolOrDynamicToolName,
+  isTextUIPart,
+  isToolUIPart,
+  type UIMessage,
+} from "ai";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  BookMarked,
+  Clapperboard,
+  Send,
+  Square,
+  Wrench,
+} from "lucide-react";
+import { useWorkspace } from "@/components/providers/workspace-provider";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Textarea } from "@/components/ui/input";
+import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+const SUGGESTIONS = [
+  "¿Cómo va el lote semanal de la pizzería?",
+  "¿Qué reglas de subtítulos están activas?",
+  "¿Qué pieza está lista para render final?",
+];
+
+interface ExtractedRefs {
+  contentId?: string;
+  jobId?: string;
+  ruleId?: string;
+}
+
+function extractEntityRefs(value: unknown): ExtractedRefs {
+  const refs: ExtractedRefs = {};
+  if (!value || typeof value !== "object") return refs;
+  const serialized = JSON.stringify(value);
+  const contentMatch = serialized.match(/cnt_[0-9A-HJKMNP-TV-Z]{26}/);
+  const jobMatch = serialized.match(/job_[0-9A-HJKMNP-TV-Z]{26}/);
+  const ruleMatch = serialized.match(/rul_[0-9A-HJKMNP-TV-Z]{26}/);
+  if (contentMatch) refs.contentId = contentMatch[0];
+  if (jobMatch) refs.jobId = jobMatch[0];
+  if (ruleMatch) refs.ruleId = ruleMatch[0];
+  return refs;
+}
+
+function ToolReferenceCard({
+  toolName,
+  state,
+  input,
+  output,
+}: {
+  toolName: string;
+  state: string;
+  input?: unknown;
+  output?: unknown;
+}) {
+  const refs = {
+    ...extractEntityRefs(input),
+    ...extractEntityRefs(output),
+  };
+
+  const isDone = state === "output-available";
+  const isErr = state === "output-error";
+
+  const summary =
+    output &&
+    typeof output === "object" &&
+    "summary" in output &&
+    typeof (output as Record<string, unknown>).summary === "string"
+      ? String((output as Record<string, unknown>).summary)
+      : output &&
+          typeof output === "object" &&
+          "label" in output &&
+          typeof (output as Record<string, unknown>).label === "string"
+        ? String((output as Record<string, unknown>).label)
+        : null;
+
+  return (
+    <div className="my-2 rounded-xl border border-border bg-canvas p-3.5 text-xs space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-medium text-ink">
+          <Wrench className="h-3.5 w-3.5 text-accent" />
+          <code className="font-mono">{toolName}</code>
+        </span>
+        <Badge variant={isErr ? "error" : isDone ? "ok" : "warn"}>
+          {isErr ? "Error" : isDone ? "Completado" : "Ejecutando"}
+        </Badge>
+      </div>
+
+      {summary ? <p className="text-ink-muted leading-relaxed">{summary}</p> : null}
+
+      {refs.contentId || refs.jobId || refs.ruleId ? (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {refs.contentId ? (
+            <Link
+              href={`/app/studio/${refs.contentId}`}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 py-1.5 font-medium text-ink hover:border-accent hover:text-accent transition-colors"
+            >
+              <Clapperboard className="h-3.5 w-3.5 text-accent" />
+              Abrir pieza ({refs.contentId.slice(0, 12)}…)
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          ) : null}
+          {refs.jobId ? (
+            <Link
+              href="/app"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 py-1.5 font-medium text-ink hover:border-accent hover:text-accent transition-colors"
+            >
+              Ver trabajo ({refs.jobId.slice(0, 12)}…)
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          ) : null}
+          {refs.ruleId ? (
+            <Link
+              href="/app/rules"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 py-1.5 font-medium text-ink hover:border-accent hover:text-accent transition-colors"
+            >
+              <BookMarked className="h-3.5 w-3.5 text-accent" />
+              Ver regla
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ChatMessageBubble({ message }: { message: UIMessage }) {
+  const isUser = message.role === "user";
+
+  return (
+    <div className={cn("flex", isUser ? "justify-end" : "justify-start")}>
+      <div
+        className={cn(
+          "max-w-[88%] sm:max-w-[78%] rounded-2xl px-4 py-3 text-sm leading-relaxed",
+          isUser
+            ? "bg-ink text-canvas"
+            : "border border-border bg-panel text-ink"
+        )}
+      >
+        <p className={cn("mb-1 text-[11px] font-medium", isUser ? "text-canvas/70" : "text-ink-subtle")}>
+          {isUser ? "Tú" : "Agente Marketing OS"}
+        </p>
+
+        <div className="space-y-1.5">
+          {message.parts.map((part, idx) => {
+            if (isTextUIPart(part)) {
+              return (
+                <p key={idx} className="whitespace-pre-wrap">
+                  {part.text}
+                </p>
+              );
+            }
+            if (isToolUIPart(part)) {
+              const name = getToolOrDynamicToolName(part);
+              return (
+                <ToolReferenceCard
+                  key={part.toolCallId ?? idx}
+                  toolName={name}
+                  state={part.state}
+                  input={"input" in part ? part.input : undefined}
+                  output={"output" in part ? part.output : undefined}
+                />
+              );
+            }
+            return null;
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function ChatPage() {
+  const { activeBusinessId, activeBundle, isMock } = useWorkspace();
+  const [draft, setDraft] = React.useState("");
+  const endRef = React.useRef<HTMLDivElement>(null);
+
+  const transport = React.useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: api.chatEndpoint,
+        body: () => ({ businessId: activeBusinessId }),
+        headers: async () => api.getAuthHeaders(),
+      }),
+    [activeBusinessId]
+  );
+
+  const { messages, sendMessage, status, stop, error } = useChat({
+    id: `chat-${activeBusinessId ?? "none"}`,
+    transport,
+  });
+
+  const isStreaming = status === "submitted" || status === "streaming";
+
+  React.useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const handleSend = async (textToSend?: string) => {
+    const content = (textToSend ?? draft).trim();
+    if (!content || !activeBusinessId || isStreaming) return;
+    setDraft("");
+    await sendMessage({ text: content });
+  };
+
+  if (!activeBusinessId || !activeBundle) {
+    return (
+      <Card>
+        <CardContent className="py-10 text-center text-sm text-ink-muted">
+          Selecciona un negocio para chatear con el agente.
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 h-[calc(100dvh-10rem)] min-h-[520px]">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="font-display text-3xl font-semibold text-ink">
+            Chat con el agente
+          </h1>
+          <p className="text-sm text-ink-muted">
+            Conversación conectada a{" "}
+            <strong className="font-medium text-ink">{activeBundle.business.name}</strong>.
+            Las llamadas a herramientas y trabajos aparecen como tarjetas enlazadas.
+          </p>
+        </div>
+        {isMock ? (
+          <Badge variant="accent">Stream de demostración local</Badge>
+        ) : (
+          <Badge variant="neutral">POST /v1/chat</Badge>
+        )}
+      </div>
+
+      {/* Message area */}
+      <Card className="flex-1 flex flex-col min-h-0 overflow-hidden">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {messages.length === 0 ? (
+            <div className="py-8 max-w-lg mx-auto text-center space-y-4">
+              <p className="font-display text-xl font-semibold text-ink">
+                ¿En qué trabajamos hoy?
+              </p>
+              <p className="text-sm text-ink-muted leading-relaxed">
+                Pregúntame por el estado de tus campañas, pide nuevas propuestas a partir de tu
+                inventario o consulta qué reglas activas aplican en tus vídeos.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 pt-2">
+                {SUGGESTIONS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void handleSend(prompt)}
+                    className="rounded-full border border-border bg-canvas px-3.5 py-1.5 text-xs font-medium text-ink hover:border-accent hover:text-accent transition-colors cursor-pointer"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            messages.map((msg) => <ChatMessageBubble key={msg.id} message={msg} />)
+          )}
+
+          {error ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-[#ecc0c0] bg-error-soft p-3.5 text-xs text-error"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>
+                No se pudo recibir respuesta del agente ({error.message}). Comprueba que{" "}
+                <code className="font-mono">POST /v1/chat</code> esté activo o usa el modo de
+                demostración.
+              </span>
+            </div>
+          ) : null}
+
+          <div ref={endRef} />
+        </div>
+
+        {/* Composer */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSend();
+          }}
+          className="border-t border-border bg-canvas p-3 sm:p-4 flex items-end gap-2.5"
+        >
+          <Textarea
+            aria-label="Escribe un mensaje para el agente"
+            placeholder="Escribe una indicación, por ejemplo: «Prepara un reel corto con los planos de masa madre»"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+              }
+            }}
+            className="min-h-[48px] max-h-36 resize-none bg-panel"
+            rows={1}
+          />
+          {isStreaming ? (
+            <Button type="button" variant="outline" onClick={() => void stop()}>
+              <Square className="h-4 w-4" />
+              Detener
+            </Button>
+          ) : (
+            <Button type="submit" variant="primary" disabled={!draft.trim()}>
+              <Send className="h-4 w-4" />
+              Enviar
+            </Button>
+          )}
+        </form>
+      </Card>
+    </div>
+  );
+}

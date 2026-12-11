@@ -1,0 +1,29 @@
+---
+name: media-inventory
+description: Inventaría un lote de material grabado (vídeos y fotos de un negocio) con Marketing OS. Úsala cuando el usuario trae una carpeta nueva, dice "haz inventario", "mira qué hay en este lote" o antes de proponer contenido.
+---
+
+# Inventario de un lote
+
+El inventario convierte una carpeta de material bruto en un mapa de **qué hay, qué sirve y para qué**. Tú haces de analista visual: el sistema te da los hechos técnicos y las hojas de fotogramas, y tú las miras y describes lo que ves.
+
+## Pasos
+
+1. **Autoriza e importa.** Usa `add_source_folder` (solo lectura) y después `import_media`. Espera con `wait_for_jobs`. Los originales nunca se modifican ni se copian.
+2. **Resumen técnico.** `list_media`: cuántos vídeos, fotos y Live Photos hay, minutos totales y si son HDR. Los clips de menos de 2 s y los de Live Photo (`live-photo-motion`) rara vez valen para un reel. Prioriza vídeos independientes de más de 5 s.
+3. **Prepara.** `prepare_media` con `["contact_sheet"]` para todos los vídeos útiles, y con `["transcribe"]` para los que tienen audio si el negocio tiene vídeos con voz (`dialogueLed`) o si sospechas que alguien habla. Usa el idioma del contenido del negocio.
+4. **Mira cada hoja.** `get_contact_sheet` devuelve la imagen con marcas de tiempo y, si la hay, la transcripción. Describe **solo lo que ves**:
+   - `description`: una o dos frases concretas ("El pizzaiolo estira la masa sobre mármol y añade tomate; al final mete la pizza al horno").
+   - `tags`: ingredientes, acciones, espacios, personas.
+   - `people`: quién aparece (usa los protagonistas de la marca si los reconoces; si no, "persona").
+   - `quality`: `usable`, `weak` (movida, tapada, a contraluz) o `unusable`.
+   - `moments`: tramos en segundos con lo que ocurre (gancho visual, frase completa, gesto clave, plato terminado).
+   - `suggestedUses`: reel, foto, apoyo (b-roll), cierre.
+   Después guarda con `record_media_analysis`. No inventes ingredientes ni personas que no se ven. Si algo es ambiguo, dilo.
+5. **Historias.** Agrupa los clips en **historias editoriales**: una receta, un pedido especial, el horno, el servicio a mesa. Para cada historia indica los clips y tramos, si hay voz, el gancho posible y qué falta.
+6. **Informe.** `write_report` con nombre `inventario-<fecha>`: totales, historias propuestas, clips descartados y por qué, y qué grabar la próxima vez. Muéstralo resumido al usuario y propón qué reels hacer (skill `ugc-video-editing`).
+7. **Panel.** Llama a `get_panel_snapshot` y después a `marketing_os__set_snapshot`.
+
+## Rendimiento
+
+Lotes grandes (cientos de archivos): importa todo, pero prepara hojas y transcripciones primero de los vídeos independientes de más duración. Mira las hojas en tandas y guarda el análisis según avanzas, no al final.

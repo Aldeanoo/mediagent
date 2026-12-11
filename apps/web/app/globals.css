@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  --surface-canvas: #faf8f4;
+  --surface-panel: #ffffff;
+  --surface-muted: #f2ede4;
+  --surface-subtle: #eae3d7;
+  --surface-border: #e3dbcd;
+  --ink: #1d1916;
+  --ink-muted: #5f564d;
+  --ink-subtle: #7d7369;
+  --accent: #b83823;
+  --accent-hover: #962b19;
+  --accent-soft: #f8e8e4;
+  --status-ok: #256045;
+  --status-ok-soft: #e6f2ec;
+  --status-warn: #9a5d10;
+  --status-warn-soft: #fbf1dd;
+  --status-error: #a62626;
+  --status-error-soft: #fbe9e9;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+}
+
+@theme inline {
+  --color-canvas: var(--surface-canvas);
+  --color-panel: var(--surface-panel);
+  --color-muted: var(--surface-muted);
+  --color-subtle: var(--surface-subtle);
+  --color-border: var(--surface-border);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-ok: var(--status-ok);
+  --color-ok-soft: var(--status-ok-soft);
+  --color-warn: var(--status-warn);
+  --color-warn-soft: var(--status-warn-soft);
+  --color-error: var(--status-error);
+  --color-error-soft: var(--status-error-soft);
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-heading), ui-serif, Georgia, serif;
+  --font-mono: var(--font-code), ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  border-color: var(--surface-border);
+}
+
+html {
+  background-color: var(--surface-canvas);
+  color: var(--ink);
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--surface-canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+.font-editorial {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,331 @@
+import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { Calendar, CalendarEntry, EditPlan, MediaAnalysis, type Job } from "@mos/schemas";
+import { Workspace, WorkspaceError } from "@mos/workspace";
+import {
+  approveRevision,
+  buildPanelSnapshot,
+  businessContextMarkdown,
+  getEngine,
+  importFiles,
+  inventorySummary,
+  kickRunner,
+  proposeRevision,
+  queueFinalRender,
+  recordAnalysis,
+  requestChanges,
+  scanFolder,
+  toPanelTransport,
+} from "@mos/core";
+
+// ---------- environment ----------
+export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+if (existsSync(join(REPO_ROOT, ".env"))) process.loadEnvFile(join(REPO_ROOT, ".env"));
+process.env.MOS_WORKSPACES_DIR ??= join(REPO_ROOT, "workspaces");
+process.env.MOS_PANEL_DIR ??= join(REPO_ROOT, "apps", "deska-panel");
+
+type ToolResult = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+
+const ok = (data: unknown, note?: string): ToolResult => ({
+  content: [{ type: "text", text: (note ? note + "\n" : "") + JSON.stringify(data, null, 2) }],
+  structuredContent: (typeof data === "object" && data !== null && !Array.isArray(data) ? data : { result: data }) as Record<string, unknown>,
+});
+const fail = (e: unknown): ToolResult => {
+  const err = e as Error & { code?: string; details?: unknown };
+  return { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { code: err.code ?? "failed", message: err.message, details: err instanceof WorkspaceError ? err.details : undefined } }, null, 2) }] };
+};
+const safe =
+  <A,>(fn: (args: A) => Promise<ToolResult>) =>
+  async (args: A): Promise<ToolResult> => {
+    try {
+      return await fn(args);
+    } catch (e) {
+      return fail(e);
+    }
+  };
+
+async function ws(ref?: string): Promise<Workspace> {
+  const r = ref ?? process.env.MOS_DEFAULT_BUSINESS;
+  if (r) return Workspace.open(r);
+  const all = await Workspace.list();
+  if (all.length === 1) return new Workspace(all[0]!.slug);
+  if (all.length === 0) throw new WorkspaceError("not_found", "no business yet: run the business-onboarding skill (create_business)");
+  throw new WorkspaceError("invalid", `several businesses exist (${all.map((b) => b.slug).join(", ")}): pass "business"`);
+}
+
+const jobView = (j: Job) => ({ jobId: j.id, type: j.type, status: j.status, progress: Math.round(j.progress * 100) / 100, label: j.progressLabel, error: j.error, result: j.result });
+const businessArg = { business: z.string().optional().describe("Business slug or id. Optional when only one business exists.") };
+
+function start(w: Workspace) {
+  void kickRunner(w).catch((e) => console.error("[runner]", e));
+}
+
+export function createServer(): McpServer {
+  const server = new McpServer({ name: "marketing-os", version: "0.1.0" }, { instructions: "Marketing OS: turn a business's real footage into reviewed reels. Start with list_businesses / get_business. Long operations return a jobId: poll get_job_status or wait_for_jobs. Always respect the active business rules returned by get_business when writing an EditPlan, and list their ids in rulesApplied. After each change, call get_panel_snapshot and pass it to the Deska panel action marketing_os__set_snapshot if the panel is connected." });
+
+  // ===== Context =====
+  server.registerTool("list_businesses", { description: "List the businesses (workspaces) available locally." }, safe(async () => ok({ businesses: (await Workspace.list()).map((b) => ({ id: b.id, slug: b.slug, name: b.name, isExample: b.isExample })) })));
+
+  server.registerTool(
+    "get_business",
+    { description: "Business profile, brand, editing preferences, ACTIVE RULES (must be respected), strategy and inventory summary.", inputSchema: businessArg },
+    safe(async ({ business }) => {
+      const w = await ws(business);
+      const bundle = await w.bundle();
+      const rules = bundle.preferences.rules.filter((r) => r.active);
+      return ok({ ...bundle, activeRules: rules, strategy: await w.strategy(), inventory: await inventorySummary(w), contextMarkdown: businessContextMarkdown(bundle.business, rules) });
+    }),
+  );
+
+  server.registerTool(
+    "create_business",
+    {
+      description: "Create a business workspace from the onboarding interview (skill business-onboarding). Unknown answers go to `pending` — never invent facts.",
+      inputSchema: {
+        business: z.record(z.string(), z.unknown()).describe("Business fields: slug, name, isExample, sector, offering, audience, location, languages{ui,content}, goals[], channels[], contact{}, pending[]"),
+        brand: z.record(z.string(), z.unknown()).optional().describe("Brand: tone, colors[], fonts{}, logoPath, protagonists[{name, role, mustAppear}]"),
+        preferences: z.record(z.string(), z.unknown()).optional().describe("Preferences: editing{...}, photo{...}"),
+        rules: z.array(z.object({ text: z.string(), scope: z.enum(["video", "photo", "copy", "web", "all"]).default("all") })).optional().describe("Initial rules stated by the owner during onboarding"),
+        strategy: z.string().optional().describe("strategy.md content (Spanish)"),
+      },
+    },
+    safe(async ({ business, brand, preferences, rules, strategy }) => {
+      const w = await Workspace.create({ business: business as never, brand: brand as never, preferences: preferences as never, strategy });
+      for (const r of rules ?? []) await w.addRule({ text: r.text, scope: r.scope, source: { kind: "onboarding" } });
+      return ok(await w.bundle(), `Workspace created at ${w.dir}`);
+    }),
+  );
+
+  server.registerTool(
+    "update_business",
+    { description: "Patch business profile / brand / editing preferences (deep fields replaced as given).", inputSchema: { ...businessArg, business_patch: z.record(z.string(), z.unknown()).optional(), brand_patch: z.record(z.string(), z.unknown()).optional(), editing_patch: z.record(z.string(), z.unknown()).optional(), strategy: z.string().optional() } },
+    safe(async ({ business, business_patch, brand_patch, editing_patch, strategy }) => {
+      const w = await ws(business);
+      if (business_patch) await w.updateBusiness((b) => ({ ...b, ...business_patch, id: b.id, slug: b.slug }) as typeof b);
+      if (brand_patch) await w.updateBrand((b) => ({ ...b, ...brand_patch, businessId: b.businessId }) as typeof b);
+      if (editing_patch) await w.updatePreferences((p) => ({ ...p, editing: { ...p.editing, ...editing_patch } as typeof p.editing }));
+      if (strategy) await w.writeStrategy(strategy);
+      return ok(await w.bundle());
+    }),
+  );
+
+  server.registerTool(
+    "add_rule",
+    { description: "Add a persistent business rule (manual or onboarding). Corrections on a revision should use request_changes instead, which links the rule to that revision.", inputSchema: { ...businessArg, text: z.string().min(3), scope: z.enum(["video", "photo", "copy", "web", "all"]).default("all"), source: z.enum(["manual", "onboarding"]).default("manual") } },
+    safe(async ({ business, text, scope, source }) => ok(await (await ws(business)).addRule({ text, scope, source: { kind: source } }))),
+  );
+
+  server.registerTool(
+    "set_rule_active",
+    { description: "Enable or disable a business rule.", inputSchema: { ...businessArg, ruleId: z.string(), active: z.boolean() } },
+    safe(async ({ business, ruleId, active }) => ok(await (await ws(business)).setRuleActive(ruleId, active))),
+  );
+
+  // ===== Media =====
+  server.registerTool(
+    "add_source_folder",
+    { description: "Authorize a local folder as a READ-ONLY media source for this business (originals are never modified or copied).", inputSchema: { ...businessArg, path: z.string(), label: z.string().optional() } },
+    safe(async ({ business, path, label }) => {
+      const w = await ws(business);
+      const src = await w.addSource(path, label);
+      const files = await scanFolder(src.path);
+      return ok({ source: src, mediaFilesFound: files.length, sample: files.slice(0, 10).map((f) => f.split(/[\\/]/).pop()) });
+    }),
+  );
+
+  server.registerTool(
+    "import_media",
+    { description: "Register media from an authorized folder (hash + technical probe, no editing). Returns a jobId. Use `files` (names) to import a subset.", inputSchema: { ...businessArg, folder: z.string(), files: z.array(z.string()).optional().describe("File names to include; default all"), recursive: z.boolean().default(false) } },
+    safe(async ({ business, folder, files, recursive }) => {
+      const w = await ws(business);
+      if (!(await w.isAuthorizedSourcePath(resolve(folder, "x")))) throw new WorkspaceError("invalid", `folder not authorized; call add_source_folder first: ${folder}`);
+      const list = await scanFolder(folder, { recursive, include: files });
+      const { job } = await w.createJob({ type: "import", input: { files: list } });
+      start(w);
+      return ok({ ...jobView(job), files: list.length });
+    }),
+  );
+
+  server.registerTool(
+    "list_media",
+    { description: "List inventory assets with technical facts, derived files and analysis.", inputSchema: { ...businessArg, kind: z.enum(["video", "photo", "live-photo-motion", "audio", "other"]).optional(), analyzed: z.boolean().optional(), minDurationSec: z.number().optional(), limit: z.number().int().max(500).default(100) } },
+    safe(async ({ business, kind, analyzed, minDurationSec, limit }) => {
+      const w = await ws(business);
+      const list = (await w.assets())
+        .filter((a) => (!kind || a.kind === kind) && (analyzed === undefined || !!a.analysis === analyzed) && (!minDurationSec || (a.probe.durationSec ?? 0) >= minDurationSec))
+        .slice(0, limit)
+        .map((a) => ({ id: a.id, file: a.fileName, kind: a.kind, durationSec: a.probe.durationSec, size: `${a.probe.width}x${a.probe.height}`, fps: a.probe.fps, hdr: a.probe.hdr, hasAudio: a.probe.hasAudio, capturedAt: a.probe.capturedAt, derived: a.derived, analysis: a.analysis ? { description: a.analysis.description, tags: a.analysis.tags, quality: a.analysis.quality, moments: a.analysis.moments } : undefined }));
+      return ok({ count: list.length, assets: list, summary: await inventorySummary(w) });
+    }),
+  );
+
+  server.registerTool(
+    "prepare_media",
+    { description: "Queue derived files for assets: proxy (SDR low-res), contact_sheet (frame grid for you to look at), transcribe (word-level speech). Returns jobIds.", inputSchema: { ...businessArg, assetIds: z.array(z.string()).min(1).max(200), steps: z.array(z.enum(["proxy", "contact_sheet", "transcribe", "photo_enhance"])).default(["contact_sheet"]), language: z.string().optional() } },
+    safe(async ({ business, assetIds, steps, language }) => {
+      const w = await ws(business);
+      const jobs = [];
+      for (const assetId of assetIds) {
+        const a = await w.asset(assetId);
+        for (const step of steps) {
+          if (step === "transcribe" && (!a.probe.hasAudio || a.kind === "photo")) continue;
+          if (step === "photo_enhance" && a.kind !== "photo") continue;
+          if ((step === "proxy" || step === "contact_sheet") && a.kind === "photo") continue;
+          jobs.push(jobView((await w.createJob({ type: step, input: { assetId: a.id, ...(language ? { language } : {}) } })).job));
+        }
+      }
+      start(w);
+      return ok({ queued: jobs.length, jobs });
+    }),
+  );
+
+  server.registerTool(
+    "get_contact_sheet",
+    { description: "Return the contact sheet image of a video (timestamped frames) so YOU can see and classify it, then call record_media_analysis.", inputSchema: { ...businessArg, assetId: z.string() } },
+    safe(async ({ business, assetId }) => {
+      const w = await ws(business);
+      const a = await w.asset(assetId);
+      if (!a.derived.contactSheetPath) throw new WorkspaceError("not_found", `no contact sheet yet for ${a.fileName}: prepare_media with steps ["contact_sheet"]`);
+      const data = (await readFile(join(w.dir, a.derived.contactSheetPath))).toString("base64");
+      const t = await w.transcript(a.id);
+      return { content: [{ type: "text", text: `${a.fileName} · ${a.probe.durationSec?.toFixed(1)} s · ${a.probe.width}x${a.probe.height}${t ? `\nTranscript (${t.language}): ${t.segments.map((s) => `[${s.start.toFixed(1)}] ${s.text}`).join(" ").slice(0, 3000)}` : ""}` }, { type: "image", data, mimeType: "image/jpeg" }] };
+    }),
+  );
+
+  server.registerTool(
+    "record_media_analysis",
+    { description: "Store your semantic analysis of an asset (what is visible, tags, people, quality, notable moments in seconds, suggested uses).", inputSchema: { ...businessArg, assetId: z.string(), analysis: MediaAnalysis.omit({ at: true, by: true }) } },
+    safe(async ({ business, assetId, analysis }) => ok(await recordAnalysis(await ws(business), assetId, analysis as never))),
+  );
+
+  server.registerTool(
+    "get_transcript",
+    { description: "Word-level transcript of an asset (seconds). Use it to cut on phrase boundaries and keep sentences complete.", inputSchema: { ...businessArg, assetId: z.string(), words: z.boolean().default(false) } },
+    safe(async ({ business, assetId, words }) => {
+      const t = await (await ws(business)).transcript(assetId);
+      if (!t) throw new WorkspaceError("not_found", "not transcribed yet: prepare_media with steps [\"transcribe\"]");
+      return ok(words ? t : { ...t, words: undefined, wordCount: t.words.length });
+    }),
+  );
+
+  // ===== Production =====
+  server.registerTool(
+    "create_campaign",
+    { description: "Create a campaign (a batch of contents with one objective).", inputSchema: { ...businessArg, title: z.string(), objective: z.string(), sourceAssetIds: z.array(z.string()).optional() } },
+    safe(async ({ business, ...input }) => ok(await (await ws(business)).createCampaign(input))),
+  );
+
+  server.registerTool(
+    "create_content",
+    { description: "Create a content item (reel/photo/carousel…) in a campaign, with concept and copy.", inputSchema: { ...businessArg, campaignId: z.string(), kind: z.enum(["reel", "photo", "carousel", "story", "post"]), title: z.string(), concept: z.string().optional(), platforms: z.array(z.enum(["instagram", "facebook", "tiktok", "youtube", "website", "google_business"])).optional(), caption: z.string().optional(), hashtags: z.array(z.string()).optional() } },
+    safe(async ({ business, caption, hashtags, ...input }) => ok(await (await ws(business)).createContent({ ...input, copy: { caption: caption ?? "", hashtags: hashtags ?? [] } }))),
+  );
+
+  server.registerTool(
+    "render_preview",
+    { description: "Submit an EditPlan for a content: validates it, creates revision n+1 (previous revisions are kept) and renders a 720p preview + storyboard + QA. Returns jobId. The plan must respect active rules and list them in rulesApplied.", inputSchema: { ...businessArg, contentId: z.string(), plan: z.record(z.string(), z.unknown()).describe("EditPlan JSON: {title, format:'9:16', clips:[{assetId,start,end,crop,keepAudio,note}], subtitles:{enabled,language,style,position,activeWordColor}, overlays:[], music?, closingCard, colorProfile, rulesApplied:[ruleIds], requireNarrationContinuity}") } },
+    safe(async ({ business, contentId, plan }) => {
+      const w = await ws(business);
+      EditPlan.parse(plan);
+      const { revision, job } = await proposeRevision(w, contentId, plan);
+      start(w);
+      return ok({ revision: { id: revision.id, number: revision.number }, ...jobView(job) });
+    }),
+  );
+
+  server.registerTool(
+    "get_content",
+    { description: "A content with all its revisions (plan, preview/final deliverables, QA, feedback, learned rules).", inputSchema: { ...businessArg, contentId: z.string() } },
+    safe(async ({ business, contentId }) => {
+      const w = await ws(business);
+      return ok({ content: await w.content(contentId), revisions: await w.revisions(contentId) });
+    }),
+  );
+
+  server.registerTool(
+    "list_contents",
+    { description: "List contents with status and current revision.", inputSchema: { ...businessArg, campaignId: z.string().optional() } },
+    safe(async ({ business, campaignId }) => {
+      const w = await ws(business);
+      return ok({ campaigns: await w.campaigns(), contents: (await w.contents(campaignId)).map((c) => ({ id: c.id, campaignId: c.campaignId, title: c.title, kind: c.kind, status: c.status, currentRevisionId: c.currentRevisionId, approvedRevisionId: c.approvedRevisionId })) });
+    }),
+  );
+
+  server.registerTool(
+    "request_changes",
+    { description: "Record the owner's correction on a revision. By default the correction becomes a PERSISTENT BUSINESS RULE (learnRule) so future edits respect it. Then build the next plan with render_preview.", inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string(), feedback: z.string().min(1), learnRule: z.boolean().default(true), ruleText: z.string().optional().describe("Generalized rule wording, e.g. 'El pizzaiolo debe aparecer hablando en los 3 primeros segundos'"), ruleScope: z.enum(["video", "photo", "copy", "web", "all"]).default("video") } },
+    safe(async ({ business, ...input }) => ok(await requestChanges(await ws(business), input))),
+  );
+
+  server.registerTool(
+    "approve_revision",
+    { description: "The owner approves a specific revision (never implicit).", inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string() } },
+    safe(async ({ business, contentId, revisionId }) => ok(await approveRevision(await ws(business), contentId, revisionId))),
+  );
+
+  server.registerTool(
+    "render_final",
+    { description: "Render the approved revision from the ORIGINAL files at final quality, then verify. Returns jobId.", inputSchema: { ...businessArg, contentId: z.string() } },
+    safe(async ({ business, contentId }) => {
+      const w = await ws(business);
+      const job = await queueFinalRender(w, contentId);
+      start(w);
+      return ok(jobView(job));
+    }),
+  );
+
+  // ===== Organization =====
+  server.registerTool(
+    "get_job_status",
+    { description: "Status/progress/result of jobs.", inputSchema: { ...businessArg, jobIds: z.array(z.string()).optional().describe("Default: active and recent jobs") } },
+    safe(async ({ business, jobIds }) => {
+      const w = await ws(business);
+      const jobs = jobIds?.length ? await Promise.all(jobIds.map((id) => w.job(id))) : (await w.jobs()).slice(-30);
+      return ok({ jobs: jobs.map(jobView) });
+    }),
+  );
+
+  server.registerTool(
+    "wait_for_jobs",
+    { description: "Wait up to `seconds` (max 50) until the given jobs finish; returns their status. Call again if still running.", inputSchema: { ...businessArg, jobIds: z.array(z.string()).min(1), seconds: z.number().int().min(1).max(50).default(40) } },
+    safe(async ({ business, jobIds, seconds }) => {
+      const w = await ws(business);
+      start(w);
+      const deadline = Date.now() + seconds * 1000;
+      let jobs: Job[] = [];
+      while (Date.now() < deadline) {
+        jobs = await Promise.all(jobIds.map((id) => w.job(id)));
+        if (jobs.every((j) => ["completed", "failed", "cancelled"].includes(j.status))) break;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      return ok({ done: jobs.every((j) => ["completed", "failed", "cancelled"].includes(j.status)), jobs: jobs.map(jobView) });
+    }),
+  );
+
+  server.registerTool(
+    "set_calendar",
+    { description: "Replace the content calendar (proposed dates per content and platform).", inputSchema: { ...businessArg, entries: z.array(z.object(CalendarEntry.shape)) } },
+    safe(async ({ business, entries }) => ok(Calendar.parse(await (await ws(business)).setCalendar(entries as never)))),
+  );
+
+  server.registerTool(
+    "write_report",
+    { description: "Save a Markdown report (batch summary, recommendations) in the workspace. Only state measured facts; cite sources and dates for metrics.", inputSchema: { ...businessArg, name: z.string(), markdown: z.string() } },
+    safe(async ({ business, name, markdown }) => ok({ path: await (await ws(business)).writeReport(name, markdown) })),
+  );
+
+  server.registerTool("check_hardware", { description: "Detect FFmpeg encoders (verified by a real test encode) and CUDA transcription availability." }, safe(async () => ok(await (await getEngine()).detectHardware())));
+
+  // ===== Deska panel =====
+  server.registerTool(
+    "get_panel_snapshot",
+    { description: "Build the Deska panel state and copy preview videos/storyboards into the panel package (media/). Then: call marketing_os__set_snapshot with `setSnapshot`, call marketing_os__upsert_content once per item of `upsertContents` (adds storyboards), and marketing_os__focus_content {contentId, autoplay:true} to play a video.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
+    safe(async ({ business, focusContentId }) => ok(toPanelTransport(await buildPanelSnapshot(await ws(business), { focusContentId })))),
+  );
+
+  return server;
+}

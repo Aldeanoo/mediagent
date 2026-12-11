@@ -1,0 +1,64 @@
+# Marketing OS — Web App (`@mos/web`)
+
+Interfaz web móvil y escritorio para dueños de negocio en **Marketing OS**, construida con Next.js (App Router), TypeScript estricto, Tailwind CSS, Supabase Auth y Vercel AI SDK UI, consumiendo los contratos compartidos de `@mos/schemas`.
+
+## Variables de entorno
+
+`next.config.ts` lee automáticamente el archivo `.env` de la raíz del monorepo (y permite sobrescribirlo desde `apps/web/.env.local`):
+
+- `NEXT_PUBLIC_SUPABASE_URL` (o respaldo desde `SUPABASE_URL` en `.env` raíz)
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` (o respaldo desde `SUPABASE_ANON_KEY` en `.env` raíz)
+- `NEXT_PUBLIC_API_URL` — URL base de `apps/api` (por defecto `http://localhost:8787`)
+- `NEXT_PUBLIC_API_MOCK` — `1` para activar el modo de demostración con fixtures de **Pizzeria Fuoco Lento** validados con Zod; `0` (por defecto) para conectar únicamente contra la API real.
+
+> Cuando `NEXT_PUBLIC_API_MOCK` no es `1`, la app **nunca** devuelve datos simulados de respaldo: muestra errores reales si la API o Supabase no están disponibles.
+
+## Cómo ejecutar
+
+Desde la raíz del repositorio:
+
+### 1. Modo demostración (sin API ni credenciales de Supabase)
+
+PowerShell:
+```powershell
+$env:NEXT_PUBLIC_API_MOCK="1"
+pnpm --filter @mos/web dev
+```
+
+Bash:
+```bash
+NEXT_PUBLIC_API_MOCK=1 pnpm --filter @mos/web dev
+```
+
+Abre `http://localhost:3000`. Verás el aviso permanente **«Datos de demostración»** y el negocio de ejemplo **Pizzeria Fuoco Lento** con la etiqueta **«Ejemplo»**.
+
+### 2. Modo real (con `apps/api` en puerto 8787 y Supabase Auth)
+
+1. Configura `.env` en la raíz del repositorio con `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y (si procede) `NEXT_PUBLIC_API_URL=http://localhost:8787`.
+2. Inicia la API (`apps/api`) en el puerto `8787`.
+3. Arranca la web en el puerto `3000`:
+
+```bash
+pnpm --filter @mos/web dev
+```
+
+## Comprobaciones
+
+```bash
+pnpm --filter @mos/web typecheck
+pnpm --filter @mos/web test
+pnpm --filter @mos/web build
+```
+
+## Pantallas incluidas
+
+1. `/` — Landing pública
+2. `/auth/login` y `/auth/register` — Acceso y registro con Supabase Auth
+3. `/onboarding` — Asistente de alta (`POST /v1/businesses`) con «Lo dejo pendiente» → `business.pending`
+4. `/app` — Panel con selector de negocio, campañas, trabajos en vivo (Supabase Realtime con fallback a polling) y campana de notificaciones
+5. `/app/studio` y `/app/studio/[contentId]` — Inventario (con etiqueta «Solo local»), campañas, línea de revisiones, reproductor por URL firmada o estado «Solo local», QA, reglas aplicadas, aprobar, pedir cambios y render final
+6. `/app/rules` — Reglas del negocio con origen, activación y alta manual
+7. `/app/chat` — Chat en streaming (`useChat`) contra `POST /v1/chat` con tarjetas enlazadas a piezas y trabajos
+8. `/app/calendar` — Calendario mensual y vista de lista
+9. `/app/website` y `/app/analytics` — Páginas honestas de Fase 2 («Próximamente»)
+10. `/app/settings` — Perfil del negocio, código de vinculación de repositorio (`marketing-os link --code XXXXXXXX`), dispositivos y modo de IA

@@ -2,9 +2,13 @@ packages:
   - "apps/*"
   - "packages/*"
   - "workers/*"
+  - "scripts"
 allowBuilds:
   esbuild: true
   sharp: true
   "@parcel/watcher": true
   unrs-resolver: true
   "@tailwindcss/oxide": true
+minimumReleaseAgeExclude:
+  - "@ai-sdk/mcp@2.0.114"
+  - "@ai-sdk/react@4.0.200"
