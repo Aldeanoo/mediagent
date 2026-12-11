@@ -1,17 +1,17 @@
 # Marketing OS — Sistema visual y de componentes (`DESIGN.md`)
 
-Fuente de verdad del tema **shadcn/ui** (`style: new-york`, `base: radix`, `iconLibrary: lucide`, Tailwind CSS v4) definido en `apps/web/app/globals.css`. Compartido exactamente entre todas las vistas de trabajo `/app/*`, `/auth/*` y el Community Panel de Deska (`apps/deska-panel/panel.css`).
+Fuente de verdad del tema **shadcn/ui** (`style: new-york`, `base: radix`, `iconLibrary: lucide`, Tailwind CSS v4) definido en `apps/web/app/globals.css`. Compartido exactamente entre todas las vistas de trabajo `/app/*` y el Community Panel de Deska (`apps/deska-panel/panel.css`).
 
 **Dirección estética (modo Operar vs. modo Persuadir):**
 - **Área de trabajo (`/app/*` y panel de Deska):** precisión neutra de herramienta profesional sobre **blanco puro (`#FFFFFF`)** con barra lateral en gris cálido muy claro (`#FAFAF9`) y bordes hairline (`#E7E5E4`). Eliminar el tinte crema del espacio de trabajo evita sesgos de color al revisar reels HDR→BT.709 e imágenes de referencia («así sí» / «así no») y eleva la legibilidad en sesiones largas.
-- **Landing pública (`/`):** conserva el papel cálido editorial (`#F7F3EC`) mediante la clase explícita `.theme-editorial` aplicada únicamente en `apps/web/app/page.tsx`. Justificación: la landing opera en modo *Persuade* presentando el oficio artesanal de *Pizzeria Fuoco Lento*, donde el papel cálido aporta personalidad diferenciada frente a SaaS genéricos; en cambio, el área de trabajo opera en modo *Operate* y prioriza neutralidad cromática y máxima densidad legible.
+- **Landing pública (`/`), `/auth/*` y `/onboarding`:** conservan el papel cálido editorial (`#F7F3EC`) de `:root`, sin tocar la landing. El blanco se activa solo en `/app/*`: `apps/web/app/app/layout.tsx` envuelve el shell en `.theme-workspace` (con `display: contents`) y `globals.css` aplica los tokens blancos con `:root:has(.theme-workspace)`, de modo que `<body>` y los overlays en portal (diálogos, menús, paleta Ctrl+K) también quedan en blanco. Justificación: la landing opera en modo *Persuade* presentando el oficio artesanal de *Pizzeria Fuoco Lento*, donde el papel cálido aporta personalidad diferenciada frente a SaaS genéricos; en cambio, el área de trabajo opera en modo *Operate* y prioriza neutralidad cromática y máxima densidad legible.
 - En ambas superficies se mantienen idénticos el rojo primario `#B83823`, la familia tipográfica (`Fraunces` + `Plus Jakarta Sans` + `JetBrains Mono`), el radio base (`10px`) y la política de cero degradados decorativos / cero «AI slop».
 
 ---
 
 ## 1. Tabla de tokens shadcn/ui — Área de trabajo blanca (fuente de verdad)
 
-Todos los tokens se definen con su valor **Hex exacto** en `:root` dentro de `apps/web/app/globals.css` (replicados en `apps/deska-panel/panel.css`) y se mapean mediante `@theme inline`. Se documenta el equivalente **OKLCH** y la relación de contraste **WCAG AA/AAA** medida sobre las superficies donde se usan.
+Todos los tokens se definen con su valor **Hex exacto** en el bloque `:root:has(.theme-workspace)` dentro de `apps/web/app/globals.css` (replicados en `apps/deska-panel/panel.css`) y se mapean mediante `@theme inline`. Se documenta el equivalente **OKLCH** y la relación de contraste **WCAG AA/AAA** medida sobre las superficies donde se usan.
 
 | Variable CSS | Utilidad Tailwind | Hex | Equivalente OKLCH | Contraste verificado / Uso |
 |---|---|---|---|---|
@@ -53,7 +53,7 @@ Todos los tokens se definen con su valor **Hex exacto** en `:root` dentro de `ap
 | `--surface-code` | `bg-code` | `#1C1917` | `oklch(0.2161 0.0061 56.04)` | Superficie oscura cálida para marco `9:16` y bloques reales de `.mcp.json` / CLI. |
 | `--radius` | `rounded-lg` | `0.625rem` (`10px`) | — | Radio base (`sm: 6px`, `md: 8px`, `lg: 10px`, `xl: 14px`, `2xl: 18px`, `frame: 22px`). |
 
-> **Variante editorial pública (`.theme-editorial`):** `apps/web/app/globals.css` conserva una clase `.theme-editorial` aplicada únicamente al contenedor raíz de la landing (`apps/web/app/page.tsx`) con `--background: #F7F3EC`, `--card: #FFFDF8`, `--secondary: #EFE8DC`, `--muted: #EFE9DF`, `--accent: #EDE4D6` y `--border: #E4DACB`.
+> **Tema editorial público (`:root`):** fuera de `/app/*` se mantienen los tokens originales de `:root` (`--background: #F7F3EC`, `--card: #FFFDF8`, `--secondary: #EFE8DC`, `--muted: #EFE9DF`, `--accent: #EDE4D6`, `--border: #E4DACB`). La landing (`apps/web/app/page.tsx`) no necesita ninguna clase extra.
 
 ---
 

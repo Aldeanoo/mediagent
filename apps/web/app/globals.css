@@ -2,53 +2,53 @@
 @import "tw-animate-css";
 
 :root {
-  /* Core shadcn/ui tokens — crisp white workspace & warm stone precision */
-  --background: #FFFFFF;
+  /* Core shadcn/ui tokens — warm editorial paper & stone */
+  --background: #F7F3EC;
   --foreground: #1C1917;
-  --card: #FFFFFF;
+  --card: #FFFDF8;
   --card-foreground: #1C1917;
-  --popover: #FFFFFF;
+  --popover: #FFFDF8;
   --popover-foreground: #1C1917;
   --primary: #B83823;
-  --primary-foreground: #FFFFFF;
-  --secondary: #F5F5F4;
+  --primary-foreground: #FFF8F0;
+  --secondary: #EFE8DC;
   --secondary-foreground: #1C1917;
-  --muted: #F5F5F4;
-  --muted-foreground: #57534E;
-  --accent: #F0EFED;
+  --muted: #EFE9DF;
+  --muted-foreground: #5E554B;
+  --accent: #EDE4D6;
   --accent-foreground: #1C1917;
   --destructive: #B42318;
-  --destructive-foreground: #FFFFFF;
-  --border: #E7E5E4;
-  --input: #D6D3D1;
+  --destructive-foreground: #FFF8F0;
+  --border: #E4DACB;
+  --input: #E4DACB;
   --ring: #B83823;
 
   /* Extended semantic status tokens */
   --success: #5A6B3A;
-  --success-foreground: #FFFFFF;
-  --success-soft: #EEF4E8;
+  --success-foreground: #FFFDF8;
+  --success-soft: #EDF2E5;
   --warning: #B7791F;
   --warning-foreground: #7D4F0E;
-  --warning-soft: #FEF7E6;
-  --destructive-soft: #FEF2F2;
+  --warning-soft: #F9F0DD;
+  --destructive-soft: #FBEAE8;
   --primary-hover: #9B2D1B;
-  --primary-soft: #FDF2F0;
+  --primary-soft: #F9E9E5;
 
-  /* Data visualization palette (terracota, oliva, ocre, tinta suave, piedra) */
+  /* Data visualization palette (terracota, oliva, ocre, tinta suave, arena) */
   --chart-1: #B83823;
   --chart-2: #5A6B3A;
   --chart-3: #B7791F;
-  --chart-4: #57534E;
-  --chart-5: #A8A29E;
+  --chart-4: #5E554B;
+  --chart-5: #C9B9A3;
 
-  /* Sidebar surface tokens — whisper-light neutral gray with hairline border */
-  --sidebar: #FAFAF9;
+  /* Sidebar surface tokens */
+  --sidebar: #F3EEE5;
   --sidebar-foreground: #1C1917;
   --sidebar-primary: #B83823;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #F0EFED;
+  --sidebar-primary-foreground: #FFF8F0;
+  --sidebar-accent: #E9E1D3;
   --sidebar-accent-foreground: #1C1917;
-  --sidebar-border: #E7E5E4;
+  --sidebar-border: #E4DACB;
   --sidebar-ring: #B83823;
 
   /* Dark editorial media & code surfaces (9:16 video frame, real CLI/MCP blocks) */
@@ -66,7 +66,7 @@
 
   /* Minimal elevation */
   --shadow-panel: 0 1px 2px rgba(28, 25, 23, 0.04);
-  --shadow-frame: 0 24px 48px -28px rgba(28, 25, 23, 0.28), 0 2px 8px rgba(28, 25, 23, 0.07);
+  --shadow-frame: 0 24px 48px -28px rgba(28, 25, 23, 0.32), 0 2px 8px rgba(28, 25, 23, 0.08);
 
   /* Legacy aliases kept for backwards compatibility with /app/* */
   --surface-canvas: var(--background);
@@ -74,7 +74,7 @@
   --surface-muted: var(--muted);
   --surface-subtle: var(--accent);
   --surface-border: var(--border);
-  --surface-border-strong: #C7C3BE;
+  --surface-border-strong: #D3C6B3;
   --ink: var(--foreground);
   --ink-muted: var(--muted-foreground);
   --ink-subtle: var(--muted-foreground);
@@ -86,23 +86,46 @@
   --status-error-soft: var(--destructive-soft);
 }
 
-/* Public editorial landing retains warm paper tone (Persuade mode) */
-.theme-editorial {
-  --background: #F7F3EC;
-  --card: #FFFDF8;
-  --popover: #FFFDF8;
-  --primary-foreground: #FFF8F0;
-  --secondary: #EFE8DC;
-  --muted: #EFE9DF;
-  --muted-foreground: #5E554B;
-  --accent: #EDE4D6;
-  --border: #E4DACB;
-  --input: #E4DACB;
-  --success-soft: #EDF2E5;
-  --warning-soft: #F9F0DD;
-  --destructive-soft: #FBEAE8;
-  --primary-soft: #F9E9E5;
-  --surface-border-strong: #D3C6B3;
+/* Workspace (/app/*) — crisp white surface for Operate mode.
+   Applied from apps/web/app/app/layout.tsx via .theme-workspace. Using
+   :root:has() lets portalled overlays (dialogs, popovers, the command palette)
+   and <body> pick up the same tokens. The public landing keeps :root as is. */
+:root:has(.theme-workspace),
+.theme-workspace {
+  --background: #FFFFFF;
+  --card: #FFFFFF;
+  --popover: #FFFFFF;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F5F5F4;
+  --muted: #F5F5F4;
+  --muted-foreground: #57534E;
+  --accent: #F0EFED;
+  --destructive-foreground: #FFFFFF;
+  --border: #E7E5E4;
+  --input: #D6D3D1;
+  --success-foreground: #FFFFFF;
+  --success-soft: #EEF4E8;
+  --warning-soft: #FEF7E6;
+  --destructive-soft: #FEF2F2;
+  --primary-soft: #FDF2F0;
+  --chart-4: #57534E;
+  --chart-5: #A8A29E;
+  --sidebar: #FAFAF9;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #F0EFED;
+  --sidebar-border: #E7E5E4;
+  --shadow-frame: 0 24px 48px -28px rgba(28, 25, 23, 0.28), 0 2px 8px rgba(28, 25, 23, 0.07);
+  --surface-canvas: var(--background);
+  --surface-panel: var(--card);
+  --surface-muted: var(--muted);
+  --surface-subtle: var(--accent);
+  --surface-border: var(--border);
+  --surface-border-strong: #C7C3BE;
+  --ink-muted: var(--muted-foreground);
+  --ink-subtle: var(--muted-foreground);
+  --status-ok-soft: var(--success-soft);
+  --status-warn-soft: var(--warning-soft);
+  --status-error-soft: var(--destructive-soft);
 }
 
 @theme inline {
