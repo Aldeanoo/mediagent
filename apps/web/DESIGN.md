@@ -5,7 +5,7 @@ Fuente de verdad del tema **shadcn/ui** (`style: new-york`, `base: radix`, `icon
 **Dirección estética (modo Operar vs. modo Persuadir):**
 - **Área de trabajo (`/app/*` y panel de Deska):** precisión neutra de herramienta profesional sobre **blanco puro (`#FFFFFF`)** con barra lateral en gris cálido muy claro (`#FAFAF9`) y bordes hairline (`#E7E5E4`). Eliminar el tinte crema del espacio de trabajo evita sesgos de color al revisar reels HDR→BT.709 e imágenes de referencia («así sí» / «así no») y eleva la legibilidad en sesiones largas.
 - **Landing pública (`/`), `/auth/*` y `/onboarding`:** conservan el papel cálido editorial (`#F7F3EC`) de `:root`, sin tocar la landing. El tema de trabajo se activa en `/app/*`: `apps/web/app/app/layout.tsx` envuelve el shell en `.theme-workspace` (con `display: contents`) y `globals.css` aplica los tokens blancos con `:root:has(.theme-workspace)`, de modo que `<body>` y los overlays en portal (diálogos, menús, paleta Ctrl+K) también quedan en blanco. Justificación: la landing opera en modo *Persuade* presentando el oficio artesanal de *Pizzeria Fuoco Lento*, donde el papel cálido aporta personalidad diferenciada frente a SaaS genéricos; en cambio, el área de trabajo opera en modo *Operate* y prioriza neutralidad cromática y máxima densidad legible.
-- La interfaz conserva la densidad editorial y las superficies neutras. Fuoco es la paleta inicial del área de trabajo.
+- El área de trabajo abre en modo **Sistema** con la paleta Fuoco, superficies neutras, radio de 10 px y densidad cómoda.
 
 ---
 
@@ -63,7 +63,7 @@ Next.js autoaloja las fuentes con `next/font/google`. Geist se carga en el layou
 
 - **Geist (600–700).** Titulares del área de trabajo con altura de x amplia, formas abiertas y tracking de −0,035 em en el título de página. La escala de títulos empieza en 28 px y llega a 39 px según el ancho.
 - **Fraunces (500–700).** Titulares de la experiencia pública.
-- **`Plus Jakarta Sans` (`--font-sans` · pesos 400/500/600/700):** toda la interfaz, `CardTitle`, subtítulos, cuerpo (`65ch` máx. con `text-wrap: pretty`), formularios y navegación.
+- **Plus Jakarta Sans (`--font-sans` · pesos 400/500/600/700).** Cuerpo, navegación, formularios y títulos de tarjeta de tercer nivel. El cuerpo editorial limita las líneas a 65 ch y usa `text-wrap: pretty`.
 - **`JetBrains Mono` (`--font-mono` · pesos 400/500):** exclusivamente datos técnicos (IDs del contrato `cnt_…`/`rev_…`/`rul_…`/`att_…`, atajos `Ctrl K`, códigos de tiempo `00:00–00:02.6`, dimensiones `720×1280` y bloques de código reales), siempre con `tabular-nums`.
 
 ---
@@ -91,16 +91,27 @@ Instalados con la CLI oficial (`pnpm dlx shadcn@latest add …`, registro `@shad
 
 ---
 
-## 5. Revisión visual y accesibilidad (Chromium 1440 / 390 y Deska Panel)
+## 5. Revisión visual y accesibilidad
 
 Capturas generadas y revisadas visualmente:
 - **Shell, búsqueda y reglas (`apps/web/.screenshots/shell/`):** `/app`, `/app/studio`, `/app/rules` (con adjuntos y visor ampliado abierto), paleta `Ctrl+K` con resultados para «forno» y menú de usuario del pie en `1440px` y `390px`.
 - **Panel de Deska en tema blanco (`apps/deska-panel/dev/screenshots/white/`):** escenarios de inicio, revisión y reglas con miniaturas locales verificados sin peticiones externas y sin violaciones WCAG A/AA.
+- **Área de trabajo y panel de Deska (`apps/web/.screenshots/layout/`):** Panel web, Estudio de contenido (incluidos Inventario y ficha), Reglas, Estudio web, Calendario mensual y semanal, ocho pestañas de Configuración y siete escenarios del panel. Cada vista se captura en Chromium a 1920, 1440 y 390 px en claro y oscuro. Apariencia incluye otra serie con el preset Océano activo. El índice `revision-visual/index.html` agrupa las capturas por vista.
+- **Pruebas E2E (`tests/e2e/specs/layout-themes.spec.ts`):** persistencia del tema tras recargar, creación por clic y movimiento de un evento vinculado, persistencia de un evento sin pieza y axe en Apariencia, Estudio web y el editor del Calendario con ambos esquemas.
 
 ## 6. Layout compartido, movimiento y apariencia
 
-- Importa `PageHeader` y `PageBody` desde `@/components/workspace/page-layout`. La cabecera admite icono Lucide, descripción de hasta 72 caracteres de ancho tipográfico, badge y acciones. El cuerpo ofrece las variantes `stack`, `grid` y `cards`, con columnas adaptadas al ancho disponible. El shell aporta 16 px de margen en móvil, 24–40 px en escritorio.
+- Importa `PageHeader` y `PageBody` desde `@/components/workspace/page-layout`. La cabecera admite icono Lucide, descripción de hasta 72 ch, badge y acciones. Las acciones se colocan debajo del título en pantallas estrechas. `PageBody` ofrece `stack` (una columna), `grid` (dos columnas a partir de 42 rem de ancho del contenedor) y `cards` (columnas automáticas con un mínimo de 16 rem cuando hay espacio). El shell aporta márgenes laterales de 16 px en móvil y de 24 a 40 px en escritorio.
 - Las vistas y tarjetas aparecen en 220 ms con desplazamiento de 5 px y un desfase de hasta 60 ms. El movimiento de entrada y pulsación responde a `prefers-reduced-motion`. Las aperturas respetan el foco de las primitivas Radix.
 - Claro, Oscuro y Sistema se guardan en la clave versionada `mos.workspace-theme.v1`. El script de la cabecera aplica el valor local antes del primer render visible y el selector CSS limita los tokens a las rutas de trabajo. Una sesión activa sincroniza el tema en los metadatos de usuario de Supabase.
-- Tema personalizado incluye Fuoco, Oliva, Océano, Grafito y Lavanda. Los colores se adaptan al esquema para mantener al menos 5,5:1 en el primario y su texto frente a las superficies base. El acento se mezcla al 18 % con el fondo. El radio se ajusta entre 4 y 20 px y la densidad cambia el espaciado de las tarjetas.
+- El tema personalizado permite elegir un preset y editar el primario, el acento, el radio (4 a 20 px) y la densidad. El primario se ajusta al esquema para alcanzar 5,5:1 frente a las superficies base y frente a su propio texto. El acento se mezcla al 18 % con el fondo. La densidad compacta reduce la separación entre secciones y el relleno de las tarjetas.
 - En oscuro, las superficies principales son `#161514`, `#1F1E1D` y `#242220`, con texto `#F5F5F4` y texto secundario `#C7C2BD`. Los estados y gráficos usan sus tokens semánticos. El panel Deska sigue la preferencia del sistema mediante CSS, con los mismos valores base y sin red.
+- Dispositivos presenta una tarjeta por equipo con estado de conexión, fecha de última actividad, ID copiable y acción de revocación. El icono se deduce del nombre registrado. GPU/NVENC, FFmpeg y Whisper muestran «Sin datos» mientras el contrato de dispositivos carezca de telemetría por equipo.
+
+| Preset | Primario original | Acento original |
+|---|---|---|
+| Fuoco | `#B83823` | `#AD6B3D` |
+| Oliva | `#506736` | `#A38D4F` |
+| Océano | `#17657A` | `#48A0B2` |
+| Grafito | `#515762` | `#697F98` |
+| Lavanda | `#724897` | `#A589C3` |
