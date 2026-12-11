@@ -46,7 +46,6 @@ export const DEMO_IDS = {
   assetBatch11: "ast_01M9HV2CY5QJYMX9BBMKG0KABK",
   assetBatch12: "ast_01M9HV2CZZ9SZN72Q6FEWFAE4A",
   campaignMain: "cmp_01M9HVSFDE64YKHKN7J2MGEPYS",
-  // Kept alias name for compatibility with /api/mock-chat
   contentOvenReel: "cnt_01M9HVSFDJ713KNY193AW061VN",
   revOven1: "rev_01M9HVSHJKYM4X412THR9BV3VF",
   revOven2: "rev_01M9HVV1XZ5C5E9VS64DR28MPS",

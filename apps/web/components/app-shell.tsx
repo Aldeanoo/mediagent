@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { Toaster, usesToastDock } from "@/components/ui/sonner";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { GlobalSearch } from "@/components/global-search";
+import { AssistantDrawer, AssistantDrawerProvider, AssistantTrigger } from "@/components/assistant/assistant-drawer";
 import {
   ErrorBanner,
   LoadingSkeleton,
@@ -678,6 +679,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.push("/auth/login");
   };
 
+  if (!isMock && pathname === "/app/chat" && !authenticated) {
+    return <main className="mx-auto w-full max-w-4xl px-3 py-4 sm:px-6 sm:py-8">{children}</main>;
+  }
+
   if (!isMock && (!authChecked || (!authenticated && !error))) {
     return (
       <div className="min-h-dvh flex items-center justify-center bg-background text-foreground px-4">
@@ -691,6 +696,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const dockedToasts = usesToastDock(pathname);
 
   return (
+    <AssistantDrawerProvider>
     <SidebarProvider>
       <a
         href="#main-content"
@@ -786,6 +792,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="flex items-center gap-2.5 shrink-0">
               <GlobalSearch />
+              <AssistantTrigger />
               {activeBusiness?.languages ? (
                 <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground">
                   {activeBusiness.isExample ? (
@@ -836,6 +843,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         ) : null}
       </SidebarInset>
+      <AssistantDrawer />
     </SidebarProvider>
+    </AssistantDrawerProvider>
   );
 }

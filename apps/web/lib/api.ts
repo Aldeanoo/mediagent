@@ -243,12 +243,6 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return resolveMockMode();
     },
 
-    get chatEndpoint(): string {
-      return resolveMockMode()
-        ? "/api/mock-chat"
-        : `${resolveBaseUrl()}${API_ROUTES.chat.path}`;
-    },
-
     async getAuthHeaders(): Promise<Record<string, string>> {
       if (resolveMockMode()) return {};
       const token = options.getAccessToken
