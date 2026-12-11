@@ -884,10 +884,10 @@ function WebsiteBuilds({
                   <Terminal aria-hidden="true" className="size-3.5" />
                   Para previsualizar en el equipo vinculado, ejecuta desde el repositorio:
                 </p>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-code-border bg-code px-3 py-2 text-primary-foreground">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-code-border bg-code px-3 py-2 text-code-foreground">
                   <code
                     translate="no"
-                    className="block max-w-full overflow-x-auto font-mono text-xs"
+                    className="block min-w-0 max-w-full overflow-x-auto font-mono text-xs"
                   >
                     {previewCmd}
                   </code>

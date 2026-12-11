@@ -60,6 +60,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
     let result = await makeAxeBuilder().analyze();
     expect(result.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([]);
+    await page.goto("/app/website");
+    await expect(page.getByRole("heading", { name: "Estudio web", level: 1 })).toBeVisible();
+    result = await makeAxeBuilder().analyze();
+    expect(result.violations.map(({ id, nodes }) => ({ id, targets: nodes.map(({ target }) => target) }))).toEqual([]);
     await page.goto("/app/calendar");
     await page.getByRole("button", { name: /Crear evento el/ }).first().click();
     await expect(page.getByRole("dialog")).toBeVisible();

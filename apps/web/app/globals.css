@@ -53,6 +53,7 @@
 
   /* Dark editorial media & code surfaces (9:16 video frame, real CLI/MCP blocks) */
   --surface-code: #1C1917;
+  --surface-code-foreground: #F7F3EC;
   --surface-code-elevated: #26221F;
   --surface-code-border: #38322C;
 
@@ -288,6 +289,7 @@
 
   /* Dark code & media surfaces */
   --color-code: var(--surface-code);
+  --color-code-foreground: var(--surface-code-foreground);
   --color-code-elevated: var(--surface-code-elevated);
   --color-code-border: var(--surface-code-border);
 
@@ -553,6 +555,6 @@
 }
 
 @keyframes workspace-enter {
-  from { opacity: 0.65; transform: translateY(5px); }
+  from { opacity: 0.95; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
