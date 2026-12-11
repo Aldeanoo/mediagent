@@ -1,14 +1,19 @@
 ---
 import "../styles/theme.css";
 import "../styles/global.css";
+import type { SiteData } from "../types/site";
 
 interface Props {
-  site: any;
+  site: SiteData;
 }
 
 const { site } = Astro.props;
 const canonical = site.seo.canonicalUrl;
 const ogImageUrl = site.seo.ogImage;
+const ogImageAlt = site.seo.ogImageAlt || site.seo.title;
+const jsonLdPayload = site.seo.jsonLdGraph ?? site.seo.jsonLd;
+const heroMedia = site.hero.media;
+const heroPreloadHref = heroMedia?.posterWebpSrc || heroMedia?.posterSrc || heroMedia?.webpSrc || heroMedia?.imageSrc;
 
 const monogram = (site.monogram || "M").slice(0, 2);
 const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="${site.theme.colors.primary}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Georgia,serif" font-size="28" font-weight="700" fill="${site.theme.colors.onPrimary}">${monogram}</text></svg>`;
@@ -19,6 +24,7 @@ const faviconHref = `data:image/svg+xml,${encodeURIComponent(faviconSvg)}`;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="content-language" content={site.locale || "es"} />
     <title>{site.seo.title}</title>
     <meta name="description" content={site.seo.description} />
     <meta name="theme-color" content={site.theme.colors.primary} />
@@ -26,22 +32,40 @@ const faviconHref = `data:image/svg+xml,${encodeURIComponent(faviconSvg)}`;
     {canonical && <link rel="canonical" href={canonical} />}
 
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site.seo.ogSiteName || site.name} />
     <meta property="og:title" content={site.seo.title} />
     <meta property="og:description" content={site.seo.description} />
     <meta property="og:locale" content={site.seo.ogLocale || "es_ES"} />
     {canonical && <meta property="og:url" content={canonical} />}
-    {ogImageUrl && <meta property="og:image" content={ogImageUrl} />}
+    {ogImageUrl && (
+      <>
+        <meta property="og:image" content={ogImageUrl} />
+        <meta property="og:image:type" content="image/jpeg" />
+        <meta property="og:image:width" content={String(site.seo.ogImageWidth ?? 1200)} />
+        <meta property="og:image:height" content={String(site.seo.ogImageHeight ?? 630)} />
+        <meta property="og:image:alt" content={ogImageAlt} />
+      </>
+    )}
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={site.seo.title} />
     <meta name="twitter:description" content={site.seo.description} />
-    {ogImageUrl && <meta name="twitter:image" content={ogImageUrl} />}
+    {ogImageUrl && (
+      <>
+        <meta name="twitter:image" content={ogImageUrl} />
+        <meta name="twitter:image:alt" content={ogImageAlt} />
+      </>
+    )}
+
+    {heroPreloadHref && <link rel="preload" as="image" href={heroPreloadHref} fetchpriority="high" />}
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href={site.theme.fonts.googleFontsUrl} />
+    <link rel="preload" as="style" href={site.theme.fonts.googleFontsUrl} />
+    <link rel="stylesheet" href={site.theme.fonts.googleFontsUrl} media="print" onload="this.media='all'" />
+    <noscript><link rel="stylesheet" href={site.theme.fonts.googleFontsUrl} /></noscript>
 
-    <script type="application/ld+json" set:html={JSON.stringify(site.seo.jsonLd).replace(/</g, "\\u003c")} />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLdPayload).replace(/</g, "\\u003c")} />
     {site.analytics?.umamiWebsiteId && site.analytics?.umamiScriptUrl && (
       <script
         defer

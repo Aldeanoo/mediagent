@@ -1,6 +1,8 @@
 ---
+import type { SiteData } from "../types/site";
+
 interface Props {
-  site: any;
+  site: SiteData;
 }
 const { site } = Astro.props;
 const { craft } = site;
@@ -26,7 +28,7 @@ function initials(name: string): string {
           <div>
             <h3 class="craft-subhead">{site.copy.craftProtagonistsTitle}</h3>
             <ul class="protagonist-list">
-              {craft.protagonists.map((person: any) => (
+              {craft.protagonists.map((person) => (
                 <li class="protagonist-item">
                   <span class="protagonist-avatar" aria-hidden="true">{initials(person.name)}</span>
                   <div>

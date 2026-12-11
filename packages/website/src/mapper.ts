@@ -11,6 +11,8 @@ import {
 
 export interface PreparedMediaBundle {
   logoSrc?: string;
+  logoWidth?: number;
+  logoHeight?: number;
   ogImageSrc: string;
   heroMedia?: SiteMediaItem;
   galleryItems: SiteMediaItem[];
@@ -235,6 +237,99 @@ function canonicalSiteUrl(siteUrl: string | undefined, publicWebsite: URL | unde
   return url.href;
 }
 
+const EXAMPLE_TAG_RE = /\s*\((?:ejemplo|example|esempio|ficticio|demo)\)\s*/gi;
+
+const COUNTRY_ISO2: Record<string, string> = {
+  italia: "IT",
+  italy: "IT",
+  españa: "ES",
+  espana: "ES",
+  spain: "ES",
+  france: "FR",
+  francia: "FR",
+  portugal: "PT",
+  germany: "DE",
+  alemania: "DE",
+  deutschland: "DE",
+  "united kingdom": "GB",
+  "reino unido": "GB",
+  uk: "GB",
+  "united states": "US",
+  "estados unidos": "US",
+  usa: "US",
+  méxico: "MX",
+  mexico: "MX",
+  argentina: "AR",
+  colombia: "CO",
+  chile: "CL",
+};
+
+function normalizeCountryCode(country: string | undefined): string | undefined {
+  const trimmed = country?.trim();
+  if (!trimmed) return undefined;
+  if (/^[A-Z]{2}$/.test(trimmed)) return trimmed;
+  return COUNTRY_ISO2[trimmed.toLowerCase()] ?? trimmed;
+}
+
+function inferCuisine(sector: string | undefined, offering: string | undefined): string | undefined {
+  const text = `${sector ?? ""} ${offering ?? ""}`.toLowerCase();
+  if (/napolitan/.test(text)) return "Napoletana";
+  if (/italian|trattor|pizzer/.test(text)) return "Italiana";
+  if (/sushi|japon/.test(text)) return "Japonesa";
+  if (/mexic|taco/.test(text)) return "Mexicana";
+  return undefined;
+}
+
+function trimOnWordBoundary(text: string, maxLen: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen).trimEnd();
+  const lastBreak = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf(", "), slice.lastIndexOf(" "));
+  const cut = lastBreak >= Math.floor(maxLen * 0.55) ? slice.slice(0, lastBreak) : slice;
+  return cut
+    .replace(/[,;:\-—\s]+$/, "")
+    .replace(/\s+(?:y|e|o|u|de|del|con|para|a|en|and|or|of|to|in|di|da|per|con)$/i, "")
+    .replace(/[,;:\-—\s]+$/, "")
+    .trim();
+}
+
+export function buildSeoTitle(name: string, tagline: string, city: string | undefined, copy: SiteCopy): string {
+  const cleanCity = city?.replace(EXAMPLE_TAG_RE, " ").replace(/\s+/g, " ").trim();
+  const loc = cleanCity ? ` ${copy.seoLocation.replace("{city}", () => cleanCity)}` : "";
+  const full = `${name} | ${tagline}${loc}`;
+  if (full.length <= 60) return full;
+
+  const budgetForTagline = 60 - name.length - 3 - loc.length;
+  if (budgetForTagline >= 12) {
+    const shortTagline = trimOnWordBoundary(tagline, budgetForTagline);
+    if (shortTagline.length >= 8) return `${name} | ${shortTagline}${loc}`;
+  }
+  if (loc && `${name}${loc}`.length <= 60) return `${name}${loc}`;
+  return trimOnWordBoundary(full, 60);
+}
+
+export function buildSeoDescription(
+  sector: string | undefined,
+  offering: string | undefined,
+  city: string | undefined,
+  copy: SiteCopy,
+  fallbackName: string,
+): string {
+  const cleanCity = city?.replace(EXAMPLE_TAG_RE, " ").replace(/\s+/g, " ").trim();
+  const lead = sector?.trim()
+    ? cleanCity
+      ? `${sector.trim()} ${copy.seoLocation.replace("{city}", () => cleanCity)}`
+      : sector.trim()
+    : cleanCity
+      ? `${fallbackName} ${copy.seoLocation.replace("{city}", () => cleanCity)}`
+      : "";
+  const parts = [lead, offering?.trim()].filter(Boolean).map((p) => p!.replace(/\.+$/, ""));
+  const combined = parts.join(". ");
+  if (!combined) return fallbackName;
+  if (combined.length <= 158) return `${combined}.`;
+  return `${trimOnWordBoundary(combined, 157)}.`;
+}
+
 function inferSchemaOrgType(sector: string | undefined, offering: string | undefined): string {
   const text = `${sector ?? ""} ${offering ?? ""}`;
   if (FOOD_SECTOR_RE.test(text)) return "Restaurant";
@@ -247,31 +342,115 @@ function buildJsonLd(params: {
   description: string;
   canonicalUrl?: string;
   ogImage: string;
+  logoUrl?: string;
   hours?: string;
   socialUrls: string[];
+  menuItems: SiteMenuItem[];
+  reservationUrl?: string;
+  exampleBanner?: string;
 }): Record<string, unknown> {
-  const { business, description, canonicalUrl, ogImage, hours, socialUrls } = params;
+  const {
+    business, description, canonicalUrl, ogImage, logoUrl,
+    hours, socialUrls, menuItems, reservationUrl, exampleBanner,
+  } = params;
+  const schemaType = inferSchemaOrgType(business.sector, business.offering);
   const ld: Record<string, unknown> = {
     "@context": "https://schema.org",
-    "@type": inferSchemaOrgType(business.sector, business.offering),
+    "@type": schemaType,
     name: business.name,
     description,
     image: ogImage,
   };
-  if (canonicalUrl) ld.url = canonicalUrl;
+  if (canonicalUrl) {
+    ld["@id"] = `${canonicalUrl}#business`;
+    ld.url = canonicalUrl;
+  }
+  if (logoUrl) ld.logo = logoUrl;
+  if (business.isExample && exampleBanner) {
+    ld.disambiguatingDescription = exampleBanner;
+  }
   if (business.contact?.phone) ld.telephone = business.contact.phone;
   if (business.contact?.email) ld.email = business.contact.email;
   if (hours) ld.openingHours = hours;
+
+  if (schemaType === "Restaurant") {
+    const cuisine = inferCuisine(business.sector, business.offering);
+    if (cuisine) ld.servesCuisine = cuisine;
+  }
 
   const addr: Record<string, string> = { "@type": "PostalAddress" };
   if (business.location?.address) addr.streetAddress = business.location.address;
   if (business.location?.city) addr.addressLocality = business.location.city;
   if (business.location?.region) addr.addressRegion = business.location.region;
-  if (business.location?.country) addr.addressCountry = business.location.country;
+  const countryCode = normalizeCountryCode(business.location?.country);
+  if (countryCode) addr.addressCountry = countryCode;
   if (Object.keys(addr).length > 1) ld.address = addr;
+
+  if ((schemaType === "Restaurant" || schemaType === "Bakery") && menuItems.length > 0) {
+    ld.hasMenu = {
+      "@type": "Menu",
+      hasMenuSection: [
+        {
+          "@type": "MenuSection",
+          name: business.name,
+          hasMenuItem: menuItems.map((item) => {
+            const entry: Record<string, unknown> = {
+              "@type": "MenuItem",
+              name: item.name,
+            };
+            if (item.description) entry.description = item.description;
+            // Only emit Offer when the owner actually entered a price; never invent prices.
+            if (item.price && !item.pricePending) {
+              entry.offers = {
+                "@type": "Offer",
+                priceSpecification: {
+                  "@type": "PriceSpecification",
+                  description: item.price,
+                },
+              };
+            }
+            return entry;
+          }),
+        },
+      ],
+    };
+  }
+
+  if (reservationUrl) {
+    ld.potentialAction = {
+      "@type": "ReserveAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: reservationUrl,
+      },
+    };
+  }
 
   if (socialUrls.length > 0) ld.sameAs = socialUrls;
   return ld;
+}
+
+function buildJsonLdGraph(
+  businessLd: Record<string, unknown>,
+  businessName: string,
+  locale: string,
+  canonicalUrl?: string,
+): Record<string, unknown> {
+  const { "@context": _ctx, ...businessNode } = businessLd;
+  const webSiteNode: Record<string, unknown> = {
+    "@type": "WebSite",
+    name: businessName,
+    inLanguage: locale,
+  };
+  if (canonicalUrl) {
+    webSiteNode["@id"] = `${canonicalUrl}#website`;
+    webSiteNode.url = canonicalUrl;
+    webSiteNode.publisher = { "@id": `${canonicalUrl}#business` };
+  }
+  return {
+    "@context": "https://schema.org",
+    "@graph": [businessNode, webSiteNode],
+  };
 }
 
 /**
@@ -328,25 +507,33 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   const headline = business.name;
   const subheadline = business.offering?.trim() || business.sector?.trim() || copy.menuSubtitle;
   const locationHint = business.location?.city?.trim();
-  const seoTitle = locationHint
-    ? `${business.name} — ${tagline} ${copy.seoLocation.replace("{city}", () => locationHint)}`
-    : `${business.name} — ${tagline}`;
-  const rawDesc = [business.sector, business.offering, locationHint ? `${locationHint}.` : ""]
-    .filter(Boolean)
-    .join(". ");
-  const seoDescription = rawDesc.length > 160 ? `${rawDesc.slice(0, 157).trimEnd()}...` : rawDesc || business.name;
+  const seoTitle = buildSeoTitle(business.name, tagline, locationHint, copy);
+  const seoDescription = buildSeoDescription(business.sector, business.offering, locationHint, copy, business.name);
 
   const publicWebsite = parseWebUrl(business.contact?.website, true);
   const canonicalUrl = canonicalSiteUrl(options?.siteUrl ?? settings.siteUrl, business.isExample ? undefined : publicWebsite);
+  const sitemapUrl = canonicalUrl ? new URL("sitemap.xml", canonicalUrl).href : undefined;
   const ogImage = canonicalUrl ? new URL(media.ogImageSrc.replace(/^\/+/, ""), canonicalUrl).href : media.ogImageSrc;
+  const logoUrl = media.logoSrc
+    ? (canonicalUrl ? new URL(media.logoSrc.replace(/^\/+/, ""), canonicalUrl).href : media.logoSrc)
+    : undefined;
+  const ogImageAlt = media.heroMedia && !media.heroMedia.isPlaceholder
+    ? `${business.name} - ${media.heroMedia.title}`
+    : `${business.name} - ${tagline}`;
+  const reservationUrl = parseWebUrl(settings.reservationUrl)?.href;
   const jsonLd = buildJsonLd({
     business,
     description: seoDescription,
     canonicalUrl,
     ogImage,
+    logoUrl,
     hours: hoursPending ? undefined : business.contact?.hours?.trim(),
     socialUrls: socialLinks.map((s) => s.href),
+    menuItems: offeringIsPending ? [] : parsedItems,
+    reservationUrl,
+    exampleBanner: business.isExample ? copy.exampleBanner : undefined,
   });
+  const jsonLdGraph = buildJsonLdGraph(jsonLd, business.name, locale, canonicalUrl);
 
   const analyticsId = (
     options?.umamiWebsiteId
@@ -390,6 +577,8 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
     pending: business.pending ?? [],
     logoSrc: media.logoSrc,
     logoAlt: media.logoSrc ? copy.logoAlt.replace("{name}", () => business.name) : undefined,
+    logoWidth: media.logoWidth,
+    logoHeight: media.logoHeight,
     theme,
     hero: {
       headline,
@@ -448,9 +637,15 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
       title: seoTitle,
       description: seoDescription,
       canonicalUrl,
+      sitemapUrl,
+      ogSiteName: business.name,
       ogImage,
+      ogImageWidth: 1200,
+      ogImageHeight: 630,
+      ogImageAlt,
       ogLocale: copy.ogLocale,
       jsonLd,
+      jsonLdGraph,
     },
     analytics: {
       umamiWebsiteId: umamiScriptUrl ? analyticsId : undefined,

@@ -17,7 +17,7 @@ export async function encodeWebsiteVideo(source: string, output: string, maxByte
   const duration = Number(probe.format?.duration);
   if (!Number.isFinite(duration) || duration <= 0) throw new Error("Duración del reel no disponible.");
   const audioRate = probe.streams?.some((stream) => stream.codec_type === "audio") ? 96_000 : 0;
-  const rate = Math.min(3_000_000, Math.floor(maxBytes * 8 * 0.88 / duration) - audioRate);
+  const rate = Math.min(1_200_000, Math.floor(maxBytes * 8 * 0.88 / duration) - audioRate);
   if (rate < 40_000) throw new Error("El reel supera el presupuesto de vídeo web.");
 
   try {
@@ -25,7 +25,7 @@ export async function encodeWebsiteVideo(source: string, output: string, maxByte
       ...inputOptions, "-i", source, "-map", "0:V:0", "-map", "0:a:0?",
       "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
       "-vf", "scale=w='min(iw,720)':h='min(ih,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1",
-      "-c:v", "libx264", "-threads", "4", "-preset", "fast", "-crf", "23",
+      "-c:v", "libx264", "-threads", "4", "-preset", "fast", "-crf", "26",
       "-maxrate", String(rate), "-bufsize", String(Math.floor(rate / 2)), "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", output,
     ], signal);

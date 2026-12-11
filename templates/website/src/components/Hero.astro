@@ -1,6 +1,9 @@
 ---
+import type { SiteData } from "../types/site";
+import OptimizedImage from "./OptimizedImage.astro";
+
 interface Props {
-  site: any;
+  site: SiteData;
 }
 const { site } = Astro.props;
 const media = site.hero.media;
@@ -8,6 +11,12 @@ const isReel = Boolean(media?.videoSrc);
 const isLandscape = Boolean(media?.width && media?.height && media.width > media.height * 1.15);
 const isTransparentSpecimen = Boolean(media?.hasTransparency && media?.imageSrc);
 const locationShort = site.visit.locationLines?.[0];
+const videoLabels = {
+  videoPlay: site.copy.videoPlay,
+  videoPause: site.copy.videoPause,
+  videoMute: site.copy.videoMute,
+  videoUnmute: site.copy.videoUnmute,
+};
 ---
 <section class="hero" aria-labelledby="hero-title">
   <div class="wrap hero__grid">
@@ -17,7 +26,7 @@ const locationShort = site.visit.locationLines?.[0];
       <p class="hero__lead">{site.hero.subheadline}</p>
 
       <div class="btn-row">
-        {site.hero.actions.map((action: any) => (
+        {site.hero.actions.map((action) => (
           <a
             class={`btn btn--${action.kind}`}
             href={action.href}
@@ -57,13 +66,13 @@ const locationShort = site.visit.locationLines?.[0];
           { "hero__frame--reel": isReel, "hero__frame--landscape": isLandscape && !isReel },
         ]}
       >
-        {isReel ? (
+        {isReel && media ? (
           <div class="hero__video-wrap">
             <video
               id="hero-reel"
               class="hero__video"
               src={media.videoSrc}
-              poster={media.posterSrc}
+              poster={media.posterWebpSrc || media.posterSrc}
               aria-label={media.title}
               autoplay
               muted
@@ -100,7 +109,7 @@ const locationShort = site.visit.locationLines?.[0];
               </button>
             </div>
           </div>
-        ) : isTransparentSpecimen ? (
+        ) : isTransparentSpecimen && media?.imageSrc ? (
           <div class="hero__specimen">
             <div class="hero__specimen-art">
               <div class="hero__specimen-crest" aria-hidden="true">{site.monogram}</div>
@@ -110,7 +119,7 @@ const locationShort = site.visit.locationLines?.[0];
             <img
               class="hero__specimen-overlay"
               src={media.imageSrc}
-              alt={`${site.name} — ${media.placeholderLabel || site.tagline}`}
+              alt={`${site.name} - ${media.placeholderLabel || site.tagline}`}
               width={media.width || 1080}
               height={media.height || 1920}
               fetchpriority="high"
@@ -118,12 +127,17 @@ const locationShort = site.visit.locationLines?.[0];
           </div>
         ) : media?.imageSrc ? (
           <div class="hero__photo-wrap">
-            <img
+            <OptimizedImage
               class="hero__img"
               src={media.imageSrc}
+              webpSrc={media.webpSrc}
+              webpSrcSet={media.webpSrcSet}
+              sizes="(min-width: 960px) 432px, 92vw"
               alt={media.title || site.name}
               width={media.width || 1200}
               height={media.height || 1500}
+              loading="eager"
+              decoding="async"
               fetchpriority="high"
             />
           </div>
@@ -149,7 +163,7 @@ const locationShort = site.visit.locationLines?.[0];
 </section>
 
 {isReel && (
-  <script is:inline define:vars={{ copy: site.copy }}>
+  <script is:inline define:vars={{ videoLabels }}>
     (() => {
       const video = document.getElementById("hero-reel");
       if (!(video instanceof HTMLVideoElement)) return;
@@ -159,7 +173,7 @@ const locationShort = site.visit.locationLines?.[0];
         button?.setAttribute("aria-label", label);
         button?.setAttribute("title", label);
       };
-      const updatePlay = () => updateLabel(playBtn, video.paused ? copy.videoPlay : copy.videoPause);
+      const updatePlay = () => updateLabel(playBtn, video.paused ? videoLabels.videoPlay : videoLabels.videoPause);
       video.addEventListener("play", updatePlay);
       video.addEventListener("pause", updatePlay);
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -176,7 +190,7 @@ const locationShort = site.visit.locationLines?.[0];
       });
       muteBtn?.addEventListener("click", () => {
         video.muted = !video.muted;
-        updateLabel(muteBtn, video.muted ? copy.videoUnmute : copy.videoMute);
+        updateLabel(muteBtn, video.muted ? videoLabels.videoUnmute : videoLabels.videoMute);
       });
     })();
   </script>

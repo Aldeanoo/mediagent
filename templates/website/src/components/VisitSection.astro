@@ -1,6 +1,8 @@
 ---
+import type { SiteData } from "../types/site";
+
 interface Props {
-  site: any;
+  site: SiteData;
 }
 const { site } = Astro.props;
 const { visit } = site;
@@ -70,7 +72,7 @@ const { visit } = site;
             <dt>{site.copy.visitSocialLabel}</dt>
             <dd>
               <div class="social-list">
-                {visit.socialLinks.map((social: any) => (
+                {visit.socialLinks.map((social) => (
                   <a
                     href={social.href}
                     target="_blank"
@@ -92,7 +94,7 @@ const { visit } = site;
       <p class="cta-card__body">{visit.ctaBody}</p>
 
       <div class="btn-row">
-        {visit.ctaActions.map((action: any, idx: number) => (
+        {visit.ctaActions.map((action, idx) => (
           <a
             class={`btn ${idx === 0 ? "btn--on-primary" : "btn--on-primary-outline"}`}
             href={action.href}

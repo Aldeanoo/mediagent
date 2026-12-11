@@ -1,6 +1,9 @@
 ---
+import type { SiteData } from "../types/site";
+import OptimizedImage from "./OptimizedImage.astro";
+
 interface Props {
-  site: any;
+  site: SiteData;
 }
 const { site } = Astro.props;
 const { gallery } = site;
@@ -16,7 +19,7 @@ const isMulti = gallery.items.length >= 3;
 
     {gallery.items.length > 0 ? (
       <div class:list={["gallery-grid", { "gallery-grid--single": isSingle, "gallery-grid--multi": isMulti }]}>
-        {gallery.items.map((item: any) => {
+        {gallery.items.map((item, idx) => {
           const isWide = Boolean(item.width && item.height && item.width > item.height * 1.15);
           const badge = item.isPlaceholder
             ? item.placeholderLabel
@@ -25,6 +28,9 @@ const isMulti = gallery.items.length >= 3;
               : item.kind === "frame"
                 ? site.copy.galleryFrameBadge
                 : site.copy.galleryPhotoBadge;
+          const imgAlt = gallery.items.length > 1 && badge
+            ? `${item.title || site.name} (${badge} ${idx + 1}/${gallery.items.length})`
+            : (item.title || site.name);
           return (
             <article class="gallery-item">
               <div
@@ -40,7 +46,7 @@ const isMulti = gallery.items.length >= 3;
                 {item.videoSrc ? (
                   <video
                     src={item.videoSrc}
-                    poster={item.posterSrc}
+                    poster={item.posterWebpSrc || item.posterSrc}
                     controls
                     playsinline
                     preload="metadata"
@@ -55,7 +61,7 @@ const isMulti = gallery.items.length >= 3;
                     </div>
                     <img
                       src={item.imageSrc}
-                      alt={`${item.title} — ${badge || site.name}`}
+                      alt={imgAlt}
                       width={item.width || 1080}
                       height={item.height || 1920}
                       loading="lazy"
@@ -63,9 +69,12 @@ const isMulti = gallery.items.length >= 3;
                     />
                   </div>
                 ) : item.imageSrc ? (
-                  <img
+                  <OptimizedImage
                     src={item.imageSrc}
-                    alt={item.title || site.name}
+                    webpSrc={item.webpSrc}
+                    webpSrcSet={item.webpSrcSet}
+                    sizes={isSingle ? "(min-width: 960px) 720px, 94vw" : "(min-width: 960px) 380px, (min-width: 640px) 46vw, 94vw"}
+                    alt={imgAlt}
                     width={item.width || 1200}
                     height={item.height || 1500}
                     loading="lazy"

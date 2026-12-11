@@ -151,11 +151,30 @@ describe("generateSite & previewSite", () => {
     const ogUrl = "https://trattoriasole.example/ristorante/media/og-image.jpg";
     expect(built.site.seo.jsonLd.image).toBe(ogUrl);
     expect(html).toContain(`property="og:image" content="${ogUrl}"`);
+    expect(html).toContain('property="og:image:width" content="1200"');
+    expect(html).toContain('property="og:image:height" content="630"');
+    expect(html).toContain('property="og:site_name" content="Trattoria Sole"');
+    expect(html).toContain('name="twitter:image:alt"');
+    expect(html).toContain('http-equiv="content-language" content="es"');
     expect(html).toContain('rel="canonical" href="https://trattoriasole.example/ristorante/"');
+    expect(html).toContain('"@graph"');
+    expect(html).toContain('"@type":"WebSite"');
+    expect(html).toContain("<picture>");
+    expect(html).toContain('type="image/webp"');
     expect(html).toContain("https://fonts.googleapis.com/css2");
     expect(html).toContain("autoplay");
     expect(html).toContain("muted");
     expect(html).not.toContain("data-website-id"); // Umami absent without env var
+
+    const robots = await readFile(join(built.distDir, "robots.txt"), "utf8");
+    expect(robots).toContain("User-agent: *");
+    expect(robots).toContain("Sitemap: https://trattoriasole.example/ristorante/sitemap.xml");
+    const sitemap = await readFile(join(built.distDir, "sitemap.xml"), "utf8");
+    expect(sitemap).toContain("<loc>https://trattoriasole.example/ristorante/</loc>");
+    const astroConfig = await readFile(join(built.projectDir, "astro.config.mjs"), "utf8");
+    expect(astroConfig).toContain('site: "https://trattoriasole.example/ristorante/"');
+    expect(video.posterWebpSrc).toMatch(/^media\/.*\.webp$/);
+    await expect(stat(join(built.distDir, video.posterWebpSrc!))).resolves.toBeDefined();
 
     // Preview server smoke test (200 HTML, 206 Range video, 404 unknown)
     const server = await previewSite({ distDir: built.distDir, port: 0 });
@@ -282,6 +301,10 @@ describe("generateSite & previewSite", () => {
     expect(html).toContain('lang="it"');
     expect(html).toContain("Orari da confermare");
     expect(html).not.toMatch(/<video|private-photo|Unapproved|environment-fixture|data-website-id/);
+    const robotsNoSite = await readFile(join(built.distDir, "robots.txt"), "utf8");
+    expect(robotsNoSite).toContain("Allow: /");
+    expect(robotsNoSite).not.toContain("Sitemap:");
+    await expect(stat(join(built.distDir, "sitemap.xml"))).rejects.toHaveProperty("code", "ENOENT");
     await expect(stat(join(built.distDir, "stale-private-photo.jpg"))).rejects.toHaveProperty("code", "ENOENT");
     await expect(generateSite({ workspaceDir: root, businessSlug: ws.slug, outDir: ws.p("inventory") }))
       .rejects.toThrow("La salida debe estar");
