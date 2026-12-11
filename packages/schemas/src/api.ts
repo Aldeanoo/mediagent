@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { Brand, Business, Preferences, StyleRule, WebsiteSettings } from "./business.ts";
-import { Calendar, Campaign, ContentItem, Revision } from "./content.ts";
+import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Revision } from "./content.ts";
 import { EditPlan } from "./edit-plan.ts";
-import { BusinessId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
+import { BusinessId, ContentId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
 import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
 
@@ -59,6 +59,56 @@ export const LatestWebsiteBuild = JobHandle.extend({
   zip: SignedUrl.optional(),
 }).nullable();
 export type LatestWebsiteBuild = z.infer<typeof LatestWebsiteBuild>;
+
+const Count = z.int().nonnegative();
+export const WebsiteTrafficMetrics = z.object({
+  pageviews: Count, visitors: Count, visits: Count, bounces: Count, totaltime: z.number().nonnegative(),
+});
+const UmamiReading = z.object({ source: z.literal("Umami"), checkedAt: IsoDate });
+const UmamiTraffic = z.discriminatedUnion("status", [
+  UmamiReading.extend({ status: z.literal("disconnected") }),
+  UmamiReading.extend({
+    status: z.literal("error"), reason: z.enum(["configuration", "access", "unavailable", "invalid_response"]),
+  }),
+  UmamiReading.extend({ status: z.literal("empty"), siteId: z.uuid() }),
+  UmamiReading.extend({ status: z.literal("ready"), siteId: z.uuid(), metrics: WebsiteTrafficMetrics }),
+]);
+const EditorialPiece = ContentItem.pick({ id: true, campaignId: true, title: true, kind: true, status: true, createdAt: true, updatedAt: true });
+const EditorialRender = Deliverable.pick({ id: true, revisionId: true, kind: true, createdAt: true, sha256: true, renderSeconds: true })
+  .extend({ contentId: ContentId, qa: QaReport.pick({ passed: true, at: true, fileSha256: true }).optional() });
+const EditorialJob = Job.pick({ id: true, type: true, status: true, attempts: true, createdAt: true, finishedAt: true }).extend({
+  contentId: ContentId.optional(), revisionId: RevisionId.optional(), elapsedSeconds: z.number().nonnegative().optional(),
+  errorCode: Job.shape.error.unwrap().shape.code.optional(),
+});
+export const AnalyticsQuery = z.object({ days: z.enum(["7", "30", "90"]).default("30") }).strict();
+export const AnalyticsReport = z.object({
+  businessId: BusinessId, businessName: Business.shape.name, generatedAt: IsoDate,
+  period: z.object({ start: IsoDate, end: IsoDate }),
+  traffic: UmamiTraffic,
+  operations: z.object({
+    source: z.literal("Marketing OS"), pieces: z.array(EditorialPiece), renders: z.array(EditorialRender),
+    jobs: z.array(EditorialJob),
+  }),
+  social: z.object({ status: z.literal("disabled") }),
+  manualPreparation: z.discriminatedUnion("status", [
+    z.object({ status: z.literal("disabled") }),
+    z.object({
+      status: z.literal("ready"), language: Business.shape.languages.unwrap().shape.content.unwrap(),
+      approvedRevisions: z.array(z.object({ contentId: ContentId, revisionId: RevisionId, title: ContentItem.shape.title, number: Revision.shape.number })),
+    }),
+  ]),
+});
+export type AnalyticsReport = z.infer<typeof AnalyticsReport>;
+
+export const ConfirmManualPreparationBody = Publication.pick({ contentId: true, revisionId: true, platform: true, scheduledFor: true })
+  .extend({ copy: z.string().trim().min(1).max(5000), confirmed: z.literal(true) }).strict();
+export type ConfirmManualPreparationBody = z.infer<typeof ConfirmManualPreparationBody>;
+export const ManualPreparationReceipt = Publication.pick({ id: true, contentId: true, revisionId: true, platform: true, scheduledFor: true })
+  .extend({
+    status: z.literal("prepared"), businessId: BusinessId, copy: ConfirmManualPreparationBody.shape.copy,
+    confirmedAt: IsoDate, confirmedBy: z.string().min(1), contentVersion: ContentItem.shape.version,
+  });
+export type ManualPreparationReceipt = z.infer<typeof ManualPreparationReceipt>;
 
 export const LinkStartResponse = z.object({ code: z.string().length(8), expiresAt: IsoDate, verifyUrl: z.string() });
 export const LinkCompleteBody = z.object({ code: z.string().length(8), deviceName: z.string().max(80) });
@@ -117,6 +167,9 @@ export const API_ROUTES = {
   updatePreferences: { method: "PUT", path: "/v1/businesses/:businessId/preferences", body: Preferences, res: Preferences },
   buildWebsite: { method: "POST", path: "/v1/businesses/:businessId/website/build", body: BuildWebsiteBody.optional(), res: JobHandle },
   latestWebsiteBuild: { method: "GET", path: "/v1/businesses/:businessId/website/build", res: LatestWebsiteBuild },
+  analyticsReport: { method: "GET", path: "/v1/businesses/:businessId/analytics", res: AnalyticsReport },
+  confirmManualPreparation: { method: "POST", path: "/v1/businesses/:businessId/analytics/manual-preparation",
+    body: ConfirmManualPreparationBody, res: ManualPreparationReceipt },
   addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", body: AddRuleBody, res: StyleRule },
   setRuleActive: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId", body: z.object({ active: z.boolean() }), res: StyleRule },
   listAssets: { method: "GET", path: "/v1/businesses/:businessId/assets", res: z.array(MediaAsset) },

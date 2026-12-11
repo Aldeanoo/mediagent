@@ -4,6 +4,7 @@ import {
   LinkStartResponse,
   SignedUrl,
   UploadTicket,
+  type AnalyticsReport,
   type AddRuleBody,
   type Brand,
   type BuildWebsiteBody,
@@ -12,6 +13,7 @@ import {
   type Calendar,
   type Campaign,
   type ContentItem,
+  type ConfirmManualPreparationBody,
   type CreateBusinessBody,
   type CreateJobBody,
   type Device,
@@ -19,6 +21,7 @@ import {
   type Job,
   type JobHandle,
   type LatestWebsiteBuild,
+  type ManualPreparationReceipt,
   type MediaAsset,
   type Notification,
   type Preferences,
@@ -245,6 +248,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("latestWebsiteBuild", {
         params: { businessId },
         resSchema: API_ROUTES.latestWebsiteBuild.res,
+      });
+    },
+
+    async analyticsReport(businessId: string, days: string): Promise<AnalyticsReport> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API para consultar datos verificados.");
+      return request("analyticsReport", { params: { businessId }, query: { days }, resSchema: API_ROUTES.analyticsReport.res });
+    },
+
+    async confirmManualPreparation(businessId: string, body: ConfirmManualPreparationBody): Promise<ManualPreparationReceipt> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API para confirmar una preparación manual.");
+      return request("confirmManualPreparation", {
+        params: { businessId }, body,
+        bodySchema: API_ROUTES.confirmManualPreparation.body, resSchema: API_ROUTES.confirmManualPreparation.res,
       });
     },
 
