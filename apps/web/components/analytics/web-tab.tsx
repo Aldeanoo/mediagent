@@ -220,7 +220,7 @@ export function WebAnalyticsTab({
         </Button>
       </div>
 
-      <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-3 @6xl:grid-cols-5">
+      <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-3 @5xl:grid-cols-5">
         {kpis.map((item, idx) => {
           const Icon = item.icon;
           return (

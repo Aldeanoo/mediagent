@@ -174,11 +174,11 @@ export function SocialAnalyticsTab({
 
   return (
     <PageBody>
-      <div className="grid items-start gap-6 @5xl:grid-cols-2">
+      <div className="grid items-stretch gap-6 @5xl:grid-cols-2">
         <ImportStatistics businessId={business.id} onSaved={onReload} />
         <ExtensionSettings businessId={business.id} readings={readings} isMock={isMock} />
       </div>
-      <div className="grid items-start gap-6 @5xl:grid-cols-2">
+      <div className="grid items-stretch gap-6 @5xl:grid-cols-2">
         <Card id="respaldo-publico" className="scroll-mt-20 min-w-0">
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -210,7 +210,7 @@ export function SocialAnalyticsTab({
       {/* Social KPIs & Charts */}
       {hasSocialData ? (
         <>
-          <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-3 @6xl:grid-cols-5">
+          <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-3 @5xl:grid-cols-5">
             <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
               <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Play aria-hidden="true" className="size-3.5 text-primary" />

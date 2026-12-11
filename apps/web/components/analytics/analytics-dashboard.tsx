@@ -448,12 +448,12 @@ export function AnalyticsDashboard({
             <PageBody>
             <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-4">
               <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Play aria-hidden="true" className="size-3.5 text-primary" />
-                    Reproducciones sociales
+                <dt className="flex min-h-5 items-center justify-between gap-1.5 text-xs text-muted-foreground">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <Play aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                    <span className="truncate">Reproducciones sociales</span>
                   </span>
-                  {isMock || ready.social.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
+                  {isMock || ready.social.isExample ? <ToneBadge tone="warning" className="shrink-0">Ejemplo</ToneBadge> : null}
                 </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {hasSocialData ? numberLabel(ready.social.summary.views.current) : "—"}
@@ -468,9 +468,9 @@ export function AnalyticsDashboard({
               </div>
 
               <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Heart aria-hidden="true" className="size-3.5 text-primary" />
-                  Interacciones sociales
+                <dt className="inline-flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
+                  <Heart aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                  <span className="truncate">Interacciones sociales</span>
                 </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {hasSocialData ? numberLabel(ready.social.summary.interactions.current) : "—"}
@@ -485,13 +485,13 @@ export function AnalyticsDashboard({
               </div>
 
               <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Users aria-hidden="true" className="size-3.5 text-primary" />
-                    Visitantes web
+                <dt className="flex min-h-5 items-center justify-between gap-1.5 text-xs text-muted-foreground">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <Users aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                    <span className="truncate">Visitantes web</span>
                   </span>
                   {webReady && (isMock || ready.web.isExample) ? (
-                    <ToneBadge tone="warning">Ejemplo</ToneBadge>
+                    <ToneBadge tone="warning" className="shrink-0">Ejemplo</ToneBadge>
                   ) : null}
                 </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
@@ -505,9 +505,9 @@ export function AnalyticsDashboard({
               </div>
 
               <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Clapperboard aria-hidden="true" className="size-3.5 text-primary" />
-                  Piezas editoriales
+                <dt className="inline-flex min-h-5 items-center gap-1.5 text-xs text-muted-foreground">
+                  <Clapperboard aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+                  <span className="truncate">Piezas editoriales</span>
                 </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {numberLabel(ready.report.operations.pieces.length)}
