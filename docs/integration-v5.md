@@ -15,7 +15,7 @@ Rama base: `integration/v4` (`b15665b`). Todas las ramas de funcionalidad se int
 
 ## 2. Trabajo de integración (a–g)
 
-- **a) Analíticas con el nuevo diseño (`9e7484f`)**: `/app/analytics` entra en el modo fluido del `AppShell` (`@container`, ancho completo 1440–1920 px), adopta `PageHeader`/`PageBody`, títulos `as="h2"` en Geist, iconos `lucide-react`, animaciones `workspace-view-enter` y `workspace-stagger` con `prefers-reduced-motion`, y gráficos Recharts con trazos/ejes/tooltips y gradientes legibles en claro, oscuro y tema personalizado.
+- **a) Analíticas con el nuevo diseño (`9e7484f`, pulido visual en `fc31c70`)**: `/app/analytics` entra en el modo fluido del `AppShell` (`@container`, ancho completo 1440–1920 px), adopta `PageHeader`/`PageBody`, títulos `as="h2"` en Geist, iconos `lucide-react`, animaciones `workspace-view-enter` y `workspace-stagger` con `prefers-reduced-motion`, rejillas de 5 KPIs en una fila a `1440px` (`@5xl:grid-cols-5`), tarjetas emparejadas con altura uniforme y gráficos Recharts con trazos/ejes/tooltips y gradientes legibles en claro, oscuro y tema personalizado.
 - **b) Extensión sobre `@mos/schemas` y E2E estable (`1e82c37`)**: se eliminó `apps/browser-extension/src/contract.ts` y se consumen los esquemas Zod desde `@mos/schemas/analytics-ingest` (subpath tree-shakeable; `popup.js` 5,1 KiB, `options.js` 8,1 KiB). En el E2E se corrigió la causa raíz de los timeouts: reintento breve de `normalWindow()` en arranque del service worker antes de delegar a la alarma de 60 s, `Connection: close` y timeout acotado en el callback del servidor HTTPS de fixtures, cierre ordenado (`context` antes que los servidores mock/fixture) y reintento ante bloqueo breve del perfil en Windows. Resultado: 5/5 pasadas consecutivas en verde.
 - **c) Capacidades de hardware en Dispositivos (`a6bc999`)**: `HardwareReport` añade `hasWhisper` opcional (detectado junto a CUDA en `packages/media-engine/src/hardware.ts`); la CLI y el worker reportan `capabilities` en `linkComplete` y periódicamente en `workerClaim`; nueva migración idempotente `supabase/migrations/009_device_capabilities.sql` con `grant select (capabilities) ... to authenticated` bajo la RLS existente; tarjetas de **Configuración → Dispositivos** muestran GPU/NVENC, versión de FFmpeg y estado de Whisper.
 - **d) Limpieza OAuth (`78b9696`)**: eliminadas las referencias residuales a `META_*` y `TIKTOK_*` en `apps/api/README.md` (conservando menciones históricas únicamente en `docs/verification`).
@@ -25,4 +25,17 @@ Rama base: `integration/v4` (`b15665b`). Todas las ramas de funcionalidad se int
 
 ## 3. Verificación final
 
-Ver sección de resultados actualizada al cierre de la batería de verificación de `integration/v5`.
+| Comprobación | Resultado | Detalle |
+| --- | --- | --- |
+| `pnpm -r typecheck` | Verde | 17/17 paquetes del workspace sin errores. |
+| `pnpm -r test` (concurrencia por defecto) | Verde | 199 tests pasados (1 omitido: `real-footage.test.ts`, que requiere `MOS_DEMO_FOOTAGE`), incluido `apps/web/test/lint.test.ts` en Windows. |
+| `pnpm --filter @mos/web lint` | Verde | 0 errores (29 avisos preexistentes). |
+| Build web mock y real (`pnpm --filter @mos/web build`) | Verde | 33/33 rutas compiladas con `NEXT_PUBLIC_API_MOCK=1` y `NEXT_PUBLIC_API_MOCK=0`. |
+| `pnpm test:e2e` | Verde | 35/35 pruebas pasadas en 1,1 min (0 violaciones axe-core WCAG 2.0/2.1/2.2 A/AA). |
+| Extensión (`@mos/browser-extension`) | Verde | `typecheck` OK, 32/32 tests unitarios, `build` + `zip` OK (`popup.js` 5,1 KiB, `options.js` 8,1 KiB), E2E **5/5 consecutivas** (~25–27 s cada una). |
+| Panel Deska (`state.test.mjs` + `validate-manifest.mjs`) | Verde | 14/14 pruebas pasadas; 15/15 acciones validadas. |
+| PostgreSQL embebido doble pasada (`postgres.test.ts` + `apply-v5.sql`) | Verde | 2/2 pruebas PGlite (`001`→`009` ×2 + RLS + `capabilities`); `apply-v5.sql` aplicado ×2 sobre `001`–`007` sin errores. |
+| Secretos y `.env` (`git grep -n "sk-cp-"` / `git ls-files "*env*"`) | Verde | 0 coincidencias de `sk-cp-`; 0 archivos `.env` versionados. |
+| Enlaces de documentación (`node docs/check-links.mjs`) | Verde | 212 enlaces relativos válidos en 77 archivos Markdown. |
+| Lighthouse móvil de `/` | Verde | **100 / 100 / 100 / 100** (Performance 100 · Accessibility 100 · Best Practices 100 · SEO 100; FCP 1,2 s, LCP 1,6 s, TBT 50 ms, CLS 0). |
+| Capturas visuales v5 (`apps/web/.screenshots/v5/`) | Verde | 48 capturas (12 vistas × `1440px`/`390px` × claro/oscuro), 0 desbordamientos horizontales (`OVERFLOW_COUNT 0`); inspeccionadas y pulidas. |
