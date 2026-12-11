@@ -211,21 +211,23 @@ export function WebAnalyticsTab({
             <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {item.value}
             </dd>
-            {item.delta ? (
-              <span
-                className={
-                  item.delta.tone === "good"
-                    ? "font-mono text-[11px] font-medium tabular-nums text-success"
-                    : item.delta.tone === "bad"
-                      ? "font-mono text-[11px] font-medium tabular-nums text-destructive"
-                      : "font-mono text-[11px] tabular-nums text-muted-foreground"
-                }
-              >
-                {item.delta.label}
-              </span>
-            ) : (
-              <span className="text-[11px] text-muted-foreground">Sin periodo previo</span>
-            )}
+            <dd>
+              {item.delta ? (
+                <span
+                  className={
+                    item.delta.tone === "good"
+                      ? "font-mono text-[11px] font-medium tabular-nums text-success"
+                      : item.delta.tone === "bad"
+                        ? "font-mono text-[11px] font-medium tabular-nums text-destructive"
+                        : "font-mono text-[11px] tabular-nums text-muted-foreground"
+                  }
+                >
+                  {item.delta.label}
+                </span>
+              ) : (
+                <span className="text-[11px] text-muted-foreground">Sin periodo previo</span>
+              )}
+            </dd>
           </div>
         ))}
       </dl>

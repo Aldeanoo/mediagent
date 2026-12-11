@@ -238,6 +238,7 @@ export function AnalyticsDashboard({
 
   const [days, setDays] = useState("30");
   const [requestNumber, setRequestNumber] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [state, setState] = useState<LoadState>({ status: "loading" });
 
   useEffect(() => {
@@ -298,9 +299,13 @@ export function AnalyticsDashboard({
           return;
         }
         setState({ status: "ready", report, social, web });
+        setRefreshing(false);
       })
       .catch(() => {
-        if (active) setState({ status: "error" });
+        if (active) {
+          setState({ status: "error" });
+          setRefreshing(false);
+        }
       });
     return () => {
       active = false;
@@ -308,7 +313,11 @@ export function AnalyticsDashboard({
   }, [businessId, business?.socialLinks, days, requestNumber]);
 
   function reloadAll() {
-    setState({ status: "loading" });
+    if (state.status !== "ready") {
+      setState({ status: "loading" });
+    } else {
+      setRefreshing(true);
+    }
     setRequestNumber((prev) => prev + 1);
   }
 
@@ -369,11 +378,15 @@ export function AnalyticsDashboard({
             variant="outline"
             size="sm"
             className="h-9"
-            disabled={state.status === "loading"}
+            disabled={state.status === "loading" || refreshing}
             onClick={reloadAll}
           >
-            <RefreshCw aria-hidden="true" data-icon="inline-start" />
-            Actualizar
+            <RefreshCw
+              aria-hidden="true"
+              data-icon="inline-start"
+              className={refreshing ? "animate-spin" : undefined}
+            />
+            {refreshing ? "Actualizando…" : "Actualizar"}
           </Button>
 
           {ready ? (
@@ -445,18 +458,20 @@ export function AnalyticsDashboard({
           <TabsContent value="resumen" className="flex flex-col gap-6">
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="flex items-center justify-between gap-1 text-xs text-muted-foreground">
+                <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
                   <span>Reproducciones sociales</span>
                   {isMock || ready.social.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
                 </dt>
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {hasSocialData ? numberLabel(ready.social.summary.views.current) : "—"}
                 </dd>
-                {hasSocialData ? (
-                  <SummaryDelta metric={ready.social.summary.views} />
-                ) : (
-                  <span className="text-[11px] text-muted-foreground">Sin datos conectados</span>
-                )}
+                <dd>
+                  {hasSocialData ? (
+                    <SummaryDelta metric={ready.social.summary.views} />
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">Sin datos conectados</span>
+                  )}
+                </dd>
               </div>
 
               <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
@@ -464,15 +479,17 @@ export function AnalyticsDashboard({
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {hasSocialData ? numberLabel(ready.social.summary.interactions.current) : "—"}
                 </dd>
-                {hasSocialData ? (
-                  <SummaryDelta metric={ready.social.summary.interactions} />
-                ) : (
-                  <span className="text-[11px] text-muted-foreground">Conecta o importa CSV</span>
-                )}
+                <dd>
+                  {hasSocialData ? (
+                    <SummaryDelta metric={ready.social.summary.interactions} />
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">Conecta o importa CSV</span>
+                  )}
+                </dd>
               </div>
 
               <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
-                <dt className="flex items-center justify-between gap-1 text-xs text-muted-foreground">
+                <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
                   <span>Visitantes web</span>
                   {webReady && (isMock || ready.web.isExample) ? (
                     <ToneBadge tone="warning">Ejemplo</ToneBadge>
@@ -481,11 +498,11 @@ export function AnalyticsDashboard({
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {webReady ? numberLabel(webReady.visitors) : "—"}
                 </dd>
-                <span className="text-[11px] text-muted-foreground">
+                <dd className="text-[11px] text-muted-foreground">
                   {webReady
                     ? `${numberLabel(webReady.pageviews)} páginas vistas (Umami)`
                     : "Umami sin conectar"}
-                </span>
+                </dd>
               </div>
 
               <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
@@ -493,9 +510,9 @@ export function AnalyticsDashboard({
                 <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                   {numberLabel(ready.report.operations.pieces.length)}
                 </dd>
-                <span className="text-[11px] text-muted-foreground">
+                <dd className="text-[11px] text-muted-foreground">
                   En el periodo seleccionado
-                </span>
+                </dd>
               </div>
             </dl>
 

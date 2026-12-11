@@ -357,37 +357,45 @@ export function SocialAnalyticsTab({
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {numberLabel(social.summary.views.current)}
               </dd>
-              <DeltaPill metric={social.summary.views} />
+              <dd>
+                <DeltaPill metric={social.summary.views} />
+              </dd>
             </div>
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
               <dt className="text-xs text-muted-foreground">Alcance</dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {numberLabel(social.summary.reach.current)}
               </dd>
-              <DeltaPill metric={social.summary.reach} />
+              <dd>
+                <DeltaPill metric={social.summary.reach} />
+              </dd>
             </div>
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
               <dt className="text-xs text-muted-foreground">Interacciones</dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {numberLabel(social.summary.interactions.current)}
               </dd>
-              <DeltaPill metric={social.summary.interactions} />
+              <dd>
+                <DeltaPill metric={social.summary.interactions} />
+              </dd>
             </div>
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
               <dt className="text-xs text-muted-foreground">Seguidores</dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {social.summary.followers.current > 0 ? numberLabel(social.summary.followers.current) : "—"}
               </dd>
-              <DeltaPill metric={social.summary.followers} />
+              <dd>
+                <DeltaPill metric={social.summary.followers} />
+              </dd>
             </div>
             <div className="col-span-2 flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel lg:col-span-1">
               <dt className="text-xs text-muted-foreground">Retención media</dt>
               <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
                 {social.summary.avgRetentionPct !== null ? `${social.summary.avgRetentionPct} %` : "—"}
               </dd>
-              <span className="text-[11px] text-muted-foreground">
+              <dd className="text-[11px] text-muted-foreground">
                 {social.summary.avgRetentionPct !== null ? "Cuando la fuente la aporta" : "Disponible vía CSV"}
-              </span>
+              </dd>
             </div>
           </dl>
 

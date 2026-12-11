@@ -251,6 +251,7 @@ function UmamiAnalyticsCard({
               <ToggleGroup
                 type="single"
                 variant="outline"
+                spacing={2}
                 value={mode}
                 onValueChange={(val) => {
                   if (val === "cloud" || val === "self_hosted") {
@@ -262,20 +263,20 @@ function UmamiAnalyticsCard({
               >
                 <ToggleGroupItem
                   value="cloud"
-                  className="h-auto flex-col items-start gap-0.5 px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
+                  className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
                 >
-                  <span className="text-sm font-medium">Opción A · Umami Cloud (Hobby gratis)</span>
-                  <span className="text-xs font-normal text-muted-foreground">
+                  <span className="text-sm font-medium leading-snug">Opción A · Umami Cloud (Hobby gratis)</span>
+                  <span className="text-xs font-normal text-muted-foreground leading-snug">
                     Hasta 100.000 eventos/mes · cabecera <code translate="no" className="font-mono">x-umami-api-key</code>
                   </span>
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="self_hosted"
-                  className="h-auto flex-col items-start gap-0.5 px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
+                  className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
                 >
-                  <span className="text-sm font-medium">Opción B · Umami autoalojado</span>
-                  <span className="text-xs font-normal text-muted-foreground">
-                    Instancia propia open-source · URL + token o acceso
+                  <span className="text-sm font-medium leading-snug">Opción B · Umami autoalojado</span>
+                  <span className="text-xs font-normal text-muted-foreground leading-snug">
+                    Instancia propia de código abierto · URL + token o acceso
                   </span>
                 </ToggleGroupItem>
               </ToggleGroup>
@@ -476,8 +477,13 @@ function UmamiAnalyticsCard({
                 : "Estado en el sitio compilado: desactivado (no se inyecta ningún script)."}
             </p>
             {enabled ? (
-              <div className="rounded-lg border border-code-border bg-code px-3 py-2.5 text-primary-foreground overflow-x-auto">
-                <code translate="no" className="font-mono text-xs whitespace-nowrap">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Etiqueta de seguimiento Umami"
+                className="rounded-lg border border-code-border bg-code px-3 py-2.5 text-primary-foreground overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <code translate="no" className="block font-mono text-xs break-all whitespace-normal">
                   {snippetPreview}
                 </code>
               </div>

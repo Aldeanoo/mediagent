@@ -75,6 +75,7 @@ export function SocialTrendChart({ data }: { data: SocialDailyPoint[] }) {
           fill="var(--color-views)"
           fillOpacity={0.14}
           strokeWidth={2}
+          isAnimationActive={false}
         />
         <Area
           type="monotone"
@@ -83,6 +84,7 @@ export function SocialTrendChart({ data }: { data: SocialDailyPoint[] }) {
           fill="var(--color-interactions)"
           fillOpacity={0.18}
           strokeWidth={2}
+          isAnimationActive={false}
         />
       </AreaChart>
     </ChartContainer>
@@ -116,12 +118,19 @@ export function PlatformBreakdownChart({ data }: { data: SocialPlatformRollup[] 
         />
         <ChartTooltip content={<ChartTooltipContent />} />
         <ChartLegend content={<ChartLegendContent />} />
-        <Bar dataKey="views" fill="var(--color-views)" radius={[6, 6, 0, 0]} maxBarSize={44} />
+        <Bar
+          dataKey="views"
+          fill="var(--color-views)"
+          radius={[6, 6, 0, 0]}
+          maxBarSize={44}
+          isAnimationActive={false}
+        />
         <Bar
           dataKey="interactions"
           fill="var(--color-interactions)"
           radius={[6, 6, 0, 0]}
           maxBarSize={44}
+          isAnimationActive={false}
         />
       </BarChart>
     </ChartContainer>
@@ -160,6 +169,7 @@ export function WebTrafficChart({ data }: { data: WebTimeseriesPoint[] }) {
           fill="var(--color-pageviews)"
           fillOpacity={0.14}
           strokeWidth={2}
+          isAnimationActive={false}
         />
         <Area
           type="monotone"
@@ -168,6 +178,7 @@ export function WebTrafficChart({ data }: { data: WebTimeseriesPoint[] }) {
           fill="var(--color-visitors)"
           fillOpacity={0.18}
           strokeWidth={2}
+          isAnimationActive={false}
         />
       </AreaChart>
     </ChartContainer>
