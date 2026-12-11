@@ -117,11 +117,12 @@ describe("local media engine with generated fixtures", () => {
       ],
       subtitles: { style: "karaoke", position: "middle", activeWordColor: "#E53935", language: "it" },
       overlays: [{ text: "Test, {overlay}: 100%\\\\Test", start: 0, end: .6, position: "top" }],
-      music: { source: "local", trackRef: "base.mp4", gainDb: -21, duckUnderVoiceDb: -12 },
+      music: { source: "epidemic", trackRef: "test-track", gainDb: -21, duckUnderVoiceDb: -12 },
       closingCard: { enabled: true, durationSec: .5 },
       colorProfile: "warm-natural",
     });
-    const result = await mediaEngine.render(plan, "preview", ctx);
+    const renderCtx = { ...ctx, musicPath: join(workspaceDir, "base.mp4") };
+    const result = await mediaEngine.render(plan, "preview", renderCtx);
     expect(result.deliverable).toMatchObject({ width: 720, height: 1280, kind: "preview" });
     expect(result.deliverable.durationSec).toBeCloseTo(1.9, 1);
     expect(result.commands.some((args) => args.includes("-/filter_complex") && args.includes("-progress"))).toBe(true);
@@ -131,9 +132,13 @@ describe("local media engine with generated fixtures", () => {
     expect(captions).toContain("{\\1c&H3539E5&}pronta!");
     expect(captions).not.toContain("Escluso");
     expect(await readFile(join(ctx.outDir, "preview-audio.ffgraph"), "utf8")).toContain("sidechaincompress");
-    const report = await mediaEngine.verify(result.outputPath, plan, ctx);
+    const report = await mediaEngine.verify(result.outputPath, plan, renderCtx);
     expect(report.passed, JSON.stringify(report.checks.filter(({ passed }) => !passed))).toBe(true);
     expect(report.fileSha256).toBe(result.deliverable.sha256);
+    const previewStoryboard = await readFile(result.storyboardPaths[0]!);
+    const final = await mediaEngine.render(plan, "final", renderCtx);
+    expect(final.storyboardPaths[0]).toBe(join(ctx.outDir, "final-storyboard", "01.jpg"));
+    expect(await readFile(result.storyboardPaths[0]!)).toEqual(previewStoryboard);
     expect((await register(source.originalPath!)).sha256).toBe(source.sha256);
     const corrupt = join(ctx.outDir, "corrupt.mp4");
     await writeFile(corrupt, Buffer.from("not an mp4"));
@@ -149,6 +154,8 @@ describe("local media engine with generated fixtures", () => {
     });
     const result = await mediaEngine.render(plan, "final", finalCtx);
     expect(result.deliverable).toMatchObject({ width: 1080, height: 1350, kind: "final" });
+    expect(result.posterPath).toBe(join(outDir, "poster.jpg"));
+    expect(result.storyboardPaths).toEqual([join(outDir, "storyboard", "01.jpg")]);
     expect((await mediaEngine.verify(result.outputPath, plan, finalCtx)).passed).toBe(true);
   }, 30_000);
 });

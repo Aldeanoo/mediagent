@@ -13,6 +13,7 @@ type Stream = {
   codec_name?: string;
   width?: number;
   height?: number;
+  pix_fmt?: string;
   avg_frame_rate?: string;
   r_frame_rate?: string;
   duration?: string;

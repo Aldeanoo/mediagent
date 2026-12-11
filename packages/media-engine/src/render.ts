@@ -1,4 +1,4 @@
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { RenderKind, type EditPlan, type MediaEngine } from "@mos/schemas";
 import { sampleTimes } from "./contact-sheet.ts";
@@ -54,8 +54,9 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
   const sources = [...Array.from(assets.values(), original), ...(music ? [music] : []), ...(closing ? [closing.path] : [])];
   const outputPath = join(ctx.outDir, kind + ".mp4");
   const relativePath = inside(ctx.workspaceDir, outputPath);
-  const posterPath = join(ctx.outDir, kind === "preview" ? "poster.jpg" : "final-poster.jpg");
-  const storyboardDir = join(ctx.outDir, kind === "preview" ? "storyboard" : "final-storyboard");
+  const preservePreview = kind === "final" && await access(join(ctx.outDir, "preview.mp4")).then(() => true, () => false);
+  const posterPath = join(ctx.outDir, preservePreview ? "final-poster.jpg" : "poster.jpg");
+  const storyboardDir = join(ctx.outDir, preservePreview ? "final-storyboard" : "storyboard");
   const storyboardTimes = sampleTimes(duration, Math.min(10, Math.max(1, Math.ceil(duration / 2))));
   const storyboardPaths = storyboardTimes.map((_, index) => join(storyboardDir, String(index + 1).padStart(2, "0") + ".jpg"));
   const assPath = join(ctx.outDir, kind + ".ass");
@@ -96,35 +97,48 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
     sounds.push("[a" + index + "]");
   }
 
+  graph.push(pictures.join("") + "concat=n=" + pictures.length + ":v=1:a=0[cut]");
   const closingIndex = plan.clips.length;
+  let composed = "cut";
   if (closing) {
     const frames = cardFrames(plan);
     const length = frames / plan.fps;
     const card = closing.probe;
-    const source = ["-t", String(length), ...fileInput, "-i", closing.path];
-    videoInputs.push({ args: source, cuda: false });
+    const source = ["-t", length.toFixed(6), ...fileInput, "-i", closing.path];
+    const decoder = closing.videoDecoder ? ["-c:v", closing.videoDecoder] : [];
+    videoInputs.push({ args: [...decoder, ...source], cuda: false });
     audioArgs.push("-vn", "-sn", "-dn", ...source);
     const fitScale = "scale=" + size.width + ":" + size.height + ":force_original_aspect_ratio=decrease:force_divisible_by=2";
-    const cardFilters = card.hdr
-      ? [fitScale, ...videoFilters(card.hdr, "iw", "ih")]
-      : [fitScale + ":out_color_matrix=bt709:out_range=tv", "format=yuva420p", colorParams];
-    graph.push("[" + closingIndex + ":V:0]setpts=PTS-STARTPTS," + cardFilters.join(",") +
-      ",setsar=1,tpad=stop_mode=clone:stop_duration=" + length +
-      ",fps=" + plan.fps + ",trim=end_frame=" + frames + "[cardImage]");
-    graph.push("color=c=black:s=" + size.width + "x" + size.height + ":r=" + plan.fps + ":d=" + length + "," + colorParams + "[cardBase]");
-    graph.push("[cardBase][cardImage]overlay=(W-w)/2:(H-h)/2:shortest=1,format=yuv420p,setpts=N/(" + plan.fps + "*TB)[card]");
+    const cardInput = "[" + closingIndex + ":V:0]";
+    if (card.hdr && closing.hasAlpha) {
+      graph.push(cardInput + fitScale + ",format=yuva444p10le,split[cardColor][cardAlpha]");
+      graph.push("[cardColor]" + videoFilters(card.hdr, "iw", "ih").join(",") + "[cardSdr]");
+      graph.push("[cardAlpha]alphaextract,format=gray[cardMask]");
+      graph.push("[cardSdr][cardMask]alphamerge[cardSource]");
+    } else {
+      const filters = card.hdr
+        ? [fitScale, ...videoFilters(card.hdr, "iw", "ih")]
+        : [fitScale + ":out_color_matrix=bt709:out_range=tv", "format=yuva420p", colorParams];
+      graph.push(cardInput + filters.join(",") + "[cardSource]");
+    }
+    const pad = closing.hasAlpha ? "" : "pad=" + size.width + ":" + size.height + ":(ow-iw)/2:(oh-ih)/2,";
+    const timeBase = "settb=1/" + plan.fps;
+    graph.push("[cardSource]" + pad + "setsar=1,setpts=PTS-STARTPTS,fps=" + plan.fps +
+      ",tpad=stop_mode=clone:stop=" + frames + ",trim=end_frame=" + frames + "," + timeBase +
+      ",setpts=N+" + contentFrames(plan) + "[cardImage]");
+    graph.push("[cut]tpad=stop_mode=clone:stop=" + frames + "," + timeBase + ",setpts=N[cardBase]");
+    graph.push("[cardBase][cardImage]overlay=x=(W-w)/2:y=H-h:eof_action=pass:repeatlast=0," + colorParams + "[branded]");
+    composed = "branded";
     audioGraph.push((card.hasAudio ? timedAudio(closingIndex, length, 1, 0) : silence + ",atrim=duration=" + length + "," + audioFormat) + "[cardaudio]");
-    pictures.push("[card]");
     sounds.push("[cardaudio]");
   }
-  graph.push(pictures.join("") + "concat=n=" + pictures.length + ":v=1:a=0[cut]");
   audioGraph.push(sounds.join("") + "concat=n=" + sounds.length + ":v=0:a=1[voice]");
   const ass = await buildAss(plan, ctx, assets, size);
   if (ass) {
     await writeOutput(assPath, (draft) => writeFile(draft, ass, "utf8"));
-    graph.push("[cut]ass=filename=" + graphPath(assPath) + "[pictured]");
+    graph.push("[" + composed + "]ass=filename=" + graphPath(assPath) + "[pictured]");
   } else {
-    graph.push("[cut]null[pictured]");
+    graph.push("[" + composed + "]null[pictured]");
   }
 
   const musicIndex = closingIndex + Number(Boolean(closing));

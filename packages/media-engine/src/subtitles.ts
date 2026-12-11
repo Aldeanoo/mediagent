@@ -1,5 +1,5 @@
 import type { EditPlan, MediaAsset, RenderContext, Transcript } from "@mos/schemas";
-import { clipFrames, durationSec } from "./timeline.ts";
+import { clipFrames, contentFrames, durationSec } from "./timeline.ts";
 
 type Word = Transcript["words"][number];
 const align = { bottom: 2, middle: 5, top: 8 } as const;
@@ -44,9 +44,12 @@ export async function buildAss(
   size: { width: number; height: number },
 ): Promise<string | undefined> {
   const events: string[] = [];
+  // ASS has centisecond precision. Rounding up can leave a caption on the first frame of the card.
+  const subtitleEnd = Math.floor(contentFrames(plan) * 100 / plan.fps) / 100;
   const dialogue = (layer: number, style: string, start: number, end: number, text: string) => {
-    if (assTime(end) !== assTime(start)) events.push(
-      "Dialogue: " + [layer, assTime(start), assTime(end), style, "", 0, 0, 0, "", text].join(","),
+    const stop = style === "Subtitles" && plan.closingCard.enabled ? Math.min(end, subtitleEnd) : end;
+    if (stop > start && assTime(stop) !== assTime(start)) events.push(
+      "Dialogue: " + [layer, assTime(start), assTime(stop), style, "", 0, 0, 0, "", text].join(","),
     );
   };
   const total = durationSec(plan);
