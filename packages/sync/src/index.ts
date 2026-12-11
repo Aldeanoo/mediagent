@@ -145,13 +145,16 @@ export class SyncClient {
 
   sync() {
     return this.withQueue(async (queue) => {
-      if (this.options.workspaceAuthoritative && !queue.cursor && !queue.pending.length) {
-        await this.pullQueue(queue);
-      }
+      const initial = this.options.workspaceAuthoritative && !queue.cursor && !queue.pending.length
+        ? await this.pullQueue(queue) : undefined;
       const changes = await this.options.adapter.collectChanges(this.businessId);
       if (this.options.workspaceAuthoritative) queue.pending = [];
       const push = await this.pushQueue(queue, changes);
       const pull = await this.pullQueue(queue);
+      if (initial) {
+        const received = new Map([...initial.changes, ...pull.changes].map((change) => [reference(change), change]));
+        pull.changes = [...received.values()];
+      }
       return { push, pull };
     });
   }
