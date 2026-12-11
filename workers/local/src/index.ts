@@ -1,0 +1,97 @@
+import { isAbsolute, join, relative } from "node:path";
+import { z } from "zod";
+import { mediaEngine } from "@mos/media-engine";
+import {
+  AssetId, EditPlan, Job, type MediaAsset, type MediaEngine, type ProgressFn, type RenderContext,
+} from "@mos/schemas";
+
+export interface LocalWorkerDeps {
+  workspaceDir: string;
+  getAsset(assetId: string): Promise<MediaAsset>;
+  getRenderContext?(job: Job): Promise<RenderContext>;
+  onProgress?: ProgressFn;
+  signal?: AbortSignal;
+  engine?: MediaEngine;
+}
+
+const assetInput = z.object({ assetId: AssetId });
+const sheetInput = assetInput.extend({ frames: z.number().int().min(1).max(100).optional() });
+const transcriptionInput = assetInput.extend({ language: z.string().min(1).optional(), model: z.string().min(1).optional() });
+const photoInput = assetInput.extend({ aspect: z.enum(["4:5", "1:1", "9:16", "original"]).default("original") });
+const renderInput = z.object({ plan: EditPlan });
+
+export class UnsupportedLocalJobError extends Error {
+  constructor(public readonly type: Job["type"]) {
+    super("El trabajador local no ejecuta el tipo de tarea " + type + ".");
+    this.name = "UnsupportedLocalJobError";
+  }
+}
+
+export async function runJob(input: Job, deps: LocalWorkerDeps) {
+  const job = Job.parse(input);
+  const { workspaceDir, onProgress, signal, engine = mediaEngine } = deps;
+  if (!isAbsolute(workspaceDir)) throw new Error("Se requiere una ruta absoluta para el espacio de trabajo.");
+  signal?.throwIfAborted();
+
+  const loadAsset = async (id: string, resolveAsset = deps.getAsset) => {
+    const asset = await resolveAsset(id);
+    if (asset.id !== id || asset.businessId !== job.businessId) {
+      throw new Error("El recurso no pertenece a esta tarea: " + id);
+    }
+    return asset;
+  };
+  const inventory = join(workspaceDir, "inventory");
+
+  switch (job.type) {
+    case "proxy": {
+      const { assetId } = assetInput.parse(job.input);
+      return engine.makeProxy(await loadAsset(assetId), join(inventory, "proxies"), onProgress);
+    }
+    case "contact_sheet": {
+      const { assetId, frames } = sheetInput.parse(job.input);
+      onProgress?.(0, "Creando hoja de contacto");
+      const result = await engine.makeContactSheet(await loadAsset(assetId), join(inventory, "contact-sheets", assetId + ".jpg"), { frames });
+      onProgress?.(1, "Hoja de contacto lista");
+      return result;
+    }
+    case "transcribe": {
+      const { assetId, language, model } = transcriptionInput.parse(job.input);
+      const result = await engine.transcribe(await loadAsset(assetId), { language, model }, onProgress);
+      signal?.throwIfAborted();
+      return { transcript: { ...result, createdAt: new Date().toISOString() } };
+    }
+    case "render_preview":
+    case "render_final": {
+      const { plan } = renderInput.parse(job.input);
+      const provided = await deps.getRenderContext?.(job);
+      if (!provided || relative(workspaceDir, provided.workspaceDir) !== "") {
+        throw new Error("Falta el contexto de la revisión en el espacio de trabajo de la tarea.");
+      }
+      const report = onProgress ?? provided.onProgress;
+      const signals = [signal, provided.signal].filter((value): value is AbortSignal => Boolean(value));
+      const ctx: RenderContext = {
+        ...provided,
+        getAsset: (id) => loadAsset(id, provided.getAsset.bind(provided)),
+        signal: signals.length ? AbortSignal.any(signals) : undefined,
+        onProgress: report && ((progress, label) => report(progress * .9, label)),
+      };
+      const kind = job.type === "render_preview" ? "preview" : "final";
+      const result = await engine.render(plan, kind, ctx);
+      report?.(.9, "Verificando el vídeo");
+      const qa = await engine.verify(result.outputPath, plan, ctx);
+      report?.(1, "Verificación terminada");
+      return { ...result, deliverable: { ...result.deliverable, qa } };
+    }
+    case "photo_enhance": {
+      const { assetId, aspect } = photoInput.parse(job.input);
+      onProgress?.(0, "Mejorando foto");
+      const result = await engine.enhancePhoto(await loadAsset(assetId), join(inventory, "enhanced", assetId + ".jpg"), { aspect });
+      onProgress?.(1, "Foto lista");
+      return result;
+    }
+    default:
+      throw new UnsupportedLocalJobError(job.type);
+  }
+}
+
+export type LocalJobResult = Awaited<ReturnType<typeof runJob>>;
