@@ -16,6 +16,8 @@ import {
   Revision,
   SignedUrl,
   StyleRule,
+  UpdateBrandBody,
+  UpdateBusinessBody,
   UploadRequestBody,
   UploadTicket,
   newId,
@@ -140,10 +142,11 @@ export const mockStore = {
     return bundle;
   },
 
-  updateBusiness(businessId: string, patch: Partial<Business>): Business {
+  updateBusiness(businessId: string, rawPatch: unknown): Business {
     const state = readState();
     const bundle = state.businesses.find((b) => b.business.id === businessId);
     if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const { expectedVersion: _expected, ...patch } = UpdateBusinessBody.parse(rawPatch);
     const updated = Business.parse({
       ...bundle.business,
       ...patch,
@@ -152,6 +155,22 @@ export const mockStore = {
       updatedAt: nowIso(),
     });
     bundle.business = updated;
+    persistState(state);
+    return updated;
+  },
+
+  updateBrand(businessId: string, rawPatch: unknown): Brand {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const patch = UpdateBrandBody.parse(rawPatch);
+    const updated = Brand.parse({
+      ...bundle.brand,
+      ...patch,
+      businessId: bundle.brand.businessId,
+      version: bundle.brand.version + 1,
+    });
+    bundle.brand = updated;
     persistState(state);
     return updated;
   },
@@ -193,6 +212,22 @@ export const mockStore = {
     });
     persistState(state);
     return rule;
+  },
+
+  setRuleActive(businessId: string, ruleId: string, active: boolean): StyleRule {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const existing = bundle.preferences.rules.find((r) => r.id === ruleId);
+    if (!existing) throw new Error(`Regla no encontrada: ${ruleId}`);
+    const updated = StyleRule.parse({ ...existing, active });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: bundle.preferences.rules.map((r) => (r.id === ruleId ? updated : r)),
+      version: bundle.preferences.version + 1,
+    });
+    persistState(state);
+    return updated;
   },
 
   listAssets(businessId: string): MediaAsset[] {
@@ -424,6 +459,55 @@ export const mockStore = {
     });
   },
 
+  assetPosterUrl(assetId: string): z.infer<typeof SignedUrl> {
+    const state = readState();
+    const asset = state.assets.find((a) => a.id === assetId);
+    const poster = asset?.derived.posterPath;
+    if (!poster || (!poster.startsWith("/") && !poster.startsWith("http"))) {
+      return SignedUrl.parse({ location: "local", deviceId: state.devices[0]?.id });
+    }
+    const absoluteUrl =
+      poster.startsWith("http://") || poster.startsWith("https://")
+        ? poster
+        : typeof window !== "undefined"
+          ? `${window.location.origin}${poster}`
+          : `http://localhost:3000${poster}`;
+    return SignedUrl.parse({
+      location: "remote",
+      url: absoluteUrl,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+  },
+
+  revisionImageUrl(revisionId: string, file = "poster"): z.infer<typeof SignedUrl> {
+    const state = readState();
+    const rev = state.revisions.find((r) => r.id === revisionId);
+    let rel: string | undefined;
+    if (file === "poster") {
+      rel = rev?.posterPath;
+    } else {
+      const match = file.match(/^storyboard-(\d{2})$/);
+      if (match) {
+        const index = Number(match[1]) - 1;
+        rel = rev?.storyboardPaths[index];
+      }
+    }
+    if (!rel || (!rel.startsWith("/") && !rel.startsWith("http"))) {
+      return SignedUrl.parse({ location: "local", deviceId: state.devices[0]?.id });
+    }
+    const absoluteUrl =
+      rel.startsWith("http://") || rel.startsWith("https://")
+        ? rel
+        : typeof window !== "undefined"
+          ? `${window.location.origin}${rel}`
+          : `http://localhost:3000${rel}`;
+    return SignedUrl.parse({
+      location: "remote",
+      url: absoluteUrl,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+  },
+
   getCalendar(businessId: string): Calendar {
     const state = readState();
     const found = state.calendars.find((c) => c.businessId === businessId);
@@ -472,13 +556,13 @@ export const mockStore = {
     return filtered.map((n) => Notification.parse(n));
   },
 
-  markNotificationRead(notificationId: string): void {
+  markNotificationRead(notificationId: string): Notification {
     const state = readState();
     const found = state.notifications.find((n) => n.id === notificationId);
-    if (found) {
-      found.read = true;
-      persistState(state);
-    }
+    if (!found) throw new Error(`Notificación no encontrada: ${notificationId}`);
+    found.read = true;
+    persistState(state);
+    return Notification.parse(found);
   },
 
   linkStart(businessId: string): z.infer<typeof LinkStartResponse> {
@@ -493,5 +577,15 @@ export const mockStore = {
 
   listDevices(businessId: string): Device[] {
     return readState().devices.filter((d) => d.businessIds.includes(businessId));
+  },
+
+  revokeDevice(deviceId: string): Device {
+    const state = readState();
+    const found = state.devices.find((d) => d.id === deviceId);
+    if (!found) throw new Error(`Dispositivo no encontrado: ${deviceId}`);
+    found.revokedAt = nowIso();
+    found.workerOnline = false;
+    persistState(state);
+    return found;
   },
 };

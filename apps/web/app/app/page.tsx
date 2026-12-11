@@ -42,25 +42,34 @@ export default function DashboardPage() {
     liveMode,
     refreshAll,
     refreshLive,
+    markNotificationRead,
   } = useWorkspace();
 
   const [campaigns, setCampaigns] = React.useState<Campaign[]>([]);
   const [campaignsLoading, setCampaignsLoading] = React.useState(false);
+  const [campaignsError, setCampaignsError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!activeBusinessId) {
       setCampaigns([]);
+      setCampaignsError(null);
       return;
     }
     let cancelled = false;
     setCampaignsLoading(true);
+    setCampaignsError(null);
     void api
       .listCampaigns(activeBusinessId)
       .then((list) => {
         if (!cancelled) setCampaigns(list);
       })
-      .catch(() => {
-        if (!cancelled) setCampaigns([]);
+      .catch((err) => {
+        if (!cancelled) {
+          setCampaigns([]);
+          setCampaignsError(
+            err instanceof Error ? err.message : "No se pudieron cargar las campañas."
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setCampaignsLoading(false);
@@ -255,7 +264,15 @@ export default function DashboardPage() {
             </Link>
           </div>
 
-          {campaignsLoading ? (
+          {campaignsError ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-[#ecc0c0] bg-error-soft p-4 text-sm text-error"
+            >
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{campaignsError}</span>
+            </div>
+          ) : campaignsLoading ? (
             <div className="h-32 rounded-xl bg-muted" />
           ) : campaigns.length === 0 ? (
             <Card>
@@ -321,16 +338,33 @@ export default function DashboardPage() {
                       className="p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                     >
                       <div className="space-y-0.5 min-w-0">
-                        <p className="text-sm font-medium text-ink">{ntf.title}</p>
+                        <div className="flex items-center gap-2">
+                          {!ntf.read ? (
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
+                          ) : null}
+                          <p className="text-sm font-medium text-ink">{ntf.title}</p>
+                        </div>
                         <p className="text-xs text-ink-muted leading-relaxed">{ntf.body}</p>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="text-xs text-ink-subtle">
                           {formatDateShort(ntf.createdAt)}
                         </span>
+                        {!ntf.read ? (
+                          <button
+                            type="button"
+                            onClick={() => void markNotificationRead(ntf.id)}
+                            className="text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+                          >
+                            Marcar leída
+                          </button>
+                        ) : null}
                         {ntf.link ? (
                           <Link
                             href={ntf.link}
+                            onClick={() => {
+                              if (!ntf.read) void markNotificationRead(ntf.id);
+                            }}
                             className="text-xs font-medium text-accent hover:text-accent-hover"
                           >
                             Ver

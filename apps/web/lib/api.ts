@@ -4,6 +4,8 @@ import {
   LinkStartResponse,
   SignedUrl,
   UploadTicket,
+  type AddRuleBody,
+  type Brand,
   type Business,
   type BusinessBundle,
   type Calendar,
@@ -20,16 +22,18 @@ import {
   type Preferences,
   type Revision,
   type StyleRule,
+  type UpdateBrandBody,
+  type UpdateBusinessBody,
   type UploadRequestBody,
 } from "@mos/schemas";
 import type { z } from "zod";
+import { getApiBaseUrl, isMockMode } from "./env.ts";
+import { mockStore } from "./mock-store.ts";
+import { getBrowserAccessToken } from "./supabase/client.ts";
 
 export type SignedUrlResult = z.infer<typeof SignedUrl>;
 export type UploadTicketResult = z.infer<typeof UploadTicket>;
 export type LinkStartResult = z.infer<typeof LinkStartResponse>;
-import { getApiBaseUrl, isMockMode } from "./env.ts";
-import { mockStore } from "./mock-store.ts";
-import { getBrowserAccessToken } from "./supabase/client.ts";
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -87,19 +91,12 @@ export interface ApiClientOptions {
 }
 
 export type CreateBusinessInput = z.input<typeof CreateBusinessBody>;
+export type UpdateBusinessInput = z.input<typeof UpdateBusinessBody>;
+export type UpdateBrandInput = z.input<typeof UpdateBrandBody>;
+export type AddRuleInput = z.input<typeof AddRuleBody>;
 export type FeedbackInput = z.input<typeof FeedbackBody>;
 export type UploadRequestInput = z.input<typeof UploadRequestBody>;
 export type CreateJobInput = z.input<typeof CreateJobBody>;
-
-export interface AddRuleInput {
-  text: string;
-  scope?: StyleRule["scope"];
-  active?: boolean;
-}
-
-export interface UpdateBusinessInput extends Partial<Business> {
-  expectedVersion?: number;
-}
 
 export function createApiClient(options: ApiClientOptions = {}) {
   const resolveBaseUrl = () => (options.baseUrl ?? getApiBaseUrl()).replace(/\/+$/, "");
@@ -149,7 +146,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       throw new ApiClientError(
         0,
         "network_error",
-        `No se pudo conectar con la API en ${resolveBaseUrl()}. Comprueba que apps/api está en marcha o activa NEXT_PUBLIC_API_MOCK=1.`,
+        `No se pudo conectar con la API en ${resolveBaseUrl()}. Comprueba que el servidor de la API esté en marcha.`,
         err
       );
     }
@@ -240,7 +237,18 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("updateBusiness", {
         params: { businessId },
         body,
+        bodySchema: API_ROUTES.updateBusiness.body,
         resSchema: API_ROUTES.updateBusiness.res,
+      });
+    },
+
+    async updateBrand(businessId: string, body: UpdateBrandInput): Promise<Brand> {
+      if (resolveMockMode()) return mockStore.updateBrand(businessId, body);
+      return request("updateBrand", {
+        params: { businessId },
+        body,
+        bodySchema: API_ROUTES.updateBrand.body,
+        resSchema: API_ROUTES.updateBrand.res,
       });
     },
 
@@ -258,13 +266,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (resolveMockMode()) return mockStore.addRule(businessId, body);
       return request("addRule", {
         params: { businessId },
-        body: {
-          text: body.text,
-          scope: body.scope ?? "all",
-          source: { kind: "manual" },
-          active: body.active ?? true,
-        },
+        body,
+        bodySchema: API_ROUTES.addRule.body,
         resSchema: API_ROUTES.addRule.res,
+      });
+    },
+
+    async setRuleActive(businessId: string, ruleId: string, active: boolean): Promise<StyleRule> {
+      if (resolveMockMode()) return mockStore.setRuleActive(businessId, ruleId, active);
+      return request("setRuleActive", {
+        params: { businessId, ruleId },
+        body: { active },
+        bodySchema: API_ROUTES.setRuleActive.body,
+        resSchema: API_ROUTES.setRuleActive.res,
       });
     },
 
@@ -349,6 +363,23 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
+    async assetPosterUrl(assetId: string): Promise<SignedUrlResult> {
+      if (resolveMockMode()) return mockStore.assetPosterUrl(assetId);
+      return request("assetPosterUrl", {
+        params: { assetId },
+        resSchema: API_ROUTES.assetPosterUrl.res,
+      });
+    },
+
+    async revisionImageUrl(revisionId: string, file = "poster"): Promise<SignedUrlResult> {
+      if (resolveMockMode()) return mockStore.revisionImageUrl(revisionId, file);
+      return request("revisionImageUrl", {
+        params: { revisionId },
+        query: { file },
+        resSchema: API_ROUTES.revisionImageUrl.res,
+      });
+    },
+
     async getCalendar(businessId: string): Promise<Calendar> {
       if (resolveMockMode()) return mockStore.getCalendar(businessId);
       return request("getCalendar", {
@@ -392,6 +423,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return businessId ? list.filter((n) => n.businessId === businessId) : list;
     },
 
+    async markNotificationRead(notificationId: string): Promise<Notification> {
+      if (resolveMockMode()) return mockStore.markNotificationRead(notificationId);
+      return request("markNotificationRead", {
+        params: { notificationId },
+        resSchema: API_ROUTES.markNotificationRead.res,
+      });
+    },
+
     async linkStart(businessId: string): Promise<LinkStartResult> {
       if (resolveMockMode()) return mockStore.linkStart(businessId);
       return request("linkStart", {
@@ -401,15 +440,20 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    /**
-     * Local adapter until `GET /v1/businesses/:businessId/devices` is added to API_ROUTES
-     * (requested in docs/requests/web.md). Returns empty array in real mode if unsupported.
-     */
-    async listDevices(businessId: string): Promise<{ devices: Device[]; supported: boolean }> {
-      if (resolveMockMode()) {
-        return { devices: mockStore.listDevices(businessId), supported: true };
-      }
-      return { devices: [], supported: false };
+    async listDevices(businessId: string): Promise<Device[]> {
+      if (resolveMockMode()) return mockStore.listDevices(businessId);
+      return request("listDevices", {
+        params: { businessId },
+        resSchema: API_ROUTES.listDevices.res,
+      });
+    },
+
+    async revokeDevice(deviceId: string): Promise<Device> {
+      if (resolveMockMode()) return mockStore.revokeDevice(deviceId);
+      return request("revokeDevice", {
+        params: { deviceId },
+        resSchema: API_ROUTES.revokeDevice.res,
+      });
     },
   };
 }

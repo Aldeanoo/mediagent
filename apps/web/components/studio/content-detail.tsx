@@ -3,11 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import {
+  AlertCircle,
   AlertTriangle,
   BookMarked,
   CheckCircle2,
   Film,
   HardDrive,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   XCircle,
@@ -60,34 +62,39 @@ export function ContentDetail({
     initialRevisionId ?? null
   );
   const [signedUrl, setSignedUrl] = React.useState<SignedUrlResult | null>(null);
+  const [urlError, setUrlError] = React.useState<string | null>(null);
   const [loadingUrl, setLoadingUrl] = React.useState(false);
+  const [posterUrl, setPosterUrl] = React.useState<string | undefined>(undefined);
+  const [storyboardUrls, setStoryboardUrls] = React.useState<string[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [actionBusy, setActionBusy] = React.useState(false);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
 
-  const loadContent = React.useCallback(async () => {
-    setLoading(true);
+  const loadContent = React.useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await api.getContent(contentId);
+      const sortedRevisions = [...data.revisions].sort((a, b) => a.number - b.number);
       setContent(data.content);
-      setRevisions(data.revisions);
+      setRevisions(sortedRevisions);
       setSelectedRevId((prev) => {
-        if (prev && data.revisions.some((r) => r.id === prev)) return prev;
-        if (initialRevisionId && data.revisions.some((r) => r.id === initialRevisionId)) {
+        if (prev && sortedRevisions.some((r) => r.id === prev)) return prev;
+        if (initialRevisionId && sortedRevisions.some((r) => r.id === initialRevisionId)) {
           return initialRevisionId;
         }
         return (
           data.content.currentRevisionId ??
-          data.revisions[data.revisions.length - 1]?.id ??
+          sortedRevisions[sortedRevisions.length - 1]?.id ??
           null
         );
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo cargar el contenido.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [contentId, initialRevisionId]);
 
@@ -102,21 +109,30 @@ export function ContentDetail({
 
   const activeDeliverable = activeRevision?.final ?? activeRevision?.preview ?? null;
 
+  const [urlReloadTick, setUrlReloadTick] = React.useState(0);
+
   React.useEffect(() => {
     if (!activeDeliverable) {
       setSignedUrl(null);
+      setUrlError(null);
       return;
     }
     let cancelled = false;
     setLoadingUrl(true);
+    setUrlError(null);
     void api
       .deliverableUrl(activeDeliverable.id)
       .then((res) => {
         if (!cancelled) setSignedUrl(res);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
-          setSignedUrl({ location: "local" });
+          setSignedUrl(null);
+          setUrlError(
+            err instanceof Error
+              ? err.message
+              : "No se pudo obtener el enlace firmado de vista previa."
+          );
         }
       })
       .finally(() => {
@@ -125,7 +141,59 @@ export function ContentDetail({
     return () => {
       cancelled = true;
     };
-  }, [activeDeliverable?.id]);
+  }, [activeDeliverable?.id, urlReloadTick]);
+
+  React.useEffect(() => {
+    if (!activeRevision) {
+      setPosterUrl(undefined);
+      setStoryboardUrls([]);
+      return;
+    }
+    let cancelled = false;
+
+    const rawPoster = activeRevision.posterPath;
+    if (rawPoster && (rawPoster.startsWith("/") || rawPoster.startsWith("http"))) {
+      setPosterUrl(rawPoster);
+    } else if (rawPoster) {
+      setPosterUrl(undefined);
+      void api
+        .revisionImageUrl(activeRevision.id, "poster")
+        .then((res) => {
+          if (!cancelled && res.location === "remote") setPosterUrl(res.url);
+        })
+        .catch(() => {
+          if (!cancelled) setPosterUrl(undefined);
+        });
+    } else {
+      setPosterUrl(undefined);
+    }
+
+    const rawStoryboards = activeRevision.storyboardPaths;
+    if (rawStoryboards.length === 0) {
+      setStoryboardUrls([]);
+    } else if (rawStoryboards.every((p) => p.startsWith("/") || p.startsWith("http"))) {
+      setStoryboardUrls(rawStoryboards);
+    } else {
+      setStoryboardUrls([]);
+      void Promise.all(
+        rawStoryboards.slice(0, 10).map((_, idx) => {
+          const file = `storyboard-${String(idx + 1).padStart(2, "0")}`;
+          return api
+            .revisionImageUrl(activeRevision.id, file)
+            .then((res) => (res.location === "remote" ? res.url : null))
+            .catch(() => null);
+        })
+      ).then((resolved) => {
+        if (!cancelled) {
+          setStoryboardUrls(resolved.filter((u): u is string => Boolean(u)));
+        }
+      });
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRevision]);
 
   const relatedJobs = React.useMemo(
     () =>
@@ -141,6 +209,7 @@ export function ContentDetail({
     if (!content || !activeRevision) return;
     setActionBusy(true);
     setActionMessage(null);
+    setActionError(null);
     try {
       const updated = await api.approve(content.id, activeRevision.id);
       setContent(updated);
@@ -149,7 +218,7 @@ export function ContentDetail({
       );
       onDataChanged?.();
     } catch (err) {
-      setActionMessage(
+      setActionError(
         err instanceof Error ? err.message : "No se pudo aprobar la revisión."
       );
     } finally {
@@ -161,15 +230,16 @@ export function ContentDetail({
     if (!activeRevision) return;
     setActionBusy(true);
     setActionMessage(null);
+    setActionError(null);
     try {
       const handle = await api.renderFinal(activeRevision.id);
       setActionMessage(
         `Render final en marcha (${handle.jobId}). El motor usará los archivos originales.`
       );
-      await loadContent();
+      await loadContent(true);
       onDataChanged?.();
     } catch (err) {
-      setActionMessage(
+      setActionError(
         err instanceof Error ? err.message : "No se pudo lanzar el render final."
       );
     } finally {
@@ -177,7 +247,7 @@ export function ContentDetail({
     }
   };
 
-  if (loading) {
+  if (loading && !content) {
     return <div className="h-96 rounded-xl bg-muted" />;
   }
 
@@ -271,12 +341,34 @@ export function ContentDetail({
                   <div className="aspect-[9/16] max-h-[520px] mx-auto flex items-center justify-center text-sm text-canvas/70">
                     Cargando vista previa...
                   </div>
+                ) : urlError ? (
+                  <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center space-y-3 bg-[#241f1c]">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-error/20 text-error">
+                      <AlertCircle className="h-6 w-6" />
+                    </div>
+                    <Badge variant="error">Error de carga</Badge>
+                    <p className="text-sm font-medium text-canvas">
+                      No se pudo abrir la vista previa remota.
+                    </p>
+                    <p className="text-xs text-canvas/75 max-w-xs leading-relaxed">
+                      {urlError}
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setUrlReloadTick((t) => t + 1)}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Reintentar
+                    </Button>
+                  </div>
                 ) : signedUrl?.location === "remote" ? (
                   isVideo ? (
                     <video
                       key={signedUrl.url}
                       src={signedUrl.url}
-                      poster={activeRevision.posterPath}
+                      poster={posterUrl}
                       controls
                       playsInline
                       className="aspect-[9/16] max-h-[520px] w-full object-contain bg-ink"
@@ -293,12 +385,12 @@ export function ContentDetail({
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-canvas">
                       <HardDrive className="h-6 w-6" />
                     </div>
-                    <Badge variant="warn">Solo local</Badge>
+                    <Badge variant="warn">Solo en local</Badge>
                     <p className="text-sm font-medium text-canvas">
                       Esta revisión está almacenada únicamente en tu equipo local.
                     </p>
                     <p className="text-xs text-canvas/75 max-w-xs leading-relaxed">
-                      Para ahorrar ancho de banda no subimos archivos antiguos sin sincronizar.
+                      El archivo aún no se ha sincronizado en almacenamiento remoto.
                       {signedUrl?.location === "local" && signedUrl.deviceId ? (
                         <>
                           {" "}
@@ -359,6 +451,16 @@ export function ContentDetail({
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
+                {actionError ? (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{actionError}</span>
+                  </div>
+                ) : null}
+
                 {actionMessage ? (
                   <div
                     role="status"
@@ -444,7 +546,7 @@ export function ContentDetail({
                     disabled={actionBusy}
                     onSubmitFeedback={async (payload) => {
                       const res = await api.sendFeedback(content.id, payload);
-                      await loadContent();
+                      await loadContent(true);
                       onDataChanged?.();
                       return res;
                     }}
@@ -561,16 +663,23 @@ export function ContentDetail({
                   </CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {activeRevision.storyboardPaths.map((src, i) => (
-                      <img
-                        key={`${src}-${i}`}
-                        src={src}
-                        alt={`Fotograma ${i + 1}`}
-                        className="aspect-[4/5] w-full rounded-lg border border-border object-cover bg-muted"
-                      />
-                    ))}
-                  </div>
+                  {storyboardUrls.length > 0 ? (
+                    <div className="grid grid-cols-3 gap-2.5">
+                      {storyboardUrls.map((src, i) => (
+                        <img
+                          key={`${src}-${i}`}
+                          src={src}
+                          alt={`Fotograma ${i + 1}`}
+                          className="aspect-[4/5] w-full rounded-lg border border-border object-cover bg-muted"
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-ink-muted">
+                      Los {activeRevision.storyboardPaths.length} fotogramas del storyboard están
+                      disponibles solo en el equipo local.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             ) : null}

@@ -2,17 +2,28 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { isMockMode, isSupabaseConfigured } from "@/lib/env";
+import { formatAuthError } from "@/lib/supabase/auth-errors";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
-export function AuthForm({ mode }: { mode: "login" | "register" }) {
+function getSafeNextPath(raw: string | null, fallback: string): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return fallback;
+  return raw;
+}
+
+function AuthFormInner({ mode }: { mode: "login" | "register" }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextPath = getSafeNextPath(
+    searchParams.get("next"),
+    mode === "login" ? "/app" : "/onboarding"
+  );
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
@@ -59,10 +70,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           password,
         });
         if (signInError) {
-          setError(signInError.message);
+          setError(formatAuthError(signInError.message));
           return;
         }
-        router.push("/app");
+        router.push(nextPath);
         router.refresh();
       } else {
         const { data, error: signUpError } = await client.auth.signUp({
@@ -70,11 +81,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
           password,
         });
         if (signUpError) {
-          setError(signUpError.message);
+          setError(formatAuthError(signUpError.message));
           return;
         }
         if (data.session) {
-          router.push("/onboarding");
+          router.push(nextPath);
           router.refresh();
         } else {
           setNotice(
@@ -83,7 +94,11 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo completar la autenticación.");
+      setError(
+        err instanceof Error
+          ? formatAuthError(err.message)
+          : "No se pudo completar la autenticación."
+      );
     } finally {
       setSubmitting(false);
     }
@@ -259,5 +274,13 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
         </div>
       </main>
     </div>
+  );
+}
+
+export function AuthForm({ mode }: { mode: "login" | "register" }) {
+  return (
+    <React.Suspense fallback={<div className="min-h-dvh bg-canvas" />}>
+      <AuthFormInner mode={mode} />
+    </React.Suspense>
   );
 }

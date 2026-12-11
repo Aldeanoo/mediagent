@@ -52,6 +52,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     activeBundle,
     notifications,
     unreadCount,
+    authChecked,
+    authenticated,
+    error,
     isMock,
     liveMode,
     userEmail,
@@ -96,8 +99,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const handleSignOut = async () => {
     await signOut();
-    router.push("/");
+    router.push("/auth/login");
   };
+
+  if (!isMock && (!authChecked || (!authenticated && !error))) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-canvas text-ink px-4">
+        <p className="text-sm text-ink-muted">Comprobando sesión...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh flex flex-col bg-canvas text-ink">
@@ -354,7 +365,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                             key={ntf.id}
                             type="button"
                             onClick={() => {
-                              markNotificationRead(ntf.id);
+                              void markNotificationRead(ntf.id);
                               setNotifOpen(false);
                               if (ntf.link) router.push(ntf.link);
                             }}

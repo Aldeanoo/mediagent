@@ -1,10 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { usePathname, useRouter } from "next/navigation";
 import type { Business, BusinessBundle, Job, Notification } from "@mos/schemas";
 import { api, ApiClientError } from "@/lib/api";
 import { isMockMode } from "@/lib/env";
-import { mockStore } from "@/lib/mock-store";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { useLiveUpdates, type LiveConnectionMode } from "@/hooks/use-live-updates";
 
@@ -18,6 +18,8 @@ export interface WorkspaceContextValue {
   notifications: Notification[];
   unreadCount: number;
   loading: boolean;
+  authChecked: boolean;
+  authenticated: boolean;
   error: string | null;
   isMock: boolean;
   liveMode: LiveConnectionMode;
@@ -25,45 +27,38 @@ export interface WorkspaceContextValue {
   selectBusiness: (businessId: string) => void;
   refreshAll: () => Promise<void>;
   refreshLive: () => Promise<void>;
-  markNotificationRead: (notificationId: string) => void;
+  markNotificationRead: (notificationId: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
 const WorkspaceContext = React.createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  const pathname = usePathname();
+
   const [businesses, setBusinesses] = React.useState<Business[]>([]);
   const [activeBusinessId, setActiveBusinessId] = React.useState<string | null>(null);
   const [activeBundle, setActiveBundle] = React.useState<BusinessBundle | null>(null);
   const [jobs, setJobs] = React.useState<Job[]>([]);
   const [notifications, setNotifications] = React.useState<Notification[]>([]);
-  const [localReadIds, setLocalReadIds] = React.useState<Set<string>>(() => new Set());
   const [loading, setLoading] = React.useState(true);
+  const [authChecked, setAuthChecked] = React.useState(() => isMockMode());
+  const [authenticated, setAuthenticated] = React.useState(() => isMockMode());
   const [error, setError] = React.useState<string | null>(null);
-  const [userEmail, setUserEmail] = React.useState<string | null>(null);
+  const [userEmail, setUserEmail] = React.useState<string | null>(() =>
+    isMockMode() ? "demo@fuocolento.example" : null
+  );
 
   const mock = isMockMode();
 
-  React.useEffect(() => {
-    const client = getSupabaseBrowserClient();
-    if (!client) {
-      if (mock) setUserEmail("demo@fuocolento.example");
-      return;
-    }
-    let mounted = true;
-    void client.auth.getUser().then(({ data }) => {
-      if (mounted) {
-        setUserEmail(data.user?.email ?? (mock ? "demo@fuocolento.example" : null));
-      }
-    });
-    const { data: sub } = client.auth.onAuthStateChange((_evt, session) => {
-      setUserEmail(session?.user?.email ?? (mock ? "demo@fuocolento.example" : null));
-    });
-    return () => {
-      mounted = false;
-      sub.subscription.unsubscribe();
-    };
-  }, [mock]);
+  const clearWorkspaceData = React.useCallback(() => {
+    setBusinesses([]);
+    setActiveBusinessId(null);
+    setActiveBundle(null);
+    setJobs([]);
+    setNotifications([]);
+  }, []);
 
   const loadBusinessDetails = React.useCallback(async (businessId: string) => {
     const [bundle, jobList, notificationList] = await Promise.all([
@@ -104,6 +99,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
     } catch (err) {
       if (err instanceof ApiClientError) {
+        if (err.isUnauthorized && !mock) {
+          setAuthenticated(false);
+          clearWorkspaceData();
+          const next = pathname && pathname.startsWith("/app") ? `?next=${encodeURIComponent(pathname)}` : "";
+          router.replace(`/auth/login${next}`);
+          return;
+        }
         setError(err.message);
       } else if (err instanceof Error) {
         setError(err.message);
@@ -113,10 +115,79 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [loadBusinessDetails]);
+  }, [clearWorkspaceData, loadBusinessDetails, mock, pathname, router]);
+
+  React.useEffect(() => {
+    if (mock) {
+      setAuthChecked(true);
+      setAuthenticated(true);
+      setUserEmail("demo@fuocolento.example");
+      return;
+    }
+
+    const client = getSupabaseBrowserClient();
+    if (!client) {
+      setAuthChecked(true);
+      setAuthenticated(false);
+      setLoading(false);
+      setError(
+        "Supabase Auth no está configurado (faltan NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY)."
+      );
+      return;
+    }
+
+    let mounted = true;
+
+    void client.auth.getSession().then(({ data, error: sessionErr }) => {
+      if (!mounted) return;
+      if (sessionErr) {
+        setError("No se pudo comprobar tu sesión de Supabase Auth.");
+        setAuthenticated(false);
+        setAuthChecked(true);
+        setLoading(false);
+        return;
+      }
+      const session = data.session;
+      const isSignedIn = Boolean(session?.access_token);
+      setAuthenticated(isSignedIn);
+      setUserEmail(session?.user?.email ?? null);
+      setAuthChecked(true);
+      if (!isSignedIn) {
+        clearWorkspaceData();
+        setLoading(false);
+      }
+    });
+
+    const { data: sub } = client.auth.onAuthStateChange((_evt, session) => {
+      if (!mounted) return;
+      const isSignedIn = Boolean(session?.access_token);
+      setAuthenticated(isSignedIn);
+      setUserEmail(session?.user?.email ?? null);
+      setAuthChecked(true);
+      if (!isSignedIn) {
+        clearWorkspaceData();
+        setLoading(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub.subscription.unsubscribe();
+    };
+  }, [clearWorkspaceData, mock]);
+
+  React.useEffect(() => {
+    if (!authChecked) return;
+    if (!authenticated && !mock) {
+      const next = pathname && pathname.startsWith("/app") ? `?next=${encodeURIComponent(pathname)}` : "";
+      router.replace(`/auth/login${next}`);
+      return;
+    }
+    void refreshAll();
+  }, [authChecked, authenticated, mock, pathname, refreshAll, router]);
 
   const refreshLive = React.useCallback(async () => {
-    if (!activeBusinessId) return;
+    if (!activeBusinessId || (!authenticated && !mock)) return;
     try {
       const [jobList, notificationList] = await Promise.all([
         api.listJobs(activeBusinessId),
@@ -127,11 +198,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Keep previous live data visible during transient polling errors.
     }
-  }, [activeBusinessId]);
-
-  React.useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
+  }, [activeBusinessId, authenticated, mock]);
 
   const selectBusiness = React.useCallback(
     (businessId: string) => {
@@ -150,42 +217,45 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [loadBusinessDetails]
   );
 
-  const liveMode = useLiveUpdates(activeBusinessId, () => {
-    void refreshLive();
-  });
-
-  const markNotificationRead = React.useCallback(
-    (notificationId: string) => {
-      setLocalReadIds((prev) => new Set(prev).add(notificationId));
-      if (mock) {
-        mockStore.markNotificationRead(notificationId);
-      }
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
-      );
-    },
-    [mock]
+  const liveMode = useLiveUpdates(
+    authenticated || mock ? activeBusinessId : null,
+    () => {
+      void refreshLive();
+    }
   );
+
+  const markNotificationRead = React.useCallback(async (notificationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
+    );
+    try {
+      const updated = await api.markNotificationRead(notificationId);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === updated.id ? updated : n))
+      );
+    } catch {
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notificationId ? { ...n, read: false } : n))
+      );
+    }
+  }, []);
 
   const signOut = React.useCallback(async () => {
     const client = getSupabaseBrowserClient();
     if (client) {
       await client.auth.signOut();
     }
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(ACTIVE_BUSINESS_KEY);
+    }
     setUserEmail(null);
-  }, []);
-
-  const mergedNotifications = React.useMemo(
-    () =>
-      notifications.map((n) =>
-        localReadIds.has(n.id) ? { ...n, read: true } : n
-      ),
-    [notifications, localReadIds]
-  );
+    setAuthenticated(false);
+    clearWorkspaceData();
+  }, [clearWorkspaceData]);
 
   const unreadCount = React.useMemo(
-    () => mergedNotifications.filter((n) => !n.read).length,
-    [mergedNotifications]
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
   );
 
   return (
@@ -195,9 +265,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         activeBusinessId,
         activeBundle,
         jobs,
-        notifications: mergedNotifications,
+        notifications,
         unreadCount,
         loading,
+        authChecked,
+        authenticated,
         error,
         isMock: mock,
         liveMode,

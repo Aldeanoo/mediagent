@@ -83,13 +83,7 @@ export default function RulesPage() {
     setError(null);
     setTogglingId(rule.id);
     try {
-      const updatedPrefs = {
-        ...activeBundle.preferences,
-        rules: activeBundle.preferences.rules.map((r) =>
-          r.id === rule.id ? { ...r, active: nextActive } : r
-        ),
-      };
-      await api.updatePreferences(activeBusinessId, updatedPrefs);
+      await api.setRuleActive(activeBusinessId, rule.id, nextActive);
       await refreshAll();
     } catch (err) {
       setError(

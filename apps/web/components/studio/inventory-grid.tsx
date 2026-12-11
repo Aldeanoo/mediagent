@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Film, HardDrive, Image as ImageIcon, Upload } from "lucide-react";
+import { AlertCircle, CheckCircle2, Film, HardDrive, Image as ImageIcon, Upload } from "lucide-react";
 import type { MediaAsset } from "@mos/schemas";
 import { api } from "@/lib/api";
 import { formatBytes, formatDuration } from "@/lib/utils";
@@ -17,28 +17,78 @@ export function InventoryGrid({
   assets: MediaAsset[];
 }) {
   const [uploadNotice, setUploadNotice] = React.useState<string | null>(null);
+  const [uploadError, setUploadError] = React.useState<string | null>(null);
   const [uploading, setUploading] = React.useState(false);
+  const [posterUrls, setPosterUrls] = React.useState<Record<string, string>>({});
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const toResolve = assets.filter((asset) => {
+      const p = asset.derived.posterPath;
+      return Boolean(p && !p.startsWith("/") && !p.startsWith("http"));
+    });
+    if (toResolve.length === 0) {
+      setPosterUrls({});
+      return;
+    }
+    void Promise.all(
+      toResolve.map(async (asset) => {
+        try {
+          const signed = await api.assetPosterUrl(asset.id);
+          return signed.location === "remote" ? ([asset.id, signed.url] as const) : null;
+        } catch {
+          return null;
+        }
+      })
+    ).then((pairs) => {
+      if (cancelled) return;
+      const next: Record<string, string> = {};
+      for (const pair of pairs) {
+        if (pair) next[pair[0]] = pair[1];
+      }
+      setPosterUrls(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [assets]);
 
   const handleFilePicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploadNotice(null);
+    setUploadError(null);
     setUploading(true);
     try {
+      const mime = file.type || "application/octet-stream";
       const ticket = await api.requestUpload(businessId, {
         fileName: file.name,
         sizeBytes: Math.max(1, file.size),
-        mime: file.type || "application/octet-stream",
+        mime,
       });
-      setUploadNotice(
-        api.isMock
-          ? `Ticket de subida generado en modo demostración (${ticket.objectKey}). Con la API real, el archivo se sube directamente a Supabase Storage.`
-          : `Ticket firmado listo (${ticket.objectKey}). Sube el archivo mediante el flujo de ingesta del worker o Supabase Storage.`
-      );
+      if (api.isMock) {
+        setUploadNotice(
+          `Ticket de subida generado en modo demostración (${ticket.objectKey}).`
+        );
+      } else {
+        const putRes = await fetch(ticket.uploadUrl, {
+          method: "PUT",
+          headers: { "Content-Type": mime },
+          body: file,
+        });
+        if (!putRes.ok) {
+          throw new Error(
+            `El almacenamiento remoto rechazó la subida (${putRes.status}).`
+          );
+        }
+        setUploadNotice(
+          `Archivo subido correctamente a Supabase Storage (${ticket.objectKey}).`
+        );
+      }
     } catch (err) {
-      setUploadNotice(
-        err instanceof Error ? err.message : "No se pudo solicitar el ticket de subida."
+      setUploadError(
+        err instanceof Error ? err.message : "No se pudo subir el archivo."
       );
     } finally {
       setUploading(false);
@@ -79,12 +129,23 @@ export function InventoryGrid({
         </div>
       </div>
 
+      {uploadError ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-[#ecc0c0] bg-error-soft p-3.5 text-xs text-error"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>{uploadError}</span>
+        </div>
+      ) : null}
+
       {uploadNotice ? (
         <div
           role="status"
-          className="rounded-xl border border-border bg-panel p-3.5 text-xs text-ink-muted"
+          className="flex items-start gap-2 rounded-xl border border-[#bdd9ca] bg-ok-soft p-3.5 text-xs text-ink"
         >
-          {uploadNotice}
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-ok mt-0.5" />
+          <span>{uploadNotice}</span>
         </div>
       ) : null}
 
@@ -98,15 +159,17 @@ export function InventoryGrid({
       ) : (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {assets.map((asset) => {
-            const poster = asset.derived.posterPath;
-            const isPlayablePoster =
-              poster && (poster.startsWith("/") || poster.startsWith("http"));
+            const rawPoster = asset.derived.posterPath;
+            const resolvedPoster =
+              rawPoster && (rawPoster.startsWith("/") || rawPoster.startsWith("http"))
+                ? rawPoster
+                : posterUrls[asset.id];
             return (
               <Card key={asset.id} className="overflow-hidden flex flex-col">
                 <div className="relative aspect-[4/3] bg-muted border-b border-border overflow-hidden">
-                  {isPlayablePoster ? (
+                  {resolvedPoster ? (
                     <img
-                      src={poster}
+                      src={resolvedPoster}
                       alt={asset.analysis?.description ?? asset.fileName}
                       className="h-full w-full object-cover"
                     />

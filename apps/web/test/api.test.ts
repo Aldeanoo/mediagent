@@ -3,6 +3,7 @@ import { API_ROUTES } from "@mos/schemas";
 import { ApiClientError, buildRoutePath, createApiClient } from "../lib/api.ts";
 import { DEMO_IDS } from "../lib/mock-data.ts";
 import { resetMockState } from "../lib/mock-store.ts";
+import { formatAuthError } from "../lib/supabase/auth-errors.ts";
 
 describe("API client (real mode)", () => {
   it("builds route paths from API_ROUTES with params and query", () => {
@@ -88,6 +89,102 @@ describe("API client (real mode)", () => {
     });
 
     await expect(client.listBusinesses()).rejects.toBeInstanceOf(ApiClientError);
+  });
+
+  it("calls real setRuleActive, markNotificationRead, listDevices, and revokeDevice routes", async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: DEMO_IDS.ruleLearned1,
+            text: "Subtítulos siempre abajo",
+            scope: "video",
+            source: { kind: "manual" },
+            active: false,
+            createdAt: "2026-12-10T18:00:00.000Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: DEMO_IDS.ntfRev2Ready,
+            businessId: DEMO_IDS.business,
+            title: "Preview lista",
+            body: "Lista para aprobar",
+            read: true,
+            createdAt: "2026-12-10T18:00:00.000Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              id: DEMO_IDS.deviceStudio,
+              name: "Estudio Local",
+              businessIds: [DEMO_IDS.business],
+              workerOnline: true,
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            id: DEMO_IDS.deviceStudio,
+            name: "Estudio Local",
+            businessIds: [DEMO_IDS.business],
+            workerOnline: false,
+            revokedAt: "2026-12-11T05:00:00.000Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const client = createApiClient({
+      baseUrl: "http://localhost:8787",
+      mockMode: false,
+      getAccessToken: () => "supa_jwt_real",
+      fetchImpl: fetchMock,
+    });
+
+    const rule = await client.setRuleActive(DEMO_IDS.business, DEMO_IDS.ruleLearned1, false);
+    expect(rule.active).toBe(false);
+    expect(fetchMock.mock.calls[0]![0]).toBe(
+      `http://localhost:8787/v1/businesses/${DEMO_IDS.business}/rules/${DEMO_IDS.ruleLearned1}`
+    );
+    expect(fetchMock.mock.calls[0]![1]?.method).toBe("PATCH");
+
+    const notif = await client.markNotificationRead(DEMO_IDS.ntfRev2Ready);
+    expect(notif.read).toBe(true);
+    expect(fetchMock.mock.calls[1]![0]).toBe(
+      `http://localhost:8787/v1/notifications/${DEMO_IDS.ntfRev2Ready}/read`
+    );
+    expect(fetchMock.mock.calls[1]![1]?.method).toBe("PATCH");
+
+    const devices = await client.listDevices(DEMO_IDS.business);
+    expect(devices).toHaveLength(1);
+    expect(devices[0]!.id).toBe(DEMO_IDS.deviceStudio);
+    expect(fetchMock.mock.calls[2]![0]).toBe(
+      `http://localhost:8787/v1/businesses/${DEMO_IDS.business}/devices`
+    );
+
+    const revoked = await client.revokeDevice(DEMO_IDS.deviceStudio);
+    expect(revoked.revokedAt).toBeDefined();
+    expect(fetchMock.mock.calls[3]![0]).toBe(
+      `http://localhost:8787/v1/devices/${DEMO_IDS.deviceStudio}/revoke`
+    );
+    expect(fetchMock.mock.calls[3]![1]?.method).toBe("POST");
+  });
+
+  it("maps Supabase auth errors to Spanish", () => {
+    expect(formatAuthError("Invalid login credentials")).toMatch(/incorrectos/i);
+    expect(formatAuthError("Email not confirmed")).toMatch(/confirmado/i);
+    expect(formatAuthError("User already registered")).toMatch(/ya existe/i);
   });
 });
 

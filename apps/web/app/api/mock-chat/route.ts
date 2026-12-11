@@ -1,4 +1,5 @@
 import { createUIMessageStream, createUIMessageStreamResponse } from "ai";
+import { isMockMode } from "@/lib/env";
 import { DEMO_IDS } from "@/lib/mock-data";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,18 @@ function extractLastUserText(body: ChatRequestPayload): string {
 }
 
 export async function POST(req: Request) {
+  if (!isMockMode()) {
+    return Response.json(
+      {
+        error: {
+          code: "mock_disabled",
+          message: "El chat de demostración solo está disponible en modo mock (NEXT_PUBLIC_API_MOCK=1).",
+        },
+      },
+      { status: 404 }
+    );
+  }
+
   let body: ChatRequestPayload = {};
   try {
     body = (await req.json()) as ChatRequestPayload;

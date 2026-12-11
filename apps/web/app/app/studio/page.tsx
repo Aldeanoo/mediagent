@@ -3,12 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowRight, Clapperboard, FolderOpen } from "lucide-react";
+import { AlertCircle, ArrowRight, Clapperboard, FolderOpen, RefreshCw } from "lucide-react";
 import type { Campaign, ContentItem, MediaAsset } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ContentDetail } from "@/components/studio/content-detail";
 import { InventoryGrid } from "@/components/studio/inventory-grid";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { SegmentedTabs } from "@/components/ui/controls";
 import { CampaignStatusBadge, ContentStatusBadge } from "@/components/ui/status-badge";
@@ -31,17 +32,20 @@ function StudioInner() {
   const [contents, setContents] = React.useState<ContentItem[]>([]);
   const [selectedContentId, setSelectedContentId] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [studioError, setStudioError] = React.useState<string | null>(null);
 
-  const loadStudio = React.useCallback(async () => {
+  const loadStudio = React.useCallback(async (silent = false) => {
     if (!activeBusinessId) {
       setAssets([]);
       setCampaigns([]);
       setContents([]);
       setSelectedContentId(null);
+      setStudioError(null);
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
+    setStudioError(null);
     try {
       const [assetList, campList] = await Promise.all([
         api.listAssets(activeBusinessId),
@@ -73,10 +77,12 @@ function StudioInner() {
         setContents([]);
         setSelectedContentId(null);
       }
-    } catch {
-      // Errors handled gracefully by empty/retry UI.
+    } catch (err) {
+      setStudioError(
+        err instanceof Error ? err.message : "No se pudieron cargar los datos de Content Studio."
+      );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [activeBusinessId, initialCampaign, selectedCampaignId]);
 
@@ -86,13 +92,17 @@ function StudioInner() {
 
   const handleSelectCampaign = async (campaignId: string) => {
     setSelectedCampaignId(campaignId);
+    setStudioError(null);
     try {
       const detail = await api.getCampaign(campaignId);
       setContents(detail.contents);
       setSelectedContentId(detail.contents[0]?.id ?? null);
-    } catch {
+    } catch (err) {
       setContents([]);
       setSelectedContentId(null);
+      setStudioError(
+        err instanceof Error ? err.message : "No se pudo cargar la campaña seleccionada."
+      );
     }
   };
 
@@ -126,6 +136,22 @@ function StudioInner() {
           ]}
         />
       </div>
+
+      {studioError ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ecc0c0] bg-error-soft p-4 text-sm text-error"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{studioError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadStudio()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Reintentar
+          </Button>
+        </div>
+      ) : null}
 
       {loading ? (
         <div className="h-72 rounded-xl bg-muted" />
@@ -235,11 +261,12 @@ function StudioInner() {
                   {selectedContentId ? (
                     <div className="pt-4 border-t border-border">
                       <ContentDetail
+                        key={selectedContentId}
                         contentId={selectedContentId}
                         rules={activeBundle.preferences.rules}
                         jobs={jobs}
                         onDataChanged={() => {
-                          void loadStudio();
+                          void loadStudio(true);
                           void refreshAll();
                           void refreshLive();
                         }}
