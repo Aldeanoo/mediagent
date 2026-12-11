@@ -8,7 +8,7 @@ const jobLifetime = 5 * 60 * 1000;
 const decisionCapacity = 100;
 const decisionList = actions.get("get_pending_decisions").output.properties.decisions;
 const newState = () => ({
-  serial: 0, business: null, inventory: null, contents: [], jobs: [], rules: [], calendar: [],
+  serial: 0, business: null, inventory: null, contents: [], jobs: [], rules: [], ruleAttachments: [], calendar: [],
   updatedAt: null, tab: "home", focusedId: null, pendingDecisions: [], decisionOutcomes: [],
   unassignedDecisions: [],
   website: null, websiteRequest: null,
@@ -212,6 +212,7 @@ export function execute(state, action, input, now = Date.now()) {
       const contents = input.contents.map(card => snapshotCard(card, previousCards.get(card.contentId)));
       return { next: withContents({
         ...state, ...input, jobs,
+        ruleAttachments: sameBusiness ? state.ruleAttachments : [],
         tab: sameBusiness ? state.tab : "home",
         focusedId: sameBusiness ? state.focusedId : null,
         website: sameBusiness ? state.website : null,
@@ -241,9 +242,12 @@ export function execute(state, action, input, now = Date.now()) {
       if (jobs.length > 30) return failure("conflict");
       return { next: { ...state, jobs } };
     }
-    case "set_rules":
+    case "set_rules": {
       if (!distinctIds(input.rules, "id")) return failure("invalid");
-      return { next: { ...state, rules: input.rules } };
+      const attachments = input.attachments ?? [];
+      if (attachments.some(att => !att.ruleId.trim() || !mediaPath(att.file, "image"))) return failure("invalid");
+      return { next: { ...state, rules: input.rules, ruleAttachments: attachments } };
+    }
     case "set_calendar":
       return { next: { ...state, calendar: input.entries } };
     case "focus_content":

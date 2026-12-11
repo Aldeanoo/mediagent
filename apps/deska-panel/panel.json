@@ -654,7 +654,7 @@
       },
       {
         "name": "set_rules",
-        "description": "Reemplaza las reglas que se muestran para el negocio.",
+        "description": "Reemplaza las reglas que se muestran para el negocio y sus miniaturas locales opcionales.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -687,6 +687,44 @@
                   "source"
                 ]
               }
+            },
+            "attachments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "ruleId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "kind": {
+                    "type": "string",
+                    "maxLength": 9,
+                    "enum": [
+                      "do",
+                      "dont",
+                      "reference"
+                    ]
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "caption": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "ruleId",
+                  "file"
+                ]
+              },
+              "maxItems": 50
             },
             "businessId": {
               "type": "string",

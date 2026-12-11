@@ -162,7 +162,7 @@ export function start(deska, shell, resolveAsset) {
       home: [state.inventory, visibleJobs, pending],
       content: card ? [card, reviewState(state, card)] : state.contents.map(item => [item, reviewState(state, item)]),
       calendar: [state.calendar, state.contents],
-      rules: state.rules,
+      rules: [state.rules, state.ruleAttachments],
       web: [state.business, state.website, state.websiteRequest],
     };
     const nextKey = JSON.stringify([businessId, state.tab, data[state.tab]]);
@@ -180,7 +180,7 @@ export function start(deska, shell, resolveAsset) {
         content: () => card ? contentDetail(state, card, () => selectTab("content"),
           (...args) => submitDecision(businessId, ...args), resolveAsset) : contentList(state, openCard),
         calendar: () => calendarView(state, openCard),
-        rules: () => rulesView(state),
+        rules: () => rulesView(state, resolveAsset),
         web: () => webView(state, () => requestWebsiteBuild(businessId), resolveAsset),
       };
       const view = state.business ? (views[state.tab] ?? views.home)() : emptyWorkspace();

@@ -34,6 +34,23 @@ export const rules = [
   { id: "rul_fuoco_03", text: "Mantener el audio ambiente de la cocina.", source: "onboarding" },
 ];
 
+export const ruleAttachments = [
+  {
+    id: "att_fuoco_01",
+    ruleId: "rul_fuoco_01",
+    kind: "do",
+    file: "media/review-poster.jpg",
+    caption: "Encuadre ideal de cocina al abrir.",
+  },
+  {
+    id: "att_fuoco_02",
+    ruleId: "rul_fuoco_01",
+    kind: "dont",
+    file: "media/review-02.jpg",
+    caption: "Evitar planos sin acción principal.",
+  },
+];
+
 export const website = {
   businessId: snapshot.business.id, jobId: "job_site", createdAt: snapshot.updatedAt,
   status: "completed", localPath: "workspace/website/dist/index.html", sizeBytes: 430_000,

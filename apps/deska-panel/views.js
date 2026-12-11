@@ -359,12 +359,54 @@ export function calendarView(state, select) {
   return view;
 }
 
-export function rulesView(state) {
+const attachmentKinds = {
+  do: ["Así sí", "success"],
+  dont: ["Así no", "error"],
+  reference: ["Referencia", "neutral"],
+};
+
+function ruleAttachmentStrip(items, resolveAsset) {
+  if (!items.length) return null;
+  const grid = el("div", { class: "rule-attachments", "aria-label": "Imágenes de referencia" });
+  for (const [index, att] of items.entries()) {
+    const path = mediaPath(att.file, "image");
+    if (!path) continue;
+    const [kindLabel, tone] = attachmentKinds[att.kind] ?? attachmentKinds.reference;
+    const figure = el("figure", { class: "rule-attachment" });
+    const image = el("img", {
+      src: resolveAsset(path),
+      alt: att.caption?.trim() || `${kindLabel} · referencia ${index + 1}`,
+      width: "96",
+      height: "96",
+      loading: "lazy",
+    });
+    image.addEventListener("error", () => {
+      figure.remove();
+      if (!grid.children.length) grid.remove();
+    }, { once: true });
+    const caption = el("figcaption", { class: "rule-attachment-meta" }, badge(kindLabel, tone));
+    if (att.caption?.trim()) caption.append(el("span", { class: "muted" }, att.caption.trim()));
+    figure.append(image, caption);
+    grid.append(figure);
+  }
+  return grid.children.length ? grid : null;
+}
+
+export function rulesView(state, resolveAsset = resolveLocalAsset) {
   const view = el("section", { class: "stack" }, el("h2", {}, "Reglas"));
-  view.append(state.rules.length ? listCard(el("ul", { class: "rows" }, ...state.rules.map(rule =>
-    el("li", { class: "row stack" }, el("p", { class: "copy" }, rule.text),
+  const attachmentsByRule = new Map();
+  for (const att of state.ruleAttachments ?? []) {
+    const list = attachmentsByRule.get(att.ruleId) ?? [];
+    list.push(att);
+    attachmentsByRule.set(att.ruleId, list);
+  }
+  view.append(state.rules.length ? listCard(el("ul", { class: "rows" }, ...state.rules.map(rule => {
+    const strip = ruleAttachmentStrip(attachmentsByRule.get(rule.id) ?? [], resolveAsset);
+    return el("li", { class: "row stack" }, el("p", { class: "copy" }, rule.text),
       el("div", { class: "line" }, badge(labels.get(rule.source) ?? "Origen sin especificar"),
-        statusBadge(rule.active === false ? "inactive" : "active")))))) : empty("El agente aún no ha enviado reglas para este negocio."));
+        statusBadge(rule.active === false ? "inactive" : "active")),
+      ...(strip ? [strip] : []));
+  }))) : empty("El agente aún no ha enviado reglas para este negocio."));
   return view;
 }
 
