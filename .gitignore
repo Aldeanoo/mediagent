@@ -14,8 +14,15 @@ __pycache__/
 # generated media inside workspaces (originals are never copied in)
 workspaces/*/proxies/
 workspaces/*/contact-sheets/
+workspaces/*/inventory/contact-sheets/
+workspaces/*/inventory/enhanced/
+workspaces/*/inventory/proxies/
+workspaces/*/inventory/transcripts/
 workspaces/*/campaigns/**/*.mp4
 workspaces/*/campaigns/**/*.mov
+workspaces/*/campaigns/**/storyboard/
+workspaces/*/campaigns/**/final-storyboard/
+workspaces/*/campaigns/**/poster.jpg
 workspaces/*/exports/
 workspaces/*/website/
 apps/deska-panel/media/
