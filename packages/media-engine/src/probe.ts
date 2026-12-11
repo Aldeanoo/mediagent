@@ -35,6 +35,7 @@ export function requireAbsolute(path: string): void {
   if (!isAbsolute(path)) throw new Error("Se requiere una ruta absoluta: " + path);
 }
 
+/** Read the file as a stream and return its SHA-256 digest in hexadecimal. */
 export async function hashFile(path: string): Promise<string> {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path, { highWaterMark: 1024 * 1024 })) hash.update(chunk);

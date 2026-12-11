@@ -44,6 +44,7 @@ export interface SyncOptions extends ApiOptions {
 
 const reference = (change: { entity: string; id: string }) => change.entity + ":" + change.id;
 
+/** Exchange versioned changes for one business through a workspace adapter. */
 export class SyncClient {
   private readonly call: ReturnType<typeof createApiClient>;
   private readonly file: string;

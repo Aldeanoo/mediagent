@@ -136,6 +136,7 @@ async function replaceOutput(stage: string, project: string) {
   await rm(backup, { recursive: true, force: true, maxRetries: 3 });
 }
 
+/** Compile a standalone Astro project from the business profile and approved media. */
 export async function generateSite(input: GenerateSiteInput): Promise<GenerateSiteResult> {
   const { signal } = input;
   signal?.throwIfAborted();

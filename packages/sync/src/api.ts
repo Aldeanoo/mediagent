@@ -16,6 +16,7 @@ export interface ApiOptions {
 type Routes = typeof API_ROUTES;
 type Route = { [K in keyof Routes]: Routes[K] extends { res: z.ZodType } ? K : never }[keyof Routes];
 
+/** Create a bearer-aware HTTP client for the JSON routes with a response schema. */
 export function createApiClient(options: ApiOptions) {
   const request = options.fetch ?? globalThis.fetch;
   return async function call<K extends Route>(key: K, input: {
