@@ -17,9 +17,9 @@ const DEMO_VIEWS = [
     readyHeading: "Pizzeria Fuoco Lento",
   },
   {
-    name: "Content Studio",
+    name: "Estudio de contenido",
     path: "/app/studio",
-    readyHeading: "Content Studio",
+    readyHeading: "Estudio de contenido",
   },
   {
     name: "Ficha de pieza",
@@ -37,9 +37,9 @@ const DEMO_VIEWS = [
     readyHeading: "Analíticas e informes",
   },
   {
-    name: "Website Studio",
+    name: "Estudio web",
     path: "/app/website",
-    readyHeading: "Website Studio",
+    readyHeading: "Estudio web",
   },
 ] as const;
 
@@ -87,7 +87,7 @@ test.describe("Accessibility (axe-core WCAG 2.0/2.1/2.2 A/AA)", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("link", { name: "Content Studio" })).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "Estudio de contenido" })).toBeVisible();
 
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

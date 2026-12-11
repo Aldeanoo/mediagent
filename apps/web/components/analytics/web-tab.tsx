@@ -114,12 +114,12 @@ export function WebAnalyticsTab({
       <EmptyStateCard
         icon={Globe}
         title="Analítica web (Umami) sin conectar"
-        description="Activa Umami Cloud (plan Hobby gratuito, hasta 100.000 eventos/mes) o tu propia instancia autoalojada desde Website Studio. El sitio Astro incluirá el script diferido sin cookies ni impacto en Lighthouse 100."
+        description="Activa Umami Cloud o conecta tu propia instancia desde el estudio web. El sitio Astro incorporará el seguimiento de visitas sin cookies."
         action={
           <Button size="sm" asChild>
             <Link href="/app/website">
               <Settings2 aria-hidden="true" data-icon="inline-start" />
-              Configurar Umami en Website Studio
+              Configurar Umami en el estudio web
             </Link>
           </Button>
         }
@@ -147,7 +147,7 @@ export function WebAnalyticsTab({
           </Alert>
           <div>
             <Button variant="outline" size="sm" asChild>
-              <Link href="/app/website">Revisar configuración en Website Studio</Link>
+              <Link href="/app/website">Revisar configuración en el estudio web</Link>
             </Button>
           </div>
         </CardContent>
@@ -163,7 +163,7 @@ export function WebAnalyticsTab({
         description="El sitio está vinculado correctamente, pero todavía no se han registrado visitas en el rango seleccionado."
         action={
           <Button variant="outline" size="sm" asChild>
-            <Link href="/app/website">Abrir Website Studio</Link>
+            <Link href="/app/website">Abrir Estudio web</Link>
           </Button>
         }
       />
@@ -195,7 +195,7 @@ export function WebAnalyticsTab({
           ) : null}
         </div>
         <Button variant="outline" size="xs" asChild>
-          <Link href="/app/website">Gestionar en Website Studio</Link>
+          <Link href="/app/website">Gestionar en el estudio web</Link>
         </Button>
       </div>
 

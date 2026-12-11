@@ -55,6 +55,9 @@ const apiMock =
   process.env.NEXT_PUBLIC_API_MOCK ?? rootEnv.NEXT_PUBLIC_API_MOCK ?? "0";
 
 const nextConfig: NextConfig = {
+  agentRules: false,
+  experimental: { agentUpgrade: false },
+  devIndicators: false,
   transpilePackages: ["@mos/schemas"],
   env: {
     NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,

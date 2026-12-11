@@ -368,7 +368,7 @@ function RulesPageInner() {
             </span>
           </TabsTrigger>
           <TabsTrigger value="onboarding" className="flex-none h-8 gap-1.5">
-            <span>Onboarding</span>
+            <span>Configuración inicial</span>
             <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
               {onboardingCount}
             </span>
@@ -386,7 +386,7 @@ function RulesPageInner() {
             </span>
           </TabsTrigger>
           <TabsTrigger value="copy" className="flex-none h-8 gap-1.5">
-            <span>Copy</span>
+            <span>Textos</span>
             <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
               {copyCount}
             </span>
@@ -435,7 +435,7 @@ function RulesPageInner() {
                                   Aprendida de corrección
                                 </ToneBadge>
                               ) : rule.source.kind === "onboarding" ? (
-                                <ToneBadge tone="neutral">Onboarding</ToneBadge>
+                                <ToneBadge tone="neutral">Configuración inicial</ToneBadge>
                               ) : (
                                 <ToneBadge tone="neutral">Manual</ToneBadge>
                               )}

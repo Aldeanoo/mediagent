@@ -85,11 +85,11 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
 
 export const JOB_TYPE_LABELS: Record<JobType, string> = {
   import: "Importar material",
-  proxy: "Generar proxies",
+  proxy: "Generar copias ligeras",
   contact_sheet: "Hojas de contacto",
   transcribe: "Transcripción",
-  render_preview: "Render preview 720p",
-  render_final: "Render final máster",
+  render_preview: "Generar vista previa 720p",
+  render_final: "Generar máster final",
   photo_enhance: "Ajuste de foto",
   qa: "Control de calidad",
   build_website: "Generar web Astro",

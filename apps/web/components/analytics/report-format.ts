@@ -18,7 +18,7 @@ export const qaLabel = (render: AnalyticsReport["operations"]["renders"][number]
 };
 const pieceLabels = {
   draft: "Borrador", rendering: "En render", in_review: "En revisión", changes_requested: "Cambios solicitados",
-  approved: "Aprobada", final_ready: "Final lista", scheduled: "Programada", published: "Publicada", rejected: "Rechazada",
+  approved: "Aprobada", final_ready: "Final listo", scheduled: "Programada", published: "Publicada", rejected: "Rechazada",
 };
 const jobLabels = {
   queued: "En cola", analyzing: "Analizando", processing: "Procesando", review: "En revisión",

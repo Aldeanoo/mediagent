@@ -148,11 +148,11 @@ function UmamiAnalyticsCard({
 
     const trimmedId = websiteId.trim();
     if (enabled && trimmedId && !UUID_RE.test(trimmedId)) {
-      setError("El Website ID de Umami debe tener formato UUID (por ejemplo, 11111111-1111-4111-8111-111111111111).");
+      setError("El ID del sitio de Umami debe tener formato UUID (por ejemplo, 11111111-1111-4111-8111-111111111111).");
       return;
     }
     if (enabled && !trimmedId && !createWebsite) {
-      setError("Pega tu Website ID de Umami o marca «Crear sitio automáticamente vía API».");
+      setError("Pega tu ID del sitio de Umami o marca «Crear sitio automáticamente vía API».");
       return;
     }
     if (enabled && mode === "self_hosted" && !apiBaseUrl.trim()) {
@@ -204,7 +204,7 @@ function UmamiAnalyticsCard({
   }
 
   return (
-    <Card>
+    <Card id="umami" className="scroll-mt-20">
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex flex-col gap-1 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -218,11 +218,7 @@ function UmamiAnalyticsCard({
             </ToneBadge>
           </div>
           <CardDescription>
-            Añade seguimiento sin cookies con{" "}
-            <code translate="no" className="font-mono text-foreground">
-              &lt;script defer&gt;
-            </code>{" "}
-            sin afectar a Lighthouse 100 ni al JSON-LD del sitio Astro.
+            Registra las visitas al sitio Astro sin cookies mediante un script diferido.
           </CardDescription>
         </div>
 
@@ -253,17 +249,18 @@ function UmamiAnalyticsCard({
                 variant="outline"
                 spacing={2}
                 value={mode}
+                aria-label="Modalidad gratuita de Umami"
                 onValueChange={(val) => {
                   if (val === "cloud" || val === "self_hosted") {
                     setMode(val);
                     setError(undefined);
                   }
                 }}
-                className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2"
+                className="grid w-full grid-cols-1 items-stretch gap-2 sm:grid-cols-2"
               >
                 <ToggleGroupItem
                   value="cloud"
-                  className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
+                  className="h-auto w-full flex-col items-start justify-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
                 >
                   <span className="text-sm font-medium leading-snug">Opción A · Umami Cloud (Hobby gratis)</span>
                   <span className="text-xs font-normal text-muted-foreground leading-snug">
@@ -272,7 +269,7 @@ function UmamiAnalyticsCard({
                 </ToggleGroupItem>
                 <ToggleGroupItem
                   value="self_hosted"
-                  className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
+                  className="h-auto w-full flex-col items-start justify-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
                 >
                   <span className="text-sm font-medium leading-snug">Opción B · Umami autoalojado</span>
                   <span className="text-xs font-normal text-muted-foreground leading-snug">
@@ -286,9 +283,9 @@ function UmamiAnalyticsCard({
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
                   <FieldLabel htmlFor="umami-cloud-key">
-                    API key de Umami Cloud{" "}
+                    Clave de API de Umami Cloud{" "}
                     {hasServerCreds ? (
-                      <span className="font-normal text-success">(guardada en servidor)</span>
+                      <span className="font-normal text-success">(guardada)</span>
                     ) : null}
                   </FieldLabel>
                   <Input
@@ -297,7 +294,7 @@ function UmamiAnalyticsCard({
                     type="password"
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder={hasServerCreds ? "•••••••••••••••• (deja vacío para conservar)" : "Pega tu clave de cloud.umami.is"}
+                    placeholder={hasServerCreds ? "Conservar clave guardada" : "Pega tu clave de cloud.umami.is"}
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
                     className="h-9 font-mono text-xs"
@@ -318,7 +315,7 @@ function UmamiAnalyticsCard({
 
                 <Field>
                   <FieldLabel htmlFor="umami-website-id">
-                    Website ID (UUID){" "}
+                    ID del sitio (UUID){" "}
                     <span className="font-normal text-muted-foreground">
                       {createWebsite ? "(se creará vía API)" : "(obligatorio al activar)"}
                     </span>
@@ -354,7 +351,7 @@ function UmamiAnalyticsCard({
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="umami-self-id">Website ID (UUID)</FieldLabel>
+                    <FieldLabel htmlFor="umami-self-id">ID del sitio (UUID)</FieldLabel>
                     <Input
                       id="umami-self-id"
                       name="umamiWebsiteId"
@@ -464,7 +461,7 @@ function UmamiAnalyticsCard({
                   className="mt-0.5"
                 />
                 <Label htmlFor="umami-create-site" className="cursor-pointer text-xs font-normal leading-snug">
-                  Crear sitio automáticamente vía API si no indico Website ID
+                  Crear sitio automáticamente vía API si no indico ID del sitio
                 </Label>
               </div>
             </div>
@@ -922,7 +919,7 @@ export default function WebsiteStudioPage() {
   return (
     <div className="flex flex-col gap-6 max-w-3xl">
       <PageHeader
-        title="Website Studio"
+        title="Estudio web"
         description="Compila una web estática en Astro con la marca, el perfil, las piezas aprobadas y analítica Umami sin cookies."
       />
       {activeBusinessId ? (
@@ -943,7 +940,7 @@ export default function WebsiteStudioPage() {
         <EmptyStateCard
           icon={Globe}
           title="Selecciona o crea un negocio"
-          description="Selecciona o crea un negocio para abrir Website Studio."
+          description="Selecciona o crea un negocio para abrir el estudio web."
         />
       )}
     </div>

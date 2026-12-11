@@ -763,7 +763,7 @@ export function ContentDetail({
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-foreground tabular-nums">
                       <span className="font-sans font-medium">
-                        {activeDeliverable.kind === "final" ? "Máster final" : "Preview"}
+                        {activeDeliverable.kind === "final" ? "Máster final" : "Vista previa"}
                       </span>
                       <span className="text-muted-foreground">·</span>
                       <span>
@@ -797,7 +797,7 @@ export function ContentDetail({
                 <CardHeader className="px-4">
                   <div className="flex items-center justify-between gap-2">
                     <CardDescription className="text-xs font-medium">
-                      Copy propuesto
+                      Texto de la publicación
                     </CardDescription>
                     {activeRevision.editPlan?.subtitles?.enabled ? (
                       <span className="font-mono text-[11px] text-muted-foreground uppercase">
@@ -1283,7 +1283,7 @@ export function ContentDetail({
                                     {isLearned
                                       ? "Aprendida"
                                       : rule.source.kind === "onboarding"
-                                        ? "Onboarding"
+                                        ? "Configuración inicial"
                                         : "Manual"}
                                   </ToneBadge>
                                 ) : null}

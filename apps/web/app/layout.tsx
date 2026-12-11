@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
-import { Toaster } from "@/components/ui/sonner";
+import { PageToaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
@@ -53,7 +53,7 @@ export default function RootLayout({
         <TooltipProvider delayDuration={300}>
           {children}
         </TooltipProvider>
-        <Toaster position="bottom-right" />
+        <PageToaster />
       </body>
     </html>
   );

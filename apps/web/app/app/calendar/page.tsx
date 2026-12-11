@@ -171,10 +171,10 @@ export default function CalendarPage() {
         <EmptyStateCard
           icon={CalendarDays}
           title="Sin publicaciones programadas"
-          description="Cuando apruebes una pieza en Content Studio podrás proponer o confirmar su fecha de salida aquí."
+          description="Cuando apruebes una pieza en el estudio de contenido podrás proponer o confirmar su fecha de salida aquí."
           action={
             <Button variant="outline" size="sm" asChild>
-              <Link href="/app/studio">Ir a Content Studio</Link>
+              <Link href="/app/studio">Ir al estudio de contenido</Link>
             </Button>
           }
         />

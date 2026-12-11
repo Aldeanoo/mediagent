@@ -170,37 +170,34 @@ export function createInitialMockAnalytics(business: Business): MockAnalyticsBuc
   const integrations: Record<string, IntegrationSummary> = {
     instagram: {
       provider: "instagram",
-      status: isDemoBiz ? "connected" : "not_configured",
-      mode: isDemoBiz ? "csv_import" : "oauth",
+      status: isDemoBiz ? "connected" : "disconnected",
+      mode: isDemoBiz ? "csv_import" : "none",
       configuredOnServer: false,
-      missingEnv: ["META_APP_ID", "META_APP_SECRET"],
+      missingEnv: [],
       accountHandle: isDemoBiz ? "@fuocolento.example" : undefined,
       profileUrl: links.instagram,
       hasCredentials: false,
       lastSyncAt: isDemoBiz ? now : undefined,
-      note: "Falta configurar META_APP_ID y META_APP_SECRET para OAuth directo. Puedes importar CSV de Meta Business Suite gratis.",
     },
     facebook: {
       provider: "facebook",
-      status: "not_configured",
-      mode: "oauth",
+      status: "disconnected",
+      mode: "none",
       configuredOnServer: false,
-      missingEnv: ["META_APP_ID", "META_APP_SECRET"],
+      missingEnv: [],
       profileUrl: links.facebook,
       hasCredentials: false,
-      note: "Falta configurar la app de Meta (META_APP_ID y META_APP_SECRET). Admite importación CSV de Meta Business Suite.",
     },
     tiktok: {
       provider: "tiktok",
-      status: isDemoBiz ? "connected" : "not_configured",
-      mode: isDemoBiz ? "csv_import" : "oauth",
+      status: isDemoBiz ? "connected" : "disconnected",
+      mode: isDemoBiz ? "csv_import" : "none",
       configuredOnServer: false,
-      missingEnv: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"],
+      missingEnv: [],
       accountHandle: isDemoBiz ? "@fuocolento.example" : undefined,
       profileUrl: links.tiktok,
       hasCredentials: false,
       lastSyncAt: isDemoBiz ? now : undefined,
-      note: "Falta configurar TIKTOK_CLIENT_KEY y TIKTOK_CLIENT_SECRET para Login Kit. Puedes importar CSV de TikTok Studio gratis.",
     },
     youtube: {
       provider: "youtube",
@@ -210,7 +207,7 @@ export function createInitialMockAnalytics(business: Business): MockAnalyticsBuc
       missingEnv: [],
       profileUrl: links.youtube,
       hasCredentials: false,
-      note: "Estadísticas públicas gratuitas vía YouTube Data API v3 (YOUTUBE_API_KEY) o CSV de YouTube Studio.",
+      note: "Puedes probar las estadísticas públicas o importar un CSV de YouTube Studio.",
     },
     google_business: {
       provider: "google_business",
@@ -505,6 +502,9 @@ export function buildMockSocialAnalytics(
   const allRets = [...cur.map((r) => r.retentionPct), ...bucket.posts.map((p) => p.retentionPct)].filter((v): v is number => v !== undefined);
   const integrations = Object.values(bucket.integrations).map((item) => ({
     ...item,
+    status: item.status === "not_configured" ? "disconnected" as const : item.status,
+    missingEnv: [],
+    note: item.missingEnv.length ? undefined : item.note,
     profileUrl:
       item.provider === "instagram" ? business.socialLinks?.instagram :
       item.provider === "tiktok" ? business.socialLinks?.tiktok :
@@ -756,21 +756,13 @@ export function mockConnectIntegration(
     });
   }
 
-  if (provider === "meta" || provider === "instagram" || provider === "facebook") {
+  if (provider === "meta" || provider === "instagram" || provider === "facebook" || provider === "tiktok") {
+    const source = provider === "tiktok" ? "TikTok Studio" : "Meta Business Suite";
     return ConnectIntegrationResponse.parse({
       provider,
       status: "not_configured",
-      missingEnv: ["META_APP_ID", "META_APP_SECRET"],
-      message: "Falta configurar la app de Meta (META_APP_ID y META_APP_SECRET en .env). Mientras tanto, puedes importar el CSV de Meta Business Suite.",
-    });
-  }
-
-  if (provider === "tiktok") {
-    return ConnectIntegrationResponse.parse({
-      provider: "tiktok",
-      status: "not_configured",
-      missingEnv: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"],
-      message: "Falta configurar la app de TikTok (TIKTOK_CLIENT_KEY y TIKTOK_CLIENT_SECRET en .env). Mientras tanto, puedes importar el CSV de TikTok Studio.",
+      missingEnv: [],
+      message: `La conexión directa está reservada a espacios reales. En la demostración puedes importar un CSV de ${source}.`,
     });
   }
 

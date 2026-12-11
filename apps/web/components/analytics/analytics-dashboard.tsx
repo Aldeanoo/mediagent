@@ -121,7 +121,7 @@ function Operations({ operations }: { operations: AnalyticsReport["operations"] 
                       <TableRow>
                         <TableHead className="pl-3">Pieza</TableHead>
                         <TableHead>Estado</TableHead>
-                        <TableHead className="pr-3 text-right">Identificador</TableHead>
+                        <TableHead className="hidden pr-3 text-right sm:table-cell">Identificador</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -137,11 +137,14 @@ function Operations({ operations }: { operations: AnalyticsReport["operations"] 
                             <span className="block text-[11px] text-muted-foreground font-mono tabular-nums">
                               Actualización {dateLabel(piece.updatedAt)}
                             </span>
+                            <span className="mt-1 inline-block sm:hidden">
+                              <CopyableId label="ID pieza" value={piece.id} compact />
+                            </span>
                           </TableCell>
                           <TableCell className="text-xs text-foreground">
                             {pieceLabel(piece.status)}
                           </TableCell>
-                          <TableCell className="pr-3 text-right">
+                          <TableCell className="hidden pr-3 text-right sm:table-cell">
                             <CopyableId label="ID pieza" value={piece.id} compact />
                           </TableCell>
                         </TableRow>
@@ -588,7 +591,7 @@ export function AnalyticsDashboard({
                       <span className="text-xs text-muted-foreground">
                         {webReady
                           ? `${numberLabel(webReady.visits)} visitas registradas`
-                          : "Actívalo en Website Studio"}
+                          : "Actívalo en el estudio web"}
                       </span>
                     </div>
                     <ToneBadge tone={webReady ? "success" : "neutral"} dot>
@@ -621,7 +624,7 @@ export function AnalyticsDashboard({
                     ) : (
                       <Button variant="outline" size="sm" className="w-full justify-between" asChild>
                         <Link href="/app/website">
-                          <span>Activar Umami en Website Studio</span>
+                          <span>Activar Umami en el estudio web</span>
                           <ArrowRight aria-hidden="true" className="size-3.5" />
                         </Link>
                       </Button>

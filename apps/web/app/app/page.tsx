@@ -167,7 +167,7 @@ export default function DashboardPage() {
           <>
             {business.sector || "Espacio de marketing"}
             {business.location.city ? ` · ${business.location.city}` : ""}
-            {` · Subtítulos y copy en ${business.languages.content.toUpperCase()}`}
+            {` · Subtítulos y texto en ${business.languages.content.toUpperCase()}`}
           </>
         }
         actions={
@@ -189,7 +189,7 @@ export default function DashboardPage() {
             <Button size="sm" asChild>
               <Link href="/app/studio">
                 <Clapperboard aria-hidden="true" data-icon="inline-start" />
-                Abrir Content Studio
+                Abrir estudio de contenido
               </Link>
             </Button>
           </>
@@ -200,7 +200,7 @@ export default function DashboardPage() {
       {business.pending.length > 0 ? (
         <InfoBanner
           tone="warning"
-          title={`Tienes ${business.pending.length} dato${business.pending.length === 1 ? "" : "s"} pendiente${business.pending.length === 1 ? "" : "s"} del onboarding`}
+          title={`Tienes ${business.pending.length} dato${business.pending.length === 1 ? "" : "s"} pendiente${business.pending.length === 1 ? "" : "s"} de la configuración inicial`}
           description={business.pending
             .map((p) => PENDING_FIELD_LABELS[p] ?? p)
             .join(", ")}
@@ -300,7 +300,7 @@ export default function DashboardPage() {
                   href="/app/studio"
                   className="text-xs font-medium text-primary hover:underline underline-offset-4"
                 >
-                  Ir a Content Studio
+                  Ir al estudio de contenido
                 </Link>
               }
             />
@@ -539,7 +539,7 @@ export default function DashboardPage() {
                 </CardTitle>
               </div>
               <CardDescription className="text-xs leading-relaxed">
-                Cada nueva pieza respeta tus criterios de onboarding y las correcciones guardadas.
+                Cada nueva pieza respeta tus criterios de la configuración inicial y las correcciones guardadas.
               </CardDescription>
             </CardHeader>
             <CardFooter className="px-5">

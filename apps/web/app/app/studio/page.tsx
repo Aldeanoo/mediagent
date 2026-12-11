@@ -40,7 +40,7 @@ function StudioInner() {
       <EmptyStateCard
         icon={Clapperboard}
         title="Ningún negocio seleccionado"
-        description="Selecciona o crea un negocio para abrir Content Studio."
+        description="Selecciona o crea un negocio para abrir Estudio de contenido."
       />
     );
   }
@@ -206,8 +206,8 @@ function BusinessStudio({
       className="flex flex-col gap-6"
     >
       <PageHeader
-        title="Content Studio"
-        description="Revisa tus piezas, compara revisiones de vídeo y aprueba el render final."
+        title="Estudio de contenido"
+        description="Revisa tus piezas, compara revisiones de vídeo y aprueba el video final."
         actions={
           <TabsList>
             <TabsTrigger value="campaigns" className="gap-1.5">
@@ -353,7 +353,7 @@ function BusinessStudio({
                             <TableCell className="pr-4 text-right">
                               <Button variant="outline" size="sm" asChild>
                                 <Link href={`/app/studio/${item.id}`}>
-                                  Ficha completa
+                                  Ver ficha
                                   <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
                                 </Link>
                               </Button>

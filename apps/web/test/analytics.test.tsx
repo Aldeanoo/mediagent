@@ -212,7 +212,7 @@ it("queries the active business, displays Resumen/Redes/Web tabs and exports the
   // Switch to Redes tab and verify Conecta tus redes & linked post
   await user.click(screen.getByRole("tab", { name: /Redes/ }));
   expect(await screen.findByText("Conecta tus redes")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Ver en Content Studio" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Ver en el estudio de contenido" })).toHaveAttribute(
     "href",
     `/app/studio/${contentId}`
   );

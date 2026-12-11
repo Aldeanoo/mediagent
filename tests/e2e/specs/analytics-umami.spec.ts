@@ -12,8 +12,8 @@ async function expectNoAxeViolations(makeAxeBuilder: () => AxeBuilder) {
   expect(summary, JSON.stringify(summary, null, 2)).toEqual([]);
 }
 
-test.describe("Social analytics, CSV import, and Umami Website Studio (demo mode)", () => {
-  test("connects YouTube public stats, shows honest Meta unconfigured notice, and imports native CSV", async ({
+test.describe("Social analytics, CSV import, and the Umami website studio (demo mode)", () => {
+  test("labels demo social data, connects demo YouTube stats, and imports native CSV", async ({
     page,
     makeAxeBuilder,
   }) => {
@@ -35,18 +35,31 @@ test.describe("Social analytics, CSV import, and Umami Website Studio (demo mode
     // Switch to Redes tab
     await page.getByRole("tab", { name: "Redes" }).click();
     await expect(page.getByText("Conecta tus redes")).toBeVisible();
+    for (const id of ["instagram", "tiktok"]) {
+      const row = page.locator(`#red-${id}`);
+      await expect(row.getByText("Datos importados")).toBeVisible();
+      await expect(row.getByText("Ejemplo", { exact: true })).toBeVisible();
+      await expect(row.getByText(/Falta configurar/)).toHaveCount(0);
+    }
     await expectNoAxeViolations(makeAxeBuilder);
 
     // Connect YouTube (public API key demo)
     const youtubeRow = page.locator("li", { hasText: "YouTube" });
     await youtubeRow.getByRole("button", { name: "Conectar" }).click();
     await expect(youtubeRow.getByText("Solo pública")).toBeVisible();
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: /canal.*conectado/i });
+    await expect(toast).toBeVisible();
+    const main = page.getByRole("main");
+    const scrollRegion = await main.locator("..").boundingBox();
+    const toastBox = await toast.boundingBox();
+    expect(toastBox!.y).toBeGreaterThanOrEqual(scrollRegion!.y + scrollRegion!.height);
+    await toast.getByRole("button", { name: "Cerrar aviso" }).click();
 
-    // Attempt Meta/Facebook OAuth connect -> honest "Falta configurar" notice
+    // Demo OAuth explains the CSV option without asking for server configuration.
     const facebookRow = page.locator("li", { hasText: "Facebook" });
     await facebookRow.getByRole("button", { name: "Conectar" }).click();
     await expect(
-      page.getByRole("status").filter({ hasText: /Falta configurar la app de Meta/i }).first(),
+      page.getByRole("status").filter({ hasText: /En la demostración puedes importar un CSV de Meta/i }).first(),
     ).toBeVisible();
 
     // Import native TikTok Studio CSV
@@ -70,11 +83,11 @@ test.describe("Social analytics, CSV import, and Umami Website Studio (demo mode
     // Verify imported post is listed in Top publicaciones
     await expect(page.getByText("Masa madre 48h en vivo")).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "Ver en Content Studio" }).first(),
+      page.getByRole("link", { name: "Ver en el estudio de contenido" }).first(),
     ).toBeVisible();
   });
 
-  test("activates Umami Cloud in Website Studio, renders Web tab stats, and passes axe", async ({
+  test("activates Umami Cloud in the website studio, renders Web tab stats, and passes axe", async ({
     page,
     makeAxeBuilder,
   }) => {
@@ -83,12 +96,12 @@ test.describe("Social analytics, CSV import, and Umami Website Studio (demo mode
     await expect(page.getByText("Analítica web (Umami) sin conectar")).toBeVisible();
     await expectNoAxeViolations(makeAxeBuilder);
 
-    // Navigate to Website Studio via CTA
+    // Navigate to Estudio web via CTA
     await page
-      .getByRole("link", { name: /Configurar Umami en Website Studio/i })
+      .getByRole("link", { name: /Configurar Umami en el estudio web/i })
       .click();
     await expect(
-      page.getByRole("heading", { level: 1, name: "Website Studio" }),
+      page.getByRole("heading", { level: 1, name: "Estudio web" }),
     ).toBeVisible();
     await expect(page.getByText("Analítica web (Umami)")).toBeVisible();
 
@@ -98,7 +111,7 @@ test.describe("Social analytics, CSV import, and Umami Website Studio (demo mode
     });
     await umamiSwitch.click();
     await expect(umamiSwitch).toHaveAttribute("aria-checked", "true");
-    await page.getByLabel(/API key de Umami Cloud/i).fill("umami_demo_key_free");
+    await page.getByLabel(/Clave de API de Umami Cloud/i).fill("umami_demo_key_free");
     await page
       .getByLabel(/Crear sitio automáticamente vía API/i)
       .click();

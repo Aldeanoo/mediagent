@@ -33,12 +33,12 @@ test.describe("Marketing OS demo E2E flow", () => {
     ).toBeVisible();
   });
 
-  test("Content Studio inspects Dal banco al forno revisions, QA and standalone detail", async ({
+  test("Content studio inspects Dal banco al forno revisions, QA and standalone detail", async ({
     page,
   }) => {
     await page.goto("/app/studio");
 
-    await expect(page.getByRole("heading", { level: 1, name: "Content Studio" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Estudio de contenido" })).toBeVisible();
 
     const pieceButton = page.getByRole("button", { name: "Dal banco al forno" });
     await expect(pieceButton).toBeVisible();
@@ -55,7 +55,7 @@ test.describe("Marketing OS demo E2E flow", () => {
     ).toBeDisabled();
     await expect(page.getByRole("tab", { name: /Control QA/i })).toBeVisible();
 
-    const standaloneLink = page.getByRole("link", { name: /Ficha completa/i });
+    const standaloneLink = page.getByRole("link", { name: /Ver ficha/i });
     await standaloneLink.click();
     await expect(page).toHaveURL(/\/app\/studio\/cnt_01M9HVSFDJ713KNY193AW061VN$/);
     await expect(
@@ -119,7 +119,7 @@ test.describe("Marketing OS demo E2E flow", () => {
     const allTab = page.getByRole("tab", { name: /Todas/i });
     await allTab.focus();
     await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("tab", { name: /Onboarding/i })).toBeFocused();
+    await expect(page.getByRole("tab", { name: /Configuración inicial/i })).toBeFocused();
     await page.keyboard.press("ArrowLeft");
     await expect(allTab).toBeFocused();
     await expect(page.getByRole("tabpanel")).toBeVisible();

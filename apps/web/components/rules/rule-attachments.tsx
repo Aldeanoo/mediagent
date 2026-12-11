@@ -550,7 +550,7 @@ export function RuleAttachmentsPanel({
               key={att.id}
               type="button"
               onClick={() => setViewerIndex(idx)}
-              className="group relative flex w-32 flex-col overflow-hidden rounded-lg border border-border bg-card text-left transition-[border-color,transform] duration-150 ease-[var(--ease-out)] hover:border-foreground/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+              className="group relative flex w-28 flex-col overflow-hidden rounded-lg border border-border bg-card text-left transition-[border-color,transform] duration-150 ease-[var(--ease-out)] hover:border-foreground/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer sm:w-32"
             >
               {/* Name = hidden prefix + visible badge and caption (label-in-name). */}
               <span className="sr-only">Ver imagen ampliada:</span>

@@ -23,6 +23,7 @@ import {
   Settings,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Toaster, usesToastDock } from "@/components/ui/sonner";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { GlobalSearch } from "@/components/global-search";
 import {
@@ -92,7 +93,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: "Estudio",
     items: [
       { href: "/app", label: "Panel", icon: LayoutDashboard },
-      { href: "/app/studio", label: "Content Studio", icon: Clapperboard },
+      { href: "/app/studio", label: "Estudio de contenido", icon: Clapperboard },
       { href: "/app/rules", label: "Reglas del negocio", icon: BookMarked },
       { href: "/app/chat", label: "Chat", icon: MessageSquareText },
     ],
@@ -101,7 +102,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
     label: "Publicación",
     items: [
       { href: "/app/calendar", label: "Calendario", icon: CalendarDays },
-      { href: "/app/website", label: "Website Studio", icon: Globe },
+      { href: "/app/website", label: "Estudio web", icon: Globe },
       { href: "/app/analytics", label: "Analíticas", icon: BarChart3 },
     ],
   },
@@ -113,11 +114,11 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
 
 const ROUTE_LABELS: Array<{ prefix: string; label: string; exact?: boolean }> = [
   { prefix: "/app", label: "Panel", exact: true },
-  { prefix: "/app/studio", label: "Content Studio" },
+  { prefix: "/app/studio", label: "Estudio de contenido" },
   { prefix: "/app/rules", label: "Reglas del negocio" },
   { prefix: "/app/chat", label: "Chat" },
   { prefix: "/app/calendar", label: "Calendario" },
-  { prefix: "/app/website", label: "Website Studio" },
+  { prefix: "/app/website", label: "Estudio web" },
   { prefix: "/app/analytics", label: "Analíticas" },
   { prefix: "/app/settings", label: "Configuración" },
 ];
@@ -135,7 +136,7 @@ function resolveBreadcrumbs(pathname: string): Array<{ label: string; href?: str
   }
   if (pathname.startsWith("/app/studio/")) {
     return [
-      { label: "Content Studio", href: "/app/studio" },
+      { label: "Estudio de contenido", href: "/app/studio" },
       { label: "Revisión de pieza" },
     ];
   }
@@ -687,6 +688,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  const dockedToasts = usesToastDock(pathname);
+
   return (
     <SidebarProvider>
       <a
@@ -701,130 +704,137 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onResetDemo={handleResetDemo}
       />
 
-      <SidebarInset className="min-w-0 bg-background">
-        {/* Discreet demo banner */}
-        {isMock ? (
-          <div
-            role="status"
-            className="border-b border-border bg-secondary/70 px-4 py-1.5 text-xs text-muted-foreground"
-          >
-            <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span
-                  aria-hidden="true"
-                  className="size-1.5 rounded-full bg-primary shrink-0"
-                />
-                <span className="font-medium text-foreground">Modo demostración</span>
-                <span className="hidden sm:inline text-muted-foreground">
-                  · Datos locales de Fuoco Lento guardados en este navegador.
-                </span>
+      <SidebarInset className={cn("min-w-0 bg-background", dockedToasts && "h-dvh")}>
+        <div className={cn("flex min-w-0 flex-1 flex-col", dockedToasts && "min-h-0 overflow-y-auto scroll-pt-14")}>
+          {/* Discreet demo banner */}
+          {isMock ? (
+            <div
+              role="status"
+              className="border-b border-border bg-secondary/70 px-4 py-1.5 text-xs text-muted-foreground"
+            >
+              <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-primary shrink-0"
+                  />
+                  <span className="font-medium text-foreground">Modo demostración</span>
+                  <span className="hidden sm:inline text-muted-foreground">
+                    · Datos locales de Fuoco Lento guardados en este navegador.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleResetDemo}
+                  className="h-7 px-2.5 text-xs shrink-0"
+                >
+                  <RotateCcw aria-hidden="true" data-icon="inline-start" />
+                  Restaurar demo
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleResetDemo}
-                className="h-7 px-2.5 text-xs shrink-0"
-              >
-                <RotateCcw aria-hidden="true" data-icon="inline-start" />
-                Restaurar demo
-              </Button>
             </div>
+          ) : null}
+
+          {/* Sticky top header with SidebarTrigger, Breadcrumb, and Global Search */}
+          <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-xs lg:px-6">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <SidebarTrigger className="-ml-1 shrink-0" aria-label="Alternar barra lateral" />
+              <Separator orientation="vertical" className="h-4 shrink-0" />
+              <Breadcrumb className="min-w-0">
+                <BreadcrumbList className="flex-nowrap">
+                  {activeBusiness ? (
+                    <>
+                      <BreadcrumbItem className="hidden sm:inline-flex min-w-0">
+                        <BreadcrumbLink asChild>
+                          <Link
+                            href="/app"
+                            className="truncate max-w-[180px] font-medium text-muted-foreground hover:text-foreground"
+                          >
+                            {activeBusiness.name}
+                          </Link>
+                        </BreadcrumbLink>
+                      </BreadcrumbItem>
+                      <BreadcrumbSeparator className="hidden sm:block" />
+                    </>
+                  ) : null}
+                  {crumbs.map((crumb, idx) => {
+                    const isLast = idx === crumbs.length - 1;
+                    return (
+                      <React.Fragment key={crumb.label}>
+                        <BreadcrumbItem className="min-w-0">
+                          {isLast || !crumb.href ? (
+                            <BreadcrumbPage className="truncate font-medium text-foreground">
+                              {crumb.label}
+                            </BreadcrumbPage>
+                          ) : (
+                            <BreadcrumbLink asChild>
+                              <Link href={crumb.href} className="truncate">
+                                {crumb.label}
+                              </Link>
+                            </BreadcrumbLink>
+                          )}
+                        </BreadcrumbItem>
+                        {!isLast ? <BreadcrumbSeparator /> : null}
+                      </React.Fragment>
+                    );
+                  })}
+                </BreadcrumbList>
+              </Breadcrumb>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <GlobalSearch />
+              {activeBusiness?.languages ? (
+                <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground">
+                  {activeBusiness.isExample ? (
+                    <ToneBadge tone="warning">Ejemplo</ToneBadge>
+                  ) : null}
+                  <span className="whitespace-nowrap">
+                    Contenido en{" "}
+                    <span
+                      translate="no"
+                      className="font-mono font-medium uppercase text-foreground"
+                    >
+                      {activeBusiness.languages.content}
+                    </span>
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          </header>
+
+          {/* Main view container */}
+          <main
+            id="main-content"
+            tabIndex={-1}
+            className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 outline-none"
+          >
+            <div
+              key={activeBusinessId ?? "no-business"}
+              className="mx-auto w-full max-w-6xl"
+            >
+              {error && pathname !== "/app" ? (
+                <ErrorBanner
+                  message={error}
+                  onRetry={() => void refreshAll()}
+                  className="mb-6"
+                />
+              ) : null}
+              {loading && activeBusinessId && !activeBundle ? (
+                <LoadingSkeleton rows={3} />
+              ) : (
+                children
+              )}
+            </div>
+          </main>
+        </div>
+        {dockedToasts ? (
+          <div className="workspace-toast-dock shrink-0">
+            <Toaster position="bottom-right" visibleToasts={1} />
           </div>
         ) : null}
-
-        {/* Sticky top header with SidebarTrigger, Breadcrumb, and Global Search */}
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-xs lg:px-6">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <SidebarTrigger className="-ml-1 shrink-0" aria-label="Alternar barra lateral" />
-            <Separator orientation="vertical" className="h-4 shrink-0" />
-            <Breadcrumb className="min-w-0">
-              <BreadcrumbList className="flex-nowrap">
-                {activeBusiness ? (
-                  <>
-                    <BreadcrumbItem className="hidden sm:inline-flex min-w-0">
-                      <BreadcrumbLink asChild>
-                        <Link
-                          href="/app"
-                          className="truncate max-w-[180px] font-medium text-muted-foreground hover:text-foreground"
-                        >
-                          {activeBusiness.name}
-                        </Link>
-                      </BreadcrumbLink>
-                    </BreadcrumbItem>
-                    <BreadcrumbSeparator className="hidden sm:block" />
-                  </>
-                ) : null}
-                {crumbs.map((crumb, idx) => {
-                  const isLast = idx === crumbs.length - 1;
-                  return (
-                    <React.Fragment key={crumb.label}>
-                      <BreadcrumbItem className="min-w-0">
-                        {isLast || !crumb.href ? (
-                          <BreadcrumbPage className="truncate font-medium text-foreground">
-                            {crumb.label}
-                          </BreadcrumbPage>
-                        ) : (
-                          <BreadcrumbLink asChild>
-                            <Link href={crumb.href} className="truncate">
-                              {crumb.label}
-                            </Link>
-                          </BreadcrumbLink>
-                        )}
-                      </BreadcrumbItem>
-                      {!isLast ? <BreadcrumbSeparator /> : null}
-                    </React.Fragment>
-                  );
-                })}
-              </BreadcrumbList>
-            </Breadcrumb>
-          </div>
-
-          <div className="flex items-center gap-2.5 shrink-0">
-            <GlobalSearch />
-            {activeBusiness?.languages ? (
-              <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground">
-                {activeBusiness.isExample ? (
-                  <ToneBadge tone="warning">Ejemplo</ToneBadge>
-                ) : null}
-                <span className="whitespace-nowrap">
-                  Contenido en{" "}
-                  <span
-                    translate="no"
-                    className="font-mono font-medium uppercase text-foreground"
-                  >
-                    {activeBusiness.languages.content}
-                  </span>
-                </span>
-              </div>
-            ) : null}
-          </div>
-        </header>
-
-        {/* Main view container */}
-        <main
-          id="main-content"
-          tabIndex={-1}
-          className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 outline-none"
-        >
-          <div
-            key={activeBusinessId ?? "no-business"}
-            className="mx-auto w-full max-w-6xl"
-          >
-            {error && pathname !== "/app" ? (
-              <ErrorBanner
-                message={error}
-                onRetry={() => void refreshAll()}
-                className="mb-6"
-              />
-            ) : null}
-            {loading && activeBusinessId && !activeBundle ? (
-              <LoadingSkeleton rows={3} />
-            ) : (
-              children
-            )}
-          </div>
-        </main>
       </SidebarInset>
     </SidebarProvider>
   );

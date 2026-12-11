@@ -99,10 +99,10 @@ it("saves Umami Cloud config, previews the defer script, and queues website rebu
 
   await user.click(screen.getByRole("switch", { name: /Activar analítica web con Umami/i }));
   await user.type(
-    screen.getByLabelText(/Website ID \(UUID\)/i),
+    screen.getByLabelText(/ID del sitio \(UUID\)/i),
     "22222222-2222-4222-8222-222222222222"
   );
-  await user.type(screen.getByLabelText(/API key de Umami Cloud/i), "api_test_key_123");
+  await user.type(screen.getByLabelText(/Clave de API de Umami Cloud/i), "api_test_key_123");
 
   expect(
     screen.getByText(/https:\/\/cloud\.umami\.is\/script\.js/)

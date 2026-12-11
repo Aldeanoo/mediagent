@@ -386,7 +386,7 @@ export function ImportCsvDialog({
                 </span>
                 <span className="text-muted-foreground">
                   {result.matchedContentCount > 0
-                    ? `${result.matchedContentCount} publicación(es) enlazadas automáticamente con Content Studio.`
+                    ? `${result.matchedContentCount} publicación(es) enlazadas automáticamente con el estudio de contenido.`
                     : "Datos guardados y normalizados en el negocio."}
                 </span>
               </div>

@@ -51,7 +51,7 @@ function getSuggestions(businessName: string): string[] {
   return [
     `¿Cómo va la campaña de ${businessName}?`,
     "¿Qué reglas editoriales están activas ahora?",
-    "¿Cuál es el estado del render final?",
+    "¿Cuál es el estado del vídeo final?",
   ];
 }
 

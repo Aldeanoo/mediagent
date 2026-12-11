@@ -348,6 +348,30 @@
   box-shadow: var(--shadow-frame);
 }
 
+.workspace-toast-dock:has([data-sonner-toast]) {
+  padding: 0.75rem max(1rem, env(safe-area-inset-right)) max(0.75rem, env(safe-area-inset-bottom)) 1rem;
+  background: var(--background);
+  border-top: 1px solid var(--border);
+}
+
+.workspace-toast-dock ol[data-sonner-toaster] {
+  position: relative;
+  inset: auto;
+  width: min(100%, var(--width));
+  margin-inline-start: auto;
+  transform: none;
+}
+
+.workspace-toast-dock ol[data-sonner-toaster] li[data-sonner-toast] {
+  width: 100%;
+  inset: auto;
+  transform: none;
+  transition: none;
+}
+
+.workspace-toast-dock [data-sonner-toast][data-front="true"] { position: relative; }
+.workspace-toast-dock [data-sonner-toast][data-front="false"] { visibility: hidden; }
+
 /* Hero entrance animation (one authored moment on load, GPU transform/opacity only) */
 @keyframes hero-enter {
   from {

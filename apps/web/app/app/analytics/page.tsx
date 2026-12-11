@@ -26,10 +26,10 @@ export default function AnalyticsPage() {
         <InfoBanner
           tone="warning"
           title="Modo demostración · datos etiquetados como Ejemplo"
-          description="Las métricas precargadas son ilustrativas. Puedes editar los enlaces del negocio, probar la conexión pública de YouTube, importar un CSV real o activar Umami en Website Studio."
+          description="Las métricas precargadas son ilustrativas. Puedes editar los enlaces del negocio, probar la conexión pública de YouTube, importar un CSV real o activar Umami en el estudio web."
           action={
             <Button variant="outline" size="sm" asChild>
-              <Link href="/app/website">Abrir Website Studio</Link>
+              <Link href="/app/website">Abrir Estudio web</Link>
             </Button>
           }
         />

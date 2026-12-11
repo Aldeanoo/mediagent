@@ -97,7 +97,7 @@ export async function POST(req: Request) {
             status: "review",
             contentId: DEMO_IDS.contentOvenReel,
             revisionId: DEMO_IDS.revOven2,
-            label: "Preview 720p v2 lista para revisar y aprobar",
+            label: "Vista previa 720p v2 lista para revisar y aprobar",
           },
         });
       } else {

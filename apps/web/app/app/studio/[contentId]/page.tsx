@@ -23,7 +23,7 @@ function ContentDetailPageInner() {
         <Button variant="ghost" size="sm" asChild className="-ml-2 text-muted-foreground hover:text-foreground">
           <Link href="/app/studio">
             <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-            Volver a Content Studio
+            Volver al estudio de contenido
           </Link>
         </Button>
       </div>

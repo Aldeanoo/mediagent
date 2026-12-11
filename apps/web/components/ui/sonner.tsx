@@ -7,6 +7,7 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from "lucide-react"
+import { usePathname } from "next/navigation"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
 const Toaster = ({ theme = "light", ...props }: ToasterProps) => {
@@ -14,6 +15,9 @@ const Toaster = ({ theme = "light", ...props }: ToasterProps) => {
     <Sonner
       theme={theme}
       className="toaster group"
+      containerAriaLabel="Avisos"
+      closeButton
+      toastOptions={{ closeButtonAriaLabel: "Cerrar aviso" }}
       icons={{
         success: <CircleCheckIcon className="size-4 text-success" />,
         info: <InfoIcon className="size-4 text-muted-foreground" />,
@@ -34,4 +38,13 @@ const Toaster = ({ theme = "light", ...props }: ToasterProps) => {
   )
 }
 
-export { Toaster }
+function usesToastDock(pathname: string) {
+  return pathname === "/app/analytics" || pathname === "/app/website"
+}
+
+function PageToaster() {
+  const pathname = usePathname()
+  return usesToastDock(pathname) ? null : <Toaster position="bottom-right" />
+}
+
+export { PageToaster, Toaster, usesToastDock }

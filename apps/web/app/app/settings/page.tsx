@@ -791,7 +791,7 @@ function BusinessSettings({
                     Enlaces de redes sociales
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    Aceptan URL completa o <code translate="no" className="font-mono">@usuario</code>. Se normalizan al guardar y alimentan Analíticas y Website Studio.
+                    Aceptan URL completa o <code translate="no" className="font-mono">@usuario</code>. Se normalizan al guardar y alimentan Analíticas y el estudio web.
                   </p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">

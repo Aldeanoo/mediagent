@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -140,6 +140,11 @@ export function SocialAnalyticsTab({
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState<{ tone: "info" | "error"; text: string } | null>(null);
 
+  useEffect(() => {
+    const anchor = window.location.hash.slice(1);
+    if (anchor.startsWith("red-")) document.getElementById(anchor)?.scrollIntoView();
+  }, []);
+
   const byProvider = new Map<string, IntegrationSummary>(
     social.integrations.map((item) => [item.provider, item])
   );
@@ -157,16 +162,13 @@ export function SocialAnalyticsTab({
       }
       if (res.status === "not_configured") {
         setNotice({ tone: "info", text: res.message });
-        toast.info("Falta configurar la app en el servidor");
       } else {
         toast.success(res.message);
-        setNotice({ tone: "info", text: res.message });
         onReload();
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "No se pudo iniciar la conexión.";
       setNotice({ tone: "error", text: msg });
-      toast.error(msg);
     } finally {
       setConnectingProvider(null);
     }
@@ -258,13 +260,16 @@ export function SocialAnalyticsTab({
                 row.linkKey === "website"
                   ? byProvider.get("umami")?.status ?? "disconnected"
                   : integration?.status ?? "disconnected";
-              const statusMeta = STATUS_META[status];
+              const isCsv = integration?.mode === "csv_import" && status === "connected";
+              const statusMeta = isCsv ? { label: "Datos importados", tone: "success" as const } : STATUS_META[status];
+              const canReconnect = (status === "connected" && !isCsv) || status === "public_only";
               const isBusy = row.provider && connectingProvider === row.provider;
 
               return (
                 <li
                   key={row.linkKey}
-                  className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                  id={`red-${row.linkKey}`}
+                  className="flex scroll-mt-20 flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
                 >
                   <div className="flex flex-col gap-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -272,7 +277,10 @@ export function SocialAnalyticsTab({
                       <ToneBadge tone={statusMeta.tone} dot>
                         {statusMeta.label}
                       </ToneBadge>
-                      {integration?.mode === "csv_import" ? (
+                      {isMock && (isCsv || canReconnect) ? (
+                        <ToneBadge tone="warning">Ejemplo</ToneBadge>
+                      ) : null}
+                      {isCsv ? (
                         <Badge variant="outline" className="text-[11px] font-normal">
                           CSV nativo
                         </Badge>
@@ -304,7 +312,7 @@ export function SocialAnalyticsTab({
                     {row.canConnect && row.provider ? (
                       <Button
                         type="button"
-                        variant={status === "connected" || status === "public_only" ? "outline" : "secondary"}
+                        variant={canReconnect ? "outline" : "secondary"}
                         size="xs"
                         disabled={Boolean(connectingProvider)}
                         onClick={() => void handleConnect(row.provider!)}
@@ -314,9 +322,7 @@ export function SocialAnalyticsTab({
                         ) : (
                           <Plug aria-hidden="true" data-icon="inline-start" />
                         )}
-                        {status === "connected" || status === "public_only"
-                          ? "Reconectar"
-                          : "Conectar"}
+                        {canReconnect ? "Reconectar" : "Conectar"}
                       </Button>
                     ) : null}
 
@@ -443,7 +449,7 @@ export function SocialAnalyticsTab({
                 Publicaciones destacadas
               </CardTitle>
               <CardDescription>
-                Ordenadas por reproducciones y alcance. Las piezas coincidentes enlazan directamente a Content Studio.
+                Ordenadas por reproducciones y alcance. Las piezas coincidentes enlazan directamente al estudio de contenido.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -453,26 +459,29 @@ export function SocialAnalyticsTab({
                     <TableHeader>
                       <TableRow>
                         <TableHead className="pl-3">Publicación</TableHead>
-                        <TableHead>Red</TableHead>
-                        <TableHead>Fecha</TableHead>
-                        <TableHead className="text-right">Reproducciones</TableHead>
-                        <TableHead className="text-right">Interacciones</TableHead>
-                        <TableHead className="pr-3 text-right">Retención</TableHead>
+                        <TableHead className="hidden sm:table-cell">Red</TableHead>
+                        <TableHead className="hidden sm:table-cell">Fecha</TableHead>
+                        <TableHead className="hidden text-right sm:table-cell">Reproducciones</TableHead>
+                        <TableHead className="hidden text-right sm:table-cell">Interacciones</TableHead>
+                        <TableHead className="hidden pr-3 text-right sm:table-cell">Retención</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {social.topPosts.map((post) => (
                         <TableRow key={post.id}>
-                          <TableCell className="pl-3 whitespace-normal max-w-[280px]">
+                          <TableCell className="max-w-[280px] px-3 py-3 whitespace-normal sm:py-2">
                             <div className="flex flex-col gap-0.5">
                               <span className="font-medium text-foreground">{post.title}</span>
+                              <p className="text-xs text-muted-foreground sm:hidden">
+                                {PROVIDER_LABELS[post.provider] ?? post.provider} · {shortDate(post.publishedAt)}
+                              </p>
                               <div className="flex flex-wrap items-center gap-2 text-xs">
                                 {post.contentId ? (
                                   <Link
                                     href={`/app/studio/${post.contentId}`}
                                     className="inline-flex items-center gap-1 text-primary underline underline-offset-4 font-medium"
                                   >
-                                    Ver en Content Studio
+                                    Ver en el estudio de contenido
                                   </Link>
                                 ) : null}
                                 {post.url ? (
@@ -487,24 +496,38 @@ export function SocialAnalyticsTab({
                                   </a>
                                 ) : null}
                               </div>
+                              <dl className="mt-2 grid grid-cols-3 gap-1 text-[11px] sm:hidden">
+                                <div>
+                                  <dt className="text-muted-foreground">Reproducciones</dt>
+                                  <dd className="tabular-nums">{numberLabel(post.views ?? post.reach ?? post.impressions ?? 0)}</dd>
+                                </div>
+                                <div>
+                                  <dt className="text-muted-foreground">Interacciones</dt>
+                                  <dd className="tabular-nums">{numberLabel(post.interactions ?? 0)}</dd>
+                                </div>
+                                <div>
+                                  <dt className="text-muted-foreground">Retención</dt>
+                                  <dd className="tabular-nums">{post.retentionPct === undefined ? "—" : `${numberLabel(post.retentionPct)} %`}</dd>
+                                </div>
+                              </dl>
                             </div>
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="hidden sm:table-cell">
                             <Badge variant="secondary" className="font-normal">
                               {PROVIDER_LABELS[post.provider] ?? post.provider}
                             </Badge>
                           </TableCell>
-                          <TableCell className="text-xs text-muted-foreground font-mono tabular-nums whitespace-nowrap">
+                          <TableCell className="hidden whitespace-nowrap font-mono text-xs text-muted-foreground tabular-nums sm:table-cell">
                             {shortDate(post.publishedAt)}
                           </TableCell>
-                          <TableCell className="text-right font-mono tabular-nums">
+                          <TableCell className="hidden text-right font-mono tabular-nums sm:table-cell">
                             {numberLabel(post.views ?? post.reach ?? post.impressions ?? 0)}
                           </TableCell>
-                          <TableCell className="text-right font-mono tabular-nums">
+                          <TableCell className="hidden text-right font-mono tabular-nums sm:table-cell">
                             {numberLabel(post.interactions ?? 0)}
                           </TableCell>
-                          <TableCell className="pr-3 text-right font-mono tabular-nums text-muted-foreground">
-                            {post.retentionPct !== undefined ? `${post.retentionPct} %` : "—"}
+                          <TableCell className="hidden pr-3 text-right font-mono text-muted-foreground tabular-nums sm:table-cell">
+                            {post.retentionPct !== undefined ? `${numberLabel(post.retentionPct)} %` : "—"}
                           </TableCell>
                         </TableRow>
                       ))}
