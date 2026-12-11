@@ -39,7 +39,7 @@ const NAV_ITEMS: NavItem[] = [
   { href: "/app/chat", label: "Chat", icon: MessageSquareText },
   { href: "/app/calendar", label: "Calendario", icon: CalendarDays },
   { href: "/app/website", label: "Website Studio", icon: Globe, soon: true },
-  { href: "/app/analytics", label: "Analíticas", icon: BarChart3, soon: true },
+  { href: "/app/analytics", label: "Analíticas", icon: BarChart3 },
   { href: "/app/settings", label: "Configuración", icon: Settings },
 ];
 

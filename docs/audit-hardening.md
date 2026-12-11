@@ -10,7 +10,7 @@ La rama `fix/audit-hardening` integra las correcciones de la auditoría sobre `9
 | AUD-04 · T-21 | Website Studio | La exportación excluye material sin aprobar e incluye el proyecto Astro editable junto con el sitio estático. |
 | AUD-05 · T-19 | Panel de Deska | Las decisiones obsoletas no impiden tramitar decisiones vigentes. El panel mantiene el ámbito del negocio y comunica fallos. |
 | AUD-06 · T-23 | Analíticas e informes | La pantalla consulta datos atribuidos a una fuente y muestra el estado real de la configuración. Las publicaciones preparadas requieren confirmación externa para cambiar su estado final. |
-| AUD-07 | Corrección desde web y chat | El feedback guardado puede convertirse en una revisión nueva con un plan validado y un trabajo de preview. La revisión de origen y su feedback se conservan. |
-| AUD-08 | Cómputo | Los destinos expuestos coinciden con las capacidades disponibles y un destino sin proveedor activo devuelve un error explícito. |
+| AUD-07 · Rama de integración | Corrección desde web y chat | El feedback guardado puede convertirse en una revisión nueva con un plan validado y un trabajo de preview. La revisión de origen y su feedback se conservan. |
+| AUD-08 · T-24 | Cómputo | Los destinos expuestos coinciden con las capacidades disponibles y un destino sin proveedor activo devuelve un error explícito. |
 
 La validación de integración comprueba el monorepo, la compilación web, el manifiesto del panel y el flujo de render con material autorizado. Las comprobaciones que necesitan servicios reales se registran con el proveedor y el resultado observado.

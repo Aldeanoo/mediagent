@@ -60,5 +60,6 @@ pnpm --filter @mos/web build
 6. `/app/rules` — Reglas del negocio con origen, activación y alta manual
 7. `/app/chat` — Chat en streaming (`useChat`) contra `POST /v1/chat` con tarjetas enlazadas a piezas y trabajos
 8. `/app/calendar` — Calendario mensual y vista de lista
-9. `/app/website` y `/app/analytics` — Páginas honestas de Fase 2 («Próximamente»)
+9. `/app/website` — Generación de sitios Astro en el equipo vinculado y exportación del proyecto.
+10. `/app/analytics` — Métricas de Umami cuando se configura la fuente e informes editoriales con evidencias del negocio.
 10. `/app/settings` — Perfil del negocio, código de vinculación de repositorio (`marketing-os link --code XXXXXXXX`), dispositivos y modo de IA
