@@ -59,6 +59,10 @@ window.deska = {
     async remove(key) { localStorage.removeItem(storagePrefix + key); return true; },
   },
   agent: {
+    async offer(value) {
+      output.textContent = value.text ?? "";
+      return !!value.text;
+    },
     async respond(callId, result) {
       responses.get(callId)?.(result);
       return true;
@@ -123,6 +127,10 @@ async function loadScenario() {
   }];
   if (scenario === "reglas") projection.rules = rules;
   await call("set_snapshot", projection);
+  await call("set_intake_catalog", { businessId: projection.business.id,
+    campaigns: [{ id: "cmp_fuoco_demo", name: "Fuoco Lento · Reels de cocina" }],
+    assets: [{ id: "ast_fuoco_oven", name: "IMG_1439.MOV" }, { id: "ast_fuoco_dough", name: "IMG_1440.MOV" }],
+  });
   if (scenario === "reglas") {
     await call("set_rules", { businessId: snapshot.business.id, rules, attachments: ruleAttachments });
   }

@@ -45,7 +45,7 @@ export const PathWorkerImportResult = PathBatch.omit({ assetIds: true }).extend(
       "contact-sheet.jpg": z.number().int().positive().optional(),
       "proxy.mp4": z.number().int().positive().optional(),
     }).optional(),
-  })).max(MAX_PATH_IMPORT_FILES),
+  })).min(1).max(MAX_PATH_IMPORT_FILES),
 });
 
 export const INTAKE_DERIVATIVES = {

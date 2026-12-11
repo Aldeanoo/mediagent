@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.E2E_PORT || 3105);
 const baseURL = process.env.E2E_BASE_URL || `http://127.0.0.1:${port}`;
+const panelPort = Number(process.env.E2E_PANEL_PORT || port + 1);
 
 export default defineConfig({
   testDir: "./specs",
@@ -30,7 +31,7 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
+  webServer: [{
     command: `pnpm --filter @mos/web exec next dev -p ${port} -H 127.0.0.1`,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
@@ -41,5 +42,10 @@ export default defineConfig({
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },
-  },
+  }, {
+    command: `node ../../apps/deska-panel/dev/serve.mjs ${panelPort}`,
+    url: `http://127.0.0.1:${panelPort}/dev/harness.html`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 30_000,
+  }],
 });

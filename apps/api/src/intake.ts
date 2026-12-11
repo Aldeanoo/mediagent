@@ -148,7 +148,7 @@ export async function createPiece(tx: Transaction, actor: Actor, businessId: str
     const plan = EditPlan.parse({
       title: body.title, format: editing.defaultFormat, fps: editing.fps, colorProfile: editing.colorProfile,
       clips: videos.map((asset) => ({ assetId: asset.id, start: 0,
-        end: editing.dialogueLed ? asset.probe.durationSec : Math.min(asset.probe.durationSec!, editing.shotChangeSeconds[1]),
+        end: editing.dialogueLed ? asset.probe.durationSec : Math.min(asset.probe.durationSec!, Math.max(.25, editing.shotChangeSeconds[1])),
       })),
       subtitles: { ...subtitles, enabled: editing.dialogueLed && subtitles.enabled && subtitles.style !== "none",
         style: subtitles.style === "none" ? "static" : subtitles.style, language: business.data.languages.content },

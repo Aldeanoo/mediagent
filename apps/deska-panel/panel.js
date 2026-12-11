@@ -1,5 +1,6 @@
 import { actionErrors, activeJobs, createStore, enqueueDecision, enqueueWebsiteBuild, execute, failureAnswer, isActionAnswer, matchesRevision, pendingForBusiness } from "./state.js";
 import { calendarView, contentDetail, contentList, el, emptyWorkspace, headerText, homeView, reviewState, rulesView, tabs, updatePreviewDuration, webView } from "./views.js";
+import { createIntake } from "./intake.js";
 
 export function start(deska, shell, resolveAsset) {
   if (!deska) {
@@ -31,8 +32,11 @@ export function start(deska, shell, resolveAsset) {
     return [id, button];
   });
   nav.hidden = true;
+  const intake = createIntake(deska, localAction, (action, input) => localAction(latest => execute(latest, action, input)));
+  intake.menu.hidden = true;
   const frame = el("div", { class: "frame" },
-    el("header", { class: "header" }, brand, business, timestamp), nav, disconnected, storageNotice, migrationNotice, actionNotice, main);
+    el("header", { class: "header" }, brand, business, timestamp, intake.menu), nav, disconnected, storageNotice,
+    migrationNotice, actionNotice, intake.batches, main, intake.dialog);
   let init;
   let state;
   let connection;
@@ -139,6 +143,7 @@ export function start(deska, shell, resolveAsset) {
     if (state && next.serial < state.serial) return;
     state = next;
     if (init.place === "connector") return;
+    intake.show(next);
     main.removeAttribute("aria-busy");
     nav.hidden = !state.business;
     disconnected.hidden = connection !== false;
