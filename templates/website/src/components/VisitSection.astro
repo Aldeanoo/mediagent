@@ -1,0 +1,113 @@
+---
+interface Props {
+  site: any;
+}
+const { site } = Astro.props;
+const { visit } = site;
+---
+<section class="section visit-section" id="contacto" aria-labelledby="visit-title">
+  <div class="wrap visit-grid">
+    <div>
+      <div class="visit-header-row">
+        <h2 id="visit-title" class="section__title">{visit.title}</h2>
+        {visit.isExample && visit.exampleBadge && (
+          <span class="example-pill">{visit.exampleBadge}</span>
+        )}
+      </div>
+
+      <dl class="info-list">
+        <div class="info-row">
+          <dt>{site.copy.visitLocationLabel}</dt>
+          <dd>
+            {visit.locationLines.length > 0 ? (
+              visit.locationLines.map((line: string, i: number) => (
+                <>
+                  {i > 0 && <br />}
+                  <span>{line}</span>
+                </>
+              ))
+            ) : (
+              <span class="info-row__pending">{site.copy.visitLocationPending}</span>
+            )}
+          </dd>
+        </div>
+
+        <div class="info-row">
+          <dt>{site.copy.visitHoursLabel}</dt>
+          <dd>
+            {visit.hoursPending || !visit.hours ? (
+              <span class="info-row__pending">{site.copy.visitHoursPending}</span>
+            ) : (
+              <span>{visit.hours}</span>
+            )}
+          </dd>
+        </div>
+
+        {visit.phone && (
+          <div class="info-row">
+            <dt>{site.copy.visitPhoneLabel}</dt>
+            <dd>
+              {visit.phoneHref ? (
+                <a href={visit.phoneHref} data-umami-event="contact-phone">{visit.phone}</a>
+              ) : (
+                <span>{visit.phone}</span>
+              )}
+            </dd>
+          </div>
+        )}
+
+        {visit.email && (
+          <div class="info-row">
+            <dt>{site.copy.visitEmailLabel}</dt>
+            <dd>
+              <a href={`mailto:${visit.email}`} data-umami-event="contact-email">{visit.email}</a>
+            </dd>
+          </div>
+        )}
+
+        {visit.socialLinks.length > 0 && (
+          <div class="info-row">
+            <dt>{site.copy.visitSocialLabel}</dt>
+            <dd>
+              <div class="social-list">
+                {visit.socialLinks.map((social: any) => (
+                  <a
+                    href={social.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-umami-event={`social-${social.network.toLowerCase()}`}
+                  >
+                    {social.network}: {social.handle}
+                  </a>
+                ))}
+              </div>
+            </dd>
+          </div>
+        )}
+      </dl>
+    </div>
+
+    <aside class="cta-card" aria-labelledby="cta-heading">
+      <h3 id="cta-heading">{visit.ctaTitle}</h3>
+      <p class="cta-card__body">{visit.ctaBody}</p>
+
+      <div class="btn-row">
+        {visit.ctaActions.map((action: any, idx: number) => (
+          <a
+            class={`btn ${idx === 0 ? "btn--on-primary" : "btn--on-primary-outline"}`}
+            href={action.href}
+            target={action.external ? "_blank" : undefined}
+            rel={action.external ? "noopener noreferrer" : undefined}
+            data-umami-event={action.umamiEvent}
+          >
+            {action.label}
+          </a>
+        ))}
+      </div>
+
+      {visit.isExample && (
+        <p class="cta-card__note">{site.copy.exampleContactNote}</p>
+      )}
+    </aside>
+  </div>
+</section>

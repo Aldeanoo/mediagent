@@ -1,0 +1,22 @@
+---
+import site from "../data/site.json";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Header from "../components/Header.astro";
+import Hero from "../components/Hero.astro";
+import MenuSection from "../components/MenuSection.astro";
+import CraftSection from "../components/CraftSection.astro";
+import GallerySection from "../components/GallerySection.astro";
+import VisitSection from "../components/VisitSection.astro";
+import Footer from "../components/Footer.astro";
+---
+<BaseLayout site={site}>
+  <Header site={site} />
+  <main id="contenido">
+    <Hero site={site} />
+    <MenuSection site={site} />
+    <CraftSection site={site} />
+    <GallerySection site={site} />
+    <VisitSection site={site} />
+  </main>
+  <Footer site={site} />
+</BaseLayout>

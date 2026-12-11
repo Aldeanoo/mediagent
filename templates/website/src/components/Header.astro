@@ -1,0 +1,57 @@
+---
+interface Props {
+  site: any;
+}
+const { site } = Astro.props;
+const primaryAction = site.hero.actions?.[0];
+---
+{site.isExample && (
+  <div class="example-strip" role="note">
+    <div class="wrap example-strip__inner">
+      <span class="example-strip__badge">
+        <span class="example-strip__dot" aria-hidden="true"></span>
+        {site.copy.exampleBadge}
+      </span>
+      <span>{site.copy.exampleBanner}</span>
+    </div>
+  </div>
+)}
+
+<header class="site-header" id="inicio">
+  <div class="wrap site-header__inner">
+    <a class="brand-mark" href="#inicio" aria-label={site.name}>
+      {site.logoSrc ? (
+        <img class="brand-mark__logo" src={site.logoSrc} alt={site.logoAlt || site.name} width="120" height="40" />
+      ) : (
+        <span class="brand-mark__seal" aria-hidden="true">{site.monogram}</span>
+      )}
+      <span class="brand-mark__name">{site.name}</span>
+    </a>
+
+    <nav class="site-nav" aria-label="Navegación principal">
+      <a href="#carta">{site.copy.navMenu}</a>
+      {site.craft.visible && <a href="#la-casa">{site.copy.navCraft}</a>}
+      <a href="#galeria">{site.copy.navGallery}</a>
+      <a href="#contacto">{site.copy.navVisit}</a>
+    </nav>
+
+    {primaryAction && (
+      <a
+        class="header-cta"
+        href={primaryAction.href}
+        target={primaryAction.external ? "_blank" : undefined}
+        rel={primaryAction.external ? "noopener noreferrer" : undefined}
+        data-umami-event={primaryAction.umamiEvent}
+      >
+        {primaryAction.label}
+      </a>
+    )}
+  </div>
+
+  <nav class="wrap mobile-nav-links" aria-label="Secciones">
+    <a href="#carta">{site.copy.navMenu}</a>
+    {site.craft.visible && <a href="#la-casa">{site.copy.navCraft}</a>}
+    <a href="#galeria">{site.copy.navGallery}</a>
+    <a href="#contacto">{site.copy.navVisit}</a>
+  </nav>
+</header>

@@ -1,0 +1,234 @@
+import { z } from "zod";
+
+export const ThemeArchetype = z.enum(["artisan", "modern", "bold"]);
+export type ThemeArchetype = z.infer<typeof ThemeArchetype>;
+
+export const SiteLocale = z.enum(["es", "it", "en"]);
+export type SiteLocale = z.infer<typeof SiteLocale>;
+
+export const SiteMenuItem = z.object({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  price: z.string().optional(),
+  pricePending: z.boolean().default(true),
+});
+export type SiteMenuItem = z.infer<typeof SiteMenuItem>;
+
+export const SiteMediaItem = z.object({
+  id: z.string(),
+  kind: z.enum(["reel", "photo", "placeholder"]),
+  title: z.string(),
+  caption: z.string().optional(),
+  captionLang: z.string().optional(),
+  videoSrc: z.string().optional(),
+  imageSrc: z.string().optional(),
+  posterSrc: z.string().optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  durationSec: z.number().nonnegative().optional(),
+  hasTransparency: z.boolean().default(false),
+  isPlaceholder: z.boolean().default(false),
+  placeholderLabel: z.string().optional(),
+  platform: z.string().optional(),
+  scheduledFor: z.string().optional(),
+});
+export type SiteMediaItem = z.infer<typeof SiteMediaItem>;
+
+export const SiteAction = z.object({
+  id: z.enum(["reserve", "whatsapp", "call", "email", "instagram", "social"]),
+  label: z.string(),
+  href: z.string(),
+  kind: z.enum(["primary", "secondary", "ghost"]),
+  umamiEvent: z.string(),
+  external: z.boolean().default(false),
+  isExample: z.boolean().default(false),
+});
+export type SiteAction = z.infer<typeof SiteAction>;
+
+export const BrandTheme = z.object({
+  archetype: ThemeArchetype,
+  colors: z.object({
+    primary: z.string(),
+    primaryDark: z.string(),
+    primarySoft: z.string(),
+    primaryText: z.string(),
+    onPrimary: z.string(),
+    canvas: z.string(),
+    surface: z.string(),
+    surfaceAlt: z.string(),
+    ink: z.string(),
+    muted: z.string(),
+    border: z.string(),
+    darkBg: z.string(),
+    darkSurface: z.string(),
+    onDark: z.string(),
+    onDarkMuted: z.string(),
+  }),
+  fonts: z.object({
+    heading: z.string(),
+    body: z.string(),
+    headingFallback: z.string(),
+    bodyFallback: z.string(),
+    googleFontsUrl: z.string().url(),
+  }),
+  radii: z.object({
+    sm: z.string(),
+    md: z.string(),
+    lg: z.string(),
+    pill: z.string(),
+  }),
+});
+export type BrandTheme = z.infer<typeof BrandTheme>;
+
+export const SiteModel = z.object({
+  generatedAt: z.string(),
+  businessId: z.string(),
+  slug: z.string(),
+  name: z.string(),
+  monogram: z.string(),
+  isExample: z.boolean(),
+  locale: SiteLocale,
+  contentLanguage: z.string(),
+  sector: z.string().optional(),
+  tagline: z.string(),
+  offeringSummary: z.string().optional(),
+  audience: z.string().optional(),
+  tone: z.string().optional(),
+  goals: z.array(z.string()),
+  pending: z.array(z.string()),
+  logoSrc: z.string().optional(),
+  logoAlt: z.string().optional(),
+  theme: BrandTheme,
+  hero: z.object({
+    headline: z.string(),
+    subheadline: z.string(),
+    media: SiteMediaItem.optional(),
+    actions: z.array(SiteAction),
+    exampleNote: z.string().optional(),
+  }),
+  menu: z.object({
+    title: z.string(),
+    subtitle: z.string(),
+    isPending: z.boolean(),
+    pricesPending: z.boolean(),
+    pendingNote: z.string().optional(),
+    items: z.array(SiteMenuItem),
+  }),
+  craft: z.object({
+    visible: z.boolean(),
+    title: z.string(),
+    story: z.string().optional(),
+    audienceNote: z.string().optional(),
+    protagonists: z.array(
+      z.object({
+        name: z.string(),
+        role: z.string().optional(),
+      }),
+    ),
+    highlights: z.array(z.string()),
+  }),
+  gallery: z.object({
+    title: z.string(),
+    subtitle: z.string(),
+    usingPlaceholders: z.boolean(),
+    placeholderNotice: z.string().optional(),
+    items: z.array(SiteMediaItem),
+  }),
+  visit: z.object({
+    title: z.string(),
+    isExample: z.boolean(),
+    exampleBadge: z.string().optional(),
+    locationLines: z.array(z.string()),
+    locationPending: z.boolean(),
+    hours: z.string().optional(),
+    hoursPending: z.boolean(),
+    phone: z.string().optional(),
+    phoneHref: z.string().optional(),
+    email: z.string().optional(),
+    website: z.string().optional(),
+    socialLinks: z.array(
+      z.object({
+        network: z.string(),
+        handle: z.string(),
+        href: z.string(),
+      }),
+    ),
+    ctaTitle: z.string(),
+    ctaBody: z.string(),
+    ctaActions: z.array(SiteAction),
+  }),
+  seo: z.object({
+    title: z.string(),
+    description: z.string(),
+    canonicalUrl: z.string().optional(),
+    ogImage: z.string(),
+    ogLocale: z.string(),
+    jsonLd: z.record(z.string(), z.unknown()),
+  }),
+  analytics: z.object({
+    umamiWebsiteId: z.string().optional(),
+    umamiScriptUrl: z.string().optional(),
+  }),
+  copy: z.record(z.string(), z.string()),
+  warnings: z.array(z.string()),
+});
+export type SiteModel = z.infer<typeof SiteModel>;
+
+export interface GenerateSiteOptions {
+  /** Public base URL used for canonical & Open Graph tags (e.g. "https://example.com"). */
+  siteUrl?: string;
+  /** Explicit Umami website ID; defaults to MOS_UMAMI_WEBSITE_ID or UMAMI_WEBSITE_ID env var. */
+  umamiWebsiteId?: string;
+  /** Explicit Umami script URL; defaults to MOS_UMAMI_SCRIPT_URL or UMAMI_SCRIPT_URL env var. */
+  umamiScriptUrl?: string;
+  /** Maximum MP4 video file size copied to the static site (defaults to 50 MB). */
+  maxVideoSizeBytes?: number;
+  /** Maximum width for optimized raster images (defaults to 1600 px). */
+  maxImageWidth?: number;
+  /** JPEG compression quality 1-100 (defaults to 82). */
+  imageQuality?: number;
+  /** Override UI/site language ("es" | "it" | "en"). */
+  locale?: SiteLocale;
+  /** Override derived visual archetype ("artisan" | "modern" | "bold"). */
+  themeVariant?: ThemeArchetype;
+  /** Optional explicit menu/services items (until Business schema supports structured menu). */
+  menuItems?: SiteMenuItem[];
+  /** Skip running `astro build` (only emit template + data + media). Defaults to false. */
+  skipBuild?: boolean;
+  /** Show verbose Astro build output. */
+  verbose?: boolean;
+}
+
+export interface GenerateSiteInput {
+  /** Root workspaces directory (e.g. "./workspaces") OR direct path to a single business workspace. */
+  workspaceDir: string;
+  /** Slug or ID of the business inside workspaceDir. */
+  businessSlug: string;
+  /** Output directory for the Astro project (defaults to `<workspace>/website`). */
+  outDir?: string;
+  /** Optional build and content configuration. */
+  options?: GenerateSiteOptions;
+}
+
+export interface GenerateSiteResult {
+  projectDir: string;
+  distDir: string;
+  pages: string[];
+  sizeBytes: number;
+  warnings: string[];
+  site: SiteModel;
+}
+
+export interface PreviewSiteOptions {
+  distDir: string;
+  port?: number;
+  host?: string;
+}
+
+export interface PreviewSiteHandle {
+  url: string;
+  host: string;
+  port: number;
+  close: () => Promise<void>;
+}

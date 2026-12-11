@@ -1,0 +1,175 @@
+---
+interface Props {
+  site: any;
+}
+const { site } = Astro.props;
+const media = site.hero.media;
+const isReel = Boolean(media?.videoSrc);
+const isLandscape = Boolean(media?.width && media?.height && media.width > media.height * 1.15);
+const isTransparentSpecimen = Boolean(media?.hasTransparency && media?.imageSrc);
+const locationShort = site.visit.locationLines?.[0];
+---
+<section class="hero" aria-labelledby="hero-title">
+  <div class="wrap hero__grid">
+    <div class="hero__copy">
+      {site.sector && <p class="hero__sector">{site.sector}</p>}
+      <h1 id="hero-title" class="hero__title">{site.hero.headline}</h1>
+      <p class="hero__lead">{site.hero.subheadline}</p>
+
+      <div class="btn-row">
+        {site.hero.actions.map((action: any) => (
+          <a
+            class={`btn btn--${action.kind}`}
+            href={action.href}
+            target={action.external ? "_blank" : undefined}
+            rel={action.external ? "noopener noreferrer" : undefined}
+            data-umami-event={action.umamiEvent}
+          >
+            {action.label}
+          </a>
+        ))}
+      </div>
+
+      <div class="hero__meta">
+        {locationShort && (
+          <span class="hero__meta-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M12 21s-6-5.2-6-10.2a6 6 0 1 1 12 0C18 15.8 12 21 12 21z" />
+              <circle cx="12" cy="10.5" r="2.2" />
+            </svg>
+            <span>{locationShort}</span>
+          </span>
+        )}
+        <span class="hero__meta-item">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+          </svg>
+          <span>{site.visit.hoursPending ? site.copy.visitHoursPending : site.visit.hours}</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="hero__stage">
+      <div
+        class:list={[
+          "hero__frame",
+          { "hero__frame--reel": isReel, "hero__frame--landscape": isLandscape && !isReel },
+        ]}
+      >
+        {isReel ? (
+          <div class="hero__video-wrap">
+            <video
+              id="hero-reel"
+              class="hero__video"
+              src={media.videoSrc}
+              poster={media.posterSrc}
+              autoplay
+              muted
+              loop
+              playsinline
+              preload="metadata"
+              width={media.width || 720}
+              height={media.height || 1280}
+            ></video>
+            <div class="hero__video-controls">
+              <button
+                type="button"
+                class="media-btn"
+                data-video-toggle="play"
+                aria-label={site.copy.videoPause}
+                title={site.copy.videoPause}
+              >
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="5" width="4" height="14" rx="1" />
+                  <rect x="14" y="5" width="4" height="14" rx="1" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="media-btn"
+                data-video-toggle="mute"
+                aria-label={site.copy.videoUnmute}
+                title={site.copy.videoUnmute}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                  <path d="M11 5L6 9H3v6h3l5 4V5z" />
+                  <path d="M22 9l-6 6M16 9l6 6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        ) : isTransparentSpecimen ? (
+          <div class="hero__specimen">
+            <div class="hero__specimen-art">
+              <div class="hero__specimen-crest" aria-hidden="true">{site.monogram}</div>
+              <p class="hero__specimen-quote">{site.tagline}</p>
+              {site.tone && <p class="hero__specimen-note">{site.tone}</p>}
+            </div>
+            <img
+              class="hero__specimen-overlay"
+              src={media.imageSrc}
+              alt={`${site.name} — ${media.placeholderLabel || site.tagline}`}
+              width={media.width || 1080}
+              height={media.height || 1920}
+              fetchpriority="high"
+            />
+          </div>
+        ) : media?.imageSrc ? (
+          <div class="hero__photo-wrap">
+            <img
+              class="hero__img"
+              src={media.imageSrc}
+              alt={media.title || site.name}
+              width={media.width || 1200}
+              height={media.height || 1500}
+              fetchpriority="high"
+            />
+          </div>
+        ) : (
+          <div class="hero__specimen">
+            <div class="hero__specimen-art">
+              <div class="hero__specimen-crest" aria-hidden="true">{site.monogram}</div>
+              <p class="hero__specimen-quote">{site.name}</p>
+              <p class="hero__specimen-note">{site.tagline}</p>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {media && (
+        <div class="hero__caption">
+          <span>{media.isPlaceholder ? media.placeholderLabel : media.title}</span>
+          {media.durationSec && <span>{Math.round(media.durationSec)} s</span>}
+        </div>
+      )}
+    </div>
+  </div>
+</section>
+
+{isReel && (
+  <script is:inline define:vars={{ copy: site.copy }}>
+    (() => {
+      const video = document.getElementById("hero-reel");
+      if (!(video instanceof HTMLVideoElement)) return;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        video.pause();
+      }
+      const playBtn = document.querySelector('[data-video-toggle="play"]');
+      const muteBtn = document.querySelector('[data-video-toggle="mute"]');
+      playBtn?.addEventListener("click", () => {
+        if (video.paused) {
+          void video.play();
+          playBtn.setAttribute("aria-label", copy.videoPause);
+        } else {
+          video.pause();
+          playBtn.setAttribute("aria-label", copy.videoPlay);
+        }
+      });
+      muteBtn?.addEventListener("click", () => {
+        video.muted = !video.muted;
+        muteBtn.setAttribute("aria-label", video.muted ? copy.videoUnmute : copy.videoMute);
+      });
+    })();
+  </script>
+)}

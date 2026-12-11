@@ -1,0 +1,39 @@
+---
+interface Props {
+  site: any;
+}
+const { site } = Astro.props;
+const { menu } = site;
+---
+<section class="section menu-section" id="carta" aria-labelledby="menu-title">
+  <div class="wrap">
+    <div class="section__head">
+      <h2 id="menu-title" class="section__title">{menu.title}</h2>
+      <p class="section__subtitle">{menu.subtitle}</p>
+    </div>
+
+    {menu.items.length > 0 ? (
+      <ul class="menu-ledger">
+        {menu.items.map((item: any) => (
+          <li class="menu-row">
+            <div class="menu-row__top">
+              <h3 class="menu-row__name">{item.name}</h3>
+              {item.price ? (
+                <span class="menu-row__price">{item.price}</span>
+              ) : (
+                <span class="menu-row__pending">{site.copy.pricePendingTag}</span>
+              )}
+            </div>
+            {item.description && <p class="menu-row__desc">{item.description}</p>}
+          </li>
+        ))}
+      </ul>
+    ) : null}
+
+    {menu.pendingNote && (
+      <div class="notice-box" role="note">
+        {menu.pendingNote}
+      </div>
+    )}
+  </div>
+</section>

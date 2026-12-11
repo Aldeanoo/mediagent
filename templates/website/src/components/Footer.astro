@@ -1,0 +1,25 @@
+---
+interface Props {
+  site: any;
+}
+const { site } = Astro.props;
+---
+<footer class="site-footer">
+  <div class="wrap site-footer__inner">
+    <div>
+      <div class="site-footer__brand">{site.name}</div>
+      {site.isExample && (
+        <p class="site-footer__note">{site.copy.footerExampleNote}</p>
+      )}
+    </div>
+
+    <div class="site-footer__links">
+      {site.visit.socialLinks.map((social: any) => (
+        <a href={social.href} target="_blank" rel="noopener noreferrer">
+          {social.network}
+        </a>
+      ))}
+      <a href="#inicio">{site.copy.footerBackToTop}</a>
+    </div>
+  </div>
+</footer>
