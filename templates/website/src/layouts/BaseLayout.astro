@@ -1,0 +1,59 @@
+---
+import "../styles/theme.css";
+import "../styles/global.css";
+
+interface Props {
+  site: any;
+}
+
+const { site } = Astro.props;
+const canonical = site.seo.canonicalUrl;
+const ogImageUrl = canonical && site.seo.ogImage?.startsWith("/")
+  ? `${canonical}${site.seo.ogImage}`
+  : site.seo.ogImage;
+
+const monogram = (site.monogram || "M").slice(0, 2);
+const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="${site.theme.colors.primary}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Georgia,serif" font-size="28" font-weight="700" fill="${site.theme.colors.onPrimary}">${monogram}</text></svg>`;
+const faviconHref = `data:image/svg+xml,${encodeURIComponent(faviconSvg)}`;
+---
+<!doctype html>
+<html lang={site.locale || "es"}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{site.seo.title}</title>
+    <meta name="description" content={site.seo.description} />
+    <meta name="theme-color" content={site.theme.colors.primary} />
+    <link rel="icon" type="image/svg+xml" href={faviconHref} />
+    {canonical && <link rel="canonical" href={canonical} />}
+
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={site.seo.title} />
+    <meta property="og:description" content={site.seo.description} />
+    <meta property="og:locale" content={site.seo.ogLocale || "es_ES"} />
+    {canonical && <meta property="og:url" content={canonical} />}
+    {ogImageUrl && <meta property="og:image" content={ogImageUrl} />}
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={site.seo.title} />
+    <meta name="twitter:description" content={site.seo.description} />
+    {ogImageUrl && <meta name="twitter:image" content={ogImageUrl} />}
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href={site.theme.fonts.googleFontsUrl} />
+
+    <script type="application/ld+json" set:html={JSON.stringify(site.seo.jsonLd)} />
+    {site.analytics?.umamiWebsiteId && site.analytics?.umamiScriptUrl && (
+      <script
+        defer
+        src={site.analytics.umamiScriptUrl}
+        data-website-id={site.analytics.umamiWebsiteId}
+      ></script>
+    )}
+  </head>
+  <body data-archetype={site.theme.archetype}>
+    <a class="skip-link" href="#contenido">{site.copy.skipToContent}</a>
+    <slot />
+  </body>
+</html>

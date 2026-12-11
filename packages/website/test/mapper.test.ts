@@ -1,0 +1,230 @@
+import { describe, expect, it } from "vitest";
+import { Brand, Business, ContentItem, Preferences, Revision, newId } from "@mos/schemas";
+import {
+  buildMonogram,
+  buildSiteModel,
+  cleanPhoneForLinks,
+  normalizeSocialUrl,
+  parseOfferingItems,
+} from "../src/mapper.ts";
+import { selectApprovedContents } from "../src/media.ts";
+
+const NOW = "2026-12-11T05:00:00.000Z";
+
+function makeFuocoFixtures() {
+  const businessId = newId("business");
+  const business = Business.parse({
+    id: businessId,
+    slug: "fuoco-lento",
+    name: "Pizzeria Fuoco Lento",
+    isExample: true,
+    sector: "Pizzería napolitana con horno de leña",
+    offering:
+      "Pizza napolitana de masa madre con 24 h de fermentación, pizzas del mes de temporada, focaccia y encargos para eventos",
+    audience: "Familias y grupos de amigos de la zona; reservas de cumpleaños y cenas de empresa",
+    location: { city: "Borgo Lieto (ficticio)", region: "Lombardía", country: "Italia" },
+    languages: { ui: "es", content: "it" },
+    goals: [
+      "Llenar las mesas de martes a jueves",
+      "Más encargos para eventos y cumpleaños",
+      "Dar a conocer la pizza del mes cada mes",
+    ],
+    channels: ["instagram", "tiktok", "facebook", "website"],
+    contact: {
+      phone: "+39 000 000 0000 (ejemplo)",
+      website: "fuocolento.example",
+      social: { instagram: "@fuocolento.example" },
+    },
+    pending: ["contact.hours"],
+    createdAt: NOW,
+    updatedAt: NOW,
+  });
+
+  const brand = Brand.parse({
+    businessId,
+    tone: "Cercano, artesano y con humor; el pizzaiolo habla como en su cocina",
+    colors: ["#B3261E", "#F4E9D8", "#2E2A24"],
+    fonts: { heading: "Fraunces", body: "Nunito", subtitles: "Nunito" },
+    protagonists: [{ name: "El pizzaiolo", role: "Maestro pizzero y voz de la casa", mustAppear: true }],
+  });
+
+  const preferences = Preferences.parse({ businessId });
+  return { business, brand, preferences };
+}
+
+describe("data mapping", () => {
+  it("parses offerings cleanly without inventing prices", () => {
+    const items = parseOfferingItems(
+      "Pizza napolitana de masa madre con 24 h de fermentación, pizzas del mes de temporada, focaccia y encargos para eventos",
+    );
+    expect(items.map((i) => i.name)).toEqual([
+      "Pizza napolitana de masa madre con 24 h de fermentación",
+      "Pizzas del mes de temporada",
+      "Focaccia",
+      "Encargos para eventos",
+    ]);
+    expect(items.every((i) => i.pricePending && i.price === undefined)).toBe(true);
+  });
+
+  it("maps Fuoco Lento with example badges, pending hours, LocalBusiness JSON-LD, and gated Umami", () => {
+    const { business, brand, preferences } = makeFuocoFixtures();
+    const model = buildSiteModel({
+      business,
+      brand,
+      preferences,
+      media: {
+        ogImageSrc: "/media/og-image.jpg",
+        galleryItems: [],
+        usingPlaceholders: true,
+        warnings: ["No approved contents found"],
+      },
+      env: {},
+    });
+
+    expect(model.monogram).toBe("FL");
+    expect(model.isExample).toBe(true);
+    expect(model.visit.isExample).toBe(true);
+    expect(model.visit.exampleBadge).toBe("Datos de ejemplo");
+    expect(model.visit.hoursPending).toBe(true);
+    expect(model.visit.hours).toBeUndefined();
+    expect(model.menu.isPending).toBe(false);
+    expect(model.menu.pricesPending).toBe(true);
+    expect(model.menu.items).toHaveLength(4);
+    expect(model.craft.protagonists).toEqual([
+      { name: "El pizzaiolo", role: "Maestro pizzero y voz de la casa" },
+    ]);
+
+    // SEO & JSON-LD
+    expect(model.seo.title).toContain("Pizzeria Fuoco Lento");
+    expect(model.seo.ogImage).toBe("/media/og-image.jpg");
+    expect(model.seo.jsonLd["@context"]).toBe("https://schema.org");
+    expect(model.seo.jsonLd["@type"]).toBe("Restaurant");
+    expect(model.seo.jsonLd.openingHours).toBeUndefined();
+
+    // Umami omitted when env var is absent
+    expect(model.analytics.umamiWebsiteId).toBeUndefined();
+    expect(model.analytics.umamiScriptUrl).toBeUndefined();
+
+    // CTA actions built from phone & social
+    expect(model.visit.ctaActions.some((a) => a.id === "whatsapp" && a.isExample)).toBe(true);
+    expect(model.visit.ctaActions.some((a) => a.id === "call" && a.href === "tel:+390000000000")).toBe(true);
+    expect(model.visit.ctaActions.some((a) => a.id === "instagram" && a.href === "https://instagram.com/fuocolento.example")).toBe(true);
+  });
+
+  it("enables Umami snippet only when env var with site id exists", () => {
+    const { business, brand, preferences } = makeFuocoFixtures();
+    const model = buildSiteModel({
+      business,
+      brand,
+      preferences,
+      media: { ogImageSrc: "/media/og-image.jpg", galleryItems: [], usingPlaceholders: false, warnings: [] },
+      env: { UMAMI_WEBSITE_ID: "site-abc-123", UMAMI_SCRIPT_URL: "https://analytics.example/script.js" },
+    });
+
+    expect(model.analytics.umamiWebsiteId).toBe("site-abc-123");
+    expect(model.analytics.umamiScriptUrl).toBe("https://analytics.example/script.js");
+  });
+
+  it("marks menu as pending when offering is missing", () => {
+    const { business, brand, preferences } = makeFuocoFixtures();
+    const noOffering = Business.parse({ ...business, offering: undefined, pending: ["offering", "contact.hours"] });
+    const model = buildSiteModel({
+      business: noOffering,
+      brand,
+      preferences,
+      media: { ogImageSrc: "/media/og-image.jpg", galleryItems: [], usingPlaceholders: false, warnings: [] },
+      env: {},
+    });
+
+    expect(model.menu.isPending).toBe(true);
+    expect(model.menu.items).toHaveLength(0);
+    expect(model.menu.pendingNote).toBeTruthy();
+  });
+
+  it("cleans phone numbers, social handles, and monograms", () => {
+    expect(buildMonogram("Pizzeria Fuoco Lento")).toBe("FL");
+    expect(buildMonogram("Atelier")).toBe("AT");
+    expect(cleanPhoneForLinks("+39 000 000 0000 (ejemplo)")).toEqual({
+      telHref: "tel:+390000000000",
+      waDigits: "390000000000",
+      looksExample: true,
+    });
+    expect(normalizeSocialUrl("instagram", "@fuocolento.example")).toEqual({
+      network: "Instagram",
+      handle: "@fuocolento.example",
+      href: "https://instagram.com/fuocolento.example",
+    });
+  });
+
+  it("ranks approved reels with final deliverables ahead of drafts and photos", () => {
+    const businessId = newId("business");
+    const campaignId = newId("campaign");
+    const revPhotoId = newId("revision");
+    const revReelId = newId("revision");
+    const revDraftId = newId("revision");
+
+    const photo = ContentItem.parse({
+      id: newId("content"),
+      businessId,
+      campaignId,
+      kind: "photo",
+      title: "Foto horno",
+      status: "approved",
+      approvedRevisionId: revPhotoId,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    const reel = ContentItem.parse({
+      id: newId("content"),
+      businessId,
+      campaignId,
+      kind: "reel",
+      title: "Reel masa 24h",
+      platforms: ["instagram", "website"],
+      status: "final_ready",
+      approvedRevisionId: revReelId,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+    const draft = ContentItem.parse({
+      id: newId("content"),
+      businessId,
+      campaignId,
+      kind: "reel",
+      title: "Borrador sin aprobar",
+      status: "in_review",
+      currentRevisionId: revDraftId,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+
+    const sha = "a".repeat(64);
+    const revisionsByContent: Record<string, Revision[]> = {
+      [photo.id]: [Revision.parse({ id: revPhotoId, contentId: photo.id, number: 1, createdAt: NOW })],
+      [reel.id]: [
+        Revision.parse({
+          id: revReelId,
+          contentId: reel.id,
+          number: 1,
+          posterPath: "campaigns/c/poster.jpg",
+          final: {
+            id: newId("deliverable"),
+            revisionId: revReelId,
+            kind: "final",
+            path: "campaigns/c/final.mp4",
+            width: 1080,
+            height: 1920,
+            sizeBytes: 1_500_000,
+            sha256: sha,
+            createdAt: NOW,
+          },
+          createdAt: NOW,
+        }),
+      ],
+      [draft.id]: [Revision.parse({ id: revDraftId, contentId: draft.id, number: 1, createdAt: NOW })],
+    };
+
+    const selected = selectApprovedContents([draft, photo, reel], revisionsByContent);
+    expect(selected.map((x) => x.content.id)).toEqual([reel.id, photo.id]);
+  });
+});

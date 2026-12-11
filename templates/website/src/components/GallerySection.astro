@@ -1,0 +1,99 @@
+---
+interface Props {
+  site: any;
+}
+const { site } = Astro.props;
+const { gallery } = site;
+const isSingle = gallery.items.length === 1;
+const isMulti = gallery.items.length >= 3;
+---
+<section class="section gallery-section" id="galeria" aria-labelledby="gallery-title">
+  <div class="wrap">
+    <div class="section__head">
+      <h2 id="gallery-title" class="section__title">{gallery.title}</h2>
+      <p class="section__subtitle">{gallery.subtitle}</p>
+    </div>
+
+    {gallery.usingPlaceholders && gallery.placeholderNotice && (
+      <div class="notice-box" role="note" style="margin-top: 0; margin-bottom: 2rem;">
+        {gallery.placeholderNotice}
+      </div>
+    )}
+
+    {gallery.items.length > 0 ? (
+      <div class:list={["gallery-grid", { "gallery-grid--single": isSingle, "gallery-grid--multi": isMulti }]}>
+        {gallery.items.map((item: any) => {
+          const isWide = Boolean(item.width && item.height && item.width > item.height * 1.15);
+          const badge = item.isPlaceholder
+            ? item.placeholderLabel
+            : item.kind === "reel"
+              ? site.copy.galleryReelBadge
+              : site.copy.galleryPhotoBadge;
+          return (
+            <article class="gallery-item">
+              <div
+                class:list={[
+                  "gallery-item__media",
+                  {
+                    "gallery-item__media--reel": item.kind === "reel" && !isWide,
+                    "gallery-item__media--wide": isWide,
+                  },
+                ]}
+              >
+                {badge && <span class="gallery-item__badge">{badge}</span>}
+                {item.videoSrc ? (
+                  <video
+                    src={item.videoSrc}
+                    poster={item.posterSrc}
+                    controls
+                    playsinline
+                    preload="metadata"
+                    width={item.width || 720}
+                    height={item.height || 1280}
+                  ></video>
+                ) : item.hasTransparency && item.imageSrc ? (
+                  <div class="gallery-item__specimen">
+                    <div class="gallery-item__specimen-mark" aria-hidden="true">
+                      <strong>{site.name}</strong>
+                      {site.sector && <span>{site.sector}</span>}
+                    </div>
+                    <img
+                      src={item.imageSrc}
+                      alt={`${item.title} — ${badge || site.name}`}
+                      width={item.width || 1080}
+                      height={item.height || 1920}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </div>
+                ) : item.imageSrc ? (
+                  <img
+                    src={item.imageSrc}
+                    alt={item.title || site.name}
+                    width={item.width || 1200}
+                    height={item.height || 1500}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                ) : null}
+              </div>
+
+              <div class="gallery-item__body">
+                <h3 class="gallery-item__title">{item.title}</h3>
+                {item.caption && (
+                  <p class="gallery-item__caption" lang={item.captionLang || undefined}>
+                    {item.caption}
+                  </p>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    ) : (
+      <div class="notice-box" role="note">
+        {site.copy.galleryEmpty}
+      </div>
+    )}
+  </div>
+</section>

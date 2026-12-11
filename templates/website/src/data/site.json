@@ -1,0 +1,136 @@
+{
+  "generatedAt": "2026-01-01T00:00:00.000Z",
+  "businessId": "biz_00000000000000000000000000",
+  "slug": "example",
+  "name": "Negocio de Ejemplo",
+  "monogram": "NE",
+  "isExample": true,
+  "locale": "es",
+  "contentLanguage": "es",
+  "sector": "Negocio local",
+  "tagline": "Negocio local",
+  "goals": [],
+  "pending": ["contact.hours", "offering"],
+  "theme": {
+    "archetype": "artisan",
+    "colors": {
+      "primary": "#B3261E",
+      "primaryDark": "#8C1E17",
+      "primarySoft": "#EED5C8",
+      "primaryText": "#9E1F18",
+      "onPrimary": "#FFFFFF",
+      "canvas": "#F4E9D8",
+      "surface": "#FAF4EB",
+      "surfaceAlt": "#EAE0CF",
+      "ink": "#2E2A24",
+      "muted": "#5C5449",
+      "border": "#D4C7B4",
+      "darkBg": "#2E2A24",
+      "darkSurface": "#3A352E",
+      "onDark": "#F4E9D8",
+      "onDarkMuted": "#CBBFA9"
+    },
+    "fonts": {
+      "heading": "Fraunces",
+      "body": "Nunito",
+      "headingFallback": "Georgia, serif",
+      "bodyFallback": "system-ui, sans-serif",
+      "googleFontsUrl": "https://fonts.googleapis.com/css2?family=Fraunces:wght@500;600;700&family=Nunito:wght@400;500;600;700&display=swap"
+    },
+    "radii": {
+      "sm": "4px",
+      "md": "10px",
+      "lg": "18px",
+      "pill": "999px"
+    }
+  },
+  "hero": {
+    "headline": "Negocio de Ejemplo",
+    "subheadline": "Plantilla base de Marketing OS Website Studio.",
+    "actions": [
+      {
+        "id": "reserve",
+        "label": "Contactar",
+        "href": "#contacto",
+        "kind": "primary",
+        "umamiEvent": "cta-contact",
+        "external": false,
+        "isExample": true
+      }
+    ]
+  },
+  "menu": {
+    "title": "Qué ofrecemos",
+    "subtitle": "Propuesta del negocio.",
+    "isPending": true,
+    "pricesPending": true,
+    "pendingNote": "Carta y precios pendientes de confirmar.",
+    "items": []
+  },
+  "craft": {
+    "visible": false,
+    "title": "Quién está detrás",
+    "protagonists": [],
+    "highlights": []
+  },
+  "gallery": {
+    "title": "Desde dentro",
+    "subtitle": "Material real del negocio.",
+    "usingPlaceholders": true,
+    "items": []
+  },
+  "visit": {
+    "title": "Horario, ubicación y contacto",
+    "isExample": true,
+    "exampleBadge": "Datos de ejemplo",
+    "locationLines": [],
+    "locationPending": true,
+    "hoursPending": true,
+    "socialLinks": [],
+    "ctaTitle": "Contacto",
+    "ctaBody": "Escríbenos para consultar disponibilidad.",
+    "ctaActions": []
+  },
+  "seo": {
+    "title": "Negocio de Ejemplo",
+    "description": "Sitio de ejemplo generado por Marketing OS.",
+    "ogImage": "/media/og-image.jpg",
+    "ogLocale": "es_ES",
+    "jsonLd": {
+      "@context": "https://schema.org",
+      "@type": "LocalBusiness",
+      "name": "Negocio de Ejemplo"
+    }
+  },
+  "analytics": {},
+  "copy": {
+    "skipToContent": "Ir al contenido principal",
+    "navMenu": "Carta y servicios",
+    "navCraft": "La casa",
+    "navGallery": "Galería",
+    "navVisit": "Horario y contacto",
+    "exampleBanner": "Sitio de ejemplo",
+    "exampleBadge": "Datos de ejemplo",
+    "exampleContactNote": "Datos de ejemplo.",
+    "pricePendingTag": "Precio pendiente",
+    "craftProtagonistsTitle": "El equipo",
+    "craftHighlightsTitle": "Para qué nos eligen",
+    "galleryReelBadge": "Reel aprobado",
+    "galleryPhotoBadge": "Foto aprobada",
+    "galleryEmpty": "Sin contenidos aprobados.",
+    "visitLocationLabel": "Ubicación",
+    "visitLocationPending": "Pendiente",
+    "visitHoursLabel": "Horario",
+    "visitHoursPending": "Horario pendiente de confirmar",
+    "visitPhoneLabel": "Teléfono",
+    "visitEmailLabel": "Correo",
+    "visitSocialLabel": "Redes",
+    "videoMute": "Silenciar vídeo",
+    "videoUnmute": "Activar sonido",
+    "videoPause": "Pausar vídeo",
+    "videoPlay": "Reproducir vídeo",
+    "footerExampleNote": "Sitio de ejemplo.",
+    "footerBackToTop": "Volver arriba"
+  },
+  "warnings": []
+}

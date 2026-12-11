@@ -1,0 +1,55 @@
+---
+interface Props {
+  site: any;
+}
+const { site } = Astro.props;
+const { craft } = site;
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "M";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase();
+}
+---
+{craft.visible && (
+  <section class="section craft-section" id="la-casa" aria-labelledby="craft-title">
+    <div class="wrap craft-grid">
+      <div>
+        <h2 id="craft-title" class="section__title">{craft.title}</h2>
+        {craft.story && <p class="craft-story">{craft.story}</p>}
+        {craft.audienceNote && <p class="craft-audience">{craft.audienceNote}</p>}
+      </div>
+
+      <div class="craft-panel">
+        {craft.protagonists.length > 0 && (
+          <div>
+            <h3 class="craft-subhead">{site.copy.craftProtagonistsTitle}</h3>
+            <ul class="protagonist-list">
+              {craft.protagonists.map((person: any) => (
+                <li class="protagonist-item">
+                  <span class="protagonist-avatar" aria-hidden="true">{initials(person.name)}</span>
+                  <div>
+                    <div class="protagonist-name">{person.name}</div>
+                    {person.role && <div class="protagonist-role">{person.role}</div>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {craft.highlights.length > 0 && (
+          <div>
+            <h3 class="craft-subhead">{site.copy.craftHighlightsTitle}</h3>
+            <ul class="highlight-list">
+              {craft.highlights.map((goal: string) => (
+                <li><span>{goal}</span></li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  </section>
+)}

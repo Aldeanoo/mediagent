@@ -1,0 +1,26 @@
+/* Default fallback theme tokens (overwritten by @mos/website generateSite) */
+:root {
+  --color-primary: #B3261E;
+  --color-primary-dark: #8C1E17;
+  --color-primary-soft: #EED5C8;
+  --color-primary-text: #9E1F18;
+  --color-on-primary: #FFFFFF;
+  --color-canvas: #F4E9D8;
+  --color-surface: #FAF4EB;
+  --color-surface-alt: #EAE0CF;
+  --color-ink: #2E2A24;
+  --color-muted: #5C5449;
+  --color-border: #D4C7B4;
+  --color-dark-bg: #2E2A24;
+  --color-dark-surface: #3A352E;
+  --color-on-dark: #F4E9D8;
+  --color-on-dark-muted: #CBBFA9;
+
+  --font-heading: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-body: "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-sm: 4px;
+  --radius-md: 10px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+}
