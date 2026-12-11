@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "marketing-os",
+  "name": "Marketing OS",
+  "version": "0.1.0",
+  "description": "Revisa avances, contenido y calendario de tu negocio.",
+  "author": "Marketing OS team",
+  "category": "productivity",
+  "sdk": 8,
+  "contributes": {
+    "panel": { "entry": "index.html", "scope": "global", "size": { "width": 480, "height": 720 } }
+  }
+}

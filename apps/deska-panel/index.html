@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marketing OS</title>
+  <script src="/__deska/sdk.js"></script>
+  <script type="module" src="video-spike.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Prueba de vídeo local</h1>
+    <video src="media/spike.mp4" poster="media/spike-01.jpg" controls playsinline width="240"></video>
+    <p id="fallback" hidden>No se pudo reproducir el vídeo. Fotogramas de la prueba:</p>
+    <div id="frames" hidden>
+      <img src="media/spike-01.jpg" alt="Primer fotograma de prueba" width="100">
+      <img src="media/spike-02.jpg" alt="Segundo fotograma de prueba" width="100">
+    </div>
+  </main>
+</body>
+</html>
