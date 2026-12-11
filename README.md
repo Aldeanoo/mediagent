@@ -4,9 +4,10 @@ Marketing OS convierte material grabado en campañas, reels revisados, fotos, ca
 
 | Interfaz | Para qué sirve |
 | --- | --- |
-| Repo, agente y CLI | El servidor MCP trabaja por stdio sobre el espacio local. La CLI enlaza el equipo con la API, sincroniza y ejecuta la cola remota. |
-| [Web App](apps/web/README.md) | Onboarding, inventario, revisión, chat, reglas, calendario, sitio web y analítica. Admite fixtures sin cuenta. |
-| [Community Panel de Deska](apps/deska-panel/README.md) | Reproduce las vistas previas empaquetadas y guarda decisiones para que el agente las tramite. |
+| Repo, agente y CLI | El servidor MCP trabaja por stdio sobre el espacio local. La CLI enlaza el equipo con la API, reporta sus capacidades de hardware, sincroniza y ejecuta la cola remota. |
+| [Web App](apps/web/README.md) | Landings por vertical (`/para/<vertical>`), acceso configurable, onboarding, subida e indexación de contenido, revisión, asistente lateral (`Ctrl+J`), reglas, calendario interactivo, estudio web, analítica y temas claro/oscuro/personalizado. Admite fixtures sin cuenta. |
+| [Extensión de navegador](docs/browser-extension.md) | Extensión MV3 para Chrome/Edge que recoge estadísticas de Instagram, TikTok, YouTube y Facebook desde la sesión del navegador y las envía a la API local. |
+| [Community Panel de Deska](apps/deska-panel/README.md) | Reproduce las vistas previas empaquetadas, admite tema oscuro y alta de contenido, y guarda decisiones para que el agente las tramite. |
 
 ## Arquitectura
 
@@ -46,7 +47,7 @@ flowchart LR
    if (!(Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
-3. Para la **Web App conectada**, aplica las migraciones 001–004 en Supabase, conserva el bucket privado y rellena las variables de Auth y del servidor. Arranca estos comandos en dos terminales y abre `http://localhost:3000`. [Configuración de Supabase y enlace del worker](docs/setup.md).
+3. Para la **Web App conectada**, aplica las migraciones `001`–`009` en Supabase, conserva el bucket privado y rellena las variables de Auth (`NEXT_PUBLIC_AUTH_PROVIDERS` si activas OAuth social) y del servidor. Arranca estos comandos en dos terminales y abre `http://localhost:3000`. [Configuración de Supabase y enlace del worker](docs/setup.md) · [Proveedores de acceso](docs/auth-providers.md).
 
    ```bash
    pnpm --filter @mos/api start
@@ -80,8 +81,9 @@ En un espacio nuevo, `pnpm exec tsx scripts/seed-demo.ts "<ruta-absoluta-al-lote
 | [`@mos/sync`](packages/sync/README.md) | Cliente HTTP, sincronización y resolución de conflictos. |
 | [`@mos/website`](packages/website/README.md) | Generación y previsualización de sitios Astro. |
 | [`@mos/web`](apps/web/README.md) | Interfaz Next.js para onboarding, revisión y gestión del negocio. |
-| [`@mos/api`](apps/api/README.md) | HTTP, autenticación, persistencia, chat y cola de dispositivos. |
-| [`@mos/cli`](apps/cli/README.md) | Enlace del dispositivo, sincronización y ejecución de trabajos. |
+| [`@mos/api`](apps/api/README.md) | HTTP, autenticación, persistencia, asistente MiniMax, ingesta analítica y cola de dispositivos. |
+| [`@mos/cli`](apps/cli/README.md) | Enlace del dispositivo con detección de hardware, sincronización y ejecución de trabajos. |
+| [`@mos/browser-extension`](docs/browser-extension.md) | Extensión MV3 para Chrome/Edge que comparte contratos con `@mos/schemas`. |
 | [`@mos/worker-local`](workers/local/README.md) | Adaptador de ejecución local y Python. |
 | [`@mos/scripts`](scripts/README.md) | Seeds y recorridos E2E. |
 

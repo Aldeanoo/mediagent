@@ -71,17 +71,17 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `importPath` | `POST` | `/v1/businesses/:businessId/intake/import` | Ámbito | Confirma una vista previa y encola la indexación en el mismo dispositivo. |
 | `saveBrowserBatch` | `POST` | `/v1/businesses/:businessId/intake/browser` | Ámbito | Registra un lote de originales ya verificados en Storage. |
 | `createPiece` | `POST` | `/v1/businesses/:businessId/intake/pieces` | Ámbito | Crea una pieza en su campaña y devuelve el trabajo de previsualización. |
-| `workerClaim` | `POST` | `/v1/worker/claim` | Dispositivo | Reclama un trabajo y devuelve su concesión o `job: null`. |
+| `workerClaim` | `POST` | `/v1/worker/claim` | Dispositivo | Reclama un trabajo, actualiza `lastSeenAt` y persiste `capabilities` opcionales del equipo; devuelve concesión o `job: null`. |
 | `workerAssetSource` | `GET` | `/v1/jobs/:jobId/assets/:assetId/source` | Intento | Obtiene metadatos y URL del original remoto requerido. |
 | `jobProgress` | `POST` | `/v1/jobs/:jobId/progress` | Intento | Actualiza progreso y renueva la concesión. |
 | `jobComplete` | `POST` | `/v1/jobs/:jobId/complete` | Intento | Confirma el resultado del intento. |
 | `jobFail` | `POST` | `/v1/jobs/:jobId/fail` | Intento | Registra el fallo y decide si vuelve a la cola. |
 | `listNotifications` | `GET` | `/v1/notifications` | Ámbito | Lista notificaciones. Admite `businessId`. |
 | `markNotificationRead` | `PATCH` | `/v1/notifications/:notificationId/read` | Ámbito | Marca una notificación como leída. |
-| `listDevices` | `GET` | `/v1/businesses/:businessId/devices` | Usuario | Lista dispositivos enlazados. |
+| `listDevices` | `GET` | `/v1/businesses/:businessId/devices` | Usuario | Lista dispositivos enlazados con su estado y `capabilities` reportadas (GPU/NVENC, FFmpeg, Whisper). |
 | `revokeDevice` | `POST` | `/v1/devices/:deviceId/revoke` | Usuario | Revoca un dispositivo y vence su concesión. |
 | `linkStart` | `POST` | `/v1/link/start` | Usuario | Emite un código temporal de un solo uso. |
-| `linkComplete` | `POST` | `/v1/link/complete` | Código de enlace | Canjea el código por credenciales de dispositivo. |
+| `linkComplete` | `POST` | `/v1/link/complete` | Código de enlace | Canjea el código por credenciales de dispositivo y guarda `capabilities` opcionales. |
 | `syncPull` | `GET` | `/v1/sync/pull` | Ámbito | Descarga cambios paginados. Admite `businessId`, `since`, `limit` y `page`. |
 | `syncPush` | `POST` | `/v1/sync/push` | Ámbito | Aplica cambios por versión y devuelve conflictos. |
 | `chat` | `POST` | `/v1/chat` | Demo pública o ámbito | Devuelve un stream de AI SDK para Fuoco Lento o el negocio activo. |

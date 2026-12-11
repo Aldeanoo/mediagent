@@ -36,4 +36,11 @@ Un trabajo de vista previa correcto puede terminar en `completed` y dejar la **p
 - Las dos copias se conservan si hay conflicto. `sync` sale con código 2. El operador selecciona `local` o `remote` con la versión remota que revisó. Otra edición posterior puede causar un conflicto nuevo.
 - Los originales autorizados, las rutas de fuentes y las transcripciones locales se conservan en su equipo. Los metadatos sincronizados pueden referenciar objetos privados. Un entregable que solo existe en el equipo se muestra como «Solo local».
 
+## Capacidades integradas en v5
+
+- **Ingesta de contenido sin doble subida**: el flujo «Subir contenido» permite subir desde navegador (PUT firmado o TUS), previsualizar e indexar una carpeta directamente en un equipo vinculado (`import_path`) o crear una pieza nueva.
+- **Capacidades de hardware del equipo**: la CLI y el trabajador local reutilizan `detectHardware` de `@mos/media-engine` para reportar GPU/NVENC, versión de FFmpeg y disponibilidad de Whisper en `linkComplete` y en las consultas `workerClaim`. La API las almacena en `devices.capabilities` y la web las muestra en **Configuración → Dispositivos**.
+- **Analíticas sin OAuth de plataformas**: importación CSV/XLSX con vista previa, extensión MV3 (`@mos/browser-extension`) emparejada contra `/v1/extension/{pair,config}` e ingesta `/v1/businesses/:id/analytics/ingest`, respaldo público opcional (`analytics_public_sync`) y tráfico web con Umami.
+- **Asistente lateral (`Ctrl+J`)**: drawer integrado en `/app` con streaming AI SDK sobre `POST /v1/chat`, clave MiniMax exclusivamente en servidor, propuestas firmadas y cuotas por IP/usuario.
+
 [Modelo de datos](data-model.md) · [API, archivos y sincronización](../apps/api/README.md#sincronización-y-archivos).

@@ -1,6 +1,6 @@
 # Extensión de Marketing OS para Chrome y Edge
 
-La extensión recoge estadísticas de Instagram, TikTok, YouTube y Facebook con la sesión que ya tienes abierta en el mismo perfil del navegador. La configuración de perfiles y negocios viene de tu Marketing OS local.
+La extensión recoge estadísticas de Instagram, TikTok, YouTube y Facebook con la sesión que ya tienes abierta en el mismo perfil del navegador. La configuración de perfiles y negocios viene de tu Marketing OS local y los esquemas Zod de emparejamiento, configuración e ingesta se comparten directamente desde `@mos/schemas/analytics-ingest`.
 
 ## Instalar y emparejar
 

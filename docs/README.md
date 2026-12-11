@@ -12,9 +12,11 @@
 | [Diagnóstico](troubleshooting.md) | Windows, FFmpeg, HDR, NVENC y servicios externos. |
 | [Contribuir](contributing.md) | Ámbito, ramas, convenciones y pruebas. |
 | [Website Studio](website-studio.md) | Generación, ZIP reproducible y prueba remota. |
-| [Proveedores de analíticas y Umami](analytics-providers.md) | Vías gratuitas por red (APIs y CSV nativo), cuotas y configuración de Umami. |
+| [Proveedores de acceso y OAuth](auth-providers.md) | Configuración de `NEXT_PUBLIC_AUTH_PROVIDERS`, callbacks PKCE de Supabase y páginas legales. |
+| [Proveedores de analíticas y Umami](analytics-providers.md) | Importación CSV/XLSX, extensión de navegador, respaldo público y configuración de Umami. |
 | [Extensión para Chrome y Edge](browser-extension.md) | Instalación, emparejamiento, métricas, permisos y registro de lecturas. |
 | [Contrato de integración](integration.md) | Propiedad de carpetas y contratos entre componentes. |
+| [Integración v5](integration-v5.md) | Registro de merges, resolución de conflictos, cambios de integración y verificación v5. |
 | [Auditoría](audit-hardening.md) | Correcciones AUD-01 a AUD-08 y validaciones. |
 | [Solicitudes de integración](requests/README.md) | Historial de propuestas y pendientes. |
 
