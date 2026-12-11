@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isMockMode } from "@/lib/env";
 
-export type LiveConnectionMode = "mock" | "realtime" | "polling";
+export type LiveConnectionMode = "mock" | "realtime" | "polling" | "offline";
 
 /**
  * Subscribes to Supabase Realtime changes on `jobs`, `contents`, and `notifications`
  * for the active business, falling back cleanly to periodic polling if Supabase is
- * unconfigured or Realtime cannot connect.
+ * unconfigured or Realtime cannot connect, and reflecting browser offline state.
  */
 export function useLiveUpdates(
   businessId: string | null,
@@ -19,11 +19,28 @@ export function useLiveUpdates(
   const [mode, setMode] = useState<LiveConnectionMode>(
     isMockMode() ? "mock" : "polling"
   );
+  const [isOnline, setIsOnline] = useState(true);
   const refreshRef = useRef(onRefresh);
 
   useEffect(() => {
     refreshRef.current = onRefresh;
   }, [onRefresh]);
+
+  useEffect(() => {
+    if (isMockMode() || typeof window === "undefined") return;
+    setIsOnline(window.navigator.onLine);
+    const handleOnline = () => {
+      setIsOnline(true);
+      refreshRef.current();
+    };
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (!businessId) return;
@@ -111,5 +128,6 @@ export function useLiveUpdates(
     };
   }, [businessId, pollIntervalMs]);
 
+  if (!isMockMode() && !isOnline) return "offline";
   return mode;
 }

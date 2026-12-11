@@ -41,6 +41,7 @@ export interface WorkspaceContextValue {
   isMock: boolean;
   liveMode: LiveConnectionMode;
   userEmail: string | null;
+  userName: string | null;
   selectBusiness: (businessId: string) => void;
   refreshAll: () => Promise<void>;
   refreshLive: () => Promise<void>;
@@ -65,6 +66,9 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = React.useState<string | null>(null);
   const [userEmail, setUserEmail] = React.useState<string | null>(() =>
     isMockMode() ? "demo@fuocolento.example" : null
+  );
+  const [userName, setUserName] = React.useState<string | null>(() =>
+    isMockMode() ? "Cuenta demo" : null
   );
 
   const mock = isMockMode();
@@ -170,6 +174,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setAuthChecked(true);
       setAuthenticated(true);
       setUserEmail("demo@fuocolento.example");
+      setUserName("Cuenta demo");
       return;
     }
 
@@ -197,7 +202,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
       const isSignedIn = Boolean(session?.access_token);
       setAuthenticated(isSignedIn);
-      setUserEmail(session?.user?.email ?? null);
+      const email = session?.user?.email ?? null;
+      const metaName =
+        typeof session?.user?.user_metadata?.full_name === "string"
+          ? session.user.user_metadata.full_name.trim()
+          : typeof session?.user?.user_metadata?.name === "string"
+            ? session.user.user_metadata.name.trim()
+            : "";
+      setUserEmail(email);
+      setUserName(metaName || (email ? email.split("@")[0] ?? null : null));
       setAuthChecked(true);
       if (!isSignedIn) {
         clearWorkspaceData();
@@ -266,6 +279,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     }
     storeBusiness(null);
     setUserEmail(null);
+    setUserName(null);
     setAuthenticated(false);
     clearWorkspaceData();
   }, [clearWorkspaceData, mock]);
@@ -290,6 +304,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       isMock: mock,
       liveMode,
       userEmail,
+      userName,
       selectBusiness,
       refreshAll,
       refreshLive,
@@ -310,6 +325,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       mock,
       liveMode,
       userEmail,
+      userName,
       selectBusiness,
       refreshAll,
       refreshLive,

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Check,
@@ -70,8 +71,13 @@ import { isExpired } from "@/lib/signed-media";
 import { getApiBaseUrl } from "@/lib/env";
 import { cn, formatDateShort, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
 
-export default function SettingsPage() {
+const VALID_SETTINGS_TABS = new Set(["profile", "repo", "devices", "compute"]);
+
+function SettingsPageInner() {
   const { activeBusinessId, activeBundle, loading } = useWorkspace();
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab = requestedTab && VALID_SETTINGS_TABS.has(requestedTab) ? requestedTab : "profile";
   if (
     !activeBundle ||
     activeBusinessId !== activeBundle.business.id ||
@@ -95,7 +101,15 @@ export default function SettingsPage() {
       />
     );
   }
-  return <BusinessSettings key={activeBusinessId} initialBundle={activeBundle} />;
+  return <BusinessSettings key={activeBusinessId} initialBundle={activeBundle} requestedTab={initialTab} />;
+}
+
+export default function SettingsPage() {
+  return (
+    <React.Suspense fallback={<LoadingSkeleton rows={3} />}>
+      <SettingsPageInner />
+    </React.Suspense>
+  );
 }
 
 function ComputeSettings({ businessId }: { businessId: string }) {
@@ -193,12 +207,22 @@ function ComputeSettings({ businessId }: { businessId: string }) {
   );
 }
 
-function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) {
+function BusinessSettings({
+  initialBundle,
+  requestedTab,
+}: {
+  initialBundle: BusinessBundle;
+  requestedTab: string;
+}) {
   const { refreshAll, isMock } = useWorkspace();
   const [business, setBusiness] = React.useState(initialBundle.business);
   const [brand, setBrand] = React.useState(initialBundle.brand);
   const businessId = business.id;
-  const [tab, setTab] = React.useState("profile");
+  const [tab, setTab] = React.useState(requestedTab);
+
+  React.useEffect(() => {
+    setTab(requestedTab);
+  }, [requestedTab]);
   const [profileConflict, setProfileConflict] = React.useState(false);
   const [brandConflict, setBrandConflict] = React.useState(false);
 
