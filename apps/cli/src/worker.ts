@@ -12,18 +12,10 @@ type Outcome = { status?: "review" | "completed"; result?: Record<string, unknow
 type RunJob = (job: Job, deps: WorkerDeps & { engine?: MediaEngine }) => Promise<Outcome | Record<string, unknown> | void>;
 const leaseSeconds = 120;
 
-async function executeClaim(client: Client, job: Job, handler: RunJob | undefined, options: {
+async function executeClaim(client: Client, job: Job, handler: RunJob, options: {
   workspaceDir?: string; signal: AbortSignal;
 }) {
   const claim = { params: { jobId: job.id }, headers: { "X-Job-Attempt": String(job.attempts) } };
-  if (!handler) {
-    await client("jobFail", { ...claim, body: { error: {
-      code: "handler_missing", message: "Falta la función runJob de @mos/worker-local.", retryable: false,
-    } } });
-    console.error(job.id, "Falta la función runJob de @mos/worker-local.");
-    return;
-  }
-
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, options.signal]);
   let updated = Date.now();
@@ -125,7 +117,7 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
       }
     }
   } catch (error) {
-    if (!(error instanceof ApiClientError) || !["validation_error", "qa_failed", "stale_revision"].includes(error.code)) throw error;
+    if (!(error instanceof ApiClientError) || !["validation_error", "qa_failed", "stale_revision", "final_exists"].includes(error.code)) throw error;
     await client("jobFail", { ...claim, body: { error: { code: error.code, message: error.message, retryable: false } } });
     console.error(job.id, error.code, error.message);
   }

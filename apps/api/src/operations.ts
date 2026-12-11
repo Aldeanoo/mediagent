@@ -5,7 +5,7 @@ import {
 import { z } from "zod";
 import { type Actor, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { enqueueRender, transition } from "./queue.ts";
+import { enqueue, transition } from "./queue.ts";
 import type { Entity, EntityData, Row, Transaction } from "./repo.ts";
 
 export const expectedVersion = z.number().int().nonnegative();
@@ -153,8 +153,10 @@ export function hasPassedQa(file: Deliverable) {
     && qa.checks.every((check) => check.passed || check.severity !== "blocker");
 }
 
-function assertReviewable(preview: Deliverable | undefined) {
-  if (!preview || !(preview.sizeBytes > 0) || (!preview.path && !preview.objectKey)) {
+function assertReviewable(revision: Revision) {
+  const { preview } = revision;
+  if (!preview || preview.revisionId !== revision.id || preview.kind !== "preview"
+    || !(preview.sizeBytes > 0) || (!preview.path && !preview.objectKey)) {
     throw new ApiFailure(409, "preview_required", "Genera la vista previa antes de aprobar la revisión.");
   }
   if (!hasPassedQa(preview)) throw new ApiFailure(409, "qa_failed", "La vista previa requiere controles de calidad aprobados.");
@@ -162,7 +164,7 @@ function assertReviewable(preview: Deliverable | undefined) {
 
 export async function approve(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
   const { content, revision } = await currentReview(tx, actor, contentId, revisionId);
-  assertReviewable(revision.data.preview);
+  assertReviewable(revision.data);
   if (content.data.approvedRevisionId === revision.id && content.data.status !== "in_review") return content.data;
   if (content.data.status !== "in_review") {
     throw new ApiFailure(409, "not_in_review", "El contenido no está pendiente de revisión.");
@@ -186,12 +188,24 @@ export async function renderFinal(tx: Transaction, actor: Actor, revisionId: str
   if (content.data.approvedRevisionId !== revisionId || !["approved", "final_ready"].includes(content.data.status)) {
     throw new ApiFailure(409, "revision_not_approved", "Aprueba la revisión antes de solicitar el render final.");
   }
-  assertReviewable(revision.data.preview);
+  assertReviewable(revision.data);
   if (!revision.data.editPlan) throw invalid("La revisión no tiene un plan de edición válido.");
-  const job = await enqueueRender(tx, {
+  if (revision.data.final) {
+    const finalId = revision.data.final.id;
+    const completed = (await tx.list("job", [content.businessId])).find(({ data }) =>
+      data.type === "render_final" && data.status === "completed" && data.result?.deliverableId === finalId);
+    if (!completed) throw new ApiFailure(409, "final_exists", "La revisión ya tiene un entregable final.");
+    return { jobId: completed.id, status: completed.data.status };
+  }
+  const render = {
     type: "render_final", businessId: content.businessId,
     input: { ...input, contentId: content.id, revisionId, plan: revision.data.editPlan },
     compute: "local", idempotencyKey: "render_final:" + content.businessId + ":" + hash(revisionId),
-  });
+  } as const;
+  let job = await enqueue(tx, render);
+  while (job.status === "failed" && (!job.error?.retryable || job.attempts >= job.maxAttempts)) {
+    // All requests retrying this terminal job converge on the same successor.
+    job = await enqueue(tx, { ...render, idempotencyKey: render.idempotencyKey + ":" + job.id });
+  }
   return { jobId: job.id, status: job.status };
 }

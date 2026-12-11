@@ -67,6 +67,9 @@ export async function publishRender(
     || (kind === "preview" && ["approved", "final_ready", "scheduled", "published"].includes(content.data.status))) {
     throw new ApiFailure(409, "stale_revision", "El trabajo corresponde a una revisión que ya cambió.");
   }
+  if (kind === "final" && revision.data.final) {
+    throw new ApiFailure(409, "final_exists", "La revisión ya tiene un entregable final.");
+  }
   const previous = await tx.get("deliverable", deliverable.id, true);
   if (previous || !await tx.put("deliverable", deliverable.id, job.businessId, deliverable, null)) throw conflict(null);
   await compareAndPut(tx, "revision", revision, {
