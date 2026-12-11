@@ -1,10 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { isMockMode } from "@/lib/env";
 
 export type LiveConnectionMode = "mock" | "realtime" | "polling" | "offline";
+
+function subscribeOnlineStatus(onChange: () => void): () => void {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+const getOnlineSnapshot = () => window.navigator.onLine;
+const getServerOnlineSnapshot = () => true;
 
 /**
  * Subscribes to Supabase Realtime changes on `jobs`, `contents`, and `notifications`
@@ -19,36 +31,30 @@ export function useLiveUpdates(
   const [mode, setMode] = useState<LiveConnectionMode>(
     isMockMode() ? "mock" : "polling"
   );
-  const [isOnline, setIsOnline] = useState(true);
+  const isOnline = useSyncExternalStore(
+    subscribeOnlineStatus,
+    getOnlineSnapshot,
+    getServerOnlineSnapshot
+  );
   const refreshRef = useRef(onRefresh);
 
   useEffect(() => {
     refreshRef.current = onRefresh;
   }, [onRefresh]);
 
+  // Refetch as soon as the browser comes back online.
   useEffect(() => {
-    if (isMockMode() || typeof window === "undefined") return;
-    setIsOnline(window.navigator.onLine);
-    const handleOnline = () => {
-      setIsOnline(true);
-      refreshRef.current();
-    };
-    const handleOffline = () => setIsOnline(false);
+    if (isMockMode()) return;
+    const handleOnline = () => refreshRef.current();
     window.addEventListener("online", handleOnline);
-    window.addEventListener("offline", handleOffline);
-    return () => {
-      window.removeEventListener("online", handleOnline);
-      window.removeEventListener("offline", handleOffline);
-    };
+    return () => window.removeEventListener("online", handleOnline);
   }, []);
 
   useEffect(() => {
     if (!businessId) return;
 
-    if (isMockMode()) {
-      setMode("mock");
-      return;
-    }
+    // Demo mode never subscribes; the initial state is already "mock".
+    if (isMockMode()) return;
 
     const supabase = getSupabaseBrowserClient();
     let active = true;
