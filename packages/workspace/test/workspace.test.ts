@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, readFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -123,5 +123,30 @@ describe("Workspace", () => {
     expect((await ws.reports()).map(({ id }) => id)).toEqual(expect.arrayContaining([first.id, second.id]));
     expect(await readFile(ws.p(first.markdownPath), "utf8")).toBe("Primera versión");
     expect(await readFile(ws.p(second.markdownPath), "utf8")).toBe("Segunda versión");
+  });
+
+  it("copies rule image attachments into rules/attachments without altering originals", async () => {
+    const { ws, root } = await fresh();
+    const tinyPng = Buffer.from(
+      "89504e470d0a1a0a0000000d4948445200000002000000030806000000f478d4fa0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
+      "hex"
+    );
+    const src = join(root, "ref-horno.png");
+    await writeFile(src, tinyPng);
+    const rule = await ws.addRule({ text: "Mostrar el horno encendido", scope: "video", source: { kind: "manual" } });
+    const att = await ws.attachRuleImage(rule.id, { sourcePath: src, kind: "do", caption: "Plano de fuego ideal" });
+    expect(att.localPath).toMatch(/^rules\/attachments\/att_[0-9A-HJKMNP-TV-Z]{26}\.png$/);
+    expect(att.width).toBe(2);
+    expect(att.height).toBe(3);
+    expect(att.kind).toBe("do");
+    expect(await readFile(ws.p(att.localPath!))).toEqual(tinyPng);
+    expect(await readFile(src)).toEqual(tinyPng);
+
+    const edited = await ws.updateRuleAttachment(rule.id, att.id, { kind: "reference", caption: "Encuadre cálido" });
+    expect(edited.kind).toBe("reference");
+    expect(edited.caption).toBe("Encuadre cálido");
+
+    const afterRemove = await ws.removeRuleAttachment(rule.id, att.id);
+    expect(afterRemove.attachments).toEqual([]);
   });
 });

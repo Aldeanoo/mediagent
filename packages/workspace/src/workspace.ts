@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, writeFile, readFile, realpath, readdir } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { copyFile, mkdir, writeFile, readFile, realpath, readdir, rm, stat } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import {
   Brand,
@@ -9,10 +9,12 @@ import {
   Campaign,
   ContentItem,
   Job,
+  MAX_RULE_ATTACHMENT_BYTES,
   MediaAsset,
   Preferences,
   Report,
   Revision,
+  RuleAttachment,
   SourceFolder,
   StyleRule,
   Transcript,
@@ -24,6 +26,7 @@ import {
   type JobStatus,
   type JobType,
   type ComputeTarget,
+  type RuleAttachmentKind,
 } from "@mos/schemas";
 import { WorkspaceError, ensureInside, exists, listDirs, nowIso, readJson, readJsonOr, updateJson, withDiskLock, withLock, writeJson, writeText } from "./fs.ts";
 
@@ -33,6 +36,64 @@ export function workspacesRoot(): string {
 
 const AssetList = z.array(MediaAsset);
 const SourceList = z.array(SourceFolder);
+
+const ATTACHMENT_EXT_MIME: Record<string, RuleAttachment["mime"]> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
+};
+
+function detectLocalImageDimensions(buf: Buffer, mime: RuleAttachment["mime"]): { width?: number; height?: number } {
+  if (mime === "image/png" && buf.length >= 24 && buf[0] === 0x89 && buf[1] === 0x50) {
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    return { width: width || undefined, height: height || undefined };
+  }
+  if (mime === "image/jpeg" && buf.length >= 12 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < buf.length) {
+      if (buf[offset] !== 0xff) break;
+      const marker = buf[offset + 1]!;
+      offset += 2;
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (offset + 2 > buf.length) break;
+      const len = buf.readUInt16BE(offset);
+      if (len < 2 || offset + len > buf.length) break;
+      if (
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf)
+      ) {
+        if (offset + 7 <= buf.length) {
+          return { height: buf.readUInt16BE(offset + 3) || undefined, width: buf.readUInt16BE(offset + 5) || undefined };
+        }
+      }
+      offset += len;
+    }
+  }
+  if (mime === "image/webp" && buf.length >= 30 && buf.subarray(0, 4).toString("ascii") === "RIFF") {
+    const chunk = buf.subarray(12, 16).toString("ascii");
+    if (chunk === "VP8X") {
+      return {
+        width: 1 + (buf[24]! | (buf[25]! << 8) | (buf[26]! << 16)),
+        height: 1 + (buf[27]! | (buf[28]! << 8) | (buf[29]! << 16)),
+      };
+    }
+    if (chunk === "VP8 " && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+      return { width: (buf.readUInt16LE(26) & 0x3fff) || undefined, height: (buf.readUInt16LE(28) & 0x3fff) || undefined };
+    }
+    if (chunk === "VP8L" && buf[20] === 0x2f) {
+      const bits = buf.readUInt32LE(21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+  }
+  return {};
+}
 
 export interface BusinessBundle {
   business: Business;
@@ -62,7 +123,7 @@ export class Workspace {
     const business = Business.parse({ ...input.business, id: input.business.id ?? newId("business"), createdAt: now, updatedAt: now, version: 1 });
     const brand = Brand.parse({ ...(input.brand ?? {}), businessId: business.id });
     const preferences = Preferences.parse({ ...(input.preferences ?? {}), businessId: business.id });
-    for (const d of ["brand", "music", "inventory/proxies", "inventory/contact-sheets", "inventory/transcripts", "campaigns", "jobs", "reports", "website"]) await mkdir(ws.p(d), { recursive: true });
+    for (const d of ["brand", "music", "rules/attachments", "inventory/proxies", "inventory/contact-sheets", "inventory/transcripts", "campaigns", "jobs", "reports", "website"]) await mkdir(ws.p(d), { recursive: true });
     await writeJson(ws.p("business.json"), business);
     await writeJson(ws.p("brand.json"), brand);
     await writeJson(ws.p("preferences.json"), preferences);
@@ -107,11 +168,131 @@ export class Workspace {
   writeStrategy(md: string) { return writeFile(this.p("strategy.md"), md, "utf8"); }
 
   // ---------- rules (Q21: corrections become persistent rules) ----------
-  async addRule(rule: Omit<StyleRule, "id" | "createdAt" | "active"> & { active?: boolean }): Promise<StyleRule> {
-    const full = StyleRule.parse({ ...rule, id: newId("rule"), createdAt: nowIso(), active: rule.active ?? true });
+  async copyRuleAttachment(input: {
+    sourcePath: string;
+    kind?: RuleAttachmentKind;
+    caption?: string;
+  }): Promise<RuleAttachment> {
+    const abs = resolve(input.sourcePath);
+    const info = await stat(abs).catch(() => null);
+    if (!info?.isFile()) throw new WorkspaceError("not_found", `attachment file not found: ${abs}`);
+    if (info.size <= 0 || info.size > MAX_RULE_ATTACHMENT_BYTES) {
+      throw new WorkspaceError("invalid", "La imagen adjunta debe pesar entre 1 byte y 10 MB.");
+    }
+    const ext = extname(abs).toLowerCase();
+    const mime = ATTACHMENT_EXT_MIME[ext];
+    if (!mime) {
+      throw new WorkspaceError("invalid", `Formato de imagen no admitido (${ext || "desconocido"}). Usa JPG, PNG, WebP o HEIC.`);
+    }
+    const id = newId("attachment");
+    const relPath = `rules/attachments/${id}${ext}`;
+    const dest = this.p(relPath);
+    await mkdir(dirname(dest), { recursive: true });
+    await copyFile(abs, dest);
+    const buf = await readFile(dest);
+    const dims = detectLocalImageDimensions(buf, mime);
+    return RuleAttachment.parse({
+      id,
+      kind: input.kind ?? "reference",
+      caption: input.caption?.trim() || undefined,
+      localPath: relPath,
+      width: dims.width,
+      height: dims.height,
+      mime,
+      sizeBytes: info.size,
+      createdAt: nowIso(),
+    });
+  }
+
+  async addRule(
+    rule: Omit<StyleRule, "id" | "createdAt" | "active" | "attachments"> & {
+      active?: boolean;
+      attachments?: RuleAttachment[];
+    }
+  ): Promise<StyleRule> {
+    const full = StyleRule.parse({
+      ...rule,
+      id: newId("rule"),
+      createdAt: nowIso(),
+      active: rule.active ?? true,
+      attachments: rule.attachments ?? [],
+    });
     await this.updatePreferences((p) => ({ ...p, rules: [...p.rules, full] }));
     return full;
   }
+
+  async attachRuleImage(
+    ruleId: string,
+    input: { sourcePath: string; kind?: RuleAttachmentKind; caption?: string }
+  ): Promise<RuleAttachment> {
+    const prefs = await this.preferences();
+    const existingRule = prefs.rules.find((r) => r.id === ruleId);
+    if (!existingRule) throw new WorkspaceError("not_found", `rule ${ruleId}`);
+    if (existingRule.attachments.length >= 20) {
+      throw new WorkspaceError("invalid", "Cada regla admite como máximo 20 imágenes adjuntas.");
+    }
+    const attachment = await this.copyRuleAttachment(input);
+    await this.updatePreferences((p) => ({
+      ...p,
+      rules: p.rules.map((r) =>
+        r.id === ruleId ? { ...r, attachments: [...r.attachments, attachment] } : r
+      ),
+    }));
+    return attachment;
+  }
+
+  async updateRuleAttachment(
+    ruleId: string,
+    attachmentId: string,
+    patch: { kind?: RuleAttachmentKind; caption?: string }
+  ): Promise<RuleAttachment> {
+    let updated: RuleAttachment | undefined;
+    await this.updatePreferences((p) => ({
+      ...p,
+      rules: p.rules.map((r) => {
+        if (r.id !== ruleId) return r;
+        return {
+          ...r,
+          attachments: r.attachments.map((att) => {
+            if (att.id !== attachmentId) return att;
+            updated = RuleAttachment.parse({
+              ...att,
+              ...(patch.kind !== undefined && { kind: patch.kind }),
+              ...(patch.caption !== undefined && { caption: patch.caption.trim() || undefined }),
+            });
+            return updated;
+          }),
+        };
+      }),
+    }));
+    if (!updated) throw new WorkspaceError("not_found", `attachment ${attachmentId}`);
+    return updated;
+  }
+
+  async removeRuleAttachment(ruleId: string, attachmentId: string): Promise<StyleRule> {
+    let foundRule: StyleRule | undefined;
+    let localToDelete: string | undefined;
+    await this.updatePreferences((p) => ({
+      ...p,
+      rules: p.rules.map((r) => {
+        if (r.id !== ruleId) return r;
+        const target = r.attachments.find((a) => a.id === attachmentId);
+        if (!target) return r;
+        localToDelete = target.localPath;
+        foundRule = StyleRule.parse({
+          ...r,
+          attachments: r.attachments.filter((a) => a.id !== attachmentId),
+        });
+        return foundRule;
+      }),
+    }));
+    if (!foundRule) throw new WorkspaceError("not_found", `attachment ${attachmentId}`);
+    if (localToDelete && localToDelete.startsWith("rules/attachments/")) {
+      await rm(this.p(localToDelete), { force: true }).catch(() => undefined);
+    }
+    return foundRule;
+  }
+
   async setRuleActive(ruleId: string, active: boolean): Promise<StyleRule> {
     let found: StyleRule | undefined;
     await this.updatePreferences((p) => ({ ...p, rules: p.rules.map((r) => (r.id === ruleId ? (found = { ...r, active }) : r)) }));
