@@ -311,7 +311,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
     .join(". ");
   const seoDescription = rawDesc.length > 160 ? `${rawDesc.slice(0, 157).trimEnd()}...` : rawDesc || business.name;
 
-  const canonicalUrl = normalizeSiteUrl(options?.siteUrl, business.contact?.website);
+  const canonicalUrl = normalizeSiteUrl(options?.siteUrl, business.isExample ? undefined : business.contact?.website);
   const jsonLd = buildJsonLd({
     business,
     description: seoDescription,
