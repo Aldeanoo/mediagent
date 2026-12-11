@@ -69,7 +69,7 @@ export default function LandingPage() {
   return (
     <div className="min-h-dvh bg-background text-foreground">
       <a
-        href="#contenido-principal"
+        href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
       >
         Saltar al contenido principal
@@ -124,7 +124,7 @@ export default function LandingPage() {
         </div>
       </header>
 
-      <main id="contenido-principal">
+      <main id="main-content" tabIndex={-1} className="outline-none">
         {/* Asymmetric Editorial Hero */}
         <section className="mx-auto max-w-6xl px-5 pb-16 pt-10 sm:px-8 sm:pb-24 sm:pt-16 lg:pt-20">
           <div className="grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-10">
@@ -305,26 +305,26 @@ export default function LandingPage() {
           <div className="flex shrink-0 flex-wrap items-center gap-5">
             <a
               href="#accesos"
-              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+              className="inline-flex min-h-6 items-center whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
             >
               MCP y CLI
             </a>
             <Link
               href="/auth/login"
-              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+              className="inline-flex min-h-6 items-center whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
             >
               Entrar
             </Link>
             <Link
               href="/auth/register"
-              className="whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
+              className="inline-flex min-h-6 items-center whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
             >
               Empezar
             </Link>
             {mock ? (
               <Link
                 href="/app"
-                className="whitespace-nowrap font-medium text-primary transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover"
+                className="inline-flex min-h-6 items-center whitespace-nowrap font-medium text-primary transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover"
               >
                 Abrir demo
               </Link>

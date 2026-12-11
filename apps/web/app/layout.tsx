@@ -46,6 +46,7 @@ export default function RootLayout({
   return (
     <html
       lang="es"
+      data-scroll-behavior="smooth"
       className={`${headingFont.variable} ${bodyFont.variable} ${codeFont.variable}`}
     >
       <body className="min-h-dvh bg-background text-foreground antialiased overflow-x-clip">

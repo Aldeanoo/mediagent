@@ -275,29 +275,51 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [notifications]
   );
 
+  const contextValue = React.useMemo<WorkspaceContextValue>(
+    () => ({
+      businesses,
+      activeBusinessId,
+      activeBundle,
+      jobs,
+      notifications,
+      unreadCount,
+      loading,
+      authChecked,
+      authenticated,
+      error,
+      isMock: mock,
+      liveMode,
+      userEmail,
+      selectBusiness,
+      refreshAll,
+      refreshLive,
+      markNotificationRead,
+      signOut,
+    }),
+    [
+      businesses,
+      activeBusinessId,
+      activeBundle,
+      jobs,
+      notifications,
+      unreadCount,
+      loading,
+      authChecked,
+      authenticated,
+      error,
+      mock,
+      liveMode,
+      userEmail,
+      selectBusiness,
+      refreshAll,
+      refreshLive,
+      markNotificationRead,
+      signOut,
+    ]
+  );
+
   return (
-    <WorkspaceContext.Provider
-      value={{
-        businesses,
-        activeBusinessId,
-        activeBundle,
-        jobs,
-        notifications,
-        unreadCount,
-        loading,
-        authChecked,
-        authenticated,
-        error,
-        isMock: mock,
-        liveMode,
-        userEmail,
-        selectBusiness,
-        refreshAll,
-        refreshLive,
-        markNotificationRead,
-        signOut,
-      }}
-    >
+    <WorkspaceContext.Provider value={contextValue}>
       {children}
     </WorkspaceContext.Provider>
   );

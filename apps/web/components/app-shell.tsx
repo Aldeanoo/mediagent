@@ -171,7 +171,6 @@ function AppSidebar({
               <DropdownMenuTrigger asChild>
                 <SidebarMenuButton
                   size="lg"
-                  aria-label="Cambiar de negocio"
                   className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
                 >
                   <Avatar className="size-8 rounded-lg">
@@ -191,6 +190,7 @@ function AppSidebar({
                           : "Sin negocio activo"}
                     </span>
                   </div>
+                  <span className="sr-only">, cambiar de negocio</span>
                   <ChevronsUpDown aria-hidden="true" className="ml-auto size-4 text-muted-foreground" />
                 </SidebarMenuButton>
               </DropdownMenuTrigger>
@@ -422,6 +422,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <SidebarProvider>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+      >
+        Saltar al contenido principal
+      </a>
       <AppSidebar pathname={pathname} onSignOut={handleSignOut} />
 
       <SidebarInset className="min-w-0 bg-background">
@@ -529,7 +535,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   size="icon"
                   aria-label={
                     unreadCount > 0
-                      ? `Notificaciones (${unreadCount} sin leer)`
+                      ? `Notificaciones, ${unreadCount} sin leer`
                       : "Notificaciones"
                   }
                   className="relative size-9 shrink-0"
@@ -608,7 +614,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           <p className="text-xs text-muted-foreground leading-relaxed text-pretty">
                             {ntf.body}
                           </p>
-                          <span className="font-mono text-[11px] text-muted-foreground/80 tabular-nums pt-0.5">
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums pt-0.5">
                             {formatDateShort(ntf.createdAt)}
                           </span>
                         </button>
@@ -622,7 +628,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Main view container */}
-        <main className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 outline-none"
+        >
           <div
             key={activeBusinessId ?? "no-business"}
             className="mx-auto w-full max-w-6xl"

@@ -132,13 +132,35 @@ export function SegmentedTabs({
   value,
   onValueChange,
   items,
+  panelId,
   className,
 }: {
   value: string;
   onValueChange: (value: string) => void;
   items: TabItem[];
+  panelId?: string;
   className?: string;
 }) {
+  const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (items.length === 0) return;
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % items.length;
+    else if (event.key === "ArrowLeft") nextIndex = (index - 1 + items.length) % items.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = items.length - 1;
+
+    if (nextIndex !== null) {
+      event.preventDefault();
+      const target = items[nextIndex];
+      if (target) {
+        onValueChange(target.value);
+        tabRefs.current[nextIndex]?.focus();
+      }
+    }
+  };
+
   return (
     <div
       role="tablist"
@@ -147,15 +169,21 @@ export function SegmentedTabs({
         className
       )}
     >
-      {items.map((item) => {
+      {items.map((item, index) => {
         const active = item.value === value;
         return (
           <button
             key={item.value}
+            ref={(el) => {
+              tabRefs.current[index] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={active}
+            aria-controls={panelId}
+            tabIndex={active ? 0 : -1}
             onClick={() => onValueChange(item.value)}
+            onKeyDown={(e) => handleKeyDown(e, index)}
             className={cn(
               "inline-flex h-7 cursor-pointer items-center gap-2 rounded-md px-3 text-[13px] font-medium transition-[background-color,color,border-color,box-shadow] duration-150 ease-[var(--ease-out)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/30",
               active

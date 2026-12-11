@@ -14,7 +14,7 @@
   --secondary: #EFE8DC;
   --secondary-foreground: #1C1917;
   --muted: #EFE9DF;
-  --muted-foreground: #6B6258;
+  --muted-foreground: #5E554B;
   --accent: #EDE4D6;
   --accent-foreground: #1C1917;
   --destructive: #B42318;
@@ -38,7 +38,7 @@
   --chart-1: #B83823;
   --chart-2: #5A6B3A;
   --chart-3: #B7791F;
-  --chart-4: #6B6258;
+  --chart-4: #5E554B;
   --chart-5: #C9B9A3;
 
   /* Sidebar surface tokens */
@@ -265,8 +265,10 @@
     text-wrap: pretty;
   }
 
+  :focus,
+  :target,
   section[id] {
-    scroll-margin-top: 4.75rem;
+    scroll-margin-top: 5rem;
   }
 
   button,

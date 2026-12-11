@@ -27,6 +27,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { isMockMode, isSupabaseConfigured } from "@/lib/env";
 import { formatAuthError } from "@/lib/supabase/auth-errors";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { CONTENT_STATUS_LABELS } from "@/lib/utils";
 
 function getSafeNextPath(raw: string | null, fallback: string): string {
   if (!raw || !/^\/(?:app|onboarding)(?:[/?#]|$)/.test(raw) || /[\\\u0000-\u0020\u007f]/.test(raw)) {
@@ -147,6 +148,12 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+      >
+        Saltar al contenido principal
+      </a>
       <header className="sticky top-0 z-20 border-b border-border bg-background/95 backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
           <Link
@@ -169,16 +176,20 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-10 sm:px-8 sm:py-14">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-10 sm:px-8 sm:py-14 outline-none"
+      >
         <div className="grid w-full max-w-4xl gap-10 lg:grid-cols-12 lg:items-center">
           {/* Quiet editorial context panel on desktop */}
           <aside className="hidden flex-col gap-6 lg:col-span-5 lg:flex">
             <div className="flex flex-col gap-3">
-              <h1 className="type-page-title text-foreground">
+              <p className="type-page-title text-foreground">
                 {mode === "login"
                   ? "Vuelve a tus revisiones y reglas activas."
                   : "Configura tu estudio una sola vez."}
-              </h1>
+              </p>
               <p className="text-sm leading-relaxed text-muted-foreground">
                 Tus archivos originales permanecen en solo lectura. Cada cambio queda guardado con
                 su versión e identificador compartidos entre la web, tu repositorio y{" "}
@@ -206,8 +217,8 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                     <span translate="no">Dal banco al forno</span> · v2 aprobada con regla de
                     gancho aprendida en v1.
                   </p>
-                  <p translate="no" className="font-mono text-xs font-medium text-success">
-                    rev_01M9HVV1… · final_ready
+                  <p className="font-mono text-xs font-medium text-success">
+                    <span translate="no">rev_01M9HVV1…</span> · {CONTENT_STATUS_LABELS.final_ready}
                   </p>
                 </div>
               </div>
@@ -254,7 +265,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
             ) : (
               <Card className="gap-5">
                 <CardHeader className="pb-0">
-                  <CardTitle className="text-xl">
+                  <CardTitle as="h1" className="text-xl">
                     {mode === "login" ? "Entra a tu estudio" : "Crea tu cuenta"}
                   </CardTitle>
                   <CardDescription>
@@ -503,7 +514,7 @@ function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
   return (
     <Card className="gap-5">
       <CardHeader className="pb-0">
-        <CardTitle className="text-xl">
+        <CardTitle as="h1" className="text-xl">
           {updatePassword ? "Elige una contraseña nueva" : "Recupera tu contraseña"}
         </CardTitle>
         <CardDescription>

@@ -350,9 +350,9 @@ export function CopyableId({
             <button
               type="button"
               onClick={() => void handleCopy()}
-              aria-label={`Copiar identificador ${label ?? value}`}
-              className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-background px-1.5 font-mono text-[11px] text-muted-foreground transition-[color,border-color,transform] duration-150 ease-out hover:border-foreground/30 hover:text-foreground active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer"
+              className="inline-flex min-h-6 min-w-6 items-center gap-1 rounded-md border border-border bg-background px-1.5 font-mono text-[11px] text-muted-foreground transition-[color,border-color,transform] duration-150 ease-out hover:border-foreground/30 hover:text-foreground active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer"
             >
+              <span className="sr-only">Copiar {label ?? "identificador"} </span>
               <span translate="no">{value.slice(0, 10)}…</span>
               {copied ? (
                 <Check aria-hidden="true" className="size-3 text-success" />

@@ -137,7 +137,7 @@ export function BeforeAfterLoop() {
               <CheckCircle2 aria-hidden="true" className="size-4 shrink-0" />
               Regla guardada y aplicada en v2
             </span>
-            <Badge variant="success">Activa · video</Badge>
+            <Badge variant="success">Activa · vídeo</Badge>
           </CardHeader>
 
           <CardContent className="flex flex-col gap-3.5 py-0">

@@ -74,19 +74,26 @@ const QA_CHECKS = [
 
 export function StudioShowcase() {
   const [activeId, setActiveId] = React.useState<string>(STORYBOARD_BEATS[0]!.id);
+  const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const activeBeat =
     STORYBOARD_BEATS.find((beat) => beat.id === activeId) ?? STORYBOARD_BEATS[0]!;
 
   const handleKeyDown = (event: React.KeyboardEvent, index: number) => {
+    let nextIndex: number | null = null;
     if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      event.preventDefault();
-      const next = STORYBOARD_BEATS[(index + 1) % STORYBOARD_BEATS.length]!;
-      setActiveId(next.id);
+      nextIndex = (index + 1) % STORYBOARD_BEATS.length;
     } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      nextIndex = (index - 1 + STORYBOARD_BEATS.length) % STORYBOARD_BEATS.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = STORYBOARD_BEATS.length - 1;
+    }
+    if (nextIndex !== null) {
       event.preventDefault();
-      const prev =
-        STORYBOARD_BEATS[(index - 1 + STORYBOARD_BEATS.length) % STORYBOARD_BEATS.length]!;
-      setActiveId(prev.id);
+      const target = STORYBOARD_BEATS[nextIndex]!;
+      setActiveId(target.id);
+      tabRefs.current[nextIndex]?.focus();
     }
   };
 
@@ -121,7 +128,12 @@ export function StudioShowcase() {
       {/* Main Studio workspace */}
       <div className="grid min-w-0 lg:grid-cols-12">
         {/* Left: faithful 9:16 keyframe preview */}
-        <div className="flex min-w-0 flex-col items-center justify-between gap-5 border-b border-border bg-muted/40 p-5 sm:p-6 lg:col-span-4 lg:border-b-0 lg:border-r">
+        <div
+          role="tabpanel"
+          id="studio-showcase-panel"
+          aria-labelledby={`studio-showcase-tab-${activeBeat.id}`}
+          className="flex min-w-0 flex-col items-center justify-between gap-5 border-b border-border bg-muted/40 p-5 sm:p-6 lg:col-span-4 lg:border-b-0 lg:border-r"
+        >
           <div className="w-full max-w-[232px]">
             <div className="overflow-hidden rounded-xl border border-border-strong/70 bg-code p-1.5">
               <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[8px] bg-code">
@@ -187,9 +199,15 @@ export function StudioShowcase() {
                 return (
                   <button
                     key={beat.id}
+                    ref={(el) => {
+                      tabRefs.current[index] = el;
+                    }}
+                    id={`studio-showcase-tab-${beat.id}`}
                     type="button"
                     role="tab"
                     aria-selected={selected}
+                    aria-controls="studio-showcase-panel"
+                    tabIndex={selected ? 0 : -1}
                     onClick={() => setActiveId(beat.id)}
                     onKeyDown={(e) => handleKeyDown(e, index)}
                     className={cn(

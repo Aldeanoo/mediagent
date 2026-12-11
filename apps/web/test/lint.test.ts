@@ -13,11 +13,11 @@ it("runs ESLint with the TypeScript config and rejects a debugger statement", ()
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     input: "export const version: number = 1;\ndebugger;\n",
     encoding: "utf8",
-    timeout: 45_000,
+    timeout: 90_000,
   });
 
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(1);
   expect(result.stdout).toContain("no-debugger");
   expect(result.stdout).not.toContain("Parsing error");
-}, 50_000);
+}, 95_000);

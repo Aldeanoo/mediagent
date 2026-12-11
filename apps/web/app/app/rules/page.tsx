@@ -40,7 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiClientError } from "@/lib/api";
 import { cn, formatDateShort, RULE_SCOPE_LABELS } from "@/lib/utils";
 
@@ -156,7 +156,7 @@ export default function RulesPage() {
       {/* Add manual rule */}
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className="font-sans text-sm font-semibold">
+          <CardTitle as="h2" className="font-sans text-sm font-semibold">
             Añadir regla manual
           </CardTitle>
           <CardDescription className="text-xs">
@@ -254,103 +254,105 @@ export default function RulesPage() {
           </TabsList>
 
         {/* Rules Table */}
-        {filteredRules.length === 0 ? (
-          <EmptyStateCard
-            icon={BookMarked}
-            title="Sin reglas en esta vista"
-            description="Añade una regla manual arriba o guarda una automáticamente al pedir cambios sobre una vista previa."
-          />
-        ) : (
-          <Card className="overflow-hidden py-0 gap-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="pl-4">Regla y origen</TableHead>
-                  <TableHead className="hidden lg:table-cell">Ámbito</TableHead>
-                  <TableHead className="hidden xl:table-cell">Fecha</TableHead>
-                  <TableHead className="pr-4 text-right">Estado</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredRules.map((rule) => {
-                  const isLearned = rule.source.kind === "correction";
-                  return (
-                    <TableRow
-                      key={rule.id}
-                      className={cn(
-                        !rule.active && "opacity-65 bg-muted/35",
-                        rule.active && isLearned && "bg-primary/5"
-                      )}
-                    >
-                      <TableCell className="pl-4 py-3.5 whitespace-normal">
-                        <div className="flex flex-col gap-2 min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {isLearned ? (
-                              <ToneBadge tone="primary">
-                                <Repeat aria-hidden="true" className="size-3" />
-                                Aprendida de corrección
-                              </ToneBadge>
-                            ) : rule.source.kind === "onboarding" ? (
-                              <ToneBadge tone="neutral">Onboarding</ToneBadge>
-                            ) : (
-                              <ToneBadge tone="neutral">Manual</ToneBadge>
-                            )}
-                            <span className="lg:hidden">
-                              <ToneBadge tone="neutral">
-                                {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
-                              </ToneBadge>
-                            </span>
-                          </div>
-
-                          <p className="text-sm font-medium text-foreground leading-relaxed text-pretty">
-                            {rule.text}
-                          </p>
-
-                          {rule.source.kind === "correction" ? (
-                            <div className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                              <p className="leading-relaxed">
-                                <span className="font-medium text-foreground">Corrección:</span> «
-                                {rule.source.feedback}»
-                              </p>
-                              <Link
-                                href={`/app/studio/${rule.source.contentId}?rev=${rule.source.revisionId}`}
-                                className="inline-flex items-center gap-1 font-medium text-primary hover:underline underline-offset-4 shrink-0"
-                              >
-                                Ver revisión de origen
-                                <ArrowUpRight aria-hidden="true" className="size-3.5" />
-                              </Link>
+        <TabsContent value={scopeFilter} className="mt-0">
+          {filteredRules.length === 0 ? (
+            <EmptyStateCard
+              icon={BookMarked}
+              title="Sin reglas en esta vista"
+              description="Añade una regla manual arriba o guarda una automáticamente al pedir cambios sobre una vista previa."
+            />
+          ) : (
+            <Card className="overflow-hidden py-0 gap-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-4">Regla y origen</TableHead>
+                    <TableHead className="hidden lg:table-cell">Ámbito</TableHead>
+                    <TableHead className="hidden xl:table-cell">Fecha</TableHead>
+                    <TableHead className="pr-4 text-right">Estado</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredRules.map((rule) => {
+                    const isLearned = rule.source.kind === "correction";
+                    return (
+                      <TableRow
+                        key={rule.id}
+                        className={cn(
+                          !rule.active && "opacity-65 bg-muted/35",
+                          rule.active && isLearned && "bg-primary/5"
+                        )}
+                      >
+                        <TableCell className="pl-4 py-3.5 whitespace-normal">
+                          <div className="flex flex-col gap-2 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {isLearned ? (
+                                <ToneBadge tone="primary">
+                                  <Repeat aria-hidden="true" className="size-3" />
+                                  Aprendida de corrección
+                                </ToneBadge>
+                              ) : rule.source.kind === "onboarding" ? (
+                                <ToneBadge tone="neutral">Onboarding</ToneBadge>
+                              ) : (
+                                <ToneBadge tone="neutral">Manual</ToneBadge>
+                              )}
+                              <span className="lg:hidden">
+                                <ToneBadge tone="neutral">
+                                  {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
+                                </ToneBadge>
+                              </span>
                             </div>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell className="hidden lg:table-cell align-top pt-4">
-                        <ToneBadge tone="neutral">
-                          {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
-                        </ToneBadge>
-                      </TableCell>
-                      <TableCell className="hidden xl:table-cell align-top pt-4 font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {formatDateShort(rule.createdAt)}
-                      </TableCell>
-                      <TableCell className="pr-4 align-top pt-4 text-right">
-                        <div className="inline-flex items-center justify-end gap-2.5">
-                          <span className="hidden lg:inline text-xs font-medium text-muted-foreground">
-                            {rule.active ? "Activa" : "Pausada"}
-                          </span>
-                          <Switch
-                            checked={rule.active}
-                            disabled={togglingId === rule.id}
-                            aria-label={`Activar o desactivar regla: ${rule.text}`}
-                            onCheckedChange={(checked) => void handleToggleRule(rule, checked)}
-                          />
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </Card>
-        )}
+
+                            <p className="text-sm font-medium text-foreground leading-relaxed text-pretty">
+                              {rule.text}
+                            </p>
+
+                            {rule.source.kind === "correction" ? (
+                              <div className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                <p className="leading-relaxed">
+                                  <span className="font-medium text-foreground">Corrección:</span> «
+                                  {rule.source.feedback}»
+                                </p>
+                                <Link
+                                  href={`/app/studio/${rule.source.contentId}?rev=${rule.source.revisionId}`}
+                                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline underline-offset-4 shrink-0"
+                                >
+                                  Ver revisión de origen
+                                  <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                                </Link>
+                              </div>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                        <TableCell className="hidden lg:table-cell align-top pt-4">
+                          <ToneBadge tone="neutral">
+                            {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
+                          </ToneBadge>
+                        </TableCell>
+                        <TableCell className="hidden xl:table-cell align-top pt-4 font-mono text-[11px] text-muted-foreground tabular-nums">
+                          {formatDateShort(rule.createdAt)}
+                        </TableCell>
+                        <TableCell className="pr-4 align-top pt-4 text-right">
+                          <div className="inline-flex items-center justify-end gap-2.5">
+                            <span className="hidden lg:inline text-xs font-medium text-muted-foreground">
+                              {rule.active ? "Activa" : "Pausada"}
+                            </span>
+                            <Switch
+                              checked={rule.active}
+                              disabled={togglingId === rule.id}
+                              aria-label={`Activar o desactivar regla: ${rule.text}`}
+                              onCheckedChange={(checked) => void handleToggleRule(rule, checked)}
+                            />
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </Card>
+          )}
+        </TabsContent>
       </Tabs>
     </div>
   );

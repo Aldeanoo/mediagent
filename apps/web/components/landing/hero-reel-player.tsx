@@ -5,6 +5,7 @@ import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { CONTENT_STATUS_LABELS } from "@/lib/utils";
 
 const MUTED_SRC = "/demo/landing/fuoco-lento-reel-muted.mp4";
 const AUDIO_SRC = "/demo/landing/fuoco-lento-reel-audio.mp4";
@@ -123,8 +124,8 @@ export function HeroReelPlayer() {
 
           {/* Top subtle technical bar inside frame */}
           <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/65 via-black/25 to-transparent px-3.5 pb-6 pt-3">
-            <span translate="no" className="font-mono text-xs font-medium text-primary-foreground tabular-nums">
-              rev 2 · final_ready
+            <span className="font-mono text-xs font-medium text-primary-foreground tabular-nums">
+              {`Versión 2 · ${CONTENT_STATUS_LABELS.final_ready}`}
             </span>
             <span className="rounded-full bg-black/55 px-2 py-0.5 font-mono text-xs text-primary-foreground/90 tabular-nums">
               9:16 · IT
@@ -191,18 +192,19 @@ export function HeroReelPlayer() {
                   variant="ghost"
                   onClick={toggleAudio}
                   aria-pressed={withAudio}
-                  aria-label={withAudio ? "Silenciar reel" : "Activar sonido italiano"}
                   className="border border-white/20 bg-black/55 px-2.5 text-xs text-primary-foreground hover:bg-black/75 hover:text-primary-foreground"
                 >
                   {withAudio ? (
                     <>
                       <Volume2 data-icon="inline-start" aria-hidden="true" />
                       <span>Sonido</span>
+                      <span className="sr-only"> activo, silenciar reel</span>
                     </>
                   ) : (
                     <>
                       <VolumeX data-icon="inline-start" aria-hidden="true" />
                       <span>Activar audio</span>
+                      <span className="sr-only"> en italiano</span>
                     </>
                   )}
                 </Button>

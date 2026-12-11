@@ -217,7 +217,7 @@ export default function DashboardPage() {
         <Card className="flex flex-col justify-between gap-3 py-5">
           <CardHeader className="px-5">
             <CardDescription className="text-xs font-medium">Campañas</CardDescription>
-            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+            <CardTitle as="div" className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {campaigns.length}
             </CardTitle>
           </CardHeader>
@@ -237,7 +237,7 @@ export default function DashboardPage() {
             <CardDescription className="text-xs font-medium">
               {activeJobs.length > 0 ? "Trabajos activos" : "Trabajos completados"}
             </CardDescription>
-            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+            <CardTitle as="div" className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {activeJobs.length > 0 ? activeJobs.length : completedJobsCount}
             </CardTitle>
           </CardHeader>
@@ -255,7 +255,7 @@ export default function DashboardPage() {
         <Card className="flex flex-col justify-between gap-3 py-5">
           <CardHeader className="px-5">
             <CardDescription className="text-xs font-medium">Reglas activas</CardDescription>
-            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+            <CardTitle as="div" className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {activeRules.length}
             </CardTitle>
           </CardHeader>
@@ -275,7 +275,7 @@ export default function DashboardPage() {
         <Card className="flex flex-col justify-between gap-3 py-5">
           <CardHeader className="px-5">
             <CardDescription className="text-xs font-medium">Avisos sin leer</CardDescription>
-            <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+            <CardTitle as="div" className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {unreadNotifications.length}
             </CardTitle>
           </CardHeader>
@@ -457,7 +457,7 @@ export default function DashboardPage() {
                   ? "Tiempo real"
                   : liveMode === "mock"
                     ? "Demo"
-                    : "Polling 15 s"}
+                    : "Periódica (15 s)"}
               </span>
             }
           />
@@ -507,7 +507,11 @@ export default function DashboardPage() {
                             <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-muted-foreground">
                               <span className="font-mono tabular-nums">
                                 {formatDateShort(job.finishedAt ?? job.updatedAt)} ·{" "}
-                                {job.compute === "local" ? "Equipo local" : job.compute}
+                                {job.compute === "local"
+                                  ? "Equipo local"
+                                  : job.compute === "modal"
+                                    ? "Cómputo remoto"
+                                    : job.compute}
                               </span>
                               <CopyableId label="ID trabajo" value={job.id} compact />
                             </div>

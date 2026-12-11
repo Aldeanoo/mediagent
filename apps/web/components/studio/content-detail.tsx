@@ -1546,7 +1546,7 @@ function RevisionImage({
         <DialogTrigger asChild>
           <button
             type="button"
-            aria-label={`Ampliar ${label.toLowerCase()}`}
+            aria-label={`Ampliar ${label.toLowerCase()} ${String(index).padStart(2, "0")}`}
             className="group relative overflow-hidden rounded-lg border border-border bg-muted text-left transition-transform duration-150 ease-out active:scale-[0.98] motion-reduce:transition-none cursor-pointer"
           >
             <img

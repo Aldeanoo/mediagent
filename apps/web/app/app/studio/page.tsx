@@ -227,7 +227,12 @@ function BusinessStudio({
       />
 
       {inventoryOpened ? (
-        <div hidden={tab !== "inventory"} className="flex flex-col gap-4">
+        <TabsContent
+          value="inventory"
+          forceMount
+          hidden={tab !== "inventory"}
+          className="mt-0 flex flex-col gap-4 data-[state=inactive]:hidden"
+        >
           {assetError ? (
             <ErrorBanner message={assetError} onRetry={() => void loadAssets()} />
           ) : null}
@@ -243,7 +248,7 @@ function BusinessStudio({
             onRefresh={() => void loadAssets()}
             listReady={!assetError && !assetsLoading}
           />
-        </div>
+        </TabsContent>
       ) : null}
 
       <TabsContent value="campaigns" className="mt-0 flex flex-col gap-5">
