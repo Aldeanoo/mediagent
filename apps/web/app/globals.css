@@ -1,80 +1,337 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
 :root {
-  --surface-canvas: #faf8f4;
-  --surface-panel: #ffffff;
-  --surface-muted: #f2ede4;
-  --surface-subtle: #eae3d7;
-  --surface-border: #e3dbcd;
-  --ink: #1d1916;
-  --ink-muted: #5f564d;
-  --ink-subtle: #7d7369;
-  --accent: #b83823;
-  --accent-hover: #962b19;
-  --accent-soft: #f8e8e4;
-  --status-ok: #256045;
-  --status-ok-soft: #e6f2ec;
-  --status-warn: #9a5d10;
-  --status-warn-soft: #fbf1dd;
-  --status-error: #a62626;
-  --status-error-soft: #fbe9e9;
-  --radius-sm: 0.5rem;
-  --radius-md: 0.75rem;
-  --radius-lg: 1rem;
+  /* Core shadcn/ui tokens — warm editorial paper & stone */
+  --background: #F7F3EC;
+  --foreground: #1C1917;
+  --card: #FFFDF8;
+  --card-foreground: #1C1917;
+  --popover: #FFFDF8;
+  --popover-foreground: #1C1917;
+  --primary: #B83823;
+  --primary-foreground: #FFF8F0;
+  --secondary: #EFE8DC;
+  --secondary-foreground: #1C1917;
+  --muted: #EFE9DF;
+  --muted-foreground: #6B6258;
+  --accent: #EDE4D6;
+  --accent-foreground: #1C1917;
+  --destructive: #B42318;
+  --destructive-foreground: #FFF8F0;
+  --border: #E4DACB;
+  --input: #E4DACB;
+  --ring: #B83823;
+
+  /* Extended semantic status tokens */
+  --success: #5A6B3A;
+  --success-foreground: #FFFDF8;
+  --success-soft: #EDF2E5;
+  --warning: #B7791F;
+  --warning-foreground: #7D4F0E;
+  --warning-soft: #F9F0DD;
+  --destructive-soft: #FBEAE8;
+  --primary-hover: #9B2D1B;
+  --primary-soft: #F9E9E5;
+
+  /* Data visualization palette (terracota, oliva, ocre, tinta suave, arena) */
+  --chart-1: #B83823;
+  --chart-2: #5A6B3A;
+  --chart-3: #B7791F;
+  --chart-4: #6B6258;
+  --chart-5: #C9B9A3;
+
+  /* Sidebar surface tokens */
+  --sidebar: #F3EEE5;
+  --sidebar-foreground: #1C1917;
+  --sidebar-primary: #B83823;
+  --sidebar-primary-foreground: #FFF8F0;
+  --sidebar-accent: #E9E1D3;
+  --sidebar-accent-foreground: #1C1917;
+  --sidebar-border: #E4DACB;
+  --sidebar-ring: #B83823;
+
+  /* Dark editorial media & code surfaces (9:16 video frame, real CLI/MCP blocks) */
+  --surface-code: #1C1917;
+  --surface-code-elevated: #26221F;
+  --surface-code-border: #38322C;
+
+  /* Border radius scale */
+  --radius: 0.625rem;
+  --radius-frame: 1.375rem;
+
+  /* Motion curves (Emil Kowalski design-engineering) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+
+  /* Minimal elevation */
+  --shadow-panel: 0 1px 2px rgba(28, 25, 23, 0.04);
+  --shadow-frame: 0 24px 48px -28px rgba(28, 25, 23, 0.32), 0 2px 8px rgba(28, 25, 23, 0.08);
+
+  /* Legacy aliases kept for backwards compatibility with /app/* */
+  --surface-canvas: var(--background);
+  --surface-panel: var(--card);
+  --surface-muted: var(--muted);
+  --surface-subtle: var(--accent);
+  --surface-border: var(--border);
+  --surface-border-strong: #D3C6B3;
+  --ink: var(--foreground);
+  --ink-muted: var(--muted-foreground);
+  --ink-subtle: var(--muted-foreground);
+  --status-ok: var(--success);
+  --status-ok-soft: var(--success-soft);
+  --status-warn: var(--warning-foreground);
+  --status-warn-soft: var(--warning-soft);
+  --status-error: var(--destructive);
+  --status-error-soft: var(--destructive-soft);
 }
 
 @theme inline {
-  --color-canvas: var(--surface-canvas);
-  --color-panel: var(--surface-panel);
-  --color-muted: var(--surface-muted);
-  --color-subtle: var(--surface-subtle);
-  --color-border: var(--surface-border);
-  --color-ink: var(--ink);
-  --color-ink-muted: var(--ink-muted);
-  --color-ink-subtle: var(--ink-subtle);
+  /* Core shadcn/ui Tailwind v4 color mapping */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
-  --color-accent-soft: var(--accent-soft);
-  --color-ok: var(--status-ok);
-  --color-ok-soft: var(--status-ok-soft);
-  --color-warn: var(--status-warn);
-  --color-warn-soft: var(--status-warn-soft);
-  --color-error: var(--status-error);
-  --color-error-soft: var(--status-error-soft);
-  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Extended semantic colors */
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
+
+  /* Charts */
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  /* Sidebar */
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* Dark code & media surfaces */
+  --color-code: var(--surface-code);
+  --color-code-elevated: var(--surface-code-elevated);
+  --color-code-border: var(--surface-code-border);
+
+  /* Radius scale derived from --radius (0.625rem / 10px) */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  /* Typography families: serif ONLY for hero/page display titles; sans for UI; mono for technical data */
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-heading), ui-serif, Georgia, serif;
   --font-display: var(--font-heading), ui-serif, Georgia, serif;
   --font-mono: var(--font-code), ui-monospace, SFMono-Regular, monospace;
+
+  /* Legacy color aliases for /app/* compatibility */
+  --color-canvas: var(--background);
+  --color-panel: var(--card);
+  --color-subtle: var(--accent);
+  --color-border-strong: var(--surface-border-strong);
+  --color-ink: var(--foreground);
+  --color-ink-muted: var(--muted-foreground);
+  --color-ink-subtle: var(--muted-foreground);
+  --color-accent-hover: var(--primary-hover);
+  --color-accent-soft: var(--primary-soft);
+  --color-ok: var(--success);
+  --color-ok-soft: var(--success-soft);
+  --color-warn: var(--warning-foreground);
+  --color-warn-soft: var(--warning-soft);
+  --color-error: var(--destructive);
+  --color-error-soft: var(--destructive-soft);
 }
 
-* {
-  border-color: var(--surface-border);
+/* Strict typography scale utilities (12 / 13 / 14 / 16 / 20 / 24 / 32 / 48 / 64 px) */
+@utility type-hero {
+  font-family: var(--font-serif);
+  font-size: clamp(2rem, 4.2vw, 4rem);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
 }
 
-html {
-  background-color: var(--surface-canvas);
-  color: var(--ink);
-  scroll-behavior: smooth;
+@utility type-display {
+  font-family: var(--font-serif);
+  font-size: clamp(2rem, 3vw, 3rem);
+  font-weight: 600;
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
-body {
-  background-color: var(--surface-canvas);
-  color: var(--ink);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+@utility type-page-title {
+  font-family: var(--font-serif);
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
 }
 
-h1,
-h2,
-h3,
-.font-editorial {
-  font-family: var(--font-display);
+@utility type-section-title {
+  font-family: var(--font-serif);
+  font-size: clamp(1.5rem, 2.2vw, 2rem);
+  font-weight: 600;
+  line-height: 1.14;
   letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+@utility type-heading {
+  font-family: var(--font-sans);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.28;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+@utility type-lead {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.62;
+  text-wrap: pretty;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    background-color: var(--background);
+    color: var(--foreground);
+    scroll-behavior: smooth;
+    color-scheme: light;
+    -webkit-tap-highlight-color: rgba(184, 56, 35, 0.12);
+  }
+
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    caret-color: var(--primary);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  section[id] {
+    scroll-margin-top: 4.75rem;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="tab"],
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  ::selection {
+    background-color: var(--primary-soft);
+    color: var(--foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif);
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+.shadow-panel {
+  box-shadow: var(--shadow-panel);
+}
+
+.shadow-frame {
+  box-shadow: var(--shadow-frame);
+}
+
+/* Hero entrance animation (one authored moment on load, GPU transform/opacity only) */
+@keyframes hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-hero-enter {
+  animation: hero-enter 380ms var(--ease-out) both;
+}
+
+.animate-hero-enter-delayed {
+  animation: hero-enter 420ms var(--ease-out) 70ms both;
+}
+
+/* Tactile hover lift only on fine-pointer devices */
+@media (hover: hover) and (pointer: fine) {
+  .hover-lift {
+    transition: transform 180ms var(--ease-out), border-color 180ms var(--ease-out);
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

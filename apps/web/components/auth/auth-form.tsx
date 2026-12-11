@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +13,9 @@ import { formatAuthError } from "@/lib/supabase/auth-errors";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 function getSafeNextPath(raw: string | null, fallback: string): string {
-  if (!raw || !/^\/(?:app|onboarding)(?:[/?#]|$)/.test(raw) || /[\\\u0000-\u0020\u007f]/.test(raw)) return fallback;
+  if (!raw || !/^\/(?:app|onboarding)(?:[/?#]|$)/.test(raw) || /[\\\u0000-\u0020\u007f]/.test(raw)) {
+    return fallback;
+  }
   return raw;
 }
 
@@ -108,178 +110,255 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
 
   return (
     <div className="min-h-dvh flex flex-col bg-canvas text-ink">
-      <header className="border-b border-border bg-canvas px-4 sm:px-6 h-16 flex items-center justify-between">
-        <Link
-          href="/"
-          className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-white">
-            M
-          </span>
-          Marketing OS
-        </Link>
-        <Link href="/" className="text-sm text-ink-muted hover:text-ink">
-          Volver al inicio
-        </Link>
+      <header className="sticky top-0 z-20 border-b border-border bg-canvas/95 backdrop-blur-xs">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
+          <Link
+            href="/"
+            className="flex items-center gap-2.5 font-display text-lg font-semibold tracking-tight text-ink"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-accent text-sm font-semibold text-canvas">
+              M
+            </span>
+            <span>Marketing OS</span>
+          </Link>
+
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-sm text-ink-muted transition-colors hover:text-ink"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Volver al inicio</span>
+          </Link>
+        </div>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md space-y-5">
-          {mock ? (
-            <div className="rounded-xl border border-[#e5c1b9] bg-accent-soft/80 p-4 space-y-3">
-              <div className="flex items-center gap-2">
-                <Badge variant="accent" className="bg-panel">
-                  Datos de demostración
-                </Badge>
-              </div>
-              <p className="text-sm text-ink-muted leading-relaxed">
-                Tienes activado el modo de prueba local. Puedes entrar directamente al estudio de{" "}
-                <strong className="font-medium text-ink">Pizzeria Fuoco Lento</strong> sin iniciar
-                sesión en Supabase.
-              </p>
-              <Button variant="primary" className="w-full" asChild>
-                <Link href="/app">Entrar al estudio de demostración</Link>
-              </Button>
-            </div>
-          ) : null}
-
-          {mock ? null : recovery === "request" || recovery === "update" ? (
-            <PasswordRecovery key={recovery} updatePassword={recovery === "update"} />
-          ) : <Card>
-            <CardHeader>
-              <CardTitle className="text-2xl">
-                {mode === "login" ? "Entra a tu estudio" : "Crea tu cuenta"}
-              </CardTitle>
-              <CardDescription>
+      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-5 py-10 sm:px-8 sm:py-14">
+        <div className="grid w-full max-w-4xl gap-10 lg:grid-cols-12 lg:items-center">
+          {/* Quiet editorial context panel on desktop */}
+          <aside className="hidden lg:col-span-5 lg:block space-y-6">
+            <div className="space-y-3">
+              <h1 className="font-display text-3xl font-semibold leading-[1.12] text-ink">
                 {mode === "login"
-                  ? "Accede con tu correo y contraseña para revisar tus campañas, reglas y renders."
-                  : "Configura tu cuenta para dar de alta tu negocio y vincular tus carpetas o tu web."}
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="space-y-4">
-              {!supabaseReady ? (
-                <div
-                  role="status"
-                  className="flex items-start gap-2.5 rounded-lg border border-[#ebd2a2] bg-warn-soft p-3 text-xs text-ink"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0 text-warn mt-0.5" />
-                  <span>
-                    Faltan las credenciales de Supabase en el archivo <code className="font-mono">.env</code>{" "}
-                    de la raíz (<code className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code> y{" "}
-                    <code className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>).
-                  </span>
-                </div>
-              ) : null}
-
-              {error ? (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2.5 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              ) : null}
-
-              {notice ? (
-                <div
-                  role="status"
-                  className="flex items-start gap-2.5 rounded-lg border border-[#bdd9ca] bg-ok-soft p-3 text-sm text-ok"
-                >
-                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-                  <span>{notice}</span>
-                </div>
-              ) : null}
-
-              <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-                <div className="space-y-1.5">
-                  <Label htmlFor="auth-email">Correo electrónico</Label>
-                  <Input
-                    id="auth-email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="matteo@fuocolento.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="auth-password">Contraseña</Label>
-                  <Input
-                    id="auth-password"
-                    type="password"
-                    autoComplete={mode === "login" ? "current-password" : "new-password"}
-                    placeholder="••••••••"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
-                </div>
-
-                {mode === "register" ? (
-                  <div className="space-y-1.5">
-                    <Label htmlFor="auth-password-confirm">Repite la contraseña</Label>
-                    <Input
-                      id="auth-password-confirm"
-                      type="password"
-                      autoComplete="new-password"
-                      placeholder="••••••••"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-                ) : null}
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className="w-full"
-                  disabled={submitting || !supabaseReady}
-                >
-                  {submitting
-                    ? mode === "login"
-                      ? "Entrando..."
-                      : "Creando cuenta..."
-                    : mode === "login"
-                      ? "Entrar"
-                      : "Crear cuenta"}
-                </Button>
-              </form>
-
-              {mode === "login" && supabaseReady ? (
-                <Link href="/auth/login?recovery=request" className="text-sm font-medium text-accent">
-                  ¿Olvidaste tu contraseña?
-                </Link>
-              ) : null}
-              <p className="text-center text-sm text-ink-muted pt-2">
-                {mode === "login" ? (
-                  <>
-                    ¿Todavía no tienes cuenta?{" "}
-                    <Link
-                      href="/auth/register"
-                      className="font-medium text-accent hover:text-accent-hover"
-                    >
-                      Regístrate aquí
-                    </Link>
-                  </>
-                ) : (
-                  <>
-                    ¿Ya tienes cuenta?{" "}
-                    <Link
-                      href="/auth/login"
-                      className="font-medium text-accent hover:text-accent-hover"
-                    >
-                      Entrar
-                    </Link>
-                  </>
-                )}
+                  ? "Vuelve a tus revisiones y reglas activas."
+                  : "Configura tu estudio una sola vez."}
+              </h1>
+              <p className="text-sm leading-relaxed text-ink-muted">
+                Tus archivos originales permanecen en solo lectura. Cada cambio queda guardado con
+                su versión e identificador compartidos entre la web, tu repositorio y Deska.
               </p>
-            </CardContent>
-          </Card>}
+            </div>
+
+            <div className="overflow-hidden rounded-[var(--radius-lg)] border border-border bg-panel p-3 shadow-panel">
+              <div className="flex items-center gap-3.5">
+                <img
+                  src="/demo/landing/poster.webp"
+                  alt="Fotograma real del horno de leña del negocio de ejemplo Pizzeria Fuoco Lento"
+                  className="h-24 w-16 shrink-0 rounded-[var(--radius-sm)] border border-border object-cover"
+                />
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <p className="truncate text-sm font-semibold text-ink">Pizzeria Fuoco Lento</p>
+                    <Badge variant="warn">Ejemplo</Badge>
+                  </div>
+                  <p className="text-xs leading-relaxed text-ink-muted">
+                    Dal banco al forno · v2 aprobada con regla de gancho aprendida en v1.
+                  </p>
+                  <p className="font-mono text-[11px] text-ok">rev_01M9HVV1… · final_ready</p>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          {/* Main auth sheet */}
+          <div className="mx-auto w-full max-w-md space-y-4 lg:col-span-7 lg:ml-auto lg:mr-0">
+            {mock ? (
+              <div className="rounded-[var(--radius-lg)] border border-[#e5c1b9] bg-accent-soft/80 p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Badge variant="accent" className="bg-panel">
+                    Datos de demostración
+                  </Badge>
+                  <span className="font-mono text-[11px] text-accent">NEXT_PUBLIC_API_MOCK=1</span>
+                </div>
+                <p className="text-sm leading-relaxed text-ink-muted">
+                  Modo de prueba local activo. Entra directamente al estudio de{" "}
+                  <strong className="font-medium text-ink">Pizzeria Fuoco Lento</strong> o prueba el
+                  asistente de alta sin iniciar sesión en Supabase.
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                  <Button variant="primary" size="md" className="flex-1" asChild>
+                    <Link href="/app">
+                      Entrar al estudio de demostración
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </Button>
+                  <Button variant="outline" size="md" asChild>
+                    <Link href="/onboarding">Probar alta</Link>
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {!mock && (recovery === "request" || recovery === "update") ? (
+              <PasswordRecovery key={recovery} updatePassword={recovery === "update"} />
+            ) : (
+              <Card>
+                <CardHeader className="pb-4">
+                  <CardTitle className="text-2xl">
+                    {mode === "login" ? "Entra a tu estudio" : "Crea tu cuenta"}
+                  </CardTitle>
+                  <CardDescription>
+                    {mode === "login"
+                      ? "Accede con tu correo y contraseña para revisar campañas, reglas y renders."
+                      : "Da de alta tu cuenta para configurar tu negocio y vincular tus carpetas locales."}
+                  </CardDescription>
+                </CardHeader>
+
+                <CardContent className="space-y-4">
+                  {!mock && !supabaseReady ? (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#e6c993] bg-warn-soft p-3 text-xs leading-relaxed text-ink"
+                    >
+                      <AlertCircle className="h-4 w-4 shrink-0 text-warn mt-0.5" />
+                      <span>
+                        Faltan las credenciales de Supabase en{" "}
+                        <code className="font-mono">.env</code> (
+                        <code className="font-mono">NEXT_PUBLIC_SUPABASE_URL</code> y{" "}
+                        <code className="font-mono">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>).
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {error ? (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
+                    >
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>{error}</span>
+                    </div>
+                  ) : null}
+
+                  {notice ? (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#bdd9ca] bg-ok-soft p-3 text-sm text-ok"
+                    >
+                      <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>{notice}</span>
+                    </div>
+                  ) : null}
+
+                  <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="auth-email">Correo electrónico</Label>
+                      <Input
+                        id="auth-email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="matteo@fuocolento.com"
+                        value={email}
+                        disabled={mock || submitting}
+                        aria-invalid={Boolean(error)}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="auth-password">Contraseña</Label>
+                        {mode === "login" && !mock && supabaseReady ? (
+                          <Link
+                            href="/auth/login?recovery=request"
+                            className="text-xs font-medium text-accent transition-colors hover:text-accent-hover"
+                          >
+                            ¿Olvidaste tu contraseña?
+                          </Link>
+                        ) : null}
+                      </div>
+                      <Input
+                        id="auth-password"
+                        type="password"
+                        autoComplete={mode === "login" ? "current-password" : "new-password"}
+                        placeholder="••••••••"
+                        value={password}
+                        disabled={mock || submitting}
+                        aria-invalid={Boolean(error)}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                      />
+                      {mode === "register" ? (
+                        <p className="text-xs text-ink-subtle">Mínimo 6 caracteres.</p>
+                      ) : null}
+                    </div>
+
+                    {mode === "register" ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="auth-password-confirm">Repite la contraseña</Label>
+                        <Input
+                          id="auth-password-confirm"
+                          type="password"
+                          autoComplete="new-password"
+                          placeholder="••••••••"
+                          value={confirmPassword}
+                          disabled={mock || submitting}
+                          aria-invalid={Boolean(error)}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          required
+                        />
+                      </div>
+                    ) : null}
+
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="lg"
+                      className="w-full"
+                      disabled={mock || submitting || !supabaseReady}
+                    >
+                      {submitting ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>
+                            {mode === "login" ? "Entrando..." : "Creando cuenta..."}
+                          </span>
+                        </>
+                      ) : mode === "login" ? (
+                        "Entrar"
+                      ) : (
+                        "Crear cuenta"
+                      )}
+                    </Button>
+                  </form>
+
+                  <div className="border-t border-border pt-4 text-center text-sm text-ink-muted">
+                    {mode === "login" ? (
+                      <>
+                        ¿Todavía no tienes cuenta?{" "}
+                        <Link
+                          href="/auth/register"
+                          className="font-medium text-accent transition-colors hover:text-accent-hover"
+                        >
+                          Regístrate aquí
+                        </Link>
+                      </>
+                    ) : (
+                      <>
+                        ¿Ya tienes cuenta?{" "}
+                        <Link
+                          href="/auth/login"
+                          className="font-medium text-accent transition-colors hover:text-accent-hover"
+                        >
+                          Entrar
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )}
+          </div>
         </div>
       </main>
     </div>
@@ -304,7 +383,9 @@ function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
       return;
     }
 
-    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY" && session) setRecoveryUser(session.user.id);
       if (event === "INITIAL_SESSION") setRecoveryUser((current) => current ?? null);
       if (event === "SIGNED_OUT") setRecoveryUser(null);
@@ -334,7 +415,9 @@ function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
           redirectTo: new URL("/auth/login?recovery=update", window.location.origin).href,
         });
         if (requestError) throw requestError;
-        setNotice("Si existe una cuenta con ese correo, recibirás un enlace. Ábrelo en este navegador.");
+        setNotice(
+          "Si existe una cuenta con ese correo, recibirás un enlace. Ábrelo en este navegador."
+        );
         return;
       }
 
@@ -350,7 +433,9 @@ function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
       setRecoveryUser(null);
       setNotice("Contraseña actualizada. Ya puedes entrar al estudio.");
     } catch (err) {
-      setError(err instanceof Error ? formatAuthError(err.message) : "No se pudo completar la recuperación.");
+      setError(
+        err instanceof Error ? formatAuthError(err.message) : "No se pudo completar la recuperación."
+      );
     } finally {
       setBusy(false);
     }
@@ -358,45 +443,122 @@ function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{updatePassword ? "Elige una contraseña nueva" : "Recupera tu contraseña"}</CardTitle>
+      <CardHeader className="pb-4">
+        <CardTitle className="text-2xl">
+          {updatePassword ? "Elige una contraseña nueva" : "Recupera tu contraseña"}
+        </CardTitle>
+        <CardDescription>
+          {updatePassword
+            ? "Define una contraseña de al menos seis caracteres para volver a entrar."
+            : "Te enviaremos un enlace seguro para restablecer tu acceso en este navegador."}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
-        {notice ? <p role="status" className="text-sm text-ok">{notice}</p> : null}
+        {error ? (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+        ) : null}
+
+        {notice ? (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#bdd9ca] bg-ok-soft p-3 text-sm text-ok"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{notice}</span>
+          </div>
+        ) : null}
+
         {updatePassword && notice ? (
-          <Link href="/app" className="text-sm font-medium text-accent">Entrar al estudio</Link>
+          <Button variant="primary" size="lg" className="w-full" asChild>
+            <Link href="/app">Entrar al estudio</Link>
+          </Button>
         ) : updatePassword && !recoveryUser ? (
-          recoveryUser === undefined ? <p role="status">Comprobando enlace…</p> : (
-            <p role="alert" className="text-sm text-error">
-              El enlace ya no está disponible en este navegador.{" "}
-              <Link href={requestUrl} className="font-medium underline">Solicitar otro enlace</Link>
+          recoveryUser === undefined ? (
+            <p role="status" className="flex items-center gap-2 text-sm text-ink-muted">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>Comprobando enlace…</span>
             </p>
+          ) : (
+            <div
+              role="alert"
+              className="rounded-[var(--radius-md)] border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
+            >
+              El enlace ya no está disponible en este navegador.{" "}
+              <Link href={requestUrl} className="font-medium underline">
+                Solicitar otro enlace
+              </Link>
+            </div>
           )
         ) : (
-          <form onSubmit={submit} className="space-y-3">
+          <form onSubmit={submit} className="space-y-4">
             {updatePassword ? (
               <>
-                <Label htmlFor="recovery-password">Contraseña nueva</Label>
-                <Input id="recovery-password" type="password" autoComplete="new-password" value={password}
-                  required onChange={(e) => setPassword(e.target.value)} />
-                <Label htmlFor="recovery-confirm">Repite la contraseña nueva</Label>
-                <Input id="recovery-confirm" type="password" autoComplete="new-password" value={confirmation}
-                  required onChange={(e) => setConfirmation(e.target.value)} />
+                <div className="space-y-1.5">
+                  <Label htmlFor="recovery-password">Contraseña nueva</Label>
+                  <Input
+                    id="recovery-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={password}
+                    required
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="recovery-confirm">Repite la contraseña nueva</Label>
+                  <Input
+                    id="recovery-confirm"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmation}
+                    required
+                    onChange={(e) => setConfirmation(e.target.value)}
+                  />
+                </div>
               </>
             ) : (
-              <>
+              <div className="space-y-1.5">
                 <Label htmlFor="recovery-email">Correo electrónico</Label>
-                <Input id="recovery-email" type="email" autoComplete="email" value={email}
-                  required onChange={(e) => setEmail(e.target.value)} />
-              </>
+                <Input
+                  id="recovery-email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="matteo@fuocolento.com"
+                  value={email}
+                  required
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </div>
             )}
-            <Button type="submit" disabled={busy}>
-              {busy ? "Un momento…" : updatePassword ? "Actualizar contraseña" : "Enviar enlace"}
+            <Button type="submit" size="lg" className="w-full" disabled={busy}>
+              {busy ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Un momento…</span>
+                </>
+              ) : updatePassword ? (
+                "Actualizar contraseña"
+              ) : (
+                "Enviar enlace"
+              )}
             </Button>
           </form>
         )}
-        <Link href="/auth/login" className="block text-sm font-medium text-accent">Volver a iniciar sesión</Link>
+
+        <div className="border-t border-border pt-4 text-center">
+          <Link
+            href="/auth/login"
+            className="text-sm font-medium text-accent transition-colors hover:text-accent-hover"
+          >
+            Volver a iniciar sesión
+          </Link>
+        </div>
       </CardContent>
     </Card>
   );

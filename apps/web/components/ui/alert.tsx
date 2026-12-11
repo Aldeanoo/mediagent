@@ -7,9 +7,15 @@ const alertVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-card text-card-foreground",
+        default: "border-border bg-card text-card-foreground",
         destructive:
-          "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 [&>svg]:text-current",
+          "border-destructive/30 bg-destructive-soft text-destructive *:data-[slot=alert-description]:text-destructive [&>svg]:text-destructive",
+        success:
+          "border-success/30 bg-success-soft text-success *:data-[slot=alert-description]:text-foreground [&>svg]:text-success",
+        warning:
+          "border-warning/35 bg-warning-soft text-warning-foreground *:data-[slot=alert-description]:text-foreground [&>svg]:text-warning",
+        accent:
+          "border-primary/25 bg-primary-soft/80 text-foreground *:data-[slot=alert-description]:text-muted-foreground [&>svg]:text-primary",
       },
     },
     defaultVariants: {
@@ -38,7 +44,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<"div">) {
     <div
       data-slot="alert-title"
       className={cn(
-        "col-start-2 line-clamp-1 min-h-4 font-medium tracking-tight",
+        "col-start-2 min-h-4 font-medium tracking-tight",
         className
       )}
       {...props}

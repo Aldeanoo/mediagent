@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Check,
   Clock,
+  Loader2,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -72,15 +73,16 @@ function PendingToggle({
     <button
       type="button"
       onClick={() => onToggle(fieldPath)}
+      aria-pressed={isPending}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+        "inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] border px-2.5 text-xs font-medium transition-colors cursor-pointer shrink-0",
         isPending
-          ? "border-[#ebd2a2] bg-warn-soft text-warn"
-          : "border-border bg-canvas text-ink-muted hover:text-ink hover:bg-muted"
+          ? "border-[#e6c993] bg-warn-soft text-warn"
+          : "border-border bg-canvas text-ink-muted hover:border-border-strong hover:bg-muted hover:text-ink"
       )}
     >
       <Clock className="h-3.5 w-3.5" />
-      {isPending ? "Pendiente (quitar)" : "Lo dejo pendiente"}
+      <span>{isPending ? "Pendiente (quitar)" : "Lo dejo pendiente"}</span>
     </button>
   );
 }
@@ -108,17 +110,20 @@ export function OnboardingWizard() {
       return;
     }
     let mounted = true;
-    void client.auth.getSession().then(({ data, error: sessionError }) => {
-      if (sessionError) throw sessionError;
-      if (!mounted) return;
-      if (!data.session?.access_token) {
-        router.replace("/auth/login?next=/onboarding");
-        return;
-      }
-      setAuthReady(true);
-    }).catch(() => {
-      if (mounted) setAuthError("No se pudo comprobar tu sesión. Vuelve a intentarlo.");
-    });
+    void client.auth
+      .getSession()
+      .then(({ data, error: sessionError }) => {
+        if (sessionError) throw sessionError;
+        if (!mounted) return;
+        if (!data.session?.access_token) {
+          router.replace("/auth/login?next=/onboarding");
+          return;
+        }
+        setAuthReady(true);
+      })
+      .catch(() => {
+        if (mounted) setAuthError("No se pudo comprobar tu sesión. Vuelve a intentarlo.");
+      });
     return () => {
       mounted = false;
     };
@@ -372,50 +377,110 @@ export function OnboardingWizard() {
 
   if (!authReady) {
     return (
-      <div className="min-h-dvh bg-canvas text-ink flex items-center justify-center px-4">
+      <div className="min-h-dvh bg-canvas text-ink flex items-center justify-center px-5">
         {authError ? (
-          <div className="space-y-3">
-            <p role="alert" className="text-sm text-error">{authError}</p>
-            <Button type="button" variant="outline" onClick={retryAuth}>Reintentar</Button>
+          <Card className="w-full max-w-sm">
+            <CardContent className="p-6 space-y-4">
+              <div
+                role="alert"
+                className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{authError}</span>
+              </div>
+              <Button type="button" variant="outline" className="w-full" onClick={retryAuth}>
+                Reintentar
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="flex items-center gap-2.5 text-sm text-ink-muted">
+            <Loader2 className="h-4 w-4 animate-spin text-accent" />
+            <span>Comprobando sesión…</span>
           </div>
-        ) : <p className="text-sm text-ink-muted">Comprobando sesión…</p>}
+        )}
       </div>
     );
   }
 
   return (
     <div className="min-h-dvh bg-canvas text-ink flex flex-col">
-      <header className="border-b border-border bg-canvas px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <Link
-          href="/app"
-          className="flex items-center gap-2.5 font-display text-lg font-semibold text-ink"
-        >
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-sm font-bold text-white">
-            M
-          </span>
-          Marketing OS
-        </Link>
-        <div className="flex items-center gap-3">
-          {mock ? <Badge variant="accent">Datos de demostración</Badge> : null}
-          <Button variant="ghost" size="sm" asChild>
-            <Link href="/app">Ir al panel</Link>
-          </Button>
+      <header className="sticky top-0 z-20 border-b border-border bg-canvas/95 backdrop-blur-xs">
+        <div className="mx-auto flex h-16 max-w-4xl items-center justify-between gap-4 px-5 sm:px-8">
+          <Link
+            href="/app"
+            className="flex items-center gap-2.5 font-display text-lg font-semibold tracking-tight text-ink"
+          >
+            <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-accent text-sm font-semibold text-canvas">
+              M
+            </span>
+            <span>Marketing OS</span>
+          </Link>
+
+          <div className="flex items-center gap-2.5">
+            {mock ? (
+              <Badge variant="accent" className="hidden sm:inline-flex">
+                Datos de demostración
+              </Badge>
+            ) : null}
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/app">Ir al panel</Link>
+            </Button>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
-        <div className="space-y-2 mb-8">
-          <h1 className="font-display text-3xl font-semibold text-ink">
-            Configura tu negocio
-          </h1>
-          <p className="text-sm sm:text-base text-ink-muted leading-relaxed">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8 sm:px-8 sm:py-12">
+        <div className="mb-8 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="font-display text-3xl font-semibold leading-tight text-ink sm:text-[2.125rem]">
+              Configura tu negocio
+            </h1>
+            <span className="font-mono text-xs text-ink-subtle tabular-nums">
+              Paso {stepIndex + 1} de {STEPS.length}
+            </span>
+          </div>
+          <p className="max-w-[62ch] text-sm leading-relaxed text-ink-muted sm:text-[15px]">
             Cuéntanos lo esencial para que el agente edite, escriba y proponga campañas con tu voz.
-            Si algo no lo sabes ahora, pulsa <strong className="font-medium text-ink">Lo dejo pendiente</strong> para retomarlo más adelante.
+            Si algo no lo sabes ahora, pulsa{" "}
+            <strong className="font-medium text-ink">Lo dejo pendiente</strong> para completarlo
+            más adelante.
           </p>
         </div>
 
-        {/* Step progress bar (genuine multi-step wizard) */}
-        <ol className="mb-8 grid grid-cols-5 gap-2" aria-label="Pasos de configuración">
+        {/* Mobile compact progress rail */}
+        <div className="mb-6 sm:hidden space-y-2" aria-label="Progreso de configuración">
+          <div className="grid grid-cols-5 gap-1.5">
+            {STEPS.map((step, idx) => {
+              const done = idx < stepIndex;
+              const active = idx === stepIndex;
+              return (
+                <button
+                  key={step.id}
+                  type="button"
+                  disabled={submitting}
+                  aria-label={`Ir al paso ${idx + 1}: ${step.title}`}
+                  onClick={() => {
+                    if (idx <= stepIndex || canContinueStep()) setStepIndex(idx);
+                  }}
+                  className={cn(
+                    "h-2 rounded-full transition-colors cursor-pointer",
+                    active ? "bg-accent" : done ? "bg-ok" : "bg-subtle"
+                  )}
+                />
+              );
+            })}
+          </div>
+          <p className="text-xs text-ink-muted">
+            <span className="font-medium text-ink">{currentStep.title}</span> — {currentStep.summary}
+          </p>
+        </div>
+
+        {/* Desktop 5-step architectural stepper */}
+        <ol
+          className="mb-8 hidden sm:grid sm:grid-cols-5 gap-2"
+          aria-label="Pasos de configuración"
+        >
           {STEPS.map((step, idx) => {
             const done = idx < stepIndex;
             const active = idx === stepIndex;
@@ -428,21 +493,26 @@ export function OnboardingWizard() {
                     if (idx <= stepIndex || canContinueStep()) setStepIndex(idx);
                   }}
                   className={cn(
-                    "w-full text-left rounded-lg border px-2.5 py-2 transition-colors cursor-pointer",
+                    "w-full text-left rounded-[var(--radius-md)] border px-3 py-2.5 transition-colors cursor-pointer",
                     active
-                      ? "border-accent bg-panel"
+                      ? "border-accent bg-panel shadow-panel"
                       : done
-                        ? "border-[#bdd9ca] bg-ok-soft/50"
-                        : "border-border bg-muted/50 text-ink-muted"
+                        ? "border-[#bdd9ca] bg-ok-soft/55 hover:bg-ok-soft/80"
+                        : "border-border bg-muted/45 text-ink-muted hover:border-border-strong hover:bg-muted/75"
                   )}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <span className="font-mono text-[11px] text-ink-subtle">
-                      {idx + 1}/{STEPS.length}
+                    <span
+                      className={cn(
+                        "font-mono text-[11px] tabular-nums",
+                        active ? "text-accent font-medium" : done ? "text-ok" : "text-ink-subtle"
+                      )}
+                    >
+                      0{idx + 1}
                     </span>
                     {done ? <Check className="h-3.5 w-3.5 text-ok" /> : null}
                   </div>
-                  <span className="mt-0.5 block truncate text-xs font-medium text-ink">
+                  <span className="mt-1 block truncate text-xs font-medium text-ink">
                     {step.title}
                   </span>
                 </button>
@@ -453,16 +523,16 @@ export function OnboardingWizard() {
 
         <form onSubmit={handleFinish}>
           <Card>
-            <CardHeader>
+            <CardHeader className="border-b border-border pb-5">
               <CardTitle className="text-xl">{currentStep.title}</CardTitle>
               <CardDescription>{currentStep.summary}</CardDescription>
             </CardHeader>
 
-            <CardContent className="space-y-6">
+            <CardContent className="space-y-6 pt-6">
               {error ? (
                 <div
                   role="alert"
-                  className="flex items-start gap-2.5 rounded-lg border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
+                  className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[#ecc0c0] bg-error-soft p-3 text-sm text-error"
                 >
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{error}</span>
@@ -478,15 +548,22 @@ export function OnboardingWizard() {
                       id="wiz-name"
                       placeholder="Ej. Pizzeria Fuoco Lento"
                       value={name}
+                      aria-invalid={Boolean(error && name.trim().length < 2)}
                       onChange={(e) => setName(e.target.value)}
                       required
                     />
-                    {name.trim() ? (
-                      <p className="text-xs text-ink-subtle">
-                        Carpeta del espacio:{" "}
-                        <code className="font-mono">workspaces/{slugify(name)}</code>
-                      </p>
-                    ) : null}
+                    <p className="min-h-[1.25rem] text-xs text-ink-subtle">
+                      {name.trim() ? (
+                        <>
+                          Carpeta del espacio:{" "}
+                          <code className="font-mono text-ink-muted">
+                            workspaces/{slugify(name)}
+                          </code>
+                        </>
+                      ) : (
+                        "Usa el nombre comercial tal como aparece en tu local o redes."
+                      )}
+                    </p>
                   </div>
 
                   <div className="space-y-1.5">
@@ -543,7 +620,7 @@ export function OnboardingWizard() {
                     />
                   </div>
 
-                  <div className="space-y-3 pt-2 border-t border-border">
+                  <div className="space-y-3 pt-4 border-t border-border">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-sm font-medium text-ink">Ubicación</span>
                       <PendingToggle
@@ -553,7 +630,7 @@ export function OnboardingWizard() {
                       />
                     </div>
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <Label htmlFor="wiz-city">Ciudad</Label>
                         <Input
                           id="wiz-city"
@@ -562,7 +639,7 @@ export function OnboardingWizard() {
                           onChange={(e) => setCity(e.target.value)}
                         />
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <Label htmlFor="wiz-region">Región / Provincia</Label>
                         <Input
                           id="wiz-region"
@@ -571,7 +648,7 @@ export function OnboardingWizard() {
                           onChange={(e) => setRegion(e.target.value)}
                         />
                       </div>
-                      <div className="space-y-1">
+                      <div className="space-y-1.5">
                         <Label htmlFor="wiz-country">País</Label>
                         <Input
                           id="wiz-country"
@@ -581,7 +658,7 @@ export function OnboardingWizard() {
                         />
                       </div>
                     </div>
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <Label htmlFor="wiz-address">Dirección del local</Label>
                       <Input
                         id="wiz-address"
@@ -618,8 +695,9 @@ export function OnboardingWizard() {
                         onValueChange={setContentLang}
                         options={LANGUAGE_OPTIONS}
                       />
-                      <p className="text-xs text-ink-muted">
-                        Si hablas en italiano en cámara pero gestionas la app en español, elige Italiano aquí.
+                      <p className="text-xs text-ink-subtle">
+                        Si hablas en italiano en cámara pero gestionas la app en español, elige
+                        Italiano aquí.
                       </p>
                     </div>
                   </div>
@@ -639,29 +717,31 @@ export function OnboardingWizard() {
                           }
                         }}
                       />
-                      <Button type="button" variant="secondary" onClick={addGoal}>
+                      <Button type="button" variant="secondary" size="md" onClick={addGoal}>
                         <Plus className="h-4 w-4" />
                         Añadir
                       </Button>
                     </div>
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      {goals.map((g) => (
-                        <span
-                          key={g}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs text-ink"
-                        >
-                          {g}
-                          <button
-                            type="button"
-                            aria-label={`Quitar objetivo ${g}`}
-                            onClick={() => setGoals((prev) => prev.filter((item) => item !== g))}
-                            className="text-ink-muted hover:text-ink cursor-pointer"
+                    {goals.length > 0 ? (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {goals.map((g) => (
+                          <span
+                            key={g}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs text-ink"
                           >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                    </div>
+                            {g}
+                            <button
+                              type="button"
+                              aria-label={`Quitar objetivo ${g}`}
+                              onClick={() => setGoals((prev) => prev.filter((item) => item !== g))}
+                              className="text-ink-muted hover:text-ink cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="space-y-2.5">
@@ -676,14 +756,14 @@ export function OnboardingWizard() {
                             onClick={() => toggleChannel(ch)}
                             aria-pressed={selected}
                             className={cn(
-                              "flex items-center justify-between rounded-lg border px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer",
+                              "flex h-10 items-center justify-between rounded-[var(--radius-md)] border px-3 text-sm font-medium transition-colors cursor-pointer",
                               selected
                                 ? "border-accent bg-accent-soft text-accent"
-                                : "border-border bg-panel text-ink-muted hover:bg-muted hover:text-ink"
+                                : "border-border bg-panel text-ink-muted hover:border-border-strong hover:bg-muted hover:text-ink"
                             )}
                           >
-                            <span>{PLATFORM_LABELS[ch] ?? ch}</span>
-                            {selected ? <Check className="h-4 w-4" /> : null}
+                            <span className="truncate">{PLATFORM_LABELS[ch] ?? ch}</span>
+                            {selected ? <Check className="h-4 w-4 shrink-0" /> : null}
                           </button>
                         );
                       })}
@@ -724,44 +804,46 @@ export function OnboardingWizard() {
                     </div>
                     {!pending.has("brand.colors") ? (
                       <>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {colors.map((hex) => (
-                            <span
-                              key={hex}
-                              className="inline-flex items-center gap-2 rounded-lg border border-border bg-canvas px-2.5 py-1.5 text-xs font-mono"
-                            >
+                        {colors.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {colors.map((hex) => (
                               <span
-                                className="h-4 w-4 rounded-sm border border-border"
-                                style={{ backgroundColor: hex }}
-                              />
-                              {hex}
-                              <button
-                                type="button"
-                                aria-label={`Quitar color ${hex}`}
-                                onClick={() =>
-                                  setColors((prev) => prev.filter((item) => item !== hex))
-                                }
-                                className="text-ink-muted hover:text-ink cursor-pointer"
+                                key={hex}
+                                className="inline-flex items-center gap-2 rounded-[var(--radius-sm)] border border-border bg-canvas px-2.5 py-1.5 text-xs font-mono"
                               >
-                                ×
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                        <div className="flex items-center gap-2">
+                                <span
+                                  className="h-4 w-4 rounded-[4px] border border-border"
+                                  style={{ backgroundColor: hex }}
+                                />
+                                {hex}
+                                <button
+                                  type="button"
+                                  aria-label={`Quitar color ${hex}`}
+                                  onClick={() =>
+                                    setColors((prev) => prev.filter((item) => item !== hex))
+                                  }
+                                  className="text-ink-muted hover:text-ink cursor-pointer"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        <div className="flex flex-wrap items-center gap-2">
                           <input
                             type="color"
                             aria-label="Elegir color de marca"
                             value={newColor}
                             onChange={(e) => setNewColor(e.target.value)}
-                            className="h-10 w-12 cursor-pointer rounded-lg border border-border bg-panel p-1"
+                            className="h-10 w-12 cursor-pointer rounded-[var(--radius-md)] border border-border bg-panel p-1"
                           />
                           <Input
                             value={newColor}
                             onChange={(e) => setNewColor(e.target.value)}
                             className="w-32 font-mono"
                           />
-                          <Button type="button" variant="secondary" onClick={addColor}>
+                          <Button type="button" variant="secondary" size="md" onClick={addColor}>
                             Añadir color
                           </Button>
                         </div>
@@ -769,8 +851,8 @@ export function OnboardingWizard() {
                     ) : null}
                   </div>
 
-                  <div className="rounded-xl border border-border bg-muted/55 p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div>
+                  <div className="rounded-[var(--radius-md)] border border-border bg-muted/55 p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
                       <p className="text-sm font-medium text-ink">Logotipo</p>
                       <p className="text-xs text-ink-muted">
                         Podrás subir el logotipo en alta resolución desde Configuración o en{" "}
@@ -780,11 +862,11 @@ export function OnboardingWizard() {
                     <Badge variant="warn">Pendiente para después</Badge>
                   </div>
 
-                  <div className="space-y-3 pt-2 border-t border-border">
+                  <div className="space-y-3 pt-4 border-t border-border">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <Label>Protagonistas en cámara</Label>
-                        <p className="text-xs text-ink-muted">
+                        <p className="text-xs text-ink-subtle">
                           ¿Quién sale normalmente en tus vídeos y quién debería aparecer siempre?
                         </p>
                       </div>
@@ -800,10 +882,10 @@ export function OnboardingWizard() {
                         {protagonists.map((person, idx) => (
                           <div
                             key={idx}
-                            className="rounded-xl border border-border bg-canvas p-3.5 space-y-3"
+                            className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-3"
                           >
                             <div className="grid gap-3 sm:grid-cols-2">
-                              <div className="space-y-1">
+                              <div className="space-y-1.5">
                                 <Label htmlFor={`prot-name-${idx}`}>Nombre</Label>
                                 <Input
                                   id={`prot-name-${idx}`}
@@ -818,7 +900,7 @@ export function OnboardingWizard() {
                                   }
                                 />
                               </div>
-                              <div className="space-y-1">
+                              <div className="space-y-1.5">
                                 <Label htmlFor={`prot-role-${idx}`}>Rol</Label>
                                 <Input
                                   id={`prot-role-${idx}`}
@@ -834,7 +916,7 @@ export function OnboardingWizard() {
                                 />
                               </div>
                             </div>
-                            <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                               <label className="inline-flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
                                 <input
                                   type="checkbox"
@@ -848,7 +930,7 @@ export function OnboardingWizard() {
                                       )
                                     )
                                   }
-                                  className="h-4 w-4 accent-[#b83823]"
+                                  className="h-4 w-4 rounded accent-[#b83823]"
                                 />
                                 Debe aparecer siempre en cámara
                               </label>
@@ -858,7 +940,7 @@ export function OnboardingWizard() {
                                   onClick={() =>
                                     setProtagonists((prev) => prev.filter((_, i) => i !== idx))
                                   }
-                                  className="inline-flex items-center gap-1 text-xs text-ink-muted hover:text-error cursor-pointer"
+                                  className="inline-flex items-center gap-1 text-xs text-ink-muted transition-colors hover:text-error cursor-pointer"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                   Quitar
@@ -889,14 +971,15 @@ export function OnboardingWizard() {
 
               {/* STEP 4 */}
               {stepIndex === 3 ? (
-                <div className="space-y-6">
+                <div className="space-y-5">
                   {/* Subtitles */}
-                  <div className="rounded-xl border border-border bg-canvas p-4 space-y-4">
+                  <div className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-4">
                     <div className="flex items-center justify-between gap-4">
                       <div>
                         <p className="text-sm font-medium text-ink">Subtítulos en reels</p>
                         <p className="text-xs text-ink-muted">
-                          Se generan automáticamente en el idioma de contenido elegido ({contentLang.toUpperCase()}).
+                          Se generan automáticamente en el idioma de contenido elegido (
+                          {contentLang.toUpperCase()}).
                         </p>
                       </div>
                       <Switch
@@ -907,7 +990,7 @@ export function OnboardingWizard() {
                     </div>
 
                     {subtitlesEnabled ? (
-                      <div className="grid gap-4 sm:grid-cols-3 pt-2 border-t border-border">
+                      <div className="grid gap-4 sm:grid-cols-3 pt-3 border-t border-border">
                         <div className="space-y-1.5">
                           <Label htmlFor="wiz-sub-style">Estilo</Label>
                           <SelectField
@@ -945,7 +1028,7 @@ export function OnboardingWizard() {
                               type="color"
                               value={activeWordColor}
                               onChange={(e) => setActiveWordColor(e.target.value)}
-                              className="h-10 w-12 cursor-pointer rounded-lg border border-border bg-panel p-1"
+                              className="h-10 w-12 shrink-0 cursor-pointer rounded-[var(--radius-md)] border border-border bg-panel p-1"
                             />
                             <Input
                               value={activeWordColor}
@@ -959,7 +1042,7 @@ export function OnboardingWizard() {
                   </div>
 
                   {/* Closing card */}
-                  <div className="rounded-xl border border-border bg-canvas p-4 space-y-3">
+                  <div className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-medium text-ink">Cierre de marca</p>
@@ -983,7 +1066,7 @@ export function OnboardingWizard() {
                       </div>
                     </div>
                     {closingEnabled && !pending.has("preferences.closingCard") ? (
-                      <div className="max-w-xs space-y-1 pt-2 border-t border-border">
+                      <div className="max-w-xs space-y-1.5 pt-3 border-t border-border">
                         <Label htmlFor="wiz-closing-sec">Duración (segundos)</Label>
                         <Input
                           id="wiz-closing-sec"
@@ -998,7 +1081,7 @@ export function OnboardingWizard() {
                   </div>
 
                   {/* Music */}
-                  <div className="rounded-xl border border-border bg-canvas p-4 space-y-3">
+                  <div className="rounded-[var(--radius-md)] border border-border bg-canvas/75 p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-medium text-ink">Música de fondo</p>
@@ -1022,8 +1105,8 @@ export function OnboardingWizard() {
                       </div>
                     </div>
                     {musicEnabled && !pending.has("preferences.music") ? (
-                      <div className="grid gap-3 sm:grid-cols-2 pt-2 border-t border-border">
-                        <div className="space-y-1">
+                      <div className="grid gap-3 sm:grid-cols-2 pt-3 border-t border-border">
+                        <div className="space-y-1.5">
                           <Label htmlFor="wiz-music-src">Fuente de música</Label>
                           <SelectField
                             id="wiz-music-src"
@@ -1037,7 +1120,7 @@ export function OnboardingWizard() {
                             ]}
                           />
                         </div>
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           <Label htmlFor="wiz-music-mood">Estilo / ambiente musical</Label>
                           <Input
                             id="wiz-music-mood"
@@ -1051,7 +1134,7 @@ export function OnboardingWizard() {
                   </div>
 
                   {/* Pace & hook */}
-                  <div className="space-y-4">
+                  <div className="space-y-4 pt-2">
                     <p className="text-sm font-medium text-ink">Ritmo, gancho y acabado</p>
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
@@ -1211,7 +1294,7 @@ export function OnboardingWizard() {
                     />
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2 pt-2 border-t border-border">
+                  <div className="grid gap-4 sm:grid-cols-2 pt-4 border-t border-border">
                     <div className="space-y-1.5">
                       <Label htmlFor="wiz-ig">Usuario de Instagram</Label>
                       <Input
@@ -1233,14 +1316,14 @@ export function OnboardingWizard() {
                   </div>
 
                   {pending.size > 0 ? (
-                    <div className="rounded-xl border border-[#ebd2a2] bg-warn-soft/75 p-4 text-xs text-ink space-y-1">
+                    <div className="rounded-[var(--radius-md)] border border-[#e6c993] bg-warn-soft/75 p-4 text-xs text-ink space-y-1">
                       <p className="font-medium">
                         {pending.size} dato{pending.size === 1 ? "" : "s"} guardado
                         {pending.size === 1 ? "" : "s"} como pendiente
                         {pending.size === 1 ? "" : "s"}
                       </p>
                       <p className="text-ink-muted">
-                        Puedes consultar los campos pendientes en Configuración.
+                        Puedes consultar y completar los campos pendientes en Configuración.
                       </p>
                     </div>
                   ) : null}
@@ -1248,10 +1331,11 @@ export function OnboardingWizard() {
               ) : null}
 
               {/* Footer navigation */}
-              <div className="flex items-center justify-between gap-3 pt-4 border-t border-border">
+              <div className="flex items-center justify-between gap-3 pt-5 border-t border-border">
                 <Button
                   type="button"
                   variant="outline"
+                  size="md"
                   onClick={handleBack}
                   disabled={stepIndex === 0 || submitting}
                 >
@@ -1260,13 +1344,20 @@ export function OnboardingWizard() {
                 </Button>
 
                 {stepIndex < STEPS.length - 1 ? (
-                  <Button type="submit" variant="primary">
+                  <Button type="submit" variant="primary" size="md">
                     Siguiente
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 ) : (
-                  <Button type="submit" variant="primary" disabled={submitting}>
-                    {submitting ? "Creando negocio..." : "Crear negocio y entrar"}
+                  <Button type="submit" variant="primary" size="md" disabled={submitting}>
+                    {submitting ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Creando negocio...</span>
+                      </>
+                    ) : (
+                      "Crear negocio y entrar"
+                    )}
                   </Button>
                 )}
               </div>
