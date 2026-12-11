@@ -6,3 +6,4 @@ export { render } from "./render.ts";
 export { EnginePlanError, validatePlan } from "./validate.ts";
 export { verify } from "./verify.ts";
 export { transcribe } from "./transcribe.ts";
+export { enhancePhoto } from "./photo.ts";
