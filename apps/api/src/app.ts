@@ -1,3 +1,4 @@
+import { StorageInputError } from "@mos/storage";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
@@ -37,7 +38,7 @@ export type AppContext = Context<Env>;
 export async function readBody<S extends z.ZodType>(context: AppContext, schema: S): Promise<z.output<S>> {
   let payload: unknown;
   try { payload = await context.req.json(); }
-  catch { throw invalid("El cuerpo debe ser JSON válido."); }
+  catch { throw invalid("El cuerpo debe ser JSON vÃ¡lido."); }
   return schema.parse(payload);
 }
 
@@ -76,17 +77,18 @@ export function createApp(options: AppOptions) {
   });
 
   app.onError((error, c) => {
+    if (error instanceof StorageInputError) return c.json({ error: { code: "validation_error", message: error.message } }, 400);
     if (error instanceof ApiFailure) return c.json({ error: { code: error.code, message: error.message, details: error.details } }, error.status);
     if (error instanceof z.ZodError) return c.json({ error: { code: "validation_error", message: "Comprueba los datos enviados.",
       details: error.issues.map(({ path, message }) => ({ path, message })) } }, 400);
     const code = (error as { code?: string }).code;
     if (code === "23505") return c.json({ error: { code: "duplicate_record", message: "Ya existe un registro con esos datos." } }, 409);
-    if (code === "23503" || code === "23514") return c.json({ error: { code: "validation_error", message: "La relación o el valor del registro no es válido." } }, 400);
-    if (code === "40P01" || code === "40001") return c.json({ error: { code: "transaction_retry", message: "El registro está ocupado. Vuelve a intentarlo." } }, 503);
+    if (code === "23503" || code === "23514") return c.json({ error: { code: "validation_error", message: "La relaciÃ³n o el valor del registro no es vÃ¡lido." } }, 400);
+    if (code === "40P01" || code === "40001") return c.json({ error: { code: "transaction_retry", message: "El registro estÃ¡ ocupado. Vuelve a intentarlo." } }, 503);
     console.error("API error", c.req.method, c.req.routePath, error.name, code ?? "");
-    return c.json({ error: { code: "internal_error", message: "No se pudo completar la operación." } }, 500);
+    return c.json({ error: { code: "internal_error", message: "No se pudo completar la operaciÃ³n." } }, 500);
   });
-  app.notFound((c) => c.json({ error: { code: "not_found", message: "No se encontró la ruta." } }, 404));
+  app.notFound((c) => c.json({ error: { code: "not_found", message: "No se encontrÃ³ la ruta." } }, 404));
 
   function route<K extends keyof typeof r>(key: K, handler: (c: AppContext) => Promise<unknown> | unknown, status: 200 | 201 | 202 = 200) {
     const spec = r[key];
@@ -262,12 +264,12 @@ export function createApp(options: AppOptions) {
 
   route("linkStart", async (c) => {
     const { businessId } = await readBody(c, r.linkStart.body);
-    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no está configurado.");
+    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃ¡ configurado.");
     return options.link.start(actor(c), businessId);
   });
   route("linkComplete", async (c) => {
     const body = await readBody(c, r.linkComplete.body);
-    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no está configurado.");
+    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃ¡ configurado.");
     c.header("Cache-Control", "no-store");
     return options.link.complete(body, c.req.raw);
   });

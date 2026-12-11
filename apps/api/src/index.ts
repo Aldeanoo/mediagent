@@ -1,3 +1,4 @@
+import { storageFromEnv } from "@mos/storage";
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.ts";
 import { supabaseVerifier } from "./auth.ts";
@@ -11,6 +12,7 @@ const repo = connection ? new PostgresRepo(connection) : new MemoryRepo();
 if (!connection) console.warn("Modo en memoria. Los datos se pierden al reiniciar. Configura SUPABASE_DB_URL para persistirlos.");
 const app = createApp({
   repo, verifyUser: supabaseVerifier(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY),
+  storage: storageFromEnv(process.env),
   webOrigin: process.env.MOS_WEB_ORIGIN || undefined,
 });
 const port = Number(process.env.PORT || 8787);
