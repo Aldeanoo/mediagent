@@ -29,7 +29,7 @@ Abre todos los fotogramas del storyboard y comprueba:
 
 ## 3. Reglas del negocio y veracidad del copy
 
-1. Repasa **cada regla activa** del negocio (`get_business`) y confirma con evidencia si el plan y el resultado la cumplen. Lo que no pueda comprobarse con imagen o métricas del motor (por ejemplo, naturalidad exacta de la entonación o ausencia de artefactos auditivos fuera de las palabras medidas), márcalo como **«requiere revisión humana»**; nunca afirmes que se cumple sin comprobarlo.
+1. Repasa **cada regla activa** del negocio (`get_business`) y confirma con evidencia si el plan y el resultado la cumplen. Si una regla incluye `attachments[]` (`do` = «así sí», `dont` = «así no», `reference` = «referencia»), compara los fotogramas del storyboard contra esas imágenes locales (`absolutePath` / `localPath`) y reporta cualquier desviación visual (por ejemplo, si el vídeo reproduce un patrón marcado como `dont`). Lo que no pueda comprobarse con imagen o métricas del motor (por ejemplo, naturalidad exacta de la entonación o ausencia de artefactos auditivos fuera de las palabras medidas), márcalo como **«requiere revisión humana»**; nunca afirmes que se cumple sin comprobarlo.
 2. Verifica que todo lo mencionado en el copy (ingredientes, platos, nombres, horarios, precios) aparece realmente en el vídeo o en el perfil del negocio. No inventes datos.
 
 ## 4. Formato del informe de revisión

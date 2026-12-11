@@ -10,6 +10,7 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 ## Antes de planificar
 
 1. `get_business`: lee el perfil, el idioma del contenido (`business.languages.content`), las preferencias de edición y **todas las reglas activas** con alcance `video` o `all`. Las reglas del negocio mandan siempre sobre cualquier heurística genérica.
+   - Si alguna regla incluye `attachments[]` (imágenes de referencia clasificadas como `do` = «así sí», `dont` = «así no» o `reference` = «referencia»), **abre e inspecciona visualmente cada imagen** usando `absolutePath` / `localPath` antes de redactar el `EditPlan` para respetar el encuadre, el estilo visual y los elementos a imitar o evitar.
 2. `list_media` con `analyzed: true`: elige clips por su análisis visual, sus `moments` y su transcripción (`get_transcript` con `words: true`). Usa las marcas de palabra exactas para cortar en límites limpios y eliminar aire muerto sin truncar ninguna sílaba.
 3. Define **una sola idea y su arco** antes de escribir clips: qué pregunta o acción abre el reel (gancho), qué pasos mínimos sostienen el relato (cuerpo) y qué plano en acción cierra la promesa (remate). Si hay dos historias distintas, haz dos reels.
 4. Crea la campaña y el contenido (`create_campaign`, `create_content`) con concepto, copy fiel al metraje y plataformas.
