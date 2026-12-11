@@ -3,15 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import WebsiteStudioPage from "../app/app/website/page.tsx";
 
-const { latestWebsiteBuild, buildWebsite } = vi.hoisted(() => ({
+const { latestWebsiteBuild, buildWebsite, websiteZipUrl } = vi.hoisted(() => ({
   latestWebsiteBuild: vi.fn(),
   buildWebsite: vi.fn(),
+  websiteZipUrl: vi.fn(),
 }));
 
 vi.mock("@/components/providers/workspace-provider", () => ({
   useWorkspace: () => ({ activeBusinessId: "fuoco-test", isMock: false, loading: false }),
 }));
-vi.mock("@/lib/api", () => ({ api: { latestWebsiteBuild, buildWebsite } }));
+vi.mock("@/lib/api", () => ({ api: { latestWebsiteBuild, buildWebsite, websiteZipUrl } }));
 
 it("keeps the request key on retry and shows the compiled site's private download", async () => {
   const user = userEvent.setup();
@@ -29,7 +30,6 @@ it("keeps the request key on retry and shows the compiled site's private downloa
       warnings: [],
       builtAt: "2026-12-11T08:00:00.000Z",
     },
-    zip: { location: "remote", url: "https://example.test/website.zip" },
   });
   buildWebsite.mockRejectedValueOnce(new Error("La conexión se interrumpió."))
     .mockResolvedValueOnce({ jobId: "job-1", status: "queued" });
@@ -44,6 +44,11 @@ it("keeps the request key on retry and shows the compiled site's private downloa
   await user.click(submit);
 
   expect(await screen.findByRole("button", { name: /descargar ZIP/i })).toBeEnabled();
+  expect(screen.getByText(/proyecto Astro editable/)).toBeVisible();
+  expect(websiteZipUrl).not.toHaveBeenCalled();
+  websiteZipUrl.mockResolvedValue({ location: "local" });
+  await user.click(screen.getByRole("button", { name: /descargar ZIP/i }));
+  await waitFor(() => expect(websiteZipUrl).toHaveBeenCalledWith("fuoco-test", "job-1"));
   expect(buildWebsite).toHaveBeenCalledTimes(2);
   expect(buildWebsite.mock.calls[0]).toEqual(["fuoco-test", { locale: "it" }, expect.any(String)]);
   expect(buildWebsite.mock.calls[1]).toEqual(buildWebsite.mock.calls[0]);

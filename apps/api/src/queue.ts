@@ -1,5 +1,6 @@
 import { canTransition, Job, type CreateJobBody, type JobStatus, type JobError, newId } from "@mos/schemas";
 import type { z } from "zod";
+import { unauthorized, type Actor } from "./auth.ts";
 import { ApiFailure, conflict } from "./errors.ts";
 import type { Row, Transaction } from "./repo.ts";
 
@@ -12,9 +13,33 @@ export function transition(job: Job, status: JobStatus): Job {
 
 export async function enqueue(tx: Transaction, input: z.output<typeof CreateJobBody>): Promise<Job> {
   const now = await tx.now();
-  return tx.createJob(Job.parse({
+  const job = await tx.createJob(Job.parse({
     ...input, id: newId("job"), status: "queued", createdAt: now, updatedAt: now,
   }));
+  if (job.compute !== input.compute) {
+    throw new ApiFailure(409, "job_key_conflict", "La clave de idempotencia ya se usó para otro destino de cómputo.");
+  }
+  return job;
+}
+
+export async function enqueueRender(tx: Transaction, input: z.output<typeof CreateJobBody>): Promise<Job> {
+  const job = await enqueue(tx, input);
+  if (job.status !== "failed" || job.error?.retryable) return job;
+  const row = await tx.get("job", job.id, true);
+  if (!row) throw conflict(null);
+  if (row.data.status !== "failed" || row.data.error?.retryable) return row.data;
+  const saved = await tx.put("job", row.id, row.businessId, {
+    ...transition(row.data, "queued"),
+    progress: 0, progressLabel: undefined, finishedAt: undefined, error: undefined, result: undefined,
+    completionReceipt: undefined, claimedBy: undefined, leaseUntil: undefined,
+    maxAttempts: row.data.attempts + 3, updatedAt: await tx.now(),
+  }, row.version);
+  if (!saved) throw conflict(row.data);
+  return saved.data;
+}
+
+export async function guardDevice(tx: Transaction, actor: Extract<Actor, { kind: "device" }>) {
+  if (!await tx.activeDevice(actor.deviceId, actor.businessId)) throw unauthorized();
 }
 
 export async function assertLease(tx: Transaction, job: Job, worker: string, attempt: number): Promise<string> {
@@ -28,13 +53,14 @@ export async function assertLease(tx: Transaction, job: Job, worker: string, att
 
 export async function finishJob(
   tx: Transaction, row: Row<"job">, now: string,
-  outcome: { status: "completed" | "review"; result: Job["result"] } | { status: "failed"; error: z.output<typeof JobError> },
+  outcome: { status: "completed" | "review"; result: Job["result"]; completionReceipt: Job["completionReceipt"] }
+    | { status: "failed"; error: z.output<typeof JobError> },
 ): Promise<Job> {
   const data = Job.parse({
     ...transition(row.data, outcome.status),
     ...(outcome.status === "failed"
       ? { error: { ...outcome.error, retryable: outcome.error.retryable && row.data.attempts < row.data.maxAttempts } }
-      : { result: outcome.result }),
+      : { result: outcome.result, completionReceipt: outcome.completionReceipt }),
     ...(outcome.status === "failed" ? {} : { progress: 1 }),
     updatedAt: now,
     finishedAt: now,

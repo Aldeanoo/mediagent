@@ -1,7 +1,12 @@
-import { realpath } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { mkdir, realpath, rename, rm } from "node:fs/promises";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { ApiClientError } from "@mos/sync";
 import { ContentId, Deliverable, EditPlan, Job, RevisionId, newId,
-  type MediaAsset, type RenderContext, type SourceFolder, type Transcript,
+  MAX_UPLOAD_BYTES, type MediaAsset, type RenderContext, type SourceFolder, type Transcript,
 } from "@mos/schemas";
 import type { createApiClient } from "@mos/sync";
 import { z } from "zod";
@@ -23,6 +28,7 @@ export interface WorkerDeps {
   getAsset(assetId: string): Promise<MediaAsset>;
   getRenderContext?: (job: Job) => Promise<RenderContext>;
   uploadWebsite?: (archive: string, sizeBytes: number) => Promise<void>;
+  cleanupSources?: () => Promise<void>;
 }
 
 export class JobSetupError extends Error {
@@ -69,24 +75,94 @@ async function localWorkspace(job: Job, workspaceDir?: string) {
   }
 }
 
+async function downloadSource(asset: MediaAsset, url: string, directory: string, signal: AbortSignal) {
+  const suffix = extname(asset.fileName).toLowerCase();
+  if (!/^\.[a-z0-9]{1,6}$/.test(suffix) || asset.sizeBytes <= 0 || asset.sizeBytes > MAX_UPLOAD_BYTES) {
+    throw new JobSetupError("invalid_remote_source", "Los metadatos del original remoto no son válidos.");
+  }
+  const destination = join(directory, asset.id + suffix);
+  const temporary = destination + "." + randomUUID() + ".part";
+  const invalid = () => new JobSetupError("invalid_remote_source", "El original remoto no coincide con su tamaño o SHA-256.");
+  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]), redirect: "error" }).catch(() => undefined);
+  if (!response?.ok || !response.body) {
+    await response?.body?.cancel();
+    throw new JobSetupError("source_download_failed", "No se pudo descargar el original remoto.", true);
+  }
+  let size = 0;
+  const hash = createHash("sha256");
+  const measure = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      size += chunk.length;
+      if (size > asset.sizeBytes) return done(invalid());
+      hash.update(chunk);
+      done(null, chunk);
+    },
+  });
+  try {
+    await pipeline(response.body, measure, createWriteStream(temporary, { flags: "wx", mode: 0o600 }), { signal });
+    if (size !== asset.sizeBytes || hash.digest("hex") !== asset.sha256) throw invalid();
+    await rename(temporary, destination);
+    return { ...asset, originalPath: destination };
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
+
 export async function prepareLocalJob(client: Client, job: Job, options: {
   workspaceDir?: string; signal: AbortSignal; onProgress: WorkerDeps["onProgress"];
 }): Promise<{ job: Job; deps: WorkerDeps }> {
   const workspace = await localWorkspace(job, options.workspaceDir);
   const workspaceDir = await realpath(workspace.dir);
-  const getAsset = async (id: string) => {
-    const asset = await workspace.asset(id);
-    if (asset.id !== id || asset.businessId !== job.businessId || !asset.originalPath) {
+  const cache = new Map<string, Promise<MediaAsset>>();
+  const outDir = join(workspaceDir, "jobs", job.id, String(job.attempts));
+  const sourceDir = join(outDir, "sources");
+  let sourceDirectory: Promise<void> | undefined;
+  const loadAsset = async (id: string, localPath: string | undefined) => {
+    const remote = await client("workerAssetSource", {
+      params: { jobId: job.id, assetId: id }, headers: { "X-Job-Attempt": String(job.attempts) }, signal: options.signal,
+    }).catch((error: unknown) => {
+      if (error instanceof ApiClientError && error.status === 404) return undefined;
+      throw error;
+    });
+    if (remote?.source.location !== "remote") {
+      if (localPath) throw new JobSetupError("source_not_authorized", "El original está fuera de las carpetas de origen autorizadas.");
       throw new JobSetupError("original_missing", "El original del recurso no está disponible en este equipo.");
     }
-    const originalPath = await realpath(asset.originalPath);
-    const roots = await Promise.all((await workspace.sources()).map((source) => realpath(source.path).catch(() => undefined)));
-    if (!roots.some((directory) => directory !== undefined && isInside(directory, originalPath))) {
-      throw new JobSetupError("source_not_authorized", "El original está fuera de las carpetas de origen autorizadas.");
+    if (remote.asset.id !== id || remote.asset.businessId !== job.businessId) {
+      throw new JobSetupError("invalid_remote_source", "El original remoto no pertenece a este negocio.");
     }
-    return { ...asset, originalPath };
+    sourceDirectory ??= (async () => {
+      await assertOutputLocation(workspaceDir, sourceDir);
+      await mkdir(sourceDir, { recursive: true });
+      if (await realpath(sourceDir) !== sourceDir) {
+        throw new JobSetupError("invalid_path", "Las copias de trabajo deben quedar en la carpeta del intento.");
+      }
+    })();
+    await sourceDirectory;
+    return downloadSource(remote.asset, remote.source.url, sourceDir, options.signal);
   };
-  const deps: WorkerDeps = { ...options, workspaceDir, getAsset };
+  const getAsset = async (id: string) => {
+    const asset = await workspace.asset(id).catch(() => undefined);
+    if (asset && (asset.id !== id || asset.businessId !== job.businessId)) {
+      throw new JobSetupError("invalid_source", "El recurso no pertenece a este negocio.");
+    }
+    const localPath = asset?.originalPath && await realpath(asset.originalPath).catch(() => undefined);
+    if (localPath && asset) {
+      const roots = await Promise.all((await workspace.sources()).map((source) => realpath(source.path).catch(() => undefined)));
+      if (roots.some((directory) => directory !== undefined && isInside(directory, localPath))) return { ...asset, originalPath: localPath };
+    }
+    const existing = cache.get(id);
+    if (existing) return existing;
+    const pending = loadAsset(id, localPath);
+    cache.set(id, pending);
+    return pending;
+  };
+  const deps: WorkerDeps = { ...options, workspaceDir, getAsset, cleanupSources: async () => {
+    if (!sourceDirectory) return;
+    await Promise.allSettled(cache.values());
+    await sourceDirectory;
+    if (await realpath(sourceDir) === sourceDir) await rm(sourceDir, { recursive: true, force: true });
+  } };
   await assertOutputLocation(workspaceDir, join(workspaceDir, "inventory"));
   if (job.type !== "render_preview" && job.type !== "render_final") return { job, deps };
 
@@ -103,7 +179,6 @@ export async function prepareLocalJob(client: Client, job: Job, options: {
   const plan = EditPlan.safeParse(revision.editPlan ?? job.input.plan);
   if (!plan.success) throw new JobSetupError("plan_missing", "La revisión no tiene un plan de edición válido.");
   // Keep the staging path short for FFmpeg libraries that still use MAX_PATH on Windows.
-  const outDir = join(workspaceDir, "jobs", job.id, String(job.attempts));
   await assertOutputLocation(workspaceDir, outDir);
   const closingCardPath = plan.data.closingCard.enabled
     ? await optionalLocalFile(workspaceDir, preferences.editing.closingCard.assetPath)

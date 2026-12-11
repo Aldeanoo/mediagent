@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { AssetId, BusinessId, CampaignId, ContentId, DeliverableId, IsoDate, PublicationId, ReportId, RevisionId, RuleId, Sha256 } from "./ids.ts";
 import { EditPlan, RenderKind } from "./edit-plan.ts";
-import { FileLocation } from "./media.ts";
+import { FileLocation, Transcript } from "./media.ts";
+import { EditingPreferences } from "./business.ts";
 
 export const Platform = z.enum(["instagram", "facebook", "tiktok", "youtube", "website", "google_business"]);
 
@@ -78,9 +79,22 @@ export const Deliverable = z.object({
   encoder: z.string().optional(),
   renderSeconds: z.number().nonnegative().optional(),
   qa: QaReport.optional(),
+  renderInputsSha256: Sha256.optional(),
   createdAt: IsoDate,
 });
 export type Deliverable = z.infer<typeof Deliverable>;
+
+/** Portable inputs fixed before a preview starts. File locations are resolved on the rendering device. */
+export const RevisionRenderInputs = z.object({
+  schemaVersion: z.literal(1),
+  planSha256: Sha256,
+  preferencesVersion: z.number().int().nonnegative(),
+  editing: EditingPreferences,
+  assets: z.array(z.object({ assetId: AssetId, sha256: Sha256, transcript: Transcript.nullable() })).min(1),
+  closingCardSha256: Sha256.optional(),
+  musicSha256: Sha256.optional(),
+});
+export type RevisionRenderInputs = z.infer<typeof RevisionRenderInputs>;
 
 /** One immutable version of a content item: plan + its renders + feedback. */
 export const Revision = z.object({
@@ -88,6 +102,7 @@ export const Revision = z.object({
   contentId: ContentId,
   number: z.number().int().positive(),
   editPlan: EditPlan.optional(),
+  renderInputs: RevisionRenderInputs.optional(),
   preview: Deliverable.optional(),
   final: Deliverable.optional(),
   posterPath: z.string().optional(),

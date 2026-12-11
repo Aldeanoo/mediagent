@@ -6,7 +6,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Cpu,
   Laptop,
   Link2,
   RefreshCw,
@@ -14,7 +13,7 @@ import {
   ShieldOff,
   Terminal,
 } from "lucide-react";
-import type { Device } from "@mos/schemas";
+import type { BusinessBundle, ComputeCapabilities, Device } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -27,35 +26,96 @@ import {
 } from "@/components/ui/card";
 import { SegmentedTabs, SelectField } from "@/components/ui/controls";
 import { Input, Label, Textarea } from "@/components/ui/input";
-import { api, type LinkStartResult } from "@/lib/api";
-import { formatDateShort, PENDING_FIELD_LABELS } from "@/lib/utils";
-
-const AI_MODE_STORAGE_KEY = "mos_ai_mode_pref";
+import { api, ApiClientError, type LinkStartResult } from "@/lib/api";
+import { isExpired } from "@/lib/signed-media";
+import { getApiBaseUrl } from "@/lib/env";
+import { formatDateShort, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
 
 export default function SettingsPage() {
-  const { activeBusinessId, activeBundle, refreshAll } = useWorkspace();
-  const [tab, setTab] = React.useState<string>("profile");
+  const { activeBusinessId, activeBundle, loading } = useWorkspace();
+  if (!activeBundle || activeBusinessId !== activeBundle.business.id ||
+      activeBusinessId !== activeBundle.brand.businessId) {
+    return <p role="status" className="text-sm text-ink-muted">
+      {activeBusinessId && loading ? "Cargando la configuración…" : "Selecciona un negocio para editar su configuración."}
+    </p>;
+  }
+  return <BusinessSettings key={activeBusinessId} initialBundle={activeBundle} />;
+}
+
+function ComputeSettings({ businessId }: { businessId: string }) {
+  const [capabilities, setCapabilities] = React.useState<ComputeCapabilities>();
+  const [failed, setFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    void api.computeCapabilities(businessId).then(
+      (result) => { if (active) setCapabilities(result); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, [businessId]);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Destinos de cómputo</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <p><strong>Equipo local</strong> · Predeterminado</p>
+        {capabilities && !capabilities.local.available ? (
+          <p>Equipo sin conexión. Los trabajos esperan en la cola local.</p>
+        ) : null}
+        {failed ? <p role="alert">No se pudo consultar la disponibilidad de los destinos remotos.</p> : null}
+        {!failed && !capabilities ? <p role="status">Consultando disponibilidad…</p> : null}
+        <ul className="space-y-3">
+          {(["modal", "colab"] as const).map((target) => {
+            const capability = capabilities?.[target];
+            const available = capability?.available === true;
+            const detail = available
+              ? capability.types.map((type) => JOB_TYPE_LABELS[type]).join(", ")
+              : capability?.reason ?? (capability ? "Sin proveedor de cómputo activo para este negocio." : "Disponibilidad sin confirmar.");
+            return (
+              <li key={target} className={available ? "text-ink" : "text-ink-muted"}>
+                <strong>{target === "modal" ? "Modal" : "Colab"}</strong> · {available ? "Disponible" : "Desactivado"}
+                <p>{detail}</p>
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) {
+  const { refreshAll, isMock } = useWorkspace();
+  const [business, setBusiness] = React.useState(initialBundle.business);
+  const [brand, setBrand] = React.useState(initialBundle.brand);
+  const businessId = business.id;
+  const [tab, setTab] = React.useState("profile");
+  const [profileConflict, setProfileConflict] = React.useState(false);
+  const [brandConflict, setBrandConflict] = React.useState(false);
 
   // Profile form state
-  const [name, setName] = React.useState("");
-  const [sector, setSector] = React.useState("");
-  const [offering, setOffering] = React.useState("");
-  const [audience, setAudience] = React.useState("");
-  const [city, setCity] = React.useState("");
-  const [address, setAddress] = React.useState("");
-  const [hours, setHours] = React.useState("");
-  const [phone, setPhone] = React.useState("");
-  const [email, setEmail] = React.useState("");
-  const [website, setWebsite] = React.useState("");
-  const [uiLang, setUiLang] = React.useState("es");
-  const [contentLang, setContentLang] = React.useState("es");
+  const [name, setName] = React.useState(business.name);
+  const [sector, setSector] = React.useState(business.sector ?? "");
+  const [offering, setOffering] = React.useState(business.offering ?? "");
+  const [audience, setAudience] = React.useState(business.audience ?? "");
+  const [city, setCity] = React.useState(business.location.city ?? "");
+  const [address, setAddress] = React.useState(business.location.address ?? "");
+  const [hours, setHours] = React.useState(business.contact.hours ?? "");
+  const [phone, setPhone] = React.useState(business.contact.phone ?? "");
+  const [email, setEmail] = React.useState(business.contact.email ?? "");
+  const [website, setWebsite] = React.useState(business.contact.website ?? "");
+  const [uiLang, setUiLang] = React.useState(business.languages.ui);
+  const [contentLang, setContentLang] = React.useState(business.languages.content);
 
   const [savingProfile, setSavingProfile] = React.useState(false);
   const [profileMsg, setProfileMsg] = React.useState<string | null>(null);
   const [profileErr, setProfileErr] = React.useState<string | null>(null);
 
   // Brand form state
-  const [brandTone, setBrandTone] = React.useState("");
+  const [brandTone, setBrandTone] = React.useState(brand.tone ?? "");
   const [savingBrand, setSavingBrand] = React.useState(false);
   const [brandMsg, setBrandMsg] = React.useState<string | null>(null);
   const [brandErr, setBrandErr] = React.useState<string | null>(null);
@@ -72,28 +132,46 @@ export default function SettingsPage() {
   const [devicesErr, setDevicesErr] = React.useState<string | null>(null);
   const [revokingId, setRevokingId] = React.useState<string | null>(null);
 
-  // AI mode state
-  const [aiMode, setAiMode] = React.useState<"byo_agent" | "web_assistant">("byo_agent");
-  const [computeMode, setComputeMode] = React.useState<"local" | "modal">("local");
-  const [aiSaved, setAiSaved] = React.useState(false);
+  const [reloading, setReloading] = React.useState(false);
 
-  React.useEffect(() => {
-    if (!activeBundle) return;
-    const b = activeBundle.business;
-    setName(b.name);
-    setSector(b.sector ?? "");
-    setOffering(b.offering ?? "");
-    setAudience(b.audience ?? "");
-    setCity(b.location.city ?? "");
-    setAddress(b.location.address ?? "");
-    setHours(b.contact.hours ?? "");
-    setPhone(b.contact.phone ?? "");
-    setEmail(b.contact.email ?? "");
-    setWebsite(b.contact.website ?? "");
-    setUiLang(b.languages.ui);
-    setContentLang(b.languages.content);
-    setBrandTone(activeBundle.brand.tone ?? "");
-  }, [activeBundle]);
+  const reloadVersion = async (target: "profile" | "brand") => {
+    setReloading(true);
+    try {
+      const current = await api.getBusiness(businessId);
+      if (current.business.id !== businessId || current.brand.businessId !== businessId) {
+        throw new Error("La API devolvió datos de otro negocio.");
+      }
+      if (target === "brand") {
+        setBrand(current.brand);
+        setBrandTone(current.brand.tone ?? "");
+        setBrandConflict(false);
+        setBrandErr(null);
+        return;
+      }
+      const b = current.business;
+      setBusiness(b);
+      setName(b.name);
+      setSector(b.sector ?? "");
+      setOffering(b.offering ?? "");
+      setAudience(b.audience ?? "");
+      setCity(b.location.city ?? "");
+      setAddress(b.location.address ?? "");
+      setHours(b.contact.hours ?? "");
+      setPhone(b.contact.phone ?? "");
+      setEmail(b.contact.email ?? "");
+      setWebsite(b.contact.website ?? "");
+      setUiLang(b.languages.ui);
+      setContentLang(b.languages.content);
+      setProfileConflict(false);
+      setProfileErr(null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "No se pudo cargar la versión actual.";
+      if (target === "brand") setBrandErr(message);
+      else setProfileErr(message);
+    } finally {
+      setReloading(false);
+    }
+  };
 
   const loadDevices = React.useCallback(async (businessId: string) => {
     setDevicesLoading(true);
@@ -111,44 +189,21 @@ export default function SettingsPage() {
   }, []);
 
   React.useEffect(() => {
-    if (!activeBusinessId) {
-      setDevices([]);
-      return;
-    }
-    void loadDevices(activeBusinessId);
-  }, [activeBusinessId, loadDevices]);
+    if (tab === "devices") void loadDevices(businessId);
+  }, [businessId, loadDevices, tab]);
 
   React.useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      const saved = window.localStorage.getItem(AI_MODE_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved) as {
-          aiMode?: "byo_agent" | "web_assistant";
-          computeMode?: "local" | "modal";
-        };
-        if (parsed.aiMode) setAiMode(parsed.aiMode);
-        if (parsed.computeMode) setComputeMode(parsed.computeMode);
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  if (!activeBusinessId || !activeBundle) {
-    return (
-      <Card>
-        <CardContent className="py-10 text-center text-sm text-ink-muted">
-          Selecciona un negocio para editar su configuración.
-        </CardContent>
-      </Card>
-    );
-  }
-
-  const { business, brand } = activeBundle;
+    if (!linkTicket) return;
+    const timer = setTimeout(() => {
+      setLinkTicket(null);
+      setLinkErr("El código ha caducado. Genera uno nuevo para vincular el equipo.");
+    }, Math.max(0, Date.parse(linkTicket.expiresAt) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [linkTicket]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingProfile || profileConflict || reloading) return;
     setProfileMsg(null);
     setProfileErr(null);
 
@@ -172,11 +227,11 @@ export default function SettingsPage() {
 
     setSavingProfile(true);
     try {
-      await api.updateBusiness(activeBusinessId, {
+      const updated = await api.updateBusiness(businessId, {
         name: name.trim(),
-        sector: sector.trim() || undefined,
-        offering: offering.trim() || undefined,
-        audience: audience.trim() || undefined,
+        sector: sector.trim(),
+        offering: offering.trim(),
+        audience: audience.trim(),
         location: {
           ...business.location,
           city: city.trim() || undefined,
@@ -196,31 +251,43 @@ export default function SettingsPage() {
         pending: nextPending,
         expectedVersion: business.version,
       });
-      await refreshAll();
+      if (updated.id !== businessId) throw new Error("La API devolvió datos de otro negocio.");
+      setBusiness(updated);
+      void refreshAll();
       setProfileMsg("Cambios guardados correctamente.");
     } catch (err) {
-      setProfileErr(
-        err instanceof Error ? err.message : "No se pudieron guardar los cambios."
-      );
+      if (err instanceof ApiClientError && err.isVersionConflict) {
+        setProfileConflict(true);
+        setProfileErr("El perfil cambió mientras lo editabas. Puedes copiar tu borrador antes de cargar la versión actual.");
+      } else {
+        setProfileErr(err instanceof Error ? err.message : "No se pudieron guardar los cambios.");
+      }
     } finally {
       setSavingProfile(false);
     }
   };
 
   const handleSaveBrand = async () => {
+    if (savingBrand || brandConflict || reloading) return;
     setBrandMsg(null);
     setBrandErr(null);
     setSavingBrand(true);
     try {
-      await api.updateBrand(activeBusinessId, {
-        tone: brandTone.trim() || undefined,
+      const updated = await api.updateBrand(businessId, {
+        tone: brandTone.trim(),
+        expectedVersion: brand.version,
       });
-      await refreshAll();
+      if (updated.businessId !== businessId) throw new Error("La API devolvió datos de otro negocio.");
+      setBrand(updated);
+      void refreshAll();
       setBrandMsg("Identidad de marca actualizada.");
     } catch (err) {
-      setBrandErr(
-        err instanceof Error ? err.message : "No se pudo actualizar la identidad de marca."
-      );
+      if (err instanceof ApiClientError && err.isVersionConflict) {
+        setBrandConflict(true);
+        setBrandErr("La marca cambió mientras la editabas. Puedes copiar tu borrador antes de cargar la versión actual.");
+      } else {
+        setBrandErr(err instanceof Error ? err.message : "No se pudo actualizar la identidad de marca.");
+      }
     } finally {
       setSavingBrand(false);
     }
@@ -242,11 +309,13 @@ export default function SettingsPage() {
   };
 
   const handleStartLink = async () => {
+    if (isMock || linking) return;
+    setLinkTicket(null);
     setLinking(true);
     setLinkErr(null);
     setCopied(false);
     try {
-      const res = await api.linkStart(activeBusinessId);
+      const res = await api.linkStart(businessId);
       setLinkTicket(res);
     } catch (err) {
       setLinkErr(
@@ -257,29 +326,21 @@ export default function SettingsPage() {
     }
   };
 
-  const linkCommand = linkTicket
-    ? `marketing-os link --code ${linkTicket.code}`
-    : "marketing-os link --code XXXXXXXX";
+  // Only print an argument that is safe to paste in a shell.
+  const cliApiUrl = getApiBaseUrl();
+  const linkCommand = linkTicket && /^[A-Z0-9]{8}$/i.test(linkTicket.code) &&
+    /^https?:\/\/[\w.:[\]-]+(?:\/[\w./-]*)?$/.test(cliApiUrl)
+    ? `pnpm --filter @mos/cli start --api-url "${cliApiUrl}" link --code ${linkTicket.code}`
+    : null;
 
   const handleCopyCommand = async () => {
+    if (!linkCommand || !linkTicket || isExpired(linkTicket.expiresAt)) return;
     try {
       await navigator.clipboard.writeText(linkCommand);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
     } catch {
-      // Clipboard might be unavailable in insecure context.
+      setLinkErr("No se pudo copiar. Selecciona el comando y cópialo desde la pantalla.");
     }
-  };
-
-  const handleSaveAiMode = () => {
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(
-        AI_MODE_STORAGE_KEY,
-        JSON.stringify({ aiMode, computeMode })
-      );
-    }
-    setAiSaved(true);
-    setTimeout(() => setAiSaved(false), 2500);
   };
 
   return (
@@ -290,7 +351,7 @@ export default function SettingsPage() {
             Configuración
           </h1>
           <p className="text-sm text-ink-muted">
-            Perfil del negocio, vinculación con tu repositorio local, dispositivos y modo de IA.
+            Perfil del negocio, vinculación con tu repositorio local y dispositivos.
           </p>
         </div>
 
@@ -301,10 +362,12 @@ export default function SettingsPage() {
             { value: "profile", label: "Perfil del negocio" },
             { value: "repo", label: "Conectar repositorio" },
             { value: "devices", label: "Dispositivos", count: devices.length },
-            { value: "ai", label: "Modo de IA" },
+            { value: "compute", label: "Cómputo" },
           ]}
         />
       </div>
+
+      {tab === "compute" ? <ComputeSettings businessId={businessId} /> : null}
 
       {/* TAB 1: PROFILE */}
       {tab === "profile" ? (
@@ -313,8 +376,7 @@ export default function SettingsPage() {
             <div className="rounded-xl border border-[#ebd2a2] bg-warn-soft/75 p-4 text-xs text-ink space-y-1">
               <p className="font-medium">Campos marcados como pendientes en el onboarding</p>
               <p className="text-ink-muted">
-                {business.pending.map((p) => PENDING_FIELD_LABELS[p] ?? p).join(" · ")}. Al
-                rellenarlos y guardar se resolverán automáticamente.
+                {business.pending.map((p) => PENDING_FIELD_LABELS[p] ?? p).join(" · ")}. Los datos de perfil que completes aquí se quitarán de la lista.
               </p>
             </div>
           ) : null}
@@ -340,6 +402,11 @@ export default function SettingsPage() {
                 >
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{profileErr}</span>
+                  {profileConflict ? (
+                    <Button type="button" variant="outline" size="sm" disabled={reloading} onClick={() => void reloadVersion("profile")}>
+                      Cargar versión actual
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
               {profileMsg ? (
@@ -472,7 +539,7 @@ export default function SettingsPage() {
               </div>
 
               <div className="pt-2">
-                <Button type="submit" variant="primary" disabled={savingProfile}>
+                <Button type="submit" variant="primary" disabled={savingProfile || profileConflict || reloading}>
                   <Save className="h-4 w-4" />
                   {savingProfile ? "Guardando..." : "Guardar cambios"}
                 </Button>
@@ -496,6 +563,11 @@ export default function SettingsPage() {
                 >
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>{brandErr}</span>
+                  {brandConflict ? (
+                    <Button type="button" variant="outline" size="sm" disabled={reloading} onClick={() => void reloadVersion("brand")}>
+                      Cargar versión actual
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
               {brandMsg ? (
@@ -521,7 +593,7 @@ export default function SettingsPage() {
                     type="button"
                     variant="secondary"
                     size="sm"
-                    disabled={savingBrand}
+                    disabled={savingBrand || brandConflict || reloading}
                     onClick={() => void handleSaveBrand()}
                   >
                     <Save className="h-4 w-4" />
@@ -601,21 +673,23 @@ export default function SettingsPage() {
             <Button
               type="button"
               variant="primary"
-              disabled={linking}
+              disabled={linking || isMock}
               onClick={() => void handleStartLink()}
             >
               <Terminal className="h-4 w-4" />
               {linking ? "Generando código..." : "Generar código de vinculación"}
             </Button>
 
-            {linkTicket ? (
+            {isMock ? (
+              <p className="text-sm text-ink-muted">La vinculación está disponible al conectar la API real.</p>
+            ) : linkTicket ? (
               <div className="rounded-xl border border-border bg-canvas p-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-ink-muted">
                     Código de un solo uso (8 caracteres)
                   </span>
                   <span className="text-xs text-ink-subtle">
-                    Caduca: {formatDateShort(linkTicket.expiresAt)}
+                    Caduca a las {new Date(linkTicket.expiresAt).toLocaleTimeString("es")}
                   </span>
                 </div>
 
@@ -626,7 +700,7 @@ export default function SettingsPage() {
                   {linkTicket.code}
                 </p>
 
-                <div className="space-y-2 pt-2 border-t border-border">
+                {linkCommand ? <div className="space-y-2 pt-2 border-t border-border">
                   <p className="text-xs font-medium text-ink">
                     Ejecuta este comando en la raíz de tu repositorio local:
                   </p>
@@ -645,14 +719,14 @@ export default function SettingsPage() {
                       {copied ? "Copiado" : "Copiar"}
                     </Button>
                   </div>
-                </div>
+                </div> : <p className="text-sm text-error">No se pudo generar un comando válido para esta API.</p>}
               </div>
             ) : (
               <div className="rounded-xl border border-border bg-muted/45 p-4 text-xs text-ink-muted space-y-1.5">
                 <p className="font-medium text-ink">¿Cómo funciona?</p>
                 <p>
                   Al pulsar el botón generamos un código temporal de 8 caracteres. Después ejecutas{" "}
-                  <code className="font-mono text-ink">marketing-os link --code XXXXXXXX</code> en
+                  <code className="font-mono text-ink">pnpm --filter @mos/cli start link --code CÓDIGO</code> en
                   tu terminal para emitir un token de dispositivo revocable.
                 </p>
               </div>
@@ -680,8 +754,8 @@ export default function SettingsPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={devicesLoading}
-                onClick={() => void loadDevices(activeBusinessId)}
+                disabled={devicesLoading || revokingId !== null}
+                onClick={() => void loadDevices(businessId)}
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 Actualizar
@@ -701,7 +775,7 @@ export default function SettingsPage() {
 
             {devicesLoading && devices.length === 0 ? (
               <div className="h-24 rounded-xl bg-muted" />
-            ) : devices.length === 0 ? (
+            ) : devices.length === 0 && !devicesErr ? (
               <p className="text-sm text-ink-muted">
                 No hay equipos vinculados todavía. Genera un código en «Conectar repositorio».
               </p>
@@ -740,7 +814,7 @@ export default function SettingsPage() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={revokingId === dev.id}
+                        disabled={revokingId !== null || devicesLoading || isMock}
                         onClick={() => void handleRevokeDevice(dev.id)}
                         className="shrink-0 text-error hover:text-error"
                       >
@@ -756,79 +830,6 @@ export default function SettingsPage() {
         </Card>
       ) : null}
 
-      {/* TAB 4: AI MODE */}
-      {tab === "ai" ? (
-        <Card className="max-w-2xl">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-xl">
-              <Cpu className="h-5 w-5 text-accent" />
-              Modo de IA y cómputo
-            </CardTitle>
-            <CardDescription>
-              Elige cómo prefieres trabajar con los agentes y dónde se procesan los vídeos.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="space-y-2.5">
-              <Label>Agente principal</Label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setAiMode("byo_agent")}
-                  className={`rounded-xl border p-4 text-left transition-colors cursor-pointer ${
-                    aiMode === "byo_agent"
-                      ? "border-accent bg-accent-soft/45"
-                      : "border-border bg-canvas hover:bg-muted/50"
-                  }`}
-                >
-                  <p className="text-sm font-semibold text-ink">Tu propio agente (MCP + CLI)</p>
-                  <p className="mt-1 text-xs text-ink-muted leading-relaxed">
-                    Usas Claude Code o Codex sobre tu repositorio local; la web sirve para revisar,
-                    aprobar y compartir con el equipo.
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAiMode("web_assistant")}
-                  className={`rounded-xl border p-4 text-left transition-colors cursor-pointer ${
-                    aiMode === "web_assistant"
-                      ? "border-accent bg-accent-soft/45"
-                      : "border-border bg-canvas hover:bg-muted/50"
-                  }`}
-                >
-                  <p className="text-sm font-semibold text-ink">Asistente integrado en la Web</p>
-                  <p className="mt-1 text-xs text-ink-muted leading-relaxed">
-                    Pides campañas y cambios directamente desde la pestaña Chat sin tocar terminal.
-                  </p>
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-1.5 max-w-sm">
-              <Label htmlFor="set-compute">Destino preferido para renders</Label>
-              <SelectField
-                id="set-compute"
-                value={computeMode}
-                onValueChange={(v) => setComputeMode(v as "local" | "modal")}
-                options={[
-                  { value: "local", label: "Equipo local vinculado (GPU / CPU)" },
-                  { value: "modal", label: "Cómputo en la nube (Modal)" },
-                ]}
-              />
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Button type="button" variant="primary" onClick={handleSaveAiMode}>
-                <Save className="h-4 w-4" />
-                Guardar preferencia
-              </Button>
-              {aiSaved ? (
-                <span className="text-xs font-medium text-ok">Preferencia guardada en este navegador.</span>
-              ) : null}
-            </div>
-          </CardContent>
-        </Card>
-      ) : null}
     </div>
   );
 }

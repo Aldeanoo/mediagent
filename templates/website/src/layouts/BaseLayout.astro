@@ -8,9 +8,7 @@ interface Props {
 
 const { site } = Astro.props;
 const canonical = site.seo.canonicalUrl;
-const ogImageUrl = canonical && site.seo.ogImage
-  ? new URL(site.seo.ogImage, `${canonical.replace(/\/$/, "")}/`).href
-  : site.seo.ogImage;
+const ogImageUrl = site.seo.ogImage;
 
 const monogram = (site.monogram || "M").slice(0, 2);
 const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="${site.theme.colors.primary}"/><text x="50%" y="54%" dominant-baseline="middle" text-anchor="middle" font-family="Georgia,serif" font-size="28" font-weight="700" fill="${site.theme.colors.onPrimary}">${monogram}</text></svg>`;

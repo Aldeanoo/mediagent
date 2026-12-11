@@ -11,7 +11,7 @@ function ContentDetailPageInner() {
   const params = useParams<{ contentId: string }>();
   const searchParams = useSearchParams();
   const initialRev = searchParams.get("rev") ?? undefined;
-  const { activeBundle, jobs, refreshAll, refreshLive } = useWorkspace();
+  const { activeBusinessId, activeBundle, jobs, refreshAll } = useWorkspace();
 
   const contentId = params.contentId;
 
@@ -27,16 +27,17 @@ function ContentDetailPageInner() {
         </Link>
       </div>
 
-      <ContentDetail
+      {activeBundle && activeBundle.business.id === activeBusinessId ? <ContentDetail
+        key={activeBundle.business.id + ":" + contentId}
+        businessId={activeBundle.business.id}
         contentId={contentId}
-        rules={activeBundle?.preferences.rules ?? []}
+        rules={activeBundle.preferences.rules}
         jobs={jobs}
         initialRevisionId={initialRev}
         onDataChanged={() => {
           void refreshAll();
-          void refreshLive();
         }}
-      />
+      /> : null}
     </div>
   );
 }

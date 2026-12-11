@@ -23,8 +23,9 @@ import {
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/input";
+import { DEMO_IDS } from "@/lib/mock-data";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -196,54 +197,78 @@ function ChatMessageBubble({ message }: { message: UIMessage }) {
 }
 
 export default function ChatPage() {
-  const { activeBusinessId, activeBundle, isMock, refreshAll, refreshLive } = useWorkspace();
-  const [draft, setDraft] = React.useState("");
-  const endRef = React.useRef<HTMLDivElement>(null);
+  const { activeBusinessId, activeBundle, isMock, loading } = useWorkspace();
+  if (!activeBundle || activeBusinessId !== activeBundle.business.id) {
+    return <p className="text-sm text-ink-muted">
+      {loading ? "Cargando el negocio…" : "Selecciona un negocio para chatear con el agente."}
+    </p>;
+  }
+  if (isMock && activeBusinessId !== DEMO_IDS.business) {
+    return <p className="text-sm text-ink-muted">El chat de ejemplo está disponible en Pizzeria Fuoco Lento.</p>;
+  }
+  return <BusinessChat key={activeBusinessId} businessId={activeBusinessId} businessName={activeBundle.business.name} isMock={isMock} />;
+}
 
+function BusinessChat({ businessId, businessName, isMock }: {
+  businessId: string;
+  businessName: string;
+  isMock: boolean;
+}) {
+  const { refreshAll } = useWorkspace();
+  const [draft, setDraft] = React.useState("");
+  const [sendFailed, setSendFailed] = React.useState(false);
+  const endRef = React.useRef<HTMLDivElement>(null);
+  const mounted = React.useRef(false);
+  const sending = React.useRef(false);
+  const [lastSent, setLastSent] = React.useState("");
   const transport = React.useMemo(
-    () =>
-      new DefaultChatTransport({
-        api: api.chatEndpoint,
-        body: () => ({ businessId: activeBusinessId }),
-        headers: async () => api.getAuthHeaders(),
-      }),
-    [activeBusinessId]
+    () => new DefaultChatTransport({
+      api: api.chatEndpoint,
+      body: { businessId },
+      headers: async () => api.getAuthHeaders(),
+    }),
+    [businessId]
   );
 
-  const { messages, sendMessage, status, stop, error } = useChat({
-    id: `chat-${activeBusinessId ?? "none"}`,
+  const { messages, sendMessage, status, stop, error, clearError } = useChat({
+    id: `chat-${businessId}`,
     transport,
-    onFinish: ({ message }) => {
-      const hasToolParts = message.parts.some((p) => isToolUIPart(p));
-      if (hasToolParts) {
-        void refreshLive();
+    onFinish: ({ message, isAbort }) => {
+      if (mounted.current && !isAbort && !isMock && message.parts.some(isToolUIPart)) {
         void refreshAll();
       }
     },
   });
-
   const isStreaming = status === "submitted" || status === "streaming";
 
   React.useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      void stop();
+    };
+  }, [stop]);
+
+  React.useEffect(() => {
+    endRef.current?.scrollIntoView?.({ behavior: "smooth" });
   }, [messages]);
 
   const handleSend = async (textToSend?: string) => {
     const content = (textToSend ?? draft).trim();
-    if (!content || !activeBusinessId || isStreaming) return;
+    if (!content || sending.current || isStreaming) return;
+    sending.current = true;
+    setLastSent(content);
+    setSendFailed(false);
+    clearError();
     setDraft("");
-    await sendMessage({ text: content });
+    try {
+      await sendMessage({ text: content });
+    } catch {
+      if (mounted.current) setSendFailed(true);
+    } finally {
+      sending.current = false;
+    }
   };
-
-  if (!activeBusinessId || !activeBundle) {
-    return (
-      <Card>
-        <CardContent className="py-10 text-center text-sm text-ink-muted">
-          Selecciona un negocio para chatear con el agente.
-        </CardContent>
-      </Card>
-    );
-  }
 
   return (
     <div className="flex flex-col gap-4 h-[calc(100dvh-10rem)] min-h-[520px]">
@@ -254,15 +279,13 @@ export default function ChatPage() {
           </h1>
           <p className="text-sm text-ink-muted">
             Conversación conectada a{" "}
-            <strong className="font-medium text-ink">{activeBundle.business.name}</strong>.
+            <strong className="font-medium text-ink">{businessName}</strong>.
             Las llamadas a herramientas y trabajos aparecen como tarjetas enlazadas.
           </p>
         </div>
         {isMock ? (
-          <Badge variant="accent">Stream de demostración local</Badge>
-        ) : (
-          <Badge variant="neutral">POST /v1/chat</Badge>
-        )}
+          <Badge variant="accent">Conversación de ejemplo</Badge>
+        ) : null}
       </div>
 
       {/* Message area */}
@@ -278,7 +301,7 @@ export default function ChatPage() {
                 inventario o consulta qué reglas activas aplican en tus vídeos.
               </p>
               <div className="flex flex-wrap justify-center gap-2 pt-2">
-                {getSuggestions(activeBundle.business.name).map((prompt) => (
+                {getSuggestions(businessName).map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -294,16 +317,19 @@ export default function ChatPage() {
             messages.map((msg) => <ChatMessageBubble key={msg.id} message={msg} />)
           )}
 
-          {error ? (
+          {error || sendFailed ? (
             <div
               role="alert"
               className="flex items-start gap-2.5 rounded-xl border border-[#ecc0c0] bg-error-soft p-3.5 text-xs text-error"
             >
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>
-                No se pudo recibir respuesta del agente: {error.message}. Comprueba que{" "}
-                <code className="font-mono">POST /v1/chat</code> y MiniMax estén disponibles.
-              </span>
+              <div className="space-y-2">
+                <p>No se pudo completar la respuesta. Si pediste un cambio, comprueba su estado antes de reenviar el mensaje.</p>
+                <Button type="button" variant="outline" size="sm" disabled={!lastSent || Boolean(draft.trim())}
+                  onClick={() => { setDraft(lastSent); setSendFailed(false); clearError(); }}>
+                  Recuperar mensaje
+                </Button>
+              </div>
             </div>
           ) : null}
 
@@ -324,7 +350,7 @@ export default function ChatPage() {
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void handleSend();
               }

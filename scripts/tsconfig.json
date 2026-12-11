@@ -1,0 +1,8 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true
+  },
+  "include": ["e2e-remote.ts", "e2e-demo.ts", "seed-demo.ts", "test/**/*.ts"]
+}

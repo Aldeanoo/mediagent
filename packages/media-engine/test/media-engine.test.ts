@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditingPreferences, EditPlan, Transcript, newId, type MediaAsset, type RenderContext } from "@mos/schemas";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { EnginePlanError, mediaEngine } from "../src/index.ts";
 import { mediaFacts, readMedia } from "../src/probe.ts";
 import { ffmpeg, ffmpegBase, run } from "../src/process.ts";
@@ -59,10 +59,17 @@ describe("local media engine with generated fixtures", () => {
   });
 
   it("verifies the preferred encoder with real testsrc output", async () => {
-    const report = await mediaEngine.detectHardware({ force: true });
-    expect(report.encoders.find((entry) => entry.name === report.preferred)?.verified).toBe(true);
-    expect(report.encoders.find((entry) => entry.name === "libx264")?.verified).toBe(true);
-    expect(await mediaEngine.detectHardware()).toEqual(report);
+    // Other render fixtures may populate the machine cache concurrently.
+    vi.stubEnv("TEMP", workspaceDir);
+    vi.stubEnv("TMPDIR", workspaceDir);
+    try {
+      const report = await mediaEngine.detectHardware({ force: true });
+      expect(report.encoders.find((entry) => entry.name === report.preferred)?.verified).toBe(true);
+      expect(report.encoders.find((entry) => entry.name === "libx264")?.verified).toBe(true);
+      expect(await mediaEngine.detectHardware()).toEqual(report);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }, 30_000);
 
   it("probes display rotation, HLG and Apple capture tags", () => {
@@ -140,6 +147,20 @@ describe("local media engine with generated fixtures", () => {
     const report = await mediaEngine.verify(result.outputPath, plan, renderCtx);
     expect(report.passed, JSON.stringify(report.checks.filter(({ passed }) => !passed))).toBe(true);
     expect(report.fileSha256).toBe(result.deliverable.sha256);
+    const assPath = join(ctx.outDir, "preview.ass");
+    await writeFile(assPath, captions.replaceAll("Pizza", "Pasta"));
+    const wrongText = await mediaEngine.verify(result.outputPath, plan, renderCtx);
+    expect(wrongText.checks).toContainEqual(expect.objectContaining({ name: "subtitle_content", passed: false }));
+    await writeFile(assPath, captions.replace(/(Dialogue: [^,]*,[^,]*),[^,]*(,Subtitles,)/, "$1,0:00:04.00$2"));
+    const wrongTime = await mediaEngine.verify(result.outputPath, plan, renderCtx);
+    expect(wrongTime.checks).toContainEqual(expect.objectContaining({ name: "subtitle_timeline", passed: false }));
+    await writeFile(assPath, captions);
+    const withoutCaptions = await mediaEngine.render({ ...plan, subtitles: { ...plan.subtitles, enabled: false } }, "preview",
+      { ...renderCtx, outDir: join(workspaceDir, "no-captions") });
+    await copyFile(withoutCaptions.outputPath, result.outputPath);
+    const wrongVideo = await mediaEngine.verify(result.outputPath, plan, renderCtx);
+    expect(wrongVideo.checks).toContainEqual(expect.objectContaining({ name: "subtitle_content", passed: true }));
+    expect(wrongVideo.checks).toContainEqual(expect.objectContaining({ name: "render_provenance", passed: false }));
     const previewStoryboard = await readFile(result.storyboardPaths[0]!);
     const final = await mediaEngine.render(plan, "final", renderCtx);
     expect(final.storyboardPaths[0]).toBe(join(ctx.outDir, "final-storyboard", "01.jpg"));
@@ -148,7 +169,7 @@ describe("local media engine with generated fixtures", () => {
     const corrupt = join(ctx.outDir, "corrupt.mp4");
     await writeFile(corrupt, Buffer.from("not an mp4"));
     expect((await mediaEngine.verify(corrupt, plan, ctx)).passed).toBe(false);
-  }, 30_000);
+  }, 60_000);
 
   it("renders a 4:5 final with silent AAC when source audio is muted", async () => {
     const outDir = join(workspaceDir, "final");

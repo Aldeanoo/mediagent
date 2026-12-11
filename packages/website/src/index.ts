@@ -1,4 +1,4 @@
-export { generateSite, DEFAULT_TEMPLATE_DIR } from "./generator.ts";
+export { generateSite, DEFAULT_TEMPLATE_DIR, WEBSITE_PROJECT_ENTRIES } from "./generator.ts";
 export { previewSite } from "./preview.ts";
 export { captureWebsite } from "./screenshot.ts";
 export { buildSiteModel, buildMonogram, parseOfferingItems, cleanPhoneForLinks, normalizeSocialUrl } from "./mapper.ts";

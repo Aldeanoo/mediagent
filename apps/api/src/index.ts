@@ -10,6 +10,8 @@ import { MemoryRepo } from "./memory-repo.ts";
 import { PostgresRepo } from "./postgres-repo.ts";
 import { SupabaseRepo } from "./supabase-repo.ts";
 import { minimaxRevisionPlanner } from "./revise-planner.ts";
+import { modalExecutor } from "./compute-modal.ts";
+import { createCompute, modalBusinessIds } from "./compute.ts";
 
 loadEnv();
 const connection = process.env.SUPABASE_DB_URL;
@@ -28,7 +30,18 @@ if (devToken && (supabase || connection || !["127.0.0.1", "::1"].includes(hostna
 if (!supabase && !connection) console.warn("Modo en memoria. Configura SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY para persistir los datos.");
 const storageProvider = process.env.STORAGE_PROVIDER || "supabase";
 if (storageProvider !== "supabase") throw new Error("STORAGE_PROVIDER debe ser supabase.");
-const storage = supabase ? new ObjectStorage(new SupabaseStorageProvider(supabase, process.env.SUPABASE_STORAGE_BUCKET || "marketing-os")) : undefined;
+const bucket = process.env.SUPABASE_STORAGE_BUCKET || "marketing-os";
+const storage = supabase ? new ObjectStorage(new SupabaseStorageProvider(supabase, bucket)) : undefined;
+const modalBusinesses = modalBusinessIds(process.env.MOS_MODAL_BUSINESS_IDS);
+const modal = supabase && supabaseUrl && storage && modalBusinesses.size ? (() => {
+  const isPrivate = async () => {
+    const { data, error } = await supabase.storage.getBucket(bucket);
+    return !error && data?.public === false;
+  };
+  const executor = modalExecutor(process.env, { origin: new URL(supabaseUrl).origin, bucket, isPrivate });
+  return executor ? { executor, storage, businesses: modalBusinesses, isPrivate } : undefined;
+})() : undefined;
+const compute = createCompute(repo, modal);
 const verifySupabase = supabaseVerifier(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
 const verifyUser = devToken
   ? async (token: string) => timingSafeEqual(Buffer.from(hash(token)), Buffer.from(hash(devToken)))
@@ -40,8 +53,9 @@ const app = createApp({
   repo, verifyUser,
   chat: minimaxChat(minimaxConfig),
   revisionPlanner: minimaxRevisionPlanner(minimaxConfig),
-  storage,
+  storage, compute,
   webOrigin: process.env.MOS_WEB_ORIGIN || undefined,
   linkVerifyUrl: process.env.MOS_LINK_VERIFY_URL || undefined,
 });
 serve({ fetch: app.fetch, port, hostname }, (info) => console.log(`Marketing OS API en http://${hostname}:${info.port}`));
+compute.start();

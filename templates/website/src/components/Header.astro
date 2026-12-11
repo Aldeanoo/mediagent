@@ -28,7 +28,7 @@ const primaryAction = site.hero.actions?.[0];
       <span class="brand-mark__name">{site.name}</span>
     </a>
 
-    <nav class="site-nav" aria-label="Navegación principal">
+    <nav class="site-nav" aria-label={site.copy.navigationLabel ?? "Navegación principal"}>
       <a href="#carta">{site.copy.navMenu}</a>
       {site.craft.visible && <a href="#la-casa">{site.copy.navCraft}</a>}
       <a href="#galeria">{site.copy.navGallery}</a>
@@ -48,7 +48,7 @@ const primaryAction = site.hero.actions?.[0];
     )}
   </div>
 
-  <nav class="wrap mobile-nav-links" aria-label="Secciones">
+  <nav class="wrap mobile-nav-links" aria-label={site.copy.mobileNavigationLabel ?? "Secciones"}>
     <a href="#carta">{site.copy.navMenu}</a>
     {site.craft.visible && <a href="#la-casa">{site.copy.navCraft}</a>}
     <a href="#galeria">{site.copy.navGallery}</a>

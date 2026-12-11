@@ -1,9 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import { Business, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse } from "@mos/schemas";
+import { Business, BusinessId, IsoDate, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse, type Deliverable } from "@mos/schemas";
+import type { ObjectStorage } from "@mos/storage";
 import { z } from "zod";
 import type { Actor } from "./auth.ts";
 import { invalid, missing, ApiFailure } from "./errors.ts";
-import { requireScope } from "./operations.ts";
+import { compareAndPut, requireScope } from "./operations.ts";
+import { assertRenderObject } from "./render-result.ts";
+import { sharedAsset } from "./asset-upload.ts";
 import { entities, type Entity, type Transaction } from "./repo.ts";
 
 type Push = z.output<typeof SyncPushBody>;
@@ -23,8 +26,8 @@ function parseChange(change: Change, businessId: string) {
   return parsed;
 }
 
-async function ensureParent(tx: Transaction, entity: Entity, id: string, businessId: string) {
-  const parent = await tx.get(entity, id);
+async function ensureParent<E extends Entity>(tx: Transaction, entity: E, id: string, businessId: string, lock = false) {
+  const parent = await tx.get(entity, id, lock);
   if (!parent || parent.businessId !== businessId) throw missing();
   return parent;
 }
@@ -42,12 +45,24 @@ function comparable(entity: Entity, input: object) {
   return data;
 }
 
-export async function pushChanges(tx: Transaction, actor: Actor, input: Push): Promise<PushResponse> {
+export async function pushChanges(
+  tx: Transaction, actor: Actor, input: Push, storage?: Pick<ObjectStorage, "objectSize" | "readObject">,
+): Promise<PushResponse> {
   const { businessId } = input;
   await requireScope(tx, actor, businessId);
   const items = input.changes.map((change) => ({ change, data: parseChange(change, businessId) }));
   items.sort((a, b) => order.indexOf(a.change.entity) - order.indexOf(b.change.entity));
   const result: PushResponse = { applied: [], conflicts: [] };
+
+  const checkFile = async (file: Deliverable, previous?: Deliverable) => {
+    if (previous?.id === file.id && (previous.sha256 !== file.sha256 || previous.sizeBytes !== file.sizeBytes
+      || (previous.objectKey && previous.objectKey !== file.objectKey))) {
+      throw new ApiFailure(409, "immutable_deliverable", "El entregable existente conserva sus bytes y su clave remota.");
+    }
+    if (file.objectKey && file.objectKey !== previous?.objectKey) {
+      await assertRenderObject(storage, businessId, file, file.kind + ".mp4");
+    }
+  };
 
   for (const { change, data } of items) {
     const { entity, id, expectedVersion } = change;
@@ -67,6 +82,9 @@ export async function pushChanges(tx: Transaction, actor: Actor, input: Push): P
       continue;
     }
 
+    const content = entity === "revision"
+      ? (await ensureParent(tx, "content", entities.revision.parse(data).contentId, businessId, true)).data
+      : undefined;
     const current = await tx.get(entity, id, true);
     if (current && current.businessId !== businessId) throw missing();
     if ((current?.version ?? null) !== expectedVersion) {
@@ -80,6 +98,19 @@ export async function pushChanges(tx: Transaction, actor: Actor, input: Push): P
     }
     const now = await tx.now();
     let value = entities[entity].parse(data);
+    let updateRevision: (() => Promise<unknown>) | undefined;
+    if (entity === "asset") {
+      const asset = entities.asset.parse(value);
+      const previous = current && entities.asset.parse(current.data);
+      if ((!previous && await tx.get("asset_upload", id))
+        || (asset.objectKey && asset.objectKey !== previous?.objectKey)
+        || (previous?.objectKey && (asset.sha256 !== previous.sha256 || asset.sizeBytes !== previous.sizeBytes
+          || asset.fileName !== previous.fileName || asset.kind !== previous.kind || !isDeepStrictEqual(asset.probe, previous.probe)))) {
+        result.conflicts.push({ ...ref, current: conflictData(current?.data, current?.version) });
+        continue;
+      }
+      value = sharedAsset({ ...asset, objectKey: previous?.objectKey });
+    }
     if (entity === "business") {
       if (!current) throw missing();
       const prior = Business.parse(current.data);
@@ -103,9 +134,8 @@ export async function pushChanges(tx: Transaction, actor: Actor, input: Push): P
     }
     if (entity === "revision") {
       const revision = entities.revision.parse(value);
-      await ensureParent(tx, "content", revision.contentId, businessId);
-      if (current) {
-        const previous = entities.revision.parse(current.data);
+      const previous = current && entities.revision.parse(current.data);
+      if (previous) {
         if (!isDeepStrictEqual(previous.editPlan, revision.editPlan) || previous.contentId !== revision.contentId
           || previous.number !== revision.number || previous.createdAt !== revision.createdAt) {
           throw new ApiFailure(409, "immutable_revision", "Crea una revisión nueva para cambiar el plan de edición.");
@@ -113,16 +143,35 @@ export async function pushChanges(tx: Transaction, actor: Actor, input: Push): P
       }
       for (const kind of ["preview", "final"] as const) {
         const deliverable = revision[kind];
+        const prior = previous?.[kind];
+        if (content?.approvedRevisionId === id && prior && (!deliverable || deliverable.id !== prior.id
+          || !isDeepStrictEqual(prior.qa, deliverable.qa))) {
+          throw new ApiFailure(409, "immutable_deliverable", "La revisión aprobada conserva sus entregables y sus controles.");
+        }
         if (deliverable && (deliverable.revisionId !== id || deliverable.kind !== kind)) {
           throw invalid("El entregable no coincide con su revisión.");
         }
+        if (deliverable) await checkFile(deliverable, prior);
       }
     }
     if (entity === "deliverable") {
-      await ensureParent(tx, "revision", entities.deliverable.parse(value).revisionId, businessId);
+      const file = entities.deliverable.parse(value);
+      const revision = await tx.get("revision", file.revisionId, true);
+      if (!revision || revision.businessId !== businessId) throw missing();
+      const previous = current && entities.deliverable.parse(current.data);
+      if (previous && (previous.revisionId !== file.revisionId || previous.kind !== file.kind)) throw invalid("El entregable pertenece a otra revisión.");
+      const embedded = revision.data[file.kind];
+      if (embedded && (embedded.id !== file.id || !isDeepStrictEqual(embedded.qa, file.qa))) {
+        throw invalid("El entregable no coincide con los controles de su revisión.");
+      }
+      await checkFile(file, previous ?? embedded);
+      if (!isDeepStrictEqual(embedded, file)) {
+        updateRevision = () => compareAndPut(tx, "revision", revision, { ...revision.data, [file.kind]: file });
+      }
     }
     const saved = await tx.put(entity, id, businessId, value, expectedVersion);
     if (saved) {
+      await updateRevision?.();
       result.applied.push({ ...ref, version: saved.version });
     } else {
       const latest = await tx.get(entity, id);
@@ -132,15 +181,41 @@ export async function pushChanges(tx: Transaction, actor: Actor, input: Push): P
   return result;
 }
 
-export async function pullChanges(tx: Transaction, actor: Actor, businessId: string, since?: string): Promise<PullResponse> {
+const PageCursor = z.object({
+  businessId: BusinessId, since: IsoDate.optional(), cursor: IsoDate,
+  entity: z.enum(order).exclude(["rule"]), after: z.string().regex(/^[a-z]{3}_[0-9A-HJKMNP-TV-Z]{26}$/).optional(),
+});
+
+export async function pullChanges(
+  tx: Transaction, actor: Actor, businessId: string, since?: string, limit?: number, page?: string,
+): Promise<PullResponse> {
   await requireScope(tx, actor, businessId);
-  const cursor = await tx.now();
-  if (since && Date.parse(since) > Date.parse(cursor)) throw invalid("El cursor no puede estar en el futuro.");
+  const now = await tx.now();
+  let resume: z.output<typeof PageCursor> | undefined;
+  if (page) {
+    try { resume = PageCursor.parse(JSON.parse(Buffer.from(page, "base64url").toString("utf8"))); }
+    catch { throw invalid("El cursor de página no es válido."); }
+    if (!limit || resume.businessId !== businessId || resume.since !== since) throw invalid("La página no corresponde a esta sincronización.");
+  }
+  const cursor = resume?.cursor ?? now;
+  if ((since && Date.parse(since) > Date.parse(cursor)) || Date.parse(cursor) > Date.parse(now)) {
+    throw invalid("El cursor no puede estar en el futuro.");
+  }
   const changes: PullResponse["changes"] = [];
-  for (const entity of order) {
+  for (const entity of order.slice(resume ? order.indexOf(resume.entity) : 0)) {
     if (entity === "rule") continue;
-    const rows = await tx.list(entity, [businessId], since, cursor);
-    for (const row of rows) changes.push({ entity, id: row.id, data: row.data, version: row.version });
+    const after = resume?.entity === entity ? resume.after : undefined;
+    const remaining = limit === undefined ? undefined : limit - changes.length;
+    const rows = await tx.list(entity, [businessId], since, cursor, remaining === undefined ? undefined : { after, limit: remaining + 1 });
+    const included = remaining === undefined ? rows : rows.slice(0, remaining);
+    for (const row of included) {
+      const data = entity === "asset" ? sharedAsset(entities.asset.parse(row.data)) : row.data;
+      changes.push({ entity, id: row.id, data, version: row.version });
+    }
+    if (included.length < rows.length) {
+      const state = { businessId, since, cursor, entity, after: included.at(-1)?.id ?? after };
+      return { cursor, changes, nextPage: Buffer.from(JSON.stringify(state)).toString("base64url") };
+    }
   }
   return { cursor, changes };
 }

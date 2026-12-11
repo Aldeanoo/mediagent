@@ -1,11 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
-import { Calendar, CalendarEntry, EditPlan, MediaAnalysis, type Job } from "@mos/schemas";
+import { CalendarEntry, MediaAnalysis, Report, TranscriptSelection, type Job } from "@mos/schemas";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
@@ -21,7 +21,9 @@ import {
   queueFinalRender,
   queueWebsiteBuild,
   recordAnalysis,
+  reopenLegacyRevision,
   requestChanges,
+  retryLocalJob,
   scanFolder,
   toPanelTransport,
   startWebsitePreview,
@@ -63,8 +65,12 @@ async function ws(ref?: string): Promise<Workspace> {
   throw new WorkspaceError("invalid", `several businesses exist (${all.map((b) => b.slug).join(", ")}): pass "business"`);
 }
 
-const jobView = (j: Job) => ({ jobId: j.id, type: j.type, status: j.status, progress: Math.round(j.progress * 100) / 100, label: j.progressLabel, error: j.error, result: j.result });
+const jobView = (j: Job) => ({ jobId: j.id, type: j.type, status: j.status, progress: Math.round(j.progress * 100) / 100, label: j.progressLabel, error: j.error, result: j.result, attempts: j.attempts, maxAttempts: j.maxAttempts });
 const businessArg = { business: z.string().optional().describe("Business slug or id. Optional when only one business exists.") };
+const transcriptArgs = {
+  language: TranscriptSelection.shape.language.optional(),
+  model: TranscriptSelection.shape.model.unwrap().optional(),
+};
 
 function start(w: Workspace) {
   void kickRunner(w).catch((e) => console.error("[runner]", e));
@@ -169,9 +175,14 @@ export function createServer(): McpServer {
     { description: "Register media from an authorized folder (hash + technical probe, no editing). Returns a jobId. Use `files` (names) to import a subset.", inputSchema: { ...businessArg, folder: z.string(), files: z.array(z.string()).optional().describe("File names to include; default all"), recursive: z.boolean().default(false) } },
     safe(async ({ business, folder, files, recursive }) => {
       const w = await ws(business);
-      if (!(await w.isAuthorizedSourcePath(resolve(folder, "x")))) throw new WorkspaceError("invalid", `folder not authorized; call add_source_folder first: ${folder}`);
+      if (!(await w.isAuthorizedSourcePath(resolve(folder)))) throw new WorkspaceError("invalid", `folder not authorized; call add_source_folder first: ${folder}`);
       const list = await scanFolder(folder, { recursive, include: files });
-      const { job } = await w.createJob({ type: "import", input: { files: list } });
+      const sourceStats = await Promise.all(list.map(async (path) => {
+        if (!(await w.isAuthorizedSourcePath(path))) return null;
+        const info = await stat(path).catch(() => undefined);
+        return info ? [info.size, info.mtimeMs, info.ctimeMs] : null;
+      }));
+      const { job } = await w.createJob({ type: "import", input: { files: list, sourceStats } });
       start(w);
       return ok({ ...jobView(job), files: list.length });
     }),
@@ -192,17 +203,18 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "prepare_media",
-    { description: "Queue derived files for assets: proxy (SDR low-res), contact_sheet (frame grid for you to look at), transcribe (word-level speech). Returns jobIds.", inputSchema: { ...businessArg, assetIds: z.array(z.string()).min(1).max(200), steps: z.array(z.enum(["proxy", "contact_sheet", "transcribe", "photo_enhance"])).default(["contact_sheet"]), language: z.string().optional() } },
-    safe(async ({ business, assetIds, steps, language }) => {
+    { description: "Prepara proxies, hojas, fotos o transcripciones. Cada transcripción se guarda por recurso, idioma y modelo.", inputSchema: { ...businessArg, assetIds: z.array(z.string()).min(1).max(200), steps: z.array(z.enum(["proxy", "contact_sheet", "transcribe", "photo_enhance"])).default(["contact_sheet"]), ...transcriptArgs } },
+    safe(async ({ business, assetIds, steps, language, model }) => {
       const w = await ws(business);
+      const selection = steps.includes("transcribe") ? await w.transcriptSelection({ language, model }) : undefined;
       const jobs = [];
-      for (const assetId of assetIds) {
+      for (const assetId of new Set(assetIds)) {
         const a = await w.asset(assetId);
-        for (const step of steps) {
-          if (step === "transcribe" && (!a.probe.hasAudio || a.kind === "photo")) continue;
+        for (const step of new Set(steps)) {
+          if (step === "transcribe" && !a.probe.hasAudio) continue;
           if (step === "photo_enhance" && a.kind !== "photo") continue;
-          if ((step === "proxy" || step === "contact_sheet") && a.kind === "photo") continue;
-          jobs.push(jobView((await w.createJob({ type: step, input: { assetId: a.id, ...(language ? { language } : {}) } })).job));
+          if ((step === "proxy" || step === "contact_sheet") && !["video", "live-photo-motion"].includes(a.kind)) continue;
+          jobs.push(jobView((await w.createJob({ type: step, input: { assetId: a.id, ...(step === "transcribe" ? selection : {}) } })).job));
         }
       }
       start(w);
@@ -231,10 +243,13 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "get_transcript",
-    { description: "Word-level transcript of an asset (seconds). Use it to cut on phrase boundaries and keep sentences complete.", inputSchema: { ...businessArg, assetId: z.string(), words: z.boolean().default(false) } },
-    safe(async ({ business, assetId, words }) => {
-      const t = await (await ws(business)).transcript(assetId);
-      if (!t) throw new WorkspaceError("not_found", "not transcribed yet: prepare_media with steps [\"transcribe\"]");
+    { description: "Lee la transcripción del idioma y modelo solicitados. Los tiempos se expresan en segundos.", inputSchema: { ...businessArg, assetId: z.string(), words: z.boolean().default(false), ...transcriptArgs } },
+    safe(async ({ business, assetId, words, language, model }) => {
+      const w = await ws(business);
+      const asset = await w.asset(assetId);
+      const selection = await w.transcriptSelection({ language, model });
+      const t = await w.transcript(asset.id, selection);
+      if (!t) throw new WorkspaceError("not_found", `Falta la transcripción (${selection.language}, ${selection.model}). Usa prepare_media.`);
       return ok(words ? t : { ...t, words: undefined, wordCount: t.words.length });
     }),
   );
@@ -254,11 +269,10 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "render_preview",
-    { description: "Submit an EditPlan for a content: validates it, creates revision n+1 (previous revisions are kept) and renders a 720p preview + storyboard + QA. Returns jobId. The plan must respect active rules and list them in rulesApplied.", inputSchema: { ...businessArg, contentId: z.string(), plan: z.record(z.string(), z.unknown()).describe("EditPlan JSON: {title, format:'9:16', clips:[{assetId,start,end,crop,keepAudio,note}], subtitles:{enabled,language,style,position,activeWordColor}, overlays:[], music?, closingCard, colorProfile, rulesApplied:[ruleIds], requireNarrationContinuity}") } },
-    safe(async ({ business, contentId, plan }) => {
+    { description: "Crea una revisión con insumos fijados y renderiza la preview, el storyboard y el QA. Incluye las reglas activas en rulesApplied.", inputSchema: { ...businessArg, contentId: z.string(), plan: z.record(z.string(), z.unknown()), transcriptModel: transcriptArgs.model } },
+    safe(async ({ business, contentId, plan, transcriptModel }) => {
       const w = await ws(business);
-      EditPlan.parse(plan);
-      const { revision, job } = await proposeRevision(w, contentId, plan);
+      const { revision, job } = await proposeRevision(w, contentId, plan, transcriptModel);
       start(w);
       return ok({ revision: { id: revision.id, number: revision.number }, ...jobView(job) });
     }),
@@ -269,7 +283,16 @@ export function createServer(): McpServer {
     { description: "A content with all its revisions (plan, preview/final deliverables, QA, feedback, learned rules).", inputSchema: { ...businessArg, contentId: z.string() } },
     safe(async ({ business, contentId }) => {
       const w = await ws(business);
-      return ok({ content: await w.content(contentId), revisions: await w.revisions(contentId) });
+      const revisions = (await w.revisions(contentId)).map(({ renderInputs, ...revision }) => ({
+        ...revision,
+        renderInputs: renderInputs && {
+          ...renderInputs,
+          assets: renderInputs.assets.map(({ transcript, ...asset }) => ({
+            ...asset, transcript: transcript && { language: transcript.language, model: transcript.model, createdAt: transcript.createdAt },
+          })),
+        },
+      }));
+      return ok({ content: await w.content(contentId), revisions });
     }),
   );
 
@@ -304,6 +327,11 @@ export function createServer(): McpServer {
       return ok(jobView(job));
     }),
   );
+
+  server.registerTool("reopen_legacy_revision", {
+    description: "Reabre una aprobación antigua sin insumos fijados ni final verificado para generar otra preview y pedir una nueva aprobación explícita.",
+    inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string() },
+  }, safe(async ({ business, contentId, revisionId }) => ok(await reopenLegacyRevision(await ws(business), contentId, revisionId))));
 
   // ===== Website Studio =====
   server.registerTool(
@@ -360,6 +388,7 @@ export function createServer(): McpServer {
     { description: "Status/progress/result of jobs.", inputSchema: { ...businessArg, jobIds: z.array(z.string()).optional().describe("Default: active and recent jobs") } },
     safe(async ({ business, jobIds }) => {
       const w = await ws(business);
+      start(w);
       const jobs = jobIds?.length ? await Promise.all(jobIds.map((id) => w.job(id))) : (await w.jobs()).slice(-30);
       return ok({ jobs: jobs.map(jobView) });
     }),
@@ -376,17 +405,42 @@ export function createServer(): McpServer {
     }),
   );
 
+  server.registerTool("retry_job", {
+    description: "Reintenta una tarea local fallida y recuperable usando el mismo ID.",
+    inputSchema: { ...businessArg, jobId: z.string() },
+  }, safe(async ({ business, jobId }) => {
+    const w = await ws(business);
+    const job = await retryLocalJob(w, jobId);
+    start(w);
+    return ok(jobView(job));
+  }));
+
+  server.registerTool("get_calendar", {
+    description: "Lee las entradas y la versión actual del calendario local.", inputSchema: businessArg,
+  }, safe(async ({ business }) => ok(await (await ws(business)).calendar())));
+
   server.registerTool(
     "set_calendar",
-    { description: "Replace the content calendar (proposed dates per content and platform).", inputSchema: { ...businessArg, entries: z.array(z.object(CalendarEntry.shape)) } },
-    safe(async ({ business, entries }) => ok(Calendar.parse(await (await ws(business)).setCalendar(entries as never)))),
+    { description: "Actualiza el calendario con la versión leída. Una confirmación local requiere contenido aprobado.", inputSchema: { ...businessArg, entries: z.array(CalendarEntry), expectedVersion: z.number().int().positive() } },
+    safe(async ({ business, entries, expectedVersion }) => ok(await (await ws(business)).setCalendar(entries, expectedVersion))),
   );
 
   server.registerTool(
     "write_report",
-    { description: "Save a Markdown report (batch summary, recommendations) in the workspace. Only state measured facts; cite sources and dates for metrics.", inputSchema: { ...businessArg, name: z.string(), markdown: z.string() } },
-    safe(async ({ business, name, markdown }) => ok({ path: await (await ws(business)).writeReport(name, markdown) })),
+    { description: "Guarda un informe nuevo con ID propio. Atribuye cada métrica a su fuente y fecha.", inputSchema: {
+      ...businessArg, name: z.string(), markdown: z.string(), kind: Report.shape.kind.optional(),
+      periodStart: Report.shape.periodStart, periodEnd: Report.shape.periodEnd,
+      metrics: Report.shape.metrics.unwrap().optional(), recommendations: Report.shape.recommendations.unwrap().optional(),
+    } },
+    safe(async ({ business, name, markdown, ...details }) => {
+      const report = await (await ws(business)).writeReport(name, markdown, details);
+      return ok({ ...report, path: report.markdownPath });
+    }),
   );
+
+  server.registerTool("list_reports", {
+    description: "Lista el historial de informes con su ID y ruta.", inputSchema: businessArg,
+  }, safe(async ({ business }) => ok({ reports: await (await ws(business)).reports() })));
 
   server.registerTool("check_hardware", { description: "Detect FFmpeg encoders (verified by a real test encode) and CUDA transcription availability." }, safe(async () => ok(await (await getEngine()).detectHardware())));
 

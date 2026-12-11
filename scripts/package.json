@@ -1,1 +1,1 @@
-{ "name": "@mos/scripts", "private": true, "type": "module", "dependencies": { "@mos/workspace": "workspace:*", "@mos/schemas": "workspace:*", "@mos/mcp": "workspace:*", "@modelcontextprotocol/sdk": "^1.32.2" } }
+{ "name": "@mos/scripts", "private": true, "type": "module", "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "vitest run" }, "dependencies": { "@mos/workspace": "workspace:*", "@mos/schemas": "workspace:*", "@mos/mcp": "workspace:*", "@modelcontextprotocol/sdk": "^1.32.2" } }

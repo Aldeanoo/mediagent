@@ -86,6 +86,12 @@ export const Transcript = z.object({
 });
 export type Transcript = z.infer<typeof Transcript>;
 
+export const TranscriptSelection = z.object({
+  language: z.string().regex(/^[a-z]{2,3}(?:[-_][a-z0-9]{2,8})*$/i),
+  model: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/i).default("large-v3"),
+});
+export type TranscriptSelection = z.infer<typeof TranscriptSelection>;
+
 /** workspaces/<slug>/sources.json — folders the user authorized as read-only sources */
 export const SourceFolder = z.object({
   path: z.string(),

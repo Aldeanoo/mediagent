@@ -83,3 +83,9 @@ If the Web App exposes a "Sitio web" studio tab:
 - The core queue validates its request with the shared build options and adds `outDir`. The local job result uses the shared `WebsiteBuildOutput` contract and adds `previewPath` and an optional `screenshotPath` for Deska.
 - Core imports Website Studio's source until the orchestrator can add `@mos/website` to core's dependencies and regenerate the root lockfile. Website output remains inside the business's `website/` tree.
 - `generate_website` returns the job immediately by default. `waitSeconds` optionally returns build details in the same response, or callers can read `result` with `wait_for_jobs`. `preview_website` reuses a loopback listener per business and uses an available port by default.
+
+## Integración de la auditoría T-16
+
+- **API y almacenamiento**. Mantener el ZIP privado y las URLs firmadas. Los resultados históricos mantienen el mismo contrato. Antes de volver a firmar una compilación anterior a esta corrección para un negocio real, pedir una regeneración o distinguir los formatos con un campo de versión compartido. Revisar la retirada de archivos históricos y de subidas que queden huérfanas al perderse una concesión.
+- **Prueba E2E remota**. Cambiar la aserción de `scripts/e2e-remote.ts` de `index.html` a `dist/index.html` y comprobar `src/`, `public/`, el lockfile y las instrucciones. Mantener las comprobaciones de tamaño exacto y de descarga firmada.
+- **Web, panel y skill de Website Studio**. Actualizar los textos de exportación para indicar que la descarga incluye el proyecto editable y el sitio compilado en `dist/`. La compilación sin medios aprobados muestra una portada de marca. Si se presenta una captura de una compilación anterior para un negocio real, pedir una regeneración.

@@ -318,48 +318,8 @@ export const mockStore = {
     content.version += 1;
     content.updatedAt = ts;
 
-    const job = Job.parse({
-      id: newId("job"),
-      businessId: content.businessId,
-      type: "render_preview",
-      status: "queued",
-      progress: 0.15,
-      progressLabel: `Preparando revisión v${revision.number + 1} con tus cambios`,
-      compute: "local",
-      idempotencyKey: `render_preview:${content.businessId}:${content.id}:v${revision.number + 1}:${Date.now()}`,
-      attempts: 0,
-      maxAttempts: 3,
-      input: {
-        contentId: content.id,
-        fromRevisionId: revision.id,
-        feedback: body.feedback.trim(),
-      },
-      createdAt: ts,
-      updatedAt: ts,
-    });
-    state.jobs = [job, ...state.jobs];
-
-    state.notifications = [
-      Notification.parse({
-        id: newId("notification"),
-        businessId: content.businessId,
-        jobId: job.id,
-        title: learnedRule
-          ? "Cambios enviados y regla guardada"
-          : "Cambios enviados al agente",
-        body: `Se encoló la revisión v${revision.number + 1} para «${content.title}».`,
-        link: `/app/studio/${content.id}`,
-        read: false,
-        createdAt: ts,
-      }),
-      ...state.notifications,
-    ];
-
     persistState(state);
-    return {
-      job: JobHandle.parse({ jobId: job.id, status: job.status }),
-      rule: learnedRule,
-    };
+    return { rule: learnedRule };
   },
 
   approve(contentId: string, revisionId: string): ContentItem {

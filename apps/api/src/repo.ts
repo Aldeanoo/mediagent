@@ -1,6 +1,6 @@
 import {
-  Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, Job, MediaAsset,
-  Notification, Preferences, Revision, type JobType,
+  AssetId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, IsoDate, Job, MediaAsset,
+  Notification, Preferences, Revision, UploadRequestBody, type JobType,
 } from "@mos/schemas";
 import { z } from "zod";
 
@@ -8,6 +8,7 @@ export const entities = {
   business: Business, brand: Brand, preferences: Preferences, asset: MediaAsset,
   campaign: Campaign, content: ContentItem, revision: Revision, deliverable: Deliverable,
   job: Job, calendar: Calendar, notification: Notification,
+  asset_upload: UploadRequestBody.extend({ id: AssetId, expiresAt: IsoDate }),
 } as const;
 
 export type Entity = keyof typeof entities;
@@ -40,18 +41,24 @@ export interface Claim {
   leaseSeconds: number;
 }
 
+export interface ListPage {
+  after?: string;
+  limit: number;
+}
+
 export interface Transaction {
   now(): Promise<string>;
   businessIds(userId: string): Promise<string[]>;
   isMember(userId: string, organizationId: string): Promise<boolean>;
   createOrganization(id: string, name: string, userId: string): Promise<void>;
   get<E extends Entity>(entity: E, id: string, lock?: boolean): Promise<Row<E> | undefined>;
-  list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string): Promise<Row<E>[]>;
+  list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage): Promise<Row<E>[]>;
   put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null): Promise<Row<E> | undefined>;
   createJob(job: Job): Promise<Job>;
   claimJob(claim: Claim): Promise<Job | null>;
   heartbeat(job: Row<"job">, progress: number, label: string | undefined, now: string): Promise<Row<"job"> | undefined>;
   device(hash: string): Promise<LinkedDevice | undefined>;
+  activeDevice(id: string, businessId: string): Promise<boolean>;
   devices(businessId: string): Promise<Device[]>;
   deviceById(id: string): Promise<(Device & { businessId: string }) | undefined>;
   revokeDevice(id: string): Promise<Device | undefined>;

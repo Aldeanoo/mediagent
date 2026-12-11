@@ -6,6 +6,7 @@ import type { JobHandle, StyleRule } from "@mos/schemas";
 import { Button } from "@/components/ui/button";
 import { CheckboxField } from "@/components/ui/controls";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { JOB_STATUS_LABELS } from "@/lib/utils";
 
 export interface FeedbackFormPayload {
   revisionId: string;
@@ -97,7 +98,7 @@ export function FeedbackForm({
         onCheckedChange={setLearnRule}
         disabled={disabled || submitting}
         label="Guardar como regla del negocio"
-        description="El agente aplicará esta corrección automáticamente en los próximos reels y el control de calidad la verificará."
+        description="Guarda este criterio para que el agente pueda tenerlo en cuenta en las próximas ediciones."
       />
 
       {learnRule ? (
@@ -107,7 +108,7 @@ export function FeedbackForm({
           </Label>
           <Input
             id={`rule-text-${revisionId}`}
-            placeholder="Si lo dejas vacío, el agente redactará la regla a partir de tu comentario."
+            placeholder="Si lo dejas vacío, se usará tu comentario como texto de la regla."
             value={ruleText}
             disabled={disabled || submitting}
             onChange={(e) => setRuleText(e.target.value)}
@@ -133,7 +134,7 @@ export function FeedbackForm({
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
           <div>
-            <p className="font-medium text-ink">Cambios enviados al estudio.</p>
+            <p className="font-medium text-ink">Corrección registrada.</p>
             {result.rule ? (
               <p className="text-ink-muted">
                 Regla guardada: «{result.rule.text}»
@@ -141,9 +142,9 @@ export function FeedbackForm({
             ) : null}
             {result.job ? (
               <p className="text-ink-muted font-mono">
-                Trabajo encolado: {result.job.jobId}
+                Trabajo {result.job.jobId} · {JOB_STATUS_LABELS[result.job.status]}
               </p>
-            ) : null}
+            ) : <p className="text-ink-muted">Ejecución pendiente.</p>}
           </div>
         </div>
       ) : null}

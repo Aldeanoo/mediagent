@@ -11,10 +11,16 @@ import {
   type Revision,
   type StyleRule,
 } from "@mos/schemas";
-import { Workspace, WorkspaceError, nowIso, withLock } from "@mos/workspace";
+import { ContentId } from "@mos/schemas";
+import { Workspace, WorkspaceError, nowIso, withDiskLock } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
+import { assertReviewedPreview, captureRevisionInputs, missingRenderInputs } from "./revision-inputs.ts";
 
-export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".heic", ".heif", ".jpg", ".jpeg", ".png", ".webp"]);
+export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".webm", ".heic", ".heif", ".avif", ".jpg", ".jpeg", ".png", ".webp", ".wav", ".m4a", ".mp3"]);
+
+export function withReviewLock<T>(ws: Workspace, contentId: string, fn: () => Promise<T>) {
+  return withDiskLock(ws.p(`.review-${ContentId.parse(contentId)}.sqlite`), fn);
+}
 
 /** Lists importable files in an authorized folder (no reading of contents). */
 export async function scanFolder(folder: string, opts: { recursive?: boolean; include?: string[] } = {}): Promise<string[]> {
@@ -24,7 +30,7 @@ export async function scanFolder(folder: string, opts: { recursive?: boolean; in
       const p = join(dir, e.name);
       if (e.isDirectory()) {
         if (opts.recursive) await walk(p);
-      } else if (MEDIA_EXTENSIONS.has(extname(e.name).toLowerCase())) {
+      } else if (e.isFile() && MEDIA_EXTENSIONS.has(extname(e.name).toLowerCase())) {
         if (!opts.include || opts.include.some((n) => n.toLowerCase() === e.name.toLowerCase())) out.push(p);
       }
     }
@@ -46,13 +52,10 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
       skipped.push({ path, reason: "not inside an authorized source folder" });
       continue;
     }
-    const st = await stat(path);
-    if (st.size < 1024) {
-      skipped.push({ path, reason: "file too small / unreadable" });
-      continue;
-    }
     try {
+      if (!(await stat(path)).isFile()) throw new Error("La ruta no es un archivo.");
       const pr = await engine.probe(path);
+      if (pr.kind === "other") throw new Error("Formato de medio no reconocido.");
       const prev = existing.get(pr.sha256);
       const asset: MediaAsset = {
         id: prev?.id ?? newId("asset"),
@@ -69,27 +72,14 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
         importedAt: prev?.importedAt ?? nowIso(),
       };
       imported.push(asset);
+      existing.set(asset.sha256, asset);
     } catch (e) {
       skipped.push({ path, reason: (e as Error).message });
     }
   }
-  // pair Live Photos (HEIC ↔ MOV) by Apple content identifier
-  const byContentId = new Map<string, MediaAsset[]>();
-  for (const a of [...existing.values(), ...imported]) {
-    const cid = a.probe.appleContentId;
-    if (cid) byContentId.set(cid, [...(byContentId.get(cid) ?? []), a]);
-  }
-  for (const a of imported) {
-    const group = a.probe.appleContentId ? byContentId.get(a.probe.appleContentId) ?? [] : [];
-    const partner = group.find((g) => g.id !== a.id && g.kind !== a.kind);
-    if (partner) {
-      a.pairedAssetId = partner.id;
-      if (a.kind === "video") a.kind = "live-photo-motion";
-    }
-  }
-  await ws.upsertAssets(imported);
+  const updated = new Map((await ws.upsertAssets(imported)).map((asset) => [asset.sha256, asset]));
   onProgress?.(1, "Importación completada");
-  return { imported, skipped };
+  return { imported: [...new Set(imported.map(({ sha256 }) => sha256))].map((hash) => updated.get(hash)!), skipped };
 }
 
 export async function recordAnalysis(ws: Workspace, assetId: string, analysis: Omit<MediaAnalysis, "at" | "by"> & { by?: "agent" | "api" }): Promise<MediaAsset> {
@@ -136,11 +126,11 @@ export async function inventorySummary(ws: Workspace): Promise<InventorySummary>
  * Validate an edit plan against business rules + real files, create revision n+1
  * and queue its preview render. Returns the revision and job.
  */
-export async function proposeRevision(ws: Workspace, contentId: string, planInput: unknown): Promise<{ revision: Revision; job: Job }> {
-  return withLock(`review:${contentId}`, () => createPreview(ws, contentId, EditPlan.parse(planInput)));
+export async function proposeRevision(ws: Workspace, contentId: string, planInput: unknown, transcriptModel?: string): Promise<{ revision: Revision; job: Job }> {
+  return withReviewLock(ws, contentId, () => createPreview(ws, contentId, EditPlan.parse(planInput), transcriptModel));
 }
 
-async function createPreview(ws: Workspace, contentId: string, plan: EditPlan) {
+async function createPreview(ws: Workspace, contentId: string, plan: EditPlan, transcriptModel?: string) {
   const content = await ws.content(contentId);
   if (content.approvedRevisionId || content.status === "rendering") {
     throw new WorkspaceError("invalid", "El contenido ya tiene una revisión aprobada o en render.");
@@ -148,15 +138,22 @@ async function createPreview(ws: Workspace, contentId: string, plan: EditPlan) {
   const assets = new Set((await ws.assets()).map((a) => a.id));
   const missing = plan.clips.filter((c) => !assets.has(c.assetId)).map((c) => c.assetId);
   if (missing.length) throw new WorkspaceError("invalid", `unknown assets in plan: ${[...new Set(missing)].join(", ")}`);
-  const rules = await ws.activeRules("video");
+  const prefs = await ws.preferences();
+  const rules = prefs.rules.filter((rule) => rule.active && ["all", "video"].includes(rule.scope));
   const unknownRules = plan.rulesApplied.filter((r) => !rules.some((x) => x.id === r));
   if (unknownRules.length) throw new WorkspaceError("invalid", `rulesApplied references inactive/unknown rules: ${unknownRules.join(", ")}`);
   const missingRules = rules.filter(({ id }) => !plan.rulesApplied.includes(id));
   if (missingRules.length) throw new WorkspaceError("invalid", `Faltan reglas activas en rulesApplied: ${missingRules.map(({ id }) => id).join(", ")}`);
-  const { revision } = await ws.createRevision(contentId, { editPlan: plan });
+  const renderInputs = await captureRevisionInputs(ws, plan, prefs, transcriptModel);
+  const { revision } = await ws.createRevision(contentId, { editPlan: plan, renderInputs });
   await ws.setContentStatus(contentId, "rendering");
-  const { job } = await ws.createJob({ type: "render_preview", input: { contentId, revisionId: revision.id }, idempotencyKey: `render_preview:${revision.id}` });
-  return { revision, job };
+  try {
+    const { job } = await ws.createJob({ type: "render_preview", input: { contentId, revisionId: revision.id }, idempotencyKey: `render_preview:${revision.id}` });
+    return { revision, job };
+  } catch (error) {
+    await ws.setContentStatus(contentId, "draft");
+    throw error;
+  }
 }
 
 /** Q21 — feedback on a revision; optionally becomes a persistent business rule. */
@@ -165,7 +162,7 @@ export async function requestChanges(
   input: { contentId: string; revisionId: string; feedback: string; learnRule?: boolean; ruleText?: string; ruleScope?: StyleRule["scope"] },
 ): Promise<{ content: ContentItem; rule?: StyleRule }> {
   const { contentId, revisionId, feedback } = input;
-  return withLock(`review:${contentId}`, async () => {
+  return withReviewLock(ws, contentId, async () => {
     const [content, rev, prefs] = await Promise.all([ws.content(contentId), ws.revision(contentId, revisionId), ws.preferences()]);
     if (content.currentRevisionId !== rev.id || !["in_review", "changes_requested"].includes(content.status)) {
       throw new WorkspaceError("invalid", "Solo se puede corregir la revisión actual en revisión.");
@@ -186,22 +183,39 @@ export async function requestChanges(
 }
 
 export async function approveRevision(ws: Workspace, contentId: string, revisionId: string): Promise<ContentItem> {
-  return withLock(`review:${contentId}`, async () => {
+  return withReviewLock(ws, contentId, async () => {
     const content = await ws.content(contentId);
     if (content.approvedRevisionId === revisionId) return content;
     const rev = await ws.revision(contentId, revisionId);
     if (content.currentRevisionId !== rev.id || content.status !== "in_review" || !rev.preview?.qa?.passed) {
       throw new WorkspaceError("invalid", "Solo se puede aprobar la revisión actual con QA superado.");
     }
+    await assertReviewedPreview(ws, rev);
     return ws.updateContent(contentId, (c) => ({ ...c, approvedRevisionId: rev.id, status: "approved" }), content.version);
   });
 }
 
 export async function queueFinalRender(ws: Workspace, contentId: string): Promise<Job> {
-  const c = await ws.content(contentId);
-  if (!c.approvedRevisionId) throw new WorkspaceError("invalid", "approve a revision before rendering the final version");
-  const { job } = await ws.createJob({ type: "render_final", input: { contentId, revisionId: c.approvedRevisionId }, idempotencyKey: `render_final:${c.approvedRevisionId}` });
-  return job;
+  return withReviewLock(ws, contentId, async () => {
+    const c = await ws.content(contentId);
+    if (!c.approvedRevisionId) throw new WorkspaceError("invalid", "Aprueba la revisión antes de solicitar el final.");
+    const revision = await ws.revision(contentId, c.approvedRevisionId);
+    if (!revision.renderInputs && !revision.final?.qa?.passed) throw missingRenderInputs();
+    const { job } = await ws.createJob({ type: "render_final", input: { contentId, revisionId: c.approvedRevisionId }, idempotencyKey: `render_final:${c.approvedRevisionId}` });
+    return job;
+  });
+}
+
+/** Reopen a legacy approval only for explicit re-review. Its previous revision and bytes remain in history. */
+export async function reopenLegacyRevision(ws: Workspace, contentId: string, revisionId: string) {
+  return withReviewLock(ws, contentId, async () => {
+    const [content, revision] = await Promise.all([ws.content(contentId), ws.revision(contentId, revisionId)]);
+    if (content.approvedRevisionId !== revision.id || content.currentRevisionId !== revision.id ||
+      content.status !== "approved" || revision.renderInputs || revision.final?.qa?.passed) {
+      throw new WorkspaceError("invalid", "Solo se puede reabrir una aprobación antigua sin un final verificado.");
+    }
+    return ws.updateContent(contentId, (item) => ({ ...item, approvedRevisionId: undefined, status: "draft" }), content.version);
+  });
 }
 
 export function businessContextMarkdown(b: Business, rules: StyleRule[]): string {

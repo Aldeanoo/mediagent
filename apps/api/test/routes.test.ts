@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { serve } from "@hono/node-server";
 import {
-  API_ROUTES, ApiError, Brand, BusinessBundle, Campaign, ContentItem, Deliverable, Device, Job, JobHandle, LinkCompleteResponse,
+  API_ROUTES, ApiError, Brand, BusinessBundle, Campaign, ContentItem, Deliverable, Device, EditPlan, Job, JobHandle, LinkCompleteResponse, MediaAsset,
   LinkStartResponse, MAX_UPLOAD_BYTES, Notification, Revision, SyncPushResponse, newId, type Business,
 } from "@mos/schemas";
 import { ObjectStorage } from "@mos/storage";
@@ -53,9 +54,10 @@ function harness(storage?: ObjectStorage) {
 test("queues Website Studio builds and signs only the archive from the completed attempt", async () => {
   const expiresAt = new Date(startAt + 120_000).toISOString();
   const uploaded = new Map<string, number>();
+  let signatures = 0;
   const storage = new ObjectStorage({
     presignPut: async () => ({ url: "https://storage.example/upload", expiresAt }),
-    presignGet: async () => ({ url: "https://storage.example/site.zip", expiresAt }),
+    presignGet: async () => { signatures++; return { url: "https://storage.example/site.zip", expiresAt }; },
     head: async (key) => uploaded.has(key) ? { sizeBytes: uploaded.get(key)! } : null,
     delete: async (key) => { uploaded.delete(key); },
   });
@@ -108,17 +110,25 @@ test("queues Website Studio builds and signs only the archive from the completed
   expect((await finish(job.id, result)).status).toBe(400);
   uploaded.set(ticket.objectKey, body.sizeBytes);
   expect((await finish(job.id, result)).status).toBe(200);
+  expect((await finish(job.id, result)).status).toBe(200);
+  expect((await finish(job.id, { ...result, pages: ["/different"] })).status).toBe(409);
   expect(await (await request("GET", path)).json()).toMatchObject({
-    jobId: job.id, status: "completed", result, zip: { location: "remote", url: "https://storage.example/site.zip" },
+    jobId: job.id, status: "completed", result,
   });
+  expect(signatures).toBe(0);
+  const zipPath = (jobId: string) => base + "/website/builds/" + jobId + "/zip-url";
+  expect((await request("GET", zipPath(job.id), undefined, secondUser)).status).toBe(404);
+  expect(await (await request("GET", zipPath(job.id))).json()).toMatchObject({ location: "remote", url: "https://storage.example/site.zip" });
+  expect(signatures).toBe(1);
 
   jump(1000);
   expect((await request("POST", path)).status).toBe(202);
   const second = await claim();
   expect((await finish(second.id, { ...result, zipSizeBytes: MAX_UPLOAD_BYTES + 1, zipLocation: "local" })).status).toBe(200);
   expect(await (await request("GET", path)).json()).toMatchObject({
-    jobId: second.id, status: "completed", zip: { location: "local" },
+    jobId: second.id, status: "completed",
   });
+  expect(await (await request("GET", zipPath(second.id))).json()).toEqual({ location: "local" });
 });
 
 test("serves device linking through the Node adapter", async () => {
@@ -261,11 +271,20 @@ test("updates partial brand metadata and rules, and revokes devices within the o
 });
 
 test("claims once, renews custom leases, fences stale attempts and limits retries", async () => {
-  const { request, business, link, jump } = harness();
+  const { request, business, link, jump, repo } = harness();
   const { id } = await business();
   const device = await link(id);
   const token = device.deviceToken;
-  const body = { businessId: id, type: "proxy", input: {}, idempotencyKey: "test-key", compute: "local" };
+  const assetId = newId("asset");
+  await repo.run((tx) => tx.put("asset", assetId, id, MediaAsset.parse({
+    id: assetId, businessId: id, fileName: "clip.mov", sizeBytes: 120, sha256: "a".repeat(64), probe: {}, kind: "video",
+    importedAt: new Date(startAt).toISOString(),
+  }), null));
+  const body = { businessId: id, type: "proxy", input: { assetId }, idempotencyKey: "test-key", compute: "local" };
+  expect((await request("POST", api.createJob.path, { ...body, type: "report" })).status).toBe(422);
+  const unavailable = await request("POST", api.createJob.path, { ...body, compute: "modal" });
+  expect(unavailable.status).toBe(409);
+  expect(await unavailable.json()).toMatchObject({ error: { code: "modal_unavailable" } });
   const handles = await Promise.all([request("POST", api.createJob.path, body), request("POST", api.createJob.path, body)]);
   const [first, second] = await Promise.all(handles.map(async (response) => JobHandle.parse(await response.json())));
   expect(first).toEqual(second);
@@ -302,38 +321,78 @@ test("claims once, renews custom leases, fences stale attempts and limits retrie
   expect(Notification.parse(await note.json()).read).toBe(true);
 });
 
-test("moves real render metadata through review, learned rule, approval and final readiness", async () => {
-  const { request, business, link, repo } = harness();
+test("publishes render metadata through review, approval and final readiness", async () => {
+  const ts = new Date(startAt).toISOString();
+  const objects = new Map<string, Uint8Array>();
+  const signed = (key: string) => ({ url: "https://storage.example/" + encodeURIComponent(key), expiresAt: ts });
+  const storage = new ObjectStorage({
+    presignPut: async (key) => signed(key), presignGet: async (key) => signed(key),
+    head: async (key) => objects.has(key) ? { sizeBytes: objects.get(key)!.length } : null,
+    delete: async (key) => { objects.delete(key); },
+  }, async (url) => new Response(new Uint8Array(objects.get(decodeURIComponent(new URL(String(url)).pathname.slice(1)))!)));
+  const { request, business, link, repo } = harness(storage);
   const b = await business();
   const { deviceToken } = await link(b.id);
   const campaignId = newId("campaign");
   const contentId = newId("content");
   const revisionId = newId("revision");
-  const ts = new Date(startAt).toISOString();
+  const editPlan = EditPlan.parse({ title: "Lancio", clips: [{ assetId: newId("asset"), start: 0, end: 1 }] });
   await repo.run(async (tx) => {
     await tx.put("campaign", campaignId, b.id, Campaign.parse({ id: campaignId, businessId: b.id, title: "Lancio", objective: "Reels", createdAt: ts, updatedAt: ts }), null);
     await tx.put("content", contentId, b.id, ContentItem.parse({
-      id: contentId, campaignId, businessId: b.id, kind: "reel", title: "Margherita", status: "rendering", currentRevisionId: revisionId,
+      id: contentId, campaignId, businessId: b.id, kind: "reel", title: "Margherita", status: "in_review", currentRevisionId: revisionId,
       createdAt: ts, updatedAt: ts,
     }), null);
-    await tx.put("revision", revisionId, b.id, Revision.parse({ id: revisionId, contentId, number: 1, createdAt: ts }), null);
+    await tx.put("revision", revisionId, b.id, Revision.parse({ id: revisionId, contentId, number: 1, createdAt: ts, editPlan }), null);
   });
   const contentUrl = "/v1/contents/" + contentId;
   const renderUrl = "/v1/revisions/" + revisionId + "/render-final";
   expect((await request("POST", renderUrl, {})).status).toBe(409);
+  const withoutPreview = await request("POST", contentUrl + "/approve", { revisionId });
+  expect(withoutPreview.status).toBe(409);
+  expect(await withoutPreview.json()).toMatchObject({ error: { code: "preview_required" } });
   async function complete(kind: "preview" | "final") {
     const type = kind === "preview" ? "render_preview" : "render_final";
     const claim = await request("POST", api.workerClaim.path, { types: [type] }, deviceToken);
     const job = api.workerClaim.res.parse(await claim.json()).job!;
-    const deliverable = Deliverable.parse({
+    let deliverable = Deliverable.parse({
       id: newId("deliverable"), revisionId, kind, path: kind + ".mp4", width: 720, height: 1280,
       sizeBytes: 120, sha256: "a".repeat(64), createdAt: ts, qa: { passed: true, checks: [], at: ts },
     });
-    const finish = await request("POST", "/v1/jobs/" + job.id + "/complete", { result: { deliverable } }, deviceToken, job.attempts);
-    expect(finish.status).toBe(200);
-    expect(Job.parse(await finish.json()).status).toBe(kind === "preview" ? "review" : "completed");
+    if (kind === "preview") {
+      for (const qa of [
+        undefined,
+        { passed: false, checks: [], at: ts },
+        { passed: true, checks: [], fileSha256: "b".repeat(64), at: ts },
+        { passed: true, checks: [{ name: "video", passed: false, severity: "blocker" as const }], at: ts },
+      ]) {
+        await repo.run(async (tx) => {
+          const row = (await tx.get("revision", revisionId))!;
+          await tx.put("revision", revisionId, b.id, { ...row.data, preview: { ...deliverable, qa } }, row.version);
+        });
+        const response = await request("POST", contentUrl + "/approve", { revisionId });
+        expect(response.status).toBe(409);
+        expect(await response.json()).toMatchObject({ error: { code: "qa_failed" } });
+      }
+      const upload = "/v1/businesses/" + b.id + "/uploads?kind=deliverable&id=" + deliverable.id + "&jobId=" + job.id;
+      const ticket = api.requestUpload.res.parse(await (await request("POST", upload,
+        { fileName: "preview.mp4", sizeBytes: deliverable.sizeBytes, mime: "video/mp4" }, deviceToken, job.attempts)).json());
+      expect(ticket.objectKey).toContain(job.id + "-1-preview.mp4");
+      const bytes = new Uint8Array(deliverable.sizeBytes).fill(7);
+      deliverable = { ...deliverable, objectKey: ticket.objectKey, location: "synced", sha256: createHash("sha256").update(bytes).digest("hex") };
+      objects.set(ticket.objectKey, new Uint8Array(bytes.length));
+      expect((await request("POST", "/v1/jobs/" + job.id + "/complete", { result: { deliverable } }, deviceToken, job.attempts)).status).toBe(400);
+      objects.set(ticket.objectKey, bytes);
+    }
+    const finish = () => request("POST", "/v1/jobs/" + job.id + "/complete", { result: { deliverable } }, deviceToken, job.attempts);
+    const response = await finish();
+    expect(response.status).toBe(200);
+    const saved = Job.parse(await response.json());
+    expect(saved.status).toBe(kind === "preview" ? "review" : "completed");
+    expect(await (await finish()).json()).toEqual(saved);
     const file = await request("GET", "/v1/deliverables/" + deliverable.id + "/url");
-    expect(await file.json()).toEqual({ location: "local" });
+    expect(await file.json()).toMatchObject({ location: kind === "preview" ? "remote" : "local" });
+    return job.id;
   }
   const submitted = await request("POST", api.createJob.path, {
     businessId: b.id, type: "render_preview", input: { revisionId }, idempotencyKey: "preview",
@@ -342,8 +401,26 @@ test("moves real render metadata through review, learned rule, approval and fina
   await complete("preview");
   const approved = await request("POST", contentUrl + "/approve", { revisionId });
   expect(ContentItem.parse(await approved.json()).status).toBe("approved");
-  expect((await request("POST", renderUrl, {})).status).toBe(202);
-  await complete("final");
+  const firstFinal = JobHandle.parse(await (await request("POST", renderUrl, {})).json());
+  const runner = api.workerClaim.res.parse(await (await request("POST", api.workerClaim.path,
+    { types: ["render_final"] }, deviceToken)).json()).job!;
+  expect(runner.id).toBe(firstFinal.jobId);
+  const terminal = await request("POST", "/v1/jobs/" + runner.id + "/fail",
+    { error: { code: "renderer_failed", message: "Fallo de render", retryable: false } }, deviceToken, runner.attempts);
+  expect(terminal.status).toBe(200);
+  const failed = Job.parse(await terminal.json());
+  expect(failed.status).toBe("failed");
+  const retries = await Promise.all([request("POST", renderUrl, {}), request("POST", renderUrl, {})]);
+  const [retry, duplicate] = await Promise.all(retries.map(async (response) => JobHandle.parse(await response.json())));
+  expect(retry).toEqual(duplicate);
+  expect(retry!.jobId).not.toBe(runner.id);
+  expect(retry!.status).toBe("queued");
+  expect(await (await request("GET", "/v1/jobs/" + runner.id)).json()).toEqual(failed);
+  expect((await request("POST", "/v1/jobs/" + runner.id + "/complete", {}, deviceToken, runner.attempts)).status).toBe(409);
+  expect(await complete("final")).toBe(retry!.jobId);
+  expect(await (await request("POST", renderUrl, {})).json()).toEqual({ ...retry, status: "completed" });
+  const finals = await repo.run((tx) => tx.list("deliverable", [b.id]));
+  expect(finals.filter(({ data }) => data.kind === "final")).toHaveLength(1);
   const view = api.getContent.res.parse(await (await request("GET", contentUrl)).json());
   expect(view.content.status).toBe("final_ready");
   expect(view.revisions[0]?.final?.path).toBe("final.mp4");
@@ -365,3 +442,65 @@ test("moves real render metadata through review, learned rule, approval and fina
   const profile = BusinessBundle.parse(await (await request("GET", "/v1/businesses/" + b.id)).json());
   expect(profile.preferences.rules).toEqual([rule]);
 });
+
+test("registers a probed upload only after PUT and grants its original to the active scoped attempt", async () => {
+  const bytes = Buffer.alloc(16044);
+  bytes.write("RIFF", 0); bytes.writeUInt32LE(bytes.length - 8, 4); bytes.write("WAVEfmt ", 8);
+  bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(8000, 24); bytes.writeUInt32LE(16000, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34);
+  bytes.write("data", 36); bytes.writeUInt32LE(bytes.length - 44, 40);
+  const expiresAt = new Date(startAt + 60_000).toISOString();
+  const objects = new Map<string, Buffer>();
+  const address = (key: string) => "https://storage.example/" + encodeURIComponent(key);
+  const storage = new ObjectStorage({
+    presignPut: async (key) => ({ url: address(key), expiresAt }),
+    presignGet: async (key) => ({ url: address(key), expiresAt }),
+    head: async (key) => objects.has(key) ? { sizeBytes: objects.get(key)!.length } : null,
+    delete: async (key) => { objects.delete(key); },
+  }, async (url) => new Response(new Uint8Array(objects.get(decodeURIComponent(new URL(String(url)).pathname.slice(1)))!)));
+  const { request, business, link, jump } = harness(storage);
+  const { id } = await business();
+  const other = await business(secondUser);
+  const base = "/v1/businesses/" + id;
+  const issue = async (sizeBytes: number) => api.requestUpload.res.parse(await (await request("POST", base + "/uploads",
+    { fileName: "recording.wav", mime: "audio/wav", sizeBytes })).json());
+  const ticket = await issue(bytes.length);
+  const complete = (objectKey = ticket.objectKey, token = user) => request("POST", base + "/uploads/complete", { objectKey }, token);
+  expect((await complete()).status).toBe(409);
+  expect((await complete(ticket.objectKey, secondUser)).status).toBe(404);
+  expect((await complete(ticket.objectKey.replace(id, other.id))).status).toBe(404);
+  expect(await (await request("GET", base + "/assets")).json()).toEqual([]);
+  objects.set(ticket.objectKey, Buffer.alloc(bytes.length - 1));
+  expect(await (await complete()).json()).toMatchObject({ error: { code: "upload_size_mismatch" } });
+  objects.set(ticket.objectKey, Buffer.alloc(bytes.length));
+  expect(await (await complete()).json()).toMatchObject({ error: { code: "invalid_media" } });
+  objects.set(ticket.objectKey, bytes);
+  const response = await complete();
+  expect(response.status).toBe(200);
+  const asset = MediaAsset.parse(await response.json());
+  expect(asset).toMatchObject({
+    kind: "audio", location: "remote-only", sha256: createHash("sha256").update(bytes).digest("hex"), probe: { durationSec: 1, hasAudio: true },
+  });
+  expect(await (await complete()).json()).toEqual(asset);
+  expect(await (await request("GET", base + "/assets")).json()).toEqual([asset]);
+  const query = "/v1/sync/pull?businessId=" + id;
+  expect(api.syncPull.res.parse(await (await request("GET", query)).json()).changes.find(({ entity }) => entity === "asset"))
+    .toMatchObject({ id: asset.id, data: asset });
+  const expired = await issue(bytes.length);
+  const first = await link(id);
+  const next = await link(id);
+  const input = { businessId: id, type: "transcribe", input: { assetId: asset.id }, idempotencyKey: "transcript" };
+  const handle = JobHandle.parse(await (await request("POST", api.createJob.path, input)).json());
+  const claim = (token: string) => request("POST", api.workerClaim.path, { types: ["transcribe"] }, token);
+  expect(api.workerClaim.res.parse(await (await claim(first.deviceToken)).json()).job?.id).toBe(handle.jobId);
+  const source = "/v1/jobs/" + handle.jobId + "/assets/" + asset.id + "/source";
+  expect((await request("GET", source, undefined, next.deviceToken, 1)).status).toBe(409);
+  expect(await (await request("GET", source, undefined, first.deviceToken, 1)).json()).toMatchObject({ asset, source: { location: "remote" } });
+  expect((await request("POST", "/v1/devices/" + first.deviceId + "/revoke")).status).toBe(200);
+  expect((await request("GET", source, undefined, first.deviceToken, 1)).status).toBe(401);
+  expect(api.workerClaim.res.parse(await (await claim(next.deviceToken)).json()).job?.attempts).toBe(2);
+  expect((await request("GET", source, undefined, next.deviceToken, 1)).status).toBe(409);
+  expect((await request("GET", source, undefined, next.deviceToken, 2)).status).toBe(200);
+  jump(61_000);
+  expect((await complete(expired.objectKey)).status).toBe(410);
+}, 30_000);

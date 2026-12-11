@@ -41,7 +41,7 @@ async function main(): Promise<void> {
   if (command === "generate") {
     const businessSlug = String(flags.slug ?? positional[0] ?? "");
     if (!businessSlug) {
-      console.error("Usage: tsx src/cli.ts generate <businessSlug> [--workspaces ./workspaces] [--out ./dist-project] [--serve]");
+      console.error("Uso: pnpm --filter @mos/website cli generate <negocio> [--workspaces ./workspaces] [--out ./workspaces/<negocio>/website/<proyecto>] [--serve]");
       process.exit(1);
     }
     const workspaceDir = typeof flags.workspaces === "string" ? resolve(flags.workspaces) : defaultWorkspacesDir();
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
     if (flags.serve) {
       const port = typeof flags.port === "string" ? Number(flags.port) : 4321;
       const handle = await previewSite({ distDir: result.distDir, port });
-      console.log(`Preview server running at ${handle.url} (Ctrl+C to stop)`);
+      console.log(`Vista previa en ${handle.url} (Ctrl+C para cerrar)`);
       process.on("SIGINT", async () => {
         await handle.close();
         process.exit(0);
@@ -82,14 +82,15 @@ async function main(): Promise<void> {
   }
 
   if (command === "preview") {
-    const distDir = resolve(String(flags.dist ?? positional[0] ?? ""));
-    if (!distDir) {
-      console.error("Usage: tsx src/cli.ts preview <distDir> [--port 4321]");
+    const distPath = flags.dist ?? positional[0];
+    if (typeof distPath !== "string" || !distPath) {
+      console.error("Uso: pnpm --filter @mos/website cli preview <directorio-dist> [--port 4321]");
       process.exit(1);
     }
+    const distDir = resolve(distPath);
     const port = typeof flags.port === "string" ? Number(flags.port) : 4321;
     const handle = await previewSite({ distDir, port });
-    console.log(`Preview server running at ${handle.url} (Ctrl+C to stop)`);
+    console.log(`Vista previa en ${handle.url} (Ctrl+C para cerrar)`);
     process.on("SIGINT", async () => {
       await handle.close();
       process.exit(0);
@@ -97,7 +98,7 @@ async function main(): Promise<void> {
     return;
   }
 
-  console.log("Commands:\n  generate <slug> [--workspaces <dir>] [--out <dir>] [--serve] [--port 4321]\n  preview <distDir> [--port 4321]");
+  console.log("Comandos\n  generate <negocio> [--workspaces <dir>] [--out <dir-dentro-de-website>] [--siteUrl <url>] [--serve] [--port 4321]\n  preview <directorio-dist> [--port 4321]");
 }
 
 void main().catch((err) => {

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -20,6 +22,7 @@ const reelTitle = "Dal banco al forno";
 const feedback = "El gancho es lento, empieza con la pizza entrando al horno.";
 const ruleText = "En los reels de proceso de pizza, abrir con la pizza entrando al horno en los primeros tres segundos cuando el lote incluya ese plano.";
 const through = process.argv[2] ?? "final";
+process.env.MOS_DEMO_ENV ??= resolve(import.meta.dirname, "../.env");
 const [serverTransport, clientTransport] = InMemoryTransport.createLinkedPair();
 const server = createServer();
 const client = new Client({ name: "e2e-demo", version: "1" });
@@ -37,9 +40,18 @@ async function call<T = unknown>(name: string, args: Record<string, unknown> = {
 async function wait(jobs: JobView[]) {
   const jobIds = jobs.map(({ jobId }) => jobId);
   const deadline = Date.now() + 30 * 60_000;
+  const retried = new Set<string>();
   for (;;) {
     const state = await call<{ done: boolean; jobs: JobView[] }>("wait_for_jobs", { jobIds, seconds: 45 });
     if (state.done) {
+      const retryable = state.jobs.filter((job) => job.status === "failed" && job.error?.retryable && !retried.has(job.jobId));
+      if (retryable.length && Date.now() < deadline) {
+        for (const job of retryable) {
+          retried.add(job.jobId);
+          await call("retry_job", { jobId: job.jobId });
+        }
+        continue;
+      }
       for (const job of state.jobs) assert.equal(job.status, "completed", `${job.type} ${job.jobId}: ${job.error?.message}`);
       return state.jobs;
     }
@@ -64,11 +76,12 @@ async function prepare(ws: Workspace) {
   const results = await wait(jobs);
   const prepared = await Promise.all(inventory.map((a) => ws.asset(a.id)));
   for (const asset of prepared) {
-    const { proxyPath, contactSheetPath, transcriptPath } = asset.derived;
-    for (const path of [proxyPath, contactSheetPath, transcriptPath]) {
+    const { proxyPath, contactSheetPath } = asset.derived;
+    for (const path of [proxyPath, contactSheetPath]) {
       assert(path, `Falta un derivado de ${asset.fileName}`);
       await access(ws.p(path));
     }
+    assert(await ws.transcript(asset.id, { language: "it" }), `Falta la transcripción italiana de ${asset.fileName}`);
   }
   assert.equal(jobs.length, files.length * steps.length);
   console.log(`Preparación · ${prepared.length} proxies, hojas y transcripciones · ${((performance.now() - prepStarted) / 1000).toFixed(1)} s de espera${jobs.every((j) => j.status === "completed") ? " (reutilizada)" : ""}`);
@@ -160,10 +173,12 @@ async function checkDeliverable(ws: Workspace, deliverable: Deliverable | undefi
   assert.equal(deliverable.height, width === 720 ? 1280 : 1920);
   assert(deliverable.durationSec >= 25 && deliverable.durationSec <= 35);
   assert.equal(deliverable.qa.fileSha256, deliverable.sha256);
-  for (const name of ["full_decode", "narration_words", "audio_encoded_words", "subtitle_timeline"]) {
+  for (const name of ["full_decode", "narration_words", "audio_encoded_words", "subtitle_content", "subtitle_timeline", "render_provenance"]) {
     assert(deliverable.qa.checks.some((check) => check.name === name && check.passed), `Falta el control ${name}`);
   }
-  await access(ws.p(deliverable.path));
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(ws.p(deliverable.path))) hash.update(chunk);
+  assert.equal(hash.digest("hex"), deliverable.sha256);
   console.log(`${deliverable.kind} · ${deliverable.durationSec.toFixed(2)} s · ${deliverable.width}×${deliverable.height} · render ${deliverable.renderSeconds?.toFixed(1)} s · QA ${deliverable.qa.checks.filter((c) => c.passed).length}/${deliverable.qa.checks.length} · ${ws.p(deliverable.path)}`);
   return deliverable;
 }
@@ -171,34 +186,29 @@ async function checkDeliverable(ws: Workspace, deliverable: Deliverable | undefi
 async function runReel(ws: Workspace, assets: MediaAsset[]) {
   const id = (await ws.campaigns()).find((c) => c.title === campaignTitle)?.id
     ?? (await call<{ id: string }>("create_campaign", { title: campaignTitle, objective: "Mostrar el oficio del pizzaiolo.", sourceAssetIds: assets.map((a) => a.id) })).id;
-  const contentId = (await ws.contents(id)).find((c) => c.title === reelTitle)?.id
-    ?? (await call<{ id: string }>("create_content", { campaignId: id, title: reelTitle, kind: "reel", platforms: ["instagram"], caption: "Dal banco al forno a legna: due pizze, un solo impasto." })).id;
+  const { id: contentId } = await call<{ id: string }>("create_content", {
+    campaignId: id, title: reelTitle, kind: "reel", platforms: ["instagram"],
+    caption: "Dal banco al forno a legna: due pizze, un solo impasto.",
+  });
   const getContent = () => call<{ content: ContentItem; revisions: Revision[] }>("get_content", { contentId });
 
   const preview = async (number: number, learned?: StyleRule, previousMusic?: EditPlan["music"]) => {
-    let revision = (await getContent()).revisions.find((r) => r.number === number);
-    if (!revision) {
-      const music = learned ? previousMusic : await demoMusic(ws);
-      const plan = await reelPlan(assets, music, learned);
-      const submitted = await call<Submission>("render_preview", { contentId, plan });
-      assert.equal(submitted.revision.number, number);
-      await wait([submitted]);
-      revision = await ws.revision(contentId, submitted.revision.id);
-    } else if (!revision.preview) {
-      const job = (await ws.jobs()).findLast((j) => j.type === "render_preview" && j.input.revisionId === revision!.id);
-      assert(job, `No hay tarea para la revisión ${number}`);
-      await wait([{ ...job, jobId: job.id }]);
-      revision = await ws.revision(contentId, revision.id);
-    }
+    const music = learned ? previousMusic : process.env.MOS_DEMO_NO_MUSIC === "1" ? undefined : await demoMusic(ws);
+    const plan = await reelPlan(assets, music, learned);
+    const submitted = await call<Submission>("render_preview", { contentId, plan });
+    assert.equal(submitted.revision.number, number);
+    await wait([submitted]);
+    const revision = await ws.revision(contentId, submitted.revision.id);
+    assert(revision.renderInputs, "La vista previa de la demo debe tener los insumos fijados.");
     return { revision, deliverable: await checkDeliverable(ws, revision.preview, 720) };
   };
 
   const first = await preview(1);
-  if ((await ws.content(contentId)).currentRevisionId === first.revision.id) await publish(ws, contentId, first.revision, first.deliverable);
+  await publish(ws, contentId, first.revision, first.deliverable);
   if (through === "preview") return;
-  const existing = (await ws.preferences()).rules.find((r) => r.source.kind === "correction" && r.source.revisionId === first.revision.id
-    && r.text === ruleText && first.revision.learnedRuleIds.includes(r.id));
-  const learned = existing ?? (await call<{ rule: StyleRule }>("request_changes", { contentId, revisionId: first.revision.id, feedback, learnRule: true, ruleText })).rule;
+  const { rule: learned } = await call<{ rule: StyleRule }>("request_changes", {
+    contentId, revisionId: first.revision.id, feedback, learnRule: true, ruleText,
+  });
   assert(learned.source.kind === "correction");
   assert.equal(learned.source.feedback, feedback);
   const corrected = await ws.revision(contentId, first.revision.id);
@@ -209,14 +219,17 @@ async function runReel(ws: Workspace, assets: MediaAsset[]) {
   assert(second.revision.editPlan?.rulesApplied.includes(learned.id));
   assert.notEqual(first.deliverable.path, second.deliverable.path);
   assert.equal((await ws.revision(contentId, first.revision.id)).preview?.sha256, first.deliverable.sha256);
-  if (!(await ws.content(contentId)).approvedRevisionId) await publish(ws, contentId, second.revision, second.deliverable);
+  await publish(ws, contentId, second.revision, second.deliverable);
   if (through === "correction") return;
   await call("approve_revision", { contentId, revisionId: second.revision.id });
+  assert.equal((await ws.content(contentId)).approvedRevisionId, second.revision.id);
+  if (through === "approve") return;
   const finalJob = await call<JobView>("render_final", { contentId });
   await wait([finalJob]);
   const { content, revisions } = await getContent();
   const revision = revisions.find(({ id }) => id === second.revision.id);
   assert(revision);
+  assert.deepEqual((await ws.revision(contentId, revision.id)).renderInputs, second.revision.renderInputs);
   const final = await checkDeliverable(ws, revision.final, 1080);
   assert.equal(content.status, "final_ready");
   assert.notEqual(second.deliverable.path, final.path);
@@ -224,7 +237,7 @@ async function runReel(ws: Workspace, assets: MediaAsset[]) {
 }
 
 try {
-  assert(["prepare", "preview", "correction", "final"].includes(through), "Usa prepare, preview, correction o final.");
+  assert(["prepare", "preview", "correction", "approve", "final"].includes(through), "Usa prepare, preview, correction, approve o final.");
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   const ws = await Workspace.open(slug);

@@ -1,5 +1,13 @@
 # Solicitudes de integración del backend
 
+## Auditoría AUD-01
+
+- AUD-02, inventario. Después del PUT correcto, llama a `API_ROUTES.completeAssetUpload` con `{ objectKey }`. Indica éxito al recibir el `MediaAsset` y actualiza el inventario con ese registro o vuelve a consultar `listAssets`. Si falla la confirmación, conserva el `objectKey` para reintentar sin repetir el PUT. Consulta formatos y errores en `apps/api/README.md`.
+- AUD-02, revisión. Muestra los errores HTTP 409 `preview_required`, `qa_failed` y `stale_revision` al aprobar. Cuando el usuario reintente un render final terminal, vuelve a llamar a `renderFinal` y sigue el `jobId` devuelto.
+- Website Studio y `scripts/e2e-remote.ts`: el estado de compilación ya no firma descargas. Usa `API_ROUTES.websiteZipUrl` con el negocio y el ID del trabajo completado al pulsar «Descargar ZIP». Conserva la distinción entre ZIP remoto y «solo local» mediante `result.zipLocation`.
+- El despliegue de la API requiere la migración `004_audit_backend.sql` y `ffprobe` para registrar subidas. Verifica los formatos de foto HEIC/HEIF con el binario que utilice el despliegue.
+- La creación de una revisión nueva desde feedback y los ejecutores de Modal y analítica quedan en sus tickets de integración.
+
 ## Contratos de `@mos/schemas`
 
 - El backend acepta `business.id` al registrar un espacio local, `expectedVersion` opcional al editar marca, añadir o activar reglas y actualizar preferencias. Promover estos campos a los contratos compartidos. El PUT de preferencias conserva `Preferences.version` como versión esperada de los clientes actuales.

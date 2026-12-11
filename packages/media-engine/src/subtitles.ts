@@ -84,9 +84,10 @@ export async function buildAss(
           }))
           .filter(({ start, end }) => end > start)
           .sort((a, b) => a.start - b.start);
-        for (const group of chunkWords(words, maxChars)) {
+        const groups = chunkWords(words, maxChars);
+        for (const [groupIndex, group] of groups.entries()) {
           const start = group[0]!.start;
-          const end = group[group.length - 1]!.end;
+          const end = Math.min(Math.max(...group.map((word) => word.end)), groups[groupIndex + 1]?.[0]?.start ?? Infinity);
           const line = (active?: number) => group.map((word, index) => {
             const text = escapeText(word.text);
             const space = index > 0 && !/^['’.,!?;:…]/u.test(word.text) && !/['’]$/u.test(group[index - 1]!.text) ? " " : "";
@@ -98,11 +99,12 @@ export async function buildAss(
           }
           let cursor = start;
           for (const [index, word] of group.entries()) {
-            const nextStart = group[index + 1]?.start ?? end;
+            if (word.start >= end) break;
+            const nextStart = Math.min(end, group[index + 1]?.start ?? end);
             if (word.start > cursor) dialogue(0, "Subtitles", cursor, word.start, line());
             const highlightEnd = Math.min(word.end, nextStart);
             dialogue(0, "Subtitles", word.start, highlightEnd, line(index));
-            cursor = highlightEnd;
+            cursor = Math.max(cursor, highlightEnd);
           }
         }
       }

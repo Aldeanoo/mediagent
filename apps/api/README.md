@@ -1,6 +1,6 @@
 # API de Marketing OS
 
-Servidor Hono en Node.js 24. Implementa las 37 entradas de `API_ROUTES` de `@mos/schemas`. El servidor usa Supabase para persistir datos, verificar sesiones y firmar archivos. La web y la CLI usan las mismas rutas.
+Servidor Hono en Node.js 24. Implementa `API_ROUTES` de `@mos/schemas`. El servidor usa Supabase para persistir datos, verificar sesiones y firmar archivos. La web y la CLI usan las mismas rutas.
 
 ## Arranque desde la raíz
 
@@ -20,6 +20,7 @@ Por defecto, la API escucha en `http://127.0.0.1:8787`. El origen `http://localh
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Verificación de tokens de usuario mediante Supabase Auth. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Credencial exclusiva del servidor para PostgREST y el bucket privado. |
 | `STORAGE_PROVIDER`, `SUPABASE_STORAGE_BUCKET` | Valores predeterminados `supabase` y `marketing-os`. El bucket privado tiene un límite de 50 MB por archivo. |
+| `MOS_FFPROBE` | Ejecutable opcional. Por defecto usa `ffprobe` del PATH del servidor para validar subidas. |
 | `MINIMAX_API_KEY` | Habilita el chat. La ruta devuelve `503 minimax_unavailable` si falta. |
 | `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto `https://api.minimax.io/v1` y `MiniMax-M3.1-Flash`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
@@ -30,8 +31,8 @@ Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsa
 
 ## Migraciones y seed
 
-1. En el **SQL Editor** de Supabase, ejecuta `001_schema.sql`, `002_queue.sql` y `003_supabase_rpc.sql` de `supabase/migrations`, en ese orden. Los scripts admiten volver a ejecutarse.
-2. Para cargar el negocio ficticio, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. El negocio comparte ID con el espacio de trabajo de Fuoco Lento. Las reglas se sincronizan desde su onboarding.
+1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `004_audit_backend.sql` inclusive.
+2. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
 3. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.
 
 Si dispones de un URI directo o del pooler en modo sesión, `pnpm --filter @mos/api db:migrate` también puede aplicar los archivos. El arranque del servidor con Supabase solo requiere las credenciales de su API. [Conexión a Postgres en Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
@@ -55,9 +56,11 @@ pnpm --filter @mos/cli start worker
 
 El binario del paquete se llama `marketing-os`. `login` es alias de `link`. `init` selecciona el negocio enlazado y guarda la configuración local. `worker --once` hace una sola consulta a la cola. Usa `--types` para restringir los tipos reclamados y `--workspace-dir` para indicar una raíz de espacios distinta.
 
-El ejecutor reclama trabajos `local` y mantiene la reserva con heartbeat. Reclamar, actualizar y cerrar exige token de dispositivo. Progreso, finalización y fallo también requieren `X-Job-Attempt` con el valor `attempts` devuelto al reclamar. La CLI carga `runJob(job, deps)` de `@mos/worker-local`. Le pasa el directorio real del negocio, la resolución de originales autorizados, la señal de cancelación, el progreso y el contexto de render. Si falta el ejecutor, el trabajo recibe `handler_missing`. Los trabajos `modal` requieren un ejecutor remoto.
+El ejecutor reclama trabajos `local` y mantiene la reserva con heartbeat. Reclamar, actualizar y cerrar exige token de dispositivo. Progreso, finalización, fallo y descarga de originales requieren `X-Job-Attempt` con el valor `attempts` devuelto al reclamar. La revocación vence de inmediato la reserva para que otro dispositivo pueda reclamarla. La CLI comprueba que `runJob` esté disponible antes de reclamar. La API devuelve `422 worker_unavailable` para destinos y tipos sin ejecutor.
 
-El render usa el `editPlan` de la revisión. Para la vista previa, crea un trabajo `render_preview` con `input.revisionId`. La revisión debe ser la actual. El render final se solicita tras aprobarla y usa los originales autorizados. Al cerrar un render, envía `{"result":{"deliverable":{…}}}` con un `Deliverable` completo y, opcionalmente, `posterPath` y `storyboardPaths`. El final requiere QA aprobada. Los archivos producidos por el worker quedan en el espacio de trabajo. Los resultados sin copia remota muestran «solo local».
+El render usa el `editPlan` de la revisión. Para la vista previa, crea un trabajo `render_preview` con `input.revisionId`. La revisión debe ser la actual. La aprobación exige una vista previa con QA aprobada y el render final también verifica su propia QA. Si un intento admite reintento, el worker puede volver a reclamar el mismo trabajo. Si el render final falla de forma definitiva, repite la solicitud de render final y usa el nuevo `jobId` para seguir el progreso. Las peticiones concurrentes devuelven el mismo trabajo nuevo y el fallo anterior queda disponible en el historial. Al cerrar un render, envía `{"result":{"deliverable":{…}}}` con un `Deliverable` completo y, opcionalmente, `posterPath` y `storyboardPaths`. La misma confirmación, por el mismo dispositivo e intento, devuelve el trabajo ya guardado. Los resultados sin copia remota muestran «solo local».
+
+La consulta `GET /v1/businesses/:businessId/website/build` devuelve estado y metadatos. Para descargar un ZIP completado, firma al hacer clic mediante `GET /v1/businesses/:businessId/website/builds/:jobId/zip-url`. Una incidencia en almacenamiento durante la firma deja disponible el estado de la compilación.
 
 Una corrección se guarda en la revisión actual y, con `learnRule`, en las preferencias. Preparar el plan de una nueva revisión corresponde al agente editorial. La ruta de feedback devuelve la regla guardada cuando corresponda.
 
@@ -65,11 +68,29 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 
 `@mos/sync` inyecta un `WorkspaceAdapter` que implementa `collectChanges`, `acknowledge` y `applyRemoteChanges`. El paquete de workspace puede exportar `createSyncAdapter({ workspaceDir })`, o se puede pasar un módulo local con `--adapter` o `MOS_WORKSPACE_ADAPTER`. Los cambios pendientes se guardan en `~/.marketing-os/sync/`. La CLI comunica los conflictos con código de salida 2 y conserva las ediciones pendientes.
 
-- `GET /v1/sync/pull?businessId=…&since=…` devuelve cambios y el cursor del servidor. Omite `since` para la primera descarga.
+- `GET /v1/sync/pull?businessId=…&since=…&limit=250` devuelve cambios y el cursor del servidor. Omite `since` para la primera descarga. Si llega `nextPage`, repite la consulta con los mismos filtros y `page=<nextPage>`. Guarda el cursor tras aplicar todas las páginas.
 - `POST /v1/sync/push` compara `expectedVersion` por registro y devuelve `applied` y `conflicts`. Usa `null` al crear registros. Las reglas viven en preferencias y su versión esperada es la versión de ese documento. La API administra el estado de los trabajos activos.
 - `PATCH /v1/businesses/:businessId` recibe `expectedVersion`. En el PUT de preferencias, `version` actúa como versión esperada si el cliente omite `expectedVersion`. Un conflicto individual devuelve HTTP 409 y `error.details.current`. Al registrar un negocio local en la web, `POST /v1/businesses` admite `business.id` para conservar su ID.
-- `POST /v1/businesses/:businessId/uploads` devuelve una URL de subida válida durante dos horas. El bucket privado limita cada archivo a 50 MB y el plan gratuito dispone de 1 GB total. Para un entregable registrado usa `?kind=deliverable&id=dlv_…`. Una vez subido, sincroniza `location: "synced"` y la clave del objeto en el campo `objectKey`. Las lecturas expiran en dos minutos. Los finales en 4K y los archivos mayores de 50 MB quedan en local. [Subidas firmadas de Supabase](https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl)
+- El primer sync descarga las versiones del servidor antes de enviar cambios. Si hay diferencias con un negocio precargado como Fuoco Lento, conserva las dos copias y devuelve los conflictos con sus versiones.
+- Ante un conflicto, revisa el registro y usa `marketing-os sync --resolve local|remote --entity <tipo> --id <id> --remote-version <versión>`. `local` usa esa versión remota como base para enviar la edición local. `remote` aplica la copia del servidor y conserva los originales autorizados y sus derivados cuando el hash coincide. Si el mismo ID apunta a bytes distintos y existe un original local, conserva los archivos con IDs distintos. Los planes históricos requieren una revisión nueva.
+- Para un entregable registrado usa `POST /v1/businesses/:businessId/uploads?kind=deliverable&id=dlv_…`. Tras el PUT, sincroniza su clave `objectKey`. Las lecturas expiran en dos minutos. Los archivos mayores de 50 MB quedan en local.
 - Las imágenes usan `?kind=asset-poster&id=ast_…` con `poster.jpg`, o `?kind=revision-image&id=rev_…` con `poster.jpg` o `storyboard-01.jpg` a `storyboard-10.jpg`. Las rutas de lectura comprueban si el objeto existe y devuelven `{location:"local"}` cuando solo está en el equipo.
+
+### Registrar material subido desde la web
+
+1. Solicita un ticket con `POST /v1/businesses/:businessId/uploads` y el cuerpo `{fileName, sizeBytes, mime}`.
+2. Envía los bytes con `PUT` a `uploadUrl` dentro de su vigencia. Usa el MIME declarado y `x-upsert: false`.
+3. Usa `API_ROUTES.completeAssetUpload` para `POST /v1/businesses/:businessId/uploads/complete` con `{"objectKey":"…"}`. Devuelve `200` y el `MediaAsset` registrado con `location: "remote-only"`. El servidor comprueba el tamaño, ejecuta ffprobe y calcula el SHA-256 de los bytes. Repetir la petición devuelve el mismo recurso.
+
+| Tipo | Extensiones |
+| --- | --- |
+| Vídeo | MP4 y MOV |
+| Foto | JPG, JPEG, PNG, WebP, HEIC y HEIF |
+| Audio | MP3, M4A y WAV |
+
+Cada subida admite hasta 50 MB, con el MIME de su formato o `application/octet-stream` cuando el navegador no identifica el tipo. Los errores principales son `400 validation_error` para un cuerpo, nombre o tamaño de reserva inválido, `404 not_found` para una reserva ajena o desconocida, `409 upload_incomplete` si falta el PUT, `410 upload_expired`, `415 unsupported_media`, `422 upload_size_mismatch` o `422 invalid_media`, y `503 storage_unavailable` o `503 probe_unavailable`.
+
+El recurso aparece en inventario y se descarga como metadatos al sincronizar. El worker obtiene una URL firmada para un original remoto cuando su intento activo referencia ese recurso. Comprueba tamaño y SHA-256 antes de usar la copia de trabajo y la elimina al cerrar el intento.
 
 ## Chat
 

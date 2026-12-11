@@ -187,17 +187,17 @@ export interface GenerateSiteOptions {
   websiteSettings?: Partial<WebsiteSettings>;
   /** Public base URL used for canonical & Open Graph tags (e.g. "https://example.com"). */
   siteUrl?: string;
-  /** Explicit Umami website ID; defaults to MOS_UMAMI_WEBSITE_ID or UMAMI_WEBSITE_ID env var. */
+  /** Public Umami website ID, enabled explicitly per site. */
   umamiWebsiteId?: string;
-  /** Explicit Umami script URL; defaults to MOS_UMAMI_SCRIPT_URL or UMAMI_SCRIPT_URL env var. */
+  /** Explicit public script URL; defaults to the Umami Cloud script. */
   umamiScriptUrl?: string;
   /** Optional lower cap for the encoded MP4, up to 8,000,000 bytes. */
   maxVideoSizeBytes?: number;
-  /** Maximum width for optimized raster images (defaults to 1600 px). */
+  /** Maximum edge for optimized raster images, up to 1600 px. */
   maxImageWidth?: number;
   /** JPEG compression quality 1-100 (defaults to 82). */
   imageQuality?: number;
-  /** Override UI/site language ("es" | "it" | "en"). */
+  /** Override the public site language ("es" | "it" | "en"). */
   locale?: SiteLocale;
   /** Override derived visual archetype ("artisan" | "modern" | "bold"). */
   themeVariant?: ThemeArchetype;
@@ -214,10 +214,11 @@ export interface GenerateSiteInput {
   workspaceDir: string;
   /** Slug or ID of the business inside workspaceDir. */
   businessSlug: string;
-  /** Output directory for the Astro project (defaults to `<workspace>/website`). */
+  /** Output directory under `<workspace>/website` (defaults to that directory). */
   outDir?: string;
   /** Optional build and content configuration. */
   options?: GenerateSiteOptions;
+  signal?: AbortSignal;
 }
 
 export interface GenerateSiteResult {

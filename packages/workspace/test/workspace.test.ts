@@ -1,8 +1,11 @@
-import { mkdtemp, mkdir } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Workspace, WorkspaceError, ensureInside } from "../src/index.ts";
+import { MediaAsset, newId } from "@mos/schemas";
+import { Workspace, WorkspaceError, ensureInside, tryDiskLock } from "../src/index.ts";
 
 async function fresh() {
   const root = await mkdtemp(join(tmpdir(), "mos-ws-"));
@@ -58,5 +61,67 @@ describe("Workspace", () => {
     await ws.addSource(src);
     expect(await ws.isAuthorizedSourcePath(join(src, "a.mov"))).toBe(true);
     expect(await ws.isAuthorizedSourcePath(join(root, "other.mov"))).toBe(false);
+  });
+
+  it("uses a process-wide filesystem lock and releases it on worker exit", async () => {
+    const { ws } = await fresh();
+    const path = ws.p(".runner.sqlite");
+    const script = `const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(process.argv[1]);
+      db.exec("BEGIN IMMEDIATE");
+      console.log("ready");
+      setInterval(() => {}, 1000);`;
+    const child = spawn(process.execPath, ["-e", script, path], { stdio: ["ignore", "pipe", "ignore"] });
+    const closed = once(child, "close");
+    try {
+      await Promise.race([once(child.stdout, "data"), closed.then(() => { throw new Error("Lock worker exited early"); })]);
+      expect(await tryDiskLock(path, async () => true)).toBeUndefined();
+    } finally {
+      child.kill();
+      await closed;
+    }
+    expect(await tryDiskLock(path, async () => true)).toEqual({ value: true });
+  });
+
+  it("links both sides of Live Photos after an incremental import with stable IDs", async () => {
+    const { ws } = await fresh();
+    const businessId = (await ws.business()).id;
+    const make = (kind: "photo" | "video", hash: string) => MediaAsset.parse({
+      id: newId("asset"), businessId, sha256: hash.repeat(64), sizeBytes: 123, kind,
+      fileName: hash, probe: { appleContentId: "apple-123" }, importedAt: new Date().toISOString(),
+    });
+    const photo = make("photo", "a");
+    const mov = make("video", "b");
+    await ws.upsertAssets([photo]);
+    expect((await ws.asset(photo.id)).pairedAssetId).toBeUndefined();
+    await ws.upsertAssets([mov]);
+    await ws.upsertAssets([make("photo", "a")]);
+    expect(await ws.asset(photo.id)).toMatchObject({ pairedAssetId: mov.id });
+    expect(await ws.asset(mov.id)).toMatchObject({ kind: "live-photo-motion", pairedAssetId: photo.id });
+    await ws.upsertAssets([make("video", "c")]);
+    expect((await ws.asset(mov.id)).pairedAssetId).toBeUndefined();
+    expect((await ws.asset(photo.id)).pairedAssetId).toBeUndefined();
+  });
+
+  it("validates calendar identity, approval and versions and retains colliding report titles", async () => {
+    const { ws } = await fresh();
+    const cmp = await ws.createCampaign({ title: "Lote", objective: "Reels" });
+    const content = await ws.createContent({ campaignId: cmp.id, kind: "reel", title: "Horno" });
+    const entry = { date: "2026-12-10T12:00:00+01:00", contentId: content.id, platform: "instagram", format: "9:16", status: "confirmed" } as const;
+    const initial = await ws.calendar();
+    await expect(ws.setCalendar([{ ...entry, contentId: newId("content"), status: "proposed" }], initial.version)).rejects.toMatchObject({ code: "invalid" });
+    await expect(ws.setCalendar([entry], initial.version)).rejects.toMatchObject({ code: "invalid" });
+    await expect(ws.setCalendar([{ ...entry, status: "published" }], initial.version)).rejects.toMatchObject({ code: "invalid" });
+    await ws.setContentStatus(content.id, "approved");
+    const writes = await Promise.allSettled([ws.setCalendar([entry], initial.version), ws.setCalendar([], initial.version)]);
+    expect(writes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+    expect(writes.find(({ status }) => status === "rejected")).toMatchObject({ reason: { code: "version_conflict" } });
+    expect((await ws.calendar()).version).toBe(initial.version + 1);
+    const first = await ws.writeReport("Informe", "Primera versión");
+    const second = await ws.writeReport("Informe", "Segunda versión");
+    expect(first.id).not.toBe(second.id);
+    expect((await ws.reports()).map(({ id }) => id)).toEqual(expect.arrayContaining([first.id, second.id]));
+    expect(await readFile(ws.p(first.markdownPath), "utf8")).toBe("Primera versión");
+    expect(await readFile(ws.p(second.markdownPath), "utf8")).toBe("Segunda versión");
   });
 });
