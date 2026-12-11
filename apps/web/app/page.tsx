@@ -5,6 +5,8 @@ import { ArrowDown, ArrowRight, ArrowUpRight, Check, Clapperboard, Film, PanelsT
 import { DeviceGallery } from "@/components/landing/device-gallery";
 import { Laptop, LaptopCapture, Phone } from "@/components/landing/devices";
 import { OvenReveal, ReelPlayer } from "@/components/landing/footage";
+import { publicMetadata, publicSchema } from "@/components/landing/public-metadata";
+import { SiteFooter, SiteHeader } from "@/components/landing/site-chrome";
 import { isMockMode } from "@/lib/env";
 import "@/components/landing/landing.css";
 
@@ -14,15 +16,7 @@ const description =
   "Convierte los vídeos de tu local en reels y una web. Revisa en 720p, pide cambios en español y guarda tu criterio para el siguiente montaje.";
 
 export const metadata: Metadata = {
-  title: "Marketing OS · Reels y web para tu negocio",
-  description,
-  openGraph: {
-    title: "Marketing OS · Reels y web para tu negocio",
-    description,
-    locale: "es_ES",
-    type: "website",
-  },
-  twitter: { card: "summary" },
+  ...publicMetadata("/", "Marketing OS · Reels y web para tu negocio", description, "/landing/studio-1440.webp"),
   other: { "page-type": "software", "site-kind": "software" },
 };
 
@@ -33,18 +27,6 @@ const stages = [
   ["Regla aprendida", "Guarda esa indicación para que guíe los próximos montajes."],
   ["Final 4K", "Aprueba la pieza para exportar desde los originales, hasta 4K."],
 ];
-
-function Brand() {
-  return (
-    <a className="lp-brand" href="#inicio" translate="no">
-      <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
-        <rect width="32" height="32" rx="8" fill="currentColor" />
-        <path d="M8 21.5V10.5l8 6.5 8-6.5v11M12 21.5V18m8 3.5V18" fill="none" stroke="#fff9f0" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-      <span>Marketing OS</span>
-    </a>
-  );
-}
 
 function ExampleLabel() {
   return (
@@ -80,18 +62,7 @@ export default function LandingPage() {
 
   return (
     <div className={`lp-root ${italicFont.variable}`}>
-      <a className="lp-skip" href="#main-content">Saltar al contenido principal</a>
-      <header id="inicio" className="lp-header lp-wrap">
-        <Brand />
-        <nav className="lp-nav" aria-label="Navegación principal">
-          <a href="#flujo">Cómo funciona</a>
-          <a href="#revision">El ejemplo</a>
-          <a href="#accesos">Accesos</a>
-        </nav>
-        <a className="lp-button lp-button-dark lp-header-action" href="/auth/login">
-          Entrar <ArrowUpRight size={15} aria-hidden="true" />
-        </a>
-      </header>
+      <SiteHeader />
 
       <main id="main-content" tabIndex={-1}>
         <section className="lp-hero lp-wrap" aria-labelledby="lp-title">
@@ -236,11 +207,8 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="lp-footer lp-wrap">
-        <Brand />
-        <p>Negocio ficticio, metraje real.</p>
-        <ExampleLabel />
-      </footer>
+      <SiteFooter />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(publicSchema("/", "Marketing OS", description)).replace(/</g, "\\u003c") }} />
       <script src="/landing/footage.js" defer />
     </div>
   );
