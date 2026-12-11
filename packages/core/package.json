@@ -7,5 +7,5 @@
   "types": "./src/index.ts",
   "exports": { ".": "./src/index.ts" },
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
-  "dependencies": { "@mos/schemas": "workspace:*", "@mos/workspace": "workspace:*", "zod": "^4.6.7" }
+  "dependencies": { "@mos/media-engine": "workspace:*", "@mos/schemas": "workspace:*", "@mos/workspace": "workspace:*", "zod": "^4.6.7" }
 }
