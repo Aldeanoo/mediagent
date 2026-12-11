@@ -28,7 +28,7 @@ La pizzería usa vídeo iPhone HEVC 4K HDR HLG, incluidos clips a 60 fps, y foto
 
 ## 4. Panel
 
-El panel usa el permiso `agent`, funciona sin acceso directo a la red y recibe su estado mediante Panel Actions. Los medios se copian al paquete local en `media/`. `get_panel_snapshot` separa la carga inicial de los upserts de storyboard. Las decisiones se guardan en `deska.storage`, se consultan por negocio y se confirman por decisión y revisión después de tramitar su resultado. [Protocolo de Deska](../apps/deska-panel/README.md#contrato-de-acciones).
+El panel usa el permiso `agent`, funciona sin acceso directo a la red y recibe su estado mediante Panel Actions. Los medios se copian al paquete local en `media/`. `get_panel_snapshot` separa la carga inicial de los upserts de storyboard. Las decisiones se guardan en `deska.storage`, se consultan por negocio y se confirman por decisión y revisión después de tramitar su resultado. [Protocolo de Deska](../apps/deska-panel/README.md#acciones).
 
 ## 5. API y almacenamiento
 

@@ -19,7 +19,7 @@ Para terminar el ensayo con la segunda vista previa aprobada, ejecuta solo `pnpm
 
 Para ensayar por etapas, `e2e-demo.ts` admite `prepare`, `preview`, `correction`, `approve` y `final`. Cada ejecución editorial crea su propia pieza. Los modos editoriales generan snapshots en `reports/demo-panel-*.json` y copias de reproducción en `apps/deska-panel/media/` por defecto. El seed modifica el espacio de ejemplo. Para conservarlo, configura `MOS_WORKSPACES_DIR` con una raíz alternativa absoluta y deja allí los resultados.
 
-4. Carga o recarga el panel después de que existan sus medios. Para recuperar un estado de revisión anterior, planifica qué etapa mostrar y conserva su paquete de medios. El publicador del panel puede rotar archivos. Sigue el [protocolo de Deska](../apps/deska-panel/README.md#contrato-de-acciones). Sin el lote, puedes cargar el vídeo sintético de prueba descrito en la [guía del panel](../apps/deska-panel/README.md) y usar la Web App mock para enseñar la secuencia editorial.
+4. Carga o recarga el panel después de que existan sus medios. Para recuperar un estado de revisión anterior, planifica qué etapa mostrar y conserva su paquete de medios. El publicador del panel puede rotar archivos. Sigue el [protocolo de Deska](../apps/deska-panel/README.md#acciones). Sin el lote, puedes cargar el vídeo sintético de prueba descrito en la [guía del panel](../apps/deska-panel/README.md) y usar la Web App mock para enseñar la secuencia editorial.
 
 ## Durante la presentación
 

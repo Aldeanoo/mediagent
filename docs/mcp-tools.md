@@ -52,4 +52,4 @@ La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_busi
 | `preview_website` | `port?` | `url`, `port`, `distDir` de la vista local. |
 | `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents` y `setWebsite` cuando procede. También prepara medios para empaquetar localmente. |
 
-Las acciones `get_pending_decisions`, `ack_decisions` y `get_website_request` pertenecen al panel. El agente llama a las herramientas MCP adecuadas y comunica el resultado al panel. [Acciones y protocolo](../apps/deska-panel/README.md#contrato-de-acciones).
+Las acciones `get_pending_decisions`, `ack_decisions` y `get_website_request` pertenecen al panel. El agente llama a las herramientas MCP adecuadas y comunica el resultado al panel. [Acciones y protocolo](../apps/deska-panel/README.md#acciones).

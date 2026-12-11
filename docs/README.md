@@ -16,4 +16,14 @@
 | [Auditoría](audit-hardening.md) | Correcciones AUD-01 a AUD-08 y validaciones. |
 | [Solicitudes de integración](requests/README.md) | Historial de propuestas y pendientes. |
 
+## Pruebas de skills
+
+| Informe | Contenido |
+| --- | --- |
+| [Vídeo y control de calidad](skill-trials/video.md) | Ensayo de `ugc-video-editing` y `quality-control` sobre el reel real de Fuoco Lento. |
+| [Web y SEO](skill-trials/web-seo.md) | Generador Astro, SEO técnico, JSON-LD, sitemap y robots sobre Fuoco Lento. |
+| [Marketing de producto](skill-trials/marketing.md) | Posicionamiento, ICP, copy y mensajes en `.agents/product-marketing.md`. |
+| [Contenido social](skill-trials/social.md) | Guiones, calendario editorial y piezas orgánicas para Fuoco Lento. |
+| [Ingeniería (Supabase, React, Playwright y a11y)](skill-trials/engineering.md) | Migración `005` de RLS/índices, auditoría React/WCAG 2.2 y suite E2E. |
+
 [Inicio del repositorio](../README.md).
