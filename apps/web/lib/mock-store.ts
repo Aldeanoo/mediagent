@@ -21,22 +21,60 @@ import {
   UploadRequestBody,
   UploadTicket,
   newId,
+  type AnalyticsProviderId,
+  type AnalyticsReport,
   type BusinessBundle,
+  type ConnectIntegrationBody,
+  type ConnectIntegrationResponse,
   type Device,
+  type ImportCsvBody,
+  type ImportCsvResponse,
+  type IntegrationSummary,
+  type LatestWebsiteBuild,
+  type SaveUmamiConfigBody,
+  type SaveUmamiConfigResponse,
+  type SocialAnalyticsResponse,
+  type SyncAnalyticsResponse,
+  type WebAnalyticsResponse,
 } from "@mos/schemas";
 import type { z } from "zod";
+import {
+  buildMockAnalyticsReport,
+  buildMockSocialAnalytics,
+  buildMockWebAnalytics,
+  createInitialMockAnalytics,
+  mockConnectIntegration,
+  mockImportCsv,
+  mockSaveUmamiConfig,
+  mockSyncAnalytics,
+  type MockAnalyticsBucket,
+} from "./mock-analytics.ts";
 import { createInitialMockState, type MockState } from "./mock-data.ts";
 
-const STORAGE_KEY = "mos_web_mock_state_v2";
+const STORAGE_KEY = "mos_web_mock_state_v3";
 
-let memoryState: MockState | null = null;
+type ExtendedMockState = MockState & {
+  analyticsByBusiness?: Record<string, MockAnalyticsBucket>;
+};
 
-function readState(): MockState {
+let memoryState: ExtendedMockState | null = null;
+
+function ensureAnalyticsBucket(state: ExtendedMockState, businessId: string): MockAnalyticsBucket {
+  state.analyticsByBusiness ??= {};
+  if (!state.analyticsByBusiness[businessId]) {
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado en datos de demostración: ${businessId}`);
+    state.analyticsByBusiness[businessId] = createInitialMockAnalytics(bundle.business);
+  }
+  return state.analyticsByBusiness[businessId]!;
+}
+
+function readState(): ExtendedMockState {
   if (typeof window !== "undefined") {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        memoryState = JSON.parse(raw) as MockState;
+        memoryState = JSON.parse(raw) as ExtendedMockState;
         return memoryState;
       }
     } catch {
@@ -50,7 +88,7 @@ function readState(): MockState {
   return memoryState;
 }
 
-function persistState(state: MockState): void {
+function persistState(state: ExtendedMockState): void {
   memoryState = state;
   if (typeof window !== "undefined") {
     try {
@@ -547,5 +585,124 @@ export const mockStore = {
     found.workerOnline = false;
     persistState(state);
     return found;
+  },
+
+  latestWebsiteBuild(businessId: string): LatestWebsiteBuild {
+    const state = readState();
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    persistState(state);
+    return bucket.latestWebsiteBuild;
+  },
+
+  analyticsReport(businessId: string, days: number): AnalyticsReport {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    const contents = state.contents.filter((c) => c.businessId === businessId);
+    persistState(state);
+    return buildMockAnalyticsReport(bundle.business, bucket, contents, days);
+  },
+
+  listIntegrations(businessId: string): IntegrationSummary[] {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    persistState(state);
+    return buildMockSocialAnalytics(bundle.business, bucket, 30).integrations;
+  },
+
+  connectIntegration(
+    businessId: string,
+    provider: AnalyticsProviderId,
+    _body?: ConnectIntegrationBody,
+  ): ConnectIntegrationResponse {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    const res = mockConnectIntegration(bundle.business, bucket, provider);
+    persistState(state);
+    return res;
+  },
+
+  disconnectIntegration(businessId: string, provider: AnalyticsProviderId): IntegrationSummary {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    if (provider === "umami") {
+      bucket.umami = { ...bucket.umami, enabled: false };
+      if (bundle.business.website?.umami) {
+        bundle.business.website.umami.enabled = false;
+      }
+    }
+    const updated: IntegrationSummary = {
+      provider,
+      status: "disconnected",
+      mode: provider === "umami" ? "umami_cloud" : "none",
+      configuredOnServer: true,
+      missingEnv: [],
+      hasCredentials: false,
+    };
+    bucket.integrations[provider] = updated;
+    persistState(state);
+    return updated;
+  },
+
+  socialAnalytics(businessId: string, days: number): SocialAnalyticsResponse {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    persistState(state);
+    return buildMockSocialAnalytics(bundle.business, bucket, days);
+  },
+
+  webAnalytics(businessId: string, days: number): WebAnalyticsResponse {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    persistState(state);
+    return buildMockWebAnalytics(bundle.business, bucket, days);
+  },
+
+  importAnalyticsCsv(businessId: string, body: ImportCsvBody): ImportCsvResponse {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    const contents = state.contents.filter((c) => c.businessId === businessId);
+    const res = mockImportCsv(bundle.business, bucket, contents, body);
+    persistState(state);
+    return res;
+  },
+
+  syncAnalytics(businessId: string): SyncAnalyticsResponse {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    const res = mockSyncAnalytics(bundle.business, bucket);
+    persistState(state);
+    return res;
+  },
+
+  saveUmamiConfig(businessId: string, body: SaveUmamiConfigBody): SaveUmamiConfigResponse {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    const res = mockSaveUmamiConfig(bundle.business, bucket, body);
+    bundle.business = Business.parse({
+      ...bundle.business,
+      website: { ...(bundle.business.website ?? {}), umami: res.umami },
+      version: bundle.business.version + 1,
+      updatedAt: nowIso(),
+    });
+    persistState(state);
+    return res;
   },
 };

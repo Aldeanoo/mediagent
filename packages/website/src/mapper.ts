@@ -540,20 +540,36 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   });
   const jsonLdGraph = buildJsonLdGraph(jsonLd, business.name, locale, canonicalUrl);
 
-  const analyticsId = (
-    options?.umamiWebsiteId
-    ?? env.MOS_UMAMI_WEBSITE_ID
-    ?? env.UMAMI_WEBSITE_ID
-    ?? ""
-  ).trim() || undefined;
-  const umamiScriptUrl = analyticsId
-    ? parseWebUrl(
-        options?.umamiScriptUrl
-        ?? env.MOS_UMAMI_SCRIPT_URL
-        ?? env.UMAMI_SCRIPT_URL
-        ?? "https://cloud.umami.is/script.js"
-      )?.href
-    : undefined;
+  const umamiSettings = settings.umami;
+  let analyticsId: string | undefined;
+  let umamiScriptUrl: string | undefined;
+  if (umamiSettings) {
+    if (umamiSettings.enabled && umamiSettings.websiteId?.trim()) {
+      analyticsId = umamiSettings.websiteId.trim();
+      const selfHostedScript =
+        umamiSettings.mode === "self_hosted" && umamiSettings.apiBaseUrl
+          ? `${umamiSettings.apiBaseUrl.replace(/\/+$/, "").replace(/\/api$/i, "")}/script.js`
+          : undefined;
+      umamiScriptUrl = parseWebUrl(
+        umamiSettings.scriptUrl ?? selfHostedScript ?? "https://cloud.umami.is/script.js",
+      )?.href;
+    }
+  } else {
+    analyticsId = (
+      options?.umamiWebsiteId
+      ?? env.MOS_UMAMI_WEBSITE_ID
+      ?? env.UMAMI_WEBSITE_ID
+      ?? ""
+    ).trim() || undefined;
+    umamiScriptUrl = analyticsId
+      ? parseWebUrl(
+          options?.umamiScriptUrl
+          ?? env.MOS_UMAMI_SCRIPT_URL
+          ?? env.UMAMI_SCRIPT_URL
+          ?? "https://cloud.umami.is/script.js"
+        )?.href
+      : undefined;
+  }
 
   const protagonists = (brand.protagonists ?? []).map((p) => ({
     name: p.name,

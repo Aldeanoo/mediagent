@@ -5,6 +5,7 @@ import {
   MediaAsset,
   SignedUrl,
   UploadTicket,
+  type AnalyticsProviderId,
   type AnalyticsReport,
   type Brand,
   type BuildWebsiteBody,
@@ -13,12 +14,17 @@ import {
   type Calendar,
   type Campaign,
   type ComputeCapabilities,
+  type ConnectIntegrationBody,
+  type ConnectIntegrationResponse,
   type ContentItem,
   type ConfirmManualPreparationBody,
   type CreateBusinessBody,
   type CreateJobBody,
   type Device,
   type FeedbackBody,
+  type ImportCsvBody,
+  type ImportCsvResponse,
+  type IntegrationSummary,
   type Job,
   type JobHandle,
   type LatestWebsiteBuild,
@@ -28,9 +34,15 @@ import {
   type Revision,
   type ReviseContentBody,
   type ReviseContentResult,
+  type SaveUmamiConfigBody,
+  type SaveUmamiConfigResponse,
+  type SocialAnalyticsResponse,
   type StyleRule,
+  type SyncAnalyticsBody,
+  type SyncAnalyticsResponse,
   type UpdateBusinessBody,
   type UploadRequestBody,
+  type WebAnalyticsResponse,
 } from "@mos/schemas";
 import { z } from "zod";
 import { getApiBaseUrl, isMockMode } from "./env.ts";
@@ -268,7 +280,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     async latestWebsiteBuild(businessId: string): Promise<LatestWebsiteBuild> {
-      if (resolveMockMode()) return null;
+      if (resolveMockMode()) return mockStore.latestWebsiteBuild(businessId);
       return request("latestWebsiteBuild", {
         params: { businessId },
         resSchema: API_ROUTES.latestWebsiteBuild.res,
@@ -295,8 +307,87 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     async analyticsReport(businessId: string, days: string): Promise<AnalyticsReport> {
-      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API para consultar datos verificados.");
+      if (resolveMockMode()) return mockStore.analyticsReport(businessId, Number(days) || 30);
       return request("analyticsReport", { params: { businessId }, query: { days }, resSchema: API_ROUTES.analyticsReport.res });
+    },
+
+    async socialAnalytics(businessId: string, days: string): Promise<SocialAnalyticsResponse> {
+      if (resolveMockMode()) return mockStore.socialAnalytics(businessId, Number(days) || 30);
+      return request("socialAnalytics", { params: { businessId }, query: { days }, resSchema: API_ROUTES.socialAnalytics.res });
+    },
+
+    async webAnalytics(businessId: string, days: string): Promise<WebAnalyticsResponse> {
+      if (resolveMockMode()) return mockStore.webAnalytics(businessId, Number(days) || 30);
+      return request("webAnalytics", { params: { businessId }, query: { days }, resSchema: API_ROUTES.webAnalytics.res });
+    },
+
+    async listIntegrations(businessId: string): Promise<IntegrationSummary[]> {
+      if (resolveMockMode()) return mockStore.listIntegrations(businessId);
+      return request("listIntegrations", { params: { businessId }, resSchema: API_ROUTES.listIntegrations.res });
+    },
+
+    async connectIntegration(
+      businessId: string,
+      provider: AnalyticsProviderId,
+      body: ConnectIntegrationBody = {},
+    ): Promise<ConnectIntegrationResponse> {
+      if (resolveMockMode()) return mockStore.connectIntegration(businessId, provider, body);
+      return request("connectIntegration", {
+        params: { businessId, provider },
+        body,
+        bodySchema: API_ROUTES.connectIntegration.body,
+        resSchema: API_ROUTES.connectIntegration.res,
+      });
+    },
+
+    async disconnectIntegration(
+      businessId: string,
+      provider: AnalyticsProviderId,
+    ): Promise<IntegrationSummary> {
+      if (resolveMockMode()) return mockStore.disconnectIntegration(businessId, provider);
+      return request("disconnectIntegration", {
+        params: { businessId, provider },
+        resSchema: API_ROUTES.disconnectIntegration.res,
+      });
+    },
+
+    async importAnalyticsCsv(
+      businessId: string,
+      body: ImportCsvBody,
+    ): Promise<ImportCsvResponse> {
+      if (resolveMockMode()) return mockStore.importAnalyticsCsv(businessId, body);
+      return request("importAnalyticsCsv", {
+        params: { businessId },
+        body,
+        bodySchema: API_ROUTES.importAnalyticsCsv.body,
+        resSchema: API_ROUTES.importAnalyticsCsv.res,
+      });
+    },
+
+    async syncAnalytics(
+      businessId: string,
+      body: SyncAnalyticsBody = {},
+    ): Promise<SyncAnalyticsResponse> {
+      if (resolveMockMode()) return mockStore.syncAnalytics(businessId);
+      return request("syncAnalytics", {
+        params: { businessId },
+        body,
+        bodySchema: API_ROUTES.syncAnalytics.body,
+        resSchema: API_ROUTES.syncAnalytics.res,
+      });
+    },
+
+    async saveUmamiConfig(
+      businessId: string,
+      body: SaveUmamiConfigBody,
+    ): Promise<SaveUmamiConfigResponse> {
+      if (resolveMockMode()) return mockStore.saveUmamiConfig(businessId, body);
+      return request("saveUmamiConfig", {
+        params: { businessId },
+        body,
+        bodySchema: API_ROUTES.saveUmamiConfig.body,
+        resSchema: API_ROUTES.saveUmamiConfig.res,
+      });
     },
 
     async confirmManualPreparation(businessId: string, body: ConfirmManualPreparationBody): Promise<ManualPreparationReceipt> {

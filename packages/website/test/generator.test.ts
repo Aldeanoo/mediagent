@@ -309,4 +309,92 @@ describe("generateSite & previewSite", () => {
     await expect(generateSite({ workspaceDir: root, businessSlug: ws.slug, outDir: ws.p("inventory") }))
       .rejects.toThrow("La salida debe estar");
   }, 60_000);
+
+  it("injects the deferred Umami script when enabled (Cloud & self-hosted) and omits it when disabled without breaking JSON-LD", async () => {
+    const root = await makeTempDir("mos-web-umami-ws-");
+    const ws = await Workspace.create(
+      {
+        business: {
+          slug: "umami-pizzeria",
+          name: "Pizzeria Umami",
+          isExample: false,
+          sector: "Pizzería artesanal",
+          offering: "Pizza napolitana y focaccia",
+          location: { city: "Bilbao", country: "España" },
+          languages: { ui: "es", content: "es" },
+          goals: [],
+          channels: ["website"],
+          contact: { social: {} },
+          socialLinks: {
+            instagram: "@pizzeriaumami",
+            website: "https://pizzeriaumami.example",
+          },
+          pending: [],
+        },
+        brand: {
+          tone: "Artesanal",
+          colors: ["#B83823", "#F7F3EC", "#1C1917"],
+          fonts: { heading: "Fraunces", body: "Nunito" },
+        },
+      },
+      root,
+    );
+
+    const cloudId = "11111111-1111-4111-8111-111111111111";
+    const cloudBuilt = await generateSite({
+      workspaceDir: root,
+      businessSlug: "umami-pizzeria",
+      outDir: ws.p("website", "cloud"),
+      options: {
+        websiteSettings: {
+          siteUrl: "https://pizzeriaumami.example",
+          umami: { enabled: true, mode: "cloud", websiteId: cloudId },
+        },
+      },
+    });
+    const cloudHtml = await readFile(join(cloudBuilt.distDir, "index.html"), "utf8");
+    expect(cloudHtml).toContain('type="application/ld+json"');
+    expect(cloudHtml).toContain('"@graph"');
+    expect(cloudHtml).toContain("https://instagram.com/pizzeriaumami");
+    expect(cloudHtml).toContain('src="https://cloud.umami.is/script.js"');
+    expect(cloudHtml).toContain(`data-website-id="${cloudId}"`);
+    expect(cloudHtml).toMatch(/<script[^>]*defer[^>]*data-website-id="11111111-1111-4111-8111-111111111111"/);
+
+    const selfId = "22222222-2222-4222-8222-222222222222";
+    const selfBuilt = await generateSite({
+      workspaceDir: root,
+      businessSlug: "umami-pizzeria",
+      outDir: ws.p("website", "self"),
+      options: {
+        websiteSettings: {
+          siteUrl: "https://pizzeriaumami.example",
+          umami: {
+            enabled: true,
+            mode: "self_hosted",
+            websiteId: selfId,
+            apiBaseUrl: "https://stats.pizzeriaumami.example/api",
+          },
+        },
+      },
+    });
+    const selfHtml = await readFile(join(selfBuilt.distDir, "index.html"), "utf8");
+    expect(selfHtml).toContain('src="https://stats.pizzeriaumami.example/script.js"');
+    expect(selfHtml).toContain(`data-website-id="${selfId}"`);
+
+    const disabledBuilt = await generateSite({
+      workspaceDir: root,
+      businessSlug: "umami-pizzeria",
+      outDir: ws.p("website", "disabled"),
+      options: {
+        websiteSettings: {
+          siteUrl: "https://pizzeriaumami.example",
+          umami: { enabled: false, mode: "cloud", websiteId: cloudId },
+        },
+      },
+    });
+    const disabledHtml = await readFile(join(disabledBuilt.distDir, "index.html"), "utf8");
+    expect(disabledHtml).toContain('type="application/ld+json"');
+    expect(disabledHtml).not.toContain("data-website-id");
+    expect(disabledHtml).not.toContain("cloud.umami.is/script.js");
+  }, 60_000);
 });
