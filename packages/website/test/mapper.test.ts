@@ -289,4 +289,77 @@ describe("data mapping", () => {
     const selected = selectApprovedContents([draft, photo, reel], revisionsByContent);
     expect(selected.map((x) => x.content.id)).toEqual([reel.id, photo.id]);
   });
+
+  it("produces concise SEO titles, complete OG metadata, and @graph JSON-LD without inventing prices or ratings", () => {
+    const { business, brand, preferences } = makeFuocoFixtures();
+    const model = buildSiteModel({
+      business,
+      brand,
+      preferences,
+      media: {
+        ogImageSrc: "media/og-image.jpg",
+        galleryItems: [],
+        usingPlaceholders: false,
+        warnings: [],
+      },
+      options: { siteUrl: "https://fuocolento.example" },
+    });
+
+    expect(model.seo.title.length).toBeLessThanOrEqual(60);
+    expect(model.seo.title).not.toContain("(ficticio)");
+    expect(model.seo.title).not.toContain("—");
+    expect(model.seo.description.length).toBeLessThanOrEqual(160);
+    expect(model.seo.description).not.toMatch(/\s(?:y|e|o|de|and|or)\.$/i);
+    expect(model.seo.ogSiteName).toBe("Pizzeria Fuoco Lento");
+    expect(model.seo.ogImageWidth).toBe(1200);
+    expect(model.seo.ogImageHeight).toBe(630);
+    expect(model.seo.ogImageAlt).toContain("Pizzeria Fuoco Lento");
+    expect(model.seo.sitemapUrl).toBe("https://fuocolento.example/sitemap.xml");
+
+    // Business JSON-LD: example notice, ISO country, menu items without invented offers/ratings
+    expect(model.seo.jsonLd.disambiguatingDescription).toBe("Sito dimostrativo generato con dati di esempio");
+    expect(model.seo.jsonLd.servesCuisine).toBe("Napoletana");
+    expect((model.seo.jsonLd.address as Record<string, string>).addressCountry).toBe("IT");
+    expect(model.seo.jsonLd.priceRange).toBeUndefined();
+    expect(model.seo.jsonLd.aggregateRating).toBeUndefined();
+    expect(model.seo.jsonLd.review).toBeUndefined();
+
+    const menu = model.seo.jsonLd.hasMenu as { hasMenuSection: Array<{ hasMenuItem: Array<Record<string, unknown>> }> };
+    expect(menu.hasMenuSection[0]!.hasMenuItem).toHaveLength(4);
+    expect(menu.hasMenuSection[0]!.hasMenuItem.every((item) => item.offers === undefined)).toBe(true);
+
+    // @graph contains Restaurant + WebSite (no retired SearchAction)
+    const graph = (model.seo.jsonLdGraph as { "@graph": Array<Record<string, unknown>> })["@graph"];
+    expect(graph.map((node) => node["@type"])).toEqual(["Restaurant", "WebSite"]);
+    expect(graph[1]!.potentialAction).toBeUndefined();
+  });
+
+  it("includes ReserveAction and MenuItem offers only when explicit prices and reservationUrl are provided", () => {
+    const { business, brand, preferences } = makeFuocoFixtures();
+    const model = buildSiteModel({
+      business: Business.parse({ ...business, isExample: false }),
+      brand,
+      preferences: Preferences.parse({
+        ...preferences,
+        website: {
+          reservationUrl: "https://fuocolento.example/reservar",
+          menu: [
+            { name: "Margherita", price: "€10", featured: true },
+            { name: "Focaccia" },
+          ],
+        },
+      }),
+      media: { ogImageSrc: "media/og-image.jpg", galleryItems: [], usingPlaceholders: false, warnings: [] },
+      options: { siteUrl: "https://fuocolento.example" },
+    });
+
+    expect(model.seo.jsonLd.disambiguatingDescription).toBeUndefined();
+    expect(model.seo.jsonLd.potentialAction).toMatchObject({
+      "@type": "ReserveAction",
+      target: { "@type": "EntryPoint", urlTemplate: "https://fuocolento.example/reservar" },
+    });
+    const menu = model.seo.jsonLd.hasMenu as { hasMenuSection: Array<{ hasMenuItem: Array<Record<string, unknown>> }> };
+    expect(menu.hasMenuSection[0]!.hasMenuItem[0]!.offers).toBeDefined();
+    expect(menu.hasMenuSection[0]!.hasMenuItem[1]!.offers).toBeUndefined();
+  });
 });

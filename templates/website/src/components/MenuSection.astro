@@ -1,6 +1,8 @@
 ---
+import type { SiteData } from "../types/site";
+
 interface Props {
-  site: any;
+  site: SiteData;
 }
 const { site } = Astro.props;
 const { menu } = site;
@@ -14,7 +16,7 @@ const { menu } = site;
 
     {menu.items.length > 0 ? (
       <ul class="menu-ledger">
-        {menu.items.map((item: any) => (
+        {menu.items.map((item) => (
           <li class="menu-row">
             <div class="menu-row__top">
               <h3 class="menu-row__name">{item.name}</h3>

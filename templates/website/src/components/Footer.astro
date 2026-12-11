@@ -1,6 +1,8 @@
 ---
+import type { SiteData } from "../types/site";
+
 interface Props {
-  site: any;
+  site: SiteData;
 }
 const { site } = Astro.props;
 ---
@@ -14,7 +16,7 @@ const { site } = Astro.props;
     </div>
 
     <div class="site-footer__links">
-      {site.visit.socialLinks.map((social: any) => (
+      {site.visit.socialLinks.map((social) => (
         <a href={social.href} target="_blank" rel="noopener noreferrer">
           {social.network}
         </a>

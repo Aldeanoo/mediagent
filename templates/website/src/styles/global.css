@@ -462,7 +462,9 @@ p {
 }
 
 .hero__video,
-.hero__img {
+.hero__img,
+.hero__photo-wrap picture {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -889,6 +891,12 @@ p {
   aspect-ratio: 16 / 10;
 }
 
+.gallery-item__media picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .gallery-item__media video,
 .gallery-item__media img {
   width: 100%;
@@ -1171,11 +1179,9 @@ body[data-archetype="bold"] .hero__frame {
 /* ---------- Single orchestrated hero entrance ---------- */
 @keyframes heroRise {
   from {
-    opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(8px);
   }
   to {
-    opacity: 1;
     transform: translateY(0);
   }
 }

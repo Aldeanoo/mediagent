@@ -173,6 +173,15 @@ export async function generateSite(input: GenerateSiteInput): Promise<GenerateSi
     const { generatedAt: _generatedAt, ...siteData } = site;
     await writeFile(join(stage, "src", "data", "site.json"), JSON.stringify(siteData, null, 2) + "\n", "utf8");
     await writeFile(join(stage, "src", "styles", "theme.css"), renderThemeCss(site.theme), "utf8");
+    if (site.seo.canonicalUrl) {
+      await writeFile(
+        join(stage, "astro.config.mjs"),
+        `/** @type {import('astro').AstroUserConfig} */\nexport default {\n  site: ${JSON.stringify(site.seo.canonicalUrl)},\n  output: "static",\n  compressHTML: true,\n  build: {\n    assets: "_assets",\n    inlineStylesheets: "always",\n  },\n};\n`,
+        "utf8",
+      );
+    } else {
+      await rm(join(stage, "src", "pages", "sitemap.xml.ts"), { force: true });
+    }
 
     const built = join(stage, "dist");
     if (!options.skipBuild) await buildAstro(stage, signal, options.verbose);

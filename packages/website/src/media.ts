@@ -38,6 +38,8 @@ function boundedOption(value: number | undefined, fallback: number, max: number)
   return value !== undefined && Number.isSafeInteger(value) && value > 0 ? Math.min(value, max) : fallback;
 }
 
+const RESPONSIVE_WEBP_WIDTH = 480;
+
 async function writeOptimizedImage(source: string, directory: string, stem: string, width: number, quality: number, logo = false) {
   const input = await readFile(source);
   const image = sharp(input, { limitInputPixels: 32_000_000 }).rotate().resize({
@@ -48,13 +50,42 @@ async function writeOptimizedImage(source: string, directory: string, stem: stri
     throw new Error("Formato de imagen incompatible con la web.");
   }
   const preserveAlpha = logo && Boolean(hasAlpha);
-  if (preserveAlpha) image.png({ compressionLevel: 9, palette: true });
-  else image.flatten({ background: "#f4e9d8" }).jpeg({ quality, mozjpeg: true, progressive: true });
-  const { data, info } = await image.toBuffer({ resolveWithObject: true });
+  const fallbackPipe = image.clone();
+  if (preserveAlpha) fallbackPipe.png({ compressionLevel: 9, palette: true });
+  else fallbackPipe.flatten({ background: "#f4e9d8" }).jpeg({ quality, mozjpeg: true, progressive: true });
+  const { data, info } = await fallbackPipe.toBuffer({ resolveWithObject: true });
   if (data.length > MAX_IMAGE_BYTES) throw new Error("La imagen supera el límite para la web.");
   const name = `${stem}.${preserveAlpha ? "png" : "jpg"}`;
   await writeFile(join(directory, name), data);
-  return { imageSrc: `media/${name}`, width: info.width, height: info.height, hasTransparency: preserveAlpha };
+
+  let webpSrc: string | undefined;
+  let webpSrcSet: string | undefined;
+  if (!logo && !preserveAlpha) {
+    const webpQuality = Math.min(quality, 78);
+    const webpData = await image.clone().flatten({ background: "#f4e9d8" }).webp({ quality: webpQuality, effort: 5 }).toBuffer();
+    if (webpData.length <= MAX_IMAGE_BYTES) {
+      const webpName = `${stem}.webp`;
+      await writeFile(join(directory, webpName), webpData);
+      webpSrc = `media/${webpName}`;
+      const entries = [`${webpSrc} ${info.width}w`];
+      if (info.width > RESPONSIVE_WEBP_WIDTH) {
+        const small = await sharp(input, { limitInputPixels: 32_000_000 })
+          .rotate()
+          .resize({ width: RESPONSIVE_WEBP_WIDTH, fit: "inside", withoutEnlargement: true })
+          .flatten({ background: "#f4e9d8" })
+          .webp({ quality: webpQuality, effort: 5 })
+          .toBuffer({ resolveWithObject: true });
+        if (small.data.length <= MAX_IMAGE_BYTES && small.info.width < info.width) {
+          const smallName = `${stem}-${RESPONSIVE_WEBP_WIDTH}.webp`;
+          await writeFile(join(directory, smallName), small.data);
+          entries.unshift(`media/${smallName} ${small.info.width}w`);
+        }
+      }
+      webpSrcSet = entries.join(", ");
+    }
+  }
+
+  return { imageSrc: `media/${name}`, webpSrc, webpSrcSet, width: info.width, height: info.height, hasTransparency: preserveAlpha };
 }
 
 function escapeXml(str: string): string {
@@ -135,10 +166,15 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
   const warnings: string[] = [];
 
   let logoSrc: string | undefined;
+  let logoWidth: number | undefined;
+  let logoHeight: number | undefined;
   const logo = await scopedFile(workspace, join(workspace, "brand"), brand.logoPath, MAX_IMAGE_BYTES);
   if (logo && (IMAGE_EXTS.has(extname(logo).toLowerCase()) || extname(logo).toLowerCase() === ".svg")) {
     try {
-      logoSrc = (await writeOptimizedImage(logo, publicMediaDir, "logo", 480, 88, true)).imageSrc;
+      const preparedLogo = await writeOptimizedImage(logo, publicMediaDir, "logo", 480, 88, true);
+      logoSrc = preparedLogo.imageSrc;
+      logoWidth = preparedLogo.width;
+      logoHeight = preparedLogo.height;
     } catch {
       warnings.push("No se pudo preparar el logotipo. La web muestra el monograma del negocio.");
     }
@@ -166,20 +202,32 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
       if (source && VIDEO_EXTS.has(extname(source).toLowerCase())) {
         const videoName = `${stem}.mp4`;
         const posterName = `${stem}-poster.jpg`;
+        const posterWebpName = `${stem}-poster.webp`;
         const videoPath = join(publicMediaDir, videoName);
         const posterPath = join(publicMediaDir, posterName);
+        const posterWebpPath = join(publicMediaDir, posterWebpName);
         try {
           await encodeWebsiteVideo(source, videoPath, maxVideoBytes, signal);
           await extractWebsitePoster(videoPath, posterPath, signal);
-          const info = await sharp(posterPath).metadata();
+          const rawPoster = await readFile(posterPath);
+          const posterPipe = sharp(rawPoster, { limitInputPixels: 32_000_000 });
+          const [{ data: jpgData, info }, webpData] = await Promise.all([
+            posterPipe.clone().jpeg({ quality: 78, mozjpeg: true, progressive: true }).toBuffer({ resolveWithObject: true }),
+            posterPipe.clone().webp({ quality: 76, effort: 5 }).toBuffer(),
+          ]);
+          await Promise.all([
+            writeFile(posterPath, jpgData),
+            writeFile(posterWebpPath, webpData),
+          ]);
           heroReel = {
             ...common, id: content.id, kind: "reel", videoSrc: `media/${videoName}`,
-            posterSrc: `media/${posterName}`, width: info.width, height: info.height,
+            posterSrc: `media/${posterName}`, posterWebpSrc: `media/${posterWebpName}`,
+            width: info.width, height: info.height,
             durationSec: revision.final?.durationSec, hasTransparency: false,
           };
           reelPoster = posterPath;
         } catch {
-          await Promise.all([videoPath, posterPath].map((path) => rm(path, { force: true })));
+          await Promise.all([videoPath, posterPath, posterWebpPath].map((path) => rm(path, { force: true })));
           signal?.throwIfAborted();
           warnings.push(`No se pudo preparar el reel «${content.title}» para la web (${maxVideoBytes} bytes de límite).`);
         }
@@ -227,5 +275,5 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
   const usingPlaceholders = !heroMedia;
   if (usingPlaceholders) warnings.push("No hay material aprobado disponible para la web. Se usa una portada de marca.");
   const ogImageSrc = await generateOgImage(publicMediaDir, ogSource ? basename(ogSource) : undefined, business, theme);
-  return { logoSrc, ogImageSrc, heroMedia, galleryItems, usingPlaceholders, warnings };
+  return { logoSrc, logoWidth, logoHeight, ogImageSrc, heroMedia, galleryItems, usingPlaceholders, warnings };
 }
