@@ -19,6 +19,7 @@ import {
   recordAnalysis,
   requestChanges,
   scanFolder,
+  toPanelTransport,
 } from "@mos/core";
 
 // ---------- environment ----------
@@ -322,8 +323,8 @@ export function createServer(): McpServer {
   // ===== Deska panel =====
   server.registerTool(
     "get_panel_snapshot",
-    { description: "Build the Deska panel snapshot and copy preview videos/storyboards into the panel package (media/). Pass the returned snapshot to the panel action marketing_os__set_snapshot; use marketing_os__focus_content to open a video.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
-    safe(async ({ business, focusContentId }) => ok(await buildPanelSnapshot(await ws(business), { focusContentId }))),
+    { description: "Build the Deska panel state and copy preview videos/storyboards into the panel package (media/). Then: call marketing_os__set_snapshot with `setSnapshot`, call marketing_os__upsert_content once per item of `upsertContents` (adds storyboards), and marketing_os__focus_content {contentId, autoplay:true} to play a video.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
+    safe(async ({ business, focusContentId }) => ok(toPanelTransport(await buildPanelSnapshot(await ws(business), { focusContentId })))),
   );
 
   return server;

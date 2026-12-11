@@ -45,6 +45,13 @@ export const PanelSnapshot = z.object({
 export type PanelSnapshot = z.infer<typeof PanelSnapshot>;
 
 /**
+ * Transport shape for the `set_snapshot` panel action: Deska refuses schemas nested deeper
+ * than 4 levels, so cards travel without `storyboardFiles` (sent afterwards with `upsert_content`).
+ */
+export const PanelSnapshotInput = PanelSnapshot.extend({ contents: z.array(PanelContentCard.omit({ storyboardFiles: true })).max(50) });
+export type PanelSnapshotInput = z.infer<typeof PanelSnapshotInput>;
+
+/**
  * User decisions taken INSIDE the panel (approve / request changes) are queued in
  * deska.storage under "pendingDecisions" and read by the agent with the
  * `get_pending_decisions` read action, then executed through the core MCP tools.
@@ -54,6 +61,8 @@ export const PanelDecision = z.object({
   revision: z.number().int(),
   decision: z.enum(["approve", "request_changes"]),
   feedback: z.string().max(2000).optional(),
+  /** "Guardar como regla" checkbox in the panel (Q21) */
+  learnRule: z.boolean().optional(),
   at: z.string().max(40),
 });
 export type PanelDecision = z.infer<typeof PanelDecision>;

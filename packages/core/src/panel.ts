@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readdir, stat, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { PanelSnapshot, type PanelContentCard } from "@mos/schemas";
+import { PanelSnapshot, PanelSnapshotInput, type PanelContentCard } from "@mos/schemas";
 import { Workspace } from "@mos/workspace";
 import { inventorySummary } from "./ops.ts";
 
@@ -9,7 +9,8 @@ export function panelDir(): string {
   return resolve(process.env.MOS_PANEL_DIR ?? join(process.cwd(), "apps", "deska-panel"));
 }
 
-const MAX_MEDIA_FILES = Number(process.env.MOS_PANEL_MAX_MEDIA ?? 8);
+/** Panel package limit is 20 MB incl. media: keep the newest few previews only. */
+const MAX_MEDIA_FILES = Number(process.env.MOS_PANEL_MAX_MEDIA ?? 3);
 
 /** Copy a workspace file into the panel's media/ folder; returns the package-relative path. */
 async function publishToPanel(ws: Workspace, workspaceRelPath: string, name: string): Promise<string> {
@@ -76,4 +77,15 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
     calendar: cal.entries.slice(0, 60).map((e) => ({ date: e.date, contentId: e.contentId, platform: e.platform, status: e.status })),
     updatedAt: new Date().toISOString(),
   });
+}
+
+/**
+ * Split a snapshot for the Deska actions: `set_snapshot` gets the transport shape, then
+ * each card that has storyboard frames is sent again with `upsert_content`.
+ */
+export function toPanelTransport(snapshot: PanelSnapshot): { setSnapshot: PanelSnapshotInput; upsertContents: PanelContentCard[] } {
+  return {
+    setSnapshot: PanelSnapshotInput.parse({ ...snapshot, contents: snapshot.contents.map(({ storyboardFiles: _sb, ...c }) => c) }),
+    upsertContents: snapshot.contents.filter((c) => c.storyboardFiles.length > 0),
+  };
 }
