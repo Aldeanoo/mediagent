@@ -1,6 +1,6 @@
 # Motor multimedia local
 
-`@mos/media-engine` exporta la instancia `mediaEngine` del contrato `MediaEngine` de `@mos/schemas` y sus nueve métodos como funciones independientes.
+`@mos/media-engine` exporta `createMediaEngine()`, la instancia `mediaEngine` del contrato `MediaEngine` de `@mos/schemas` y sus nueve métodos como funciones independientes.
 
 | Método | Resultado |
 | --- | --- |
@@ -14,8 +14,8 @@
 | `verify(path, plan, ctx)` | `QaReport` vinculado al hash del MP4. Comprueba metadatos, decodificación completa y, cuando se exige, continuidad y audibilidad de las palabras del original. |
 | `enhancePhoto(asset, outPath, { aspect })` | JPG sRGB con recorte centrado y ajuste leve de niveles. Si Sharp no puede decodificar HEIC, FFmpeg ensambla la cuadrícula original. |
 
-`render` lanza `EnginePlanError` con `errors` si la validación falla. La previsualización 9:16 es 720×1280. El final 9:16 es 1080×1920, o 2160×3840 si se solicita 2160p y los recortes de todos los originales tienen resolución suficiente. Los renders finales crean `final-poster.jpg` y `final-storyboard/`.
+`render` lanza `EnginePlanError` con `errors` si la validación falla. La previsualización 9:16 es 720×1280. El final 9:16 es 1080×1920, o 2160×3840 si se solicita 2160p y los recortes de todos los originales tienen resolución suficiente. Los archivos se guardan en `outDir`, con `poster.jpg` y `storyboard/01.jpg` como rutas estándar. Si un render final comparte directorio con una previsualización existente, usa `final-poster.jpg` y `final-storyboard/` para conservar las imágenes revisadas.
 
-`auto` se resuelve como recorte centrado. Las pistas de Epidemic se usan mediante `RenderContext.musicPath`, que apunta al archivo ya seleccionado. Una pista local puede usar una ruta relativa al espacio de trabajo. La tarjeta de cierre se añade al final y conserva sus proporciones. Si su vídeo es corto, se congela el último fotograma. Los subtítulos terminan antes de la tarjeta y se dibujan con libass.
+`auto` se resuelve como recorte centrado. `RenderContext.musicPath` acepta la ruta absoluta de la pista ya seleccionada, incluidas las pistas descargadas de Epidemic. Una pista local también puede usar una ruta relativa al espacio de trabajo. La tarjeta de cierre conserva sus proporciones durante `closingCard.durationSec`. Los PNG y los vídeos con alfa se alinean abajo sobre el último fotograma del montaje. Si el vídeo de la tarjeta es corto, se congela su último fotograma. Los subtítulos se dibujan con libass y dejan de aparecer desde el primer fotograma de cierre.
 
 Las rutas de medios deben ser absolutas. FFmpeg 9 con zscale y libass y FFprobe deben estar en PATH. `MOS_FFMPEG`, `MOS_FFPROBE` y `MOS_PYTHON` permiten indicar otros ejecutables. Usar rutas absolutas para estos ajustes evita diferencias de directorio al invocar Python. Los tiempos y la prueba con material real están en [BENCHMARKS.md](BENCHMARKS.md).

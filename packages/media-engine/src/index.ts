@@ -9,9 +9,11 @@ import { transcribe } from "./transcribe.ts";
 import { validatePlan } from "./validate.ts";
 import { verify } from "./verify.ts";
 
-export const mediaEngine: MediaEngine = {
-  detectHardware, probe, makeProxy, makeContactSheet, transcribe, validatePlan, render, verify, enhancePhoto,
-};
+export function createMediaEngine(): MediaEngine {
+  return { detectHardware, probe, makeProxy, makeContactSheet, transcribe, validatePlan, render, verify, enhancePhoto };
+}
+
+export const mediaEngine = createMediaEngine();
 
 export { detectHardware, probe, makeProxy, makeContactSheet, transcribe, validatePlan, render, verify, enhancePhoto };
 export { EnginePlanError } from "./validate.ts";

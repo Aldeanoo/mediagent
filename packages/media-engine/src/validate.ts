@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { EditPlan, type MediaAsset, type MediaEngine, type MediaProbe, type RenderContext } from "@mos/schemas";
-import { mediaFacts, readMedia, requireAbsolute } from "./probe.ts";
+import { mediaFacts, readMedia, requireAbsolute, videoStream } from "./probe.ts";
 import { aspects, contentFrames, durationSec } from "./timeline.ts";
 import { inside, original } from "./video.ts";
 
@@ -12,18 +12,21 @@ export class EnginePlanError extends Error {
   }
 }
 
+type ClosingCard = { path: string; probe: MediaProbe; hasAlpha: boolean; videoDecoder?: string };
+const webmAlphaDecoders: Record<string, string> = { vp8: "libvpx", vp9: "libvpx-vp9" };
+
 type InspectedPlan =
   | { ok: false; errors: string[] }
-  | { ok: true; plan: EditPlan; assets: Map<string, MediaAsset>; music?: string; closing?: { path: string; probe: MediaProbe } };
+  | { ok: true; plan: EditPlan; assets: Map<string, MediaAsset>; music?: string; closing?: ClosingCard };
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function inspectFile(path: string, signal?: AbortSignal): Promise<MediaProbe> {
+async function inspectFile(path: string, signal?: AbortSignal) {
   requireAbsolute(path);
   if (!(await stat(path)).isFile()) throw new Error("La ruta no es un archivo: " + path);
-  return mediaFacts(await readMedia(path, signal));
+  return readMedia(path, signal);
 }
 
 export async function inspectPlan(input: EditPlan, ctx: RenderContext): Promise<InspectedPlan> {
@@ -55,7 +58,7 @@ export async function inspectPlan(input: EditPlan, ctx: RenderContext): Promise<
       if (asset.id !== id || !["video", "live-photo-motion"].includes(asset.kind)) {
         throw new Error("Se requiere el original de un recurso de vídeo.");
       }
-      const probe = await inspectFile(original(asset), ctx.signal);
+      const probe = mediaFacts(await inspectFile(original(asset), ctx.signal));
       if (!probe.videoCodec || !probe.durationSec || !probe.width || !probe.height) {
         throw new Error("El archivo requiere una pista de vídeo con dimensiones y duración válidas.");
       }
@@ -65,15 +68,21 @@ export async function inspectPlan(input: EditPlan, ctx: RenderContext): Promise<
       const path = ctx.musicPath ?? (plan.music!.source === "local" ? resolve(ctx.workspaceDir, plan.music!.trackRef) : undefined);
       if (!path) throw new Error("Falta el archivo local de la pista seleccionada.");
       if (!ctx.musicPath) inside(ctx.workspaceDir, path);
-      if (!(await inspectFile(path, ctx.signal)).hasAudio) throw new Error("La pista no contiene audio.");
+      if (!mediaFacts(await inspectFile(path, ctx.signal)).hasAudio) throw new Error("La pista no contiene audio.");
       return path;
     }),
     plan.closingCard.enabled ? load("Tarjeta de cierre", async () => {
       const path = ctx.closingCardPath;
       if (!path) throw new Error("Falta el archivo de la tarjeta.");
-      const probe = await inspectFile(path, ctx.signal);
+      const data = await inspectFile(path, ctx.signal);
+      const probe = mediaFacts(data);
       if (!probe.videoCodec || !probe.width || !probe.height) throw new Error("Se requiere una imagen o un vídeo.");
-      return { path, probe };
+      const video = videoStream(data);
+      const taggedAlpha = Object.entries(video?.tags ?? {}).some(([tag, value]) => tag.toLowerCase() === "alpha_mode" && value === "1");
+      const hasAlpha = taggedAlpha || /^(rgba|bgra|argb|abgr|yuva|gbrap|ya8|ya16|pal8|ayuv|vuya)/u.test(video?.pix_fmt ?? "");
+      // FFmpeg's native VP8/VP9 decoders omit the WebM alpha plane.
+      const videoDecoder = taggedAlpha ? webmAlphaDecoders[probe.videoCodec] : undefined;
+      return { path, probe, hasAlpha, videoDecoder };
     }) : undefined,
   ]);
   for (const asset of results) if (asset) assets.set(asset.id, asset);
