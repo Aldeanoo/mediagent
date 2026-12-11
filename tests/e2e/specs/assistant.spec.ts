@@ -1,0 +1,71 @@
+import path from "node:path";
+import { expect, test } from "../fixtures/a11y.ts";
+
+const screenshots = path.resolve(import.meta.dirname, "../../../apps/web/.screenshots/assistant");
+
+test("opens with Ctrl+J, streams, docks, confirms a proposal and shows the quota", async ({ page, makeAxeBuilder }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/app/rules");
+  await expect(page.getByRole("heading", { name: "Reglas del negocio", level: 1 })).toBeVisible();
+
+  await page.keyboard.press("Control+j");
+  const drawer = page.getByRole("dialog", { name: "Asistente del proyecto" });
+  const composer = drawer.getByRole("textbox", { name: "Escribe un mensaje" });
+  await expect(drawer.getByText("Prueba MiniMax M4 · API habilitada")).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Resume las reglas activas" })).toBeEnabled();
+
+  const resize = drawer.getByRole("separator", { name: "Ancho del asistente" });
+  await resize.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(resize).toHaveAttribute("aria-valuenow", "464");
+
+  await composer.fill("¿Qué pieza está lista?");
+  await composer.press("Enter");
+  await expect(drawer.getByText("Dal banco al forno", { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Detener respuesta" })).toBeVisible();
+  await expect(drawer.getByText("La revisión final pasó QA.")).toBeVisible();
+  await expect(drawer.locator("pre code")).toHaveText("final_ready\n");
+  await expect(drawer.getByRole("button", { name: "Regenerar respuesta" })).toBeVisible();
+  expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
+
+  await drawer.getByRole("button", { name: "Anclar asistente" }).click();
+  await expect(drawer).toHaveAttribute("aria-modal", "false");
+  await composer.fill("Crea una regla sobre el sonido");
+  await drawer.getByRole("button", { name: "Enviar", exact: true }).click();
+  await expect(drawer.getByText("Grabar el crujido de la corteza.", { exact: false })).toBeVisible();
+  await expect(drawer.getByText("Confirmada en el ensayo")).toHaveCount(0);
+  await drawer.getByRole("button", { name: "Confirmar propuesta" }).click();
+  await expect(drawer.getByText("Confirmada en el ensayo")).toBeVisible();
+  await expect(drawer.getByText("Puedes confirmarla desde el chat.", { exact: false })).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Detener respuesta" })).toHaveCount(0);
+
+  if (process.env.E2E_ASSISTANT_SCREENSHOTS === "1") {
+    await page.screenshot({ path: path.join(screenshots, "desktop-1440.png"), animations: "disabled" });
+  }
+  await composer.fill("Otra pregunta");
+  await composer.press("Enter");
+  await expect(drawer.getByRole("alert")).toContainText("Has alcanzado el límite de mensajes");
+
+  await drawer.getByRole("button", { name: "Cerrar asistente" }).click();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("button", { name: "Asistente del proyecto (Ctrl+J)" })).toBeFocused();
+  await page.goto("/app/chat");
+  await expect(page.getByRole("heading", { name: "Asistente del proyecto", level: 1 })).toBeVisible();
+  await expect(page.getByText("Confirmada en el ensayo")).toBeVisible();
+});
+
+test("mobile assistant fills the screen and supports Escape and axe", async ({ page, makeAxeBuilder }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/app/analytics");
+  await page.getByRole("button", { name: "Asistente del proyecto (Ctrl+J)" }).click();
+  const drawer = page.getByRole("dialog", { name: "Asistente del proyecto" });
+  await expect(drawer.getByRole("button", { name: "¿Qué reel funcionó mejor?" })).toBeEnabled();
+  expect(await drawer.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390, height: 844 });
+  expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
+  if (process.env.E2E_ASSISTANT_SCREENSHOTS === "1") {
+    await page.screenshot({ path: path.join(screenshots, "mobile-390.png"), animations: "disabled" });
+  }
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole("button", { name: "Asistente del proyecto (Ctrl+J)" })).toBeFocused();
+});

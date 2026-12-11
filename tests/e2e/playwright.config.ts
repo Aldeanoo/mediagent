@@ -2,6 +2,9 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.E2E_PORT || 3105);
 const baseURL = process.env.E2E_BASE_URL || `http://127.0.0.1:${port}`;
+const chatPort = Number(process.env.E2E_CHAT_PORT || 13106);
+const chatURL = `http://127.0.0.1:${chatPort}`;
+const useBuild = process.env.E2E_USE_BUILD === "1";
 
 export default defineConfig({
   testDir: "./specs",
@@ -30,16 +33,22 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
-    command: `pnpm --filter @mos/web exec next dev -p ${port} -H 127.0.0.1`,
+  webServer: [{
+    command: `pnpm --filter @mos/web exec next ${useBuild ? "start" : "dev"} -p ${port} -H 127.0.0.1`,
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
       NEXT_PUBLIC_API_MOCK: "1",
+      NEXT_PUBLIC_API_URL: chatURL,
       NEXT_PUBLIC_SUPABASE_URL: "",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },
-  },
+  }, {
+    command: "pnpm --filter @mos/api exec tsx test/fixtures/e2e-chat-server.ts",
+    url: chatURL + "/v1/health",
+    timeout: 45_000,
+    env: { E2E_CHAT_PORT: String(chatPort), E2E_BASE_URL: baseURL },
+  }],
 });
