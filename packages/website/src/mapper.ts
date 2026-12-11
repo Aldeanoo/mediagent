@@ -205,8 +205,9 @@ function buildLocationLines(location: Business["location"]): string[] {
 function normalizeSiteUrl(siteUrl: string | undefined, websiteField: string | undefined): string | undefined {
   const raw = siteUrl?.trim() || websiteField?.trim();
   if (!raw) return undefined;
-  const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  return withProto.replace(/\/+$/, "");
+  const parsed = URL.parse(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+  if (!parsed || parsed.username || parsed.password) return undefined;
+  return parsed.href.replace(/\/+$/, "");
 }
 
 function inferSchemaOrgType(sector: string | undefined, offering: string | undefined): string {
@@ -225,7 +226,7 @@ function buildJsonLd(params: {
   socialUrls: string[];
 }): Record<string, unknown> {
   const { business, description, canonicalUrl, ogImage, hours, socialUrls } = params;
-  const image = canonicalUrl && ogImage.startsWith("/") ? `${canonicalUrl}${ogImage}` : ogImage;
+  const image = canonicalUrl ? new URL(ogImage, `${canonicalUrl}/`).href : ogImage;
   const ld: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": inferSchemaOrgType(business.sector, business.offering),

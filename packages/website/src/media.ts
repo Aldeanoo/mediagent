@@ -161,6 +161,7 @@ export function selectApprovedContents(
 ): Array<{ content: ContentItem; revision: Revision }> {
   const picked: Array<{ content: ContentItem; revision: Revision }> = [];
   for (const content of contents) {
+    if (content.status === "rejected") continue;
     const isApproved = APPROVED_STATUSES.has(content.status) || Boolean(content.approvedRevisionId);
     if (!isApproved) continue;
     const revs = revisionsByContent[content.id] ?? [];

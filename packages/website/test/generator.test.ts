@@ -148,6 +148,7 @@ describe("generateSite & previewSite", () => {
     const html = await readFile(join(built.distDir, "index.html"), "utf8");
     expect(html).toContain("Trattoria Sole");
     expect(html).toContain('type="application/ld+json"');
+    expect(built.site.seo.jsonLd.image).toBe("https://trattoriasole.example/media/og-image.jpg");
     expect(html).toContain("https://fonts.googleapis.com/css2");
     expect(html).toContain("autoplay");
     expect(html).toContain("muted");
