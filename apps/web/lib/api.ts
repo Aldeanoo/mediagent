@@ -28,6 +28,7 @@ import {
   type Revision,
   type ReviseContentBody,
   type ReviseContentResult,
+  type SearchResponse,
   type StyleRule,
   type UpdateBusinessBody,
   type UploadRequestBody,
@@ -264,6 +265,15 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("getBusiness", {
         params: { businessId },
         resSchema: API_ROUTES.getBusiness.res,
+      });
+    },
+
+    async searchBusiness(businessId: string, q: string, limit = 30): Promise<SearchResponse> {
+      if (resolveMockMode()) return mockStore.searchBusiness(businessId, q, limit);
+      return request("searchBusiness", {
+        params: { businessId },
+        query: { q, limit: String(limit) },
+        resSchema: API_ROUTES.searchBusiness.res,
       });
     },
 

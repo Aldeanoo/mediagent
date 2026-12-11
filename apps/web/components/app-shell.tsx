@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import { GlobalSearch } from "@/components/global-search";
 import {
   ErrorBanner,
   LoadingSkeleton,
@@ -777,6 +778,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <GlobalSearch />
             {activeBusiness?.languages ? (
               <div className="hidden lg:flex items-center gap-2 text-xs text-muted-foreground">
                 {activeBusiness.isExample ? (
