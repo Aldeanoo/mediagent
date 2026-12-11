@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HardwareReport } from "./engine.ts";
 import { BusinessId, DeviceId, IsoDate, JobId, NotificationId, Sha256 } from "./ids.ts";
 
 export const JobType = z.enum([
@@ -111,5 +112,6 @@ export const Device = z.object({
   workerOnline: z.boolean().default(false),
   lastSeenAt: IsoDate.optional(),
   revokedAt: IsoDate.optional(),
+  capabilities: HardwareReport.optional(),
 });
 export type Device = z.infer<typeof Device>;

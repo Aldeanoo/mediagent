@@ -98,6 +98,38 @@ function DeviceIcon({ name }: { name: string }) {
   return <Icon aria-hidden="true" className="size-5 text-primary" />;
 }
 
+function deviceCapabilityBadges(capabilities: Device["capabilities"]): Array<{ label: string; tone: "success" | "neutral" | "warning" }> {
+  if (!capabilities) {
+    return [
+      { label: "GPU / NVENC · Sin datos", tone: "neutral" },
+      { label: "FFmpeg · Sin datos", tone: "neutral" },
+      { label: "Whisper · Sin datos", tone: "neutral" },
+    ];
+  }
+  const verifiedGpu = capabilities.encoders.find((encoder) => encoder.kind === "gpu" && encoder.verified);
+  const gpuShort = capabilities.gpus[0]?.replace(/^NVIDIA\s+GeForce\s+/i, "").trim();
+  const gpuLabel = verifiedGpu
+    ? `GPU / ${verifiedGpu.name.replace(/^h264_/, "").toUpperCase()} · ${gpuShort || "Activa"}`
+    : "GPU / NVENC · Solo CPU (libx264)";
+
+  const ffmpegMatch = capabilities.ffmpegVersion.match(/ffmpeg\s+version\s+([^\s]+)/i);
+  const ffmpegLabel = `FFmpeg · ${ffmpegMatch?.[1] ?? "Disponible"}`;
+
+  const whisperBadge = capabilities.hasCudaWhisper
+    ? { label: "Whisper · CUDA", tone: "success" as const }
+    : capabilities.hasWhisper === true
+      ? { label: "Whisper · CPU", tone: "success" as const }
+      : capabilities.hasWhisper === false
+        ? { label: "Whisper · No instalado", tone: "warning" as const }
+        : { label: "Whisper · CPU", tone: "neutral" as const };
+
+  return [
+    { label: gpuLabel, tone: verifiedGpu ? "success" : "neutral" },
+    { label: ffmpegLabel, tone: "success" },
+    whisperBadge,
+  ];
+}
+
 function SettingsPageInner() {
   const { activeBusinessId, activeBundle, loading } = useWorkspace();
   const searchParams = useSearchParams();
@@ -1229,7 +1261,9 @@ function BusinessSettings({
                           {revoked ? "Revocado" : dev.workerOnline ? "Worker conectado" : "Sin conexión"}
                         </ToneBadge>
                         <div className="flex flex-wrap gap-1.5">
-                          {["GPU / NVENC", "FFmpeg", "Whisper"].map((name) => <ToneBadge key={name}>{name} · Sin datos</ToneBadge>)}
+                          {deviceCapabilityBadges(dev.capabilities).map(({ label, tone }) => (
+                            <ToneBadge key={label} tone={tone}>{label}</ToneBadge>
+                          ))}
                         </div>
                         <CopyableId label="ID dispositivo" value={dev.id} compact />
                         {!revoked ? (

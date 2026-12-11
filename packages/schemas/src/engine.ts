@@ -23,6 +23,7 @@ export const HardwareReport = z.object({
   gpus: z.array(z.string()),
   encoders: z.array(EncoderInfo),
   preferred: z.string(),
+  hasWhisper: z.boolean().optional(),
   hasCudaWhisper: z.boolean(),
   checkedAt: z.string(),
 });

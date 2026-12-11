@@ -53,6 +53,7 @@ export interface DeviceRow {
   business_id: string;
   revoked_at: Date | string | null;
   last_seen_at: Date | string | null;
+  capabilities?: unknown | null;
 }
 
 export function decodeDevice(row: DeviceRow) {
@@ -61,6 +62,7 @@ export function decodeDevice(row: DeviceRow) {
   return Device.parse({
     id: row.id, name: row.name, businessIds: [row.business_id], lastSeenAt, revokedAt: date(row.revoked_at),
     workerOnline: !row.revoked_at && !!lastSeenAt && Date.parse(lastSeenAt) > Date.now() - 180_000,
+    capabilities: row.capabilities ?? undefined,
   });
 }
 
@@ -140,6 +142,12 @@ class PostgresTransaction implements Transaction {
   }
 
   async claimJob(claim: Claim): Promise<Job | null> {
+    if (claim.capabilities && claim.businessIds[0]) {
+      await this.client.query(
+        "update public.devices set capabilities = $1 where id = $2 and business_id = $3 and revoked_at is null",
+        [claim.capabilities, claim.worker, claim.businessIds[0]],
+      );
+    }
     const { rows } = await this.client.query<{ data: unknown }>(
       "select data from public.mos_claim_device($1,$2,$3,$4)", [claim.types, claim.worker, claim.leaseSeconds, claim.businessIds[0]]);
     return rows[0] ? Job.parse(rows[0].data) : null;
@@ -201,8 +209,8 @@ class PostgresTransaction implements Transaction {
        where id = $1 and used_at is null and expires_at > clock_timestamp() returning business_id`, [hash]);
     if (!rows[0]) return;
     const businessId = rows[0].business_id;
-    await this.client.query("insert into public.devices(id,name,business_id,token_hash) values ($1,$2,$3,$4)",
-      [device.id, device.name, businessId, device.tokenHash]);
+    await this.client.query("insert into public.devices(id,name,business_id,token_hash,capabilities) values ($1,$2,$3,$4,$5)",
+      [device.id, device.name, businessId, device.tokenHash, device.capabilities ?? null]);
     return { ...device, businessId };
   }
 }

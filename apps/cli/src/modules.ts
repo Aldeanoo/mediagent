@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { HardwareReport } from "@mos/schemas";
 import { z } from "zod";
 import type { WorkspaceAdapter, createApiClient } from "@mos/sync";
 import { root } from "./config.ts";
@@ -42,4 +43,18 @@ export async function loadAdapter(modulePath: string | undefined, options: { wor
     throw new Error("El módulo no implementa WorkspaceAdapter.");
   }
   return adapter;
+}
+
+export async function detectDeviceCapabilities(): Promise<HardwareReport | undefined> {
+  try {
+    const mod = await workspaceModule("@mos/media-engine", "packages/media-engine");
+    const detect = typeof mod?.detectHardware === "function"
+      ? mod.detectHardware as (opts?: { force?: boolean }) => Promise<unknown>
+      : undefined;
+    if (!detect) return undefined;
+    const parsed = HardwareReport.safeParse(await detect());
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
 }

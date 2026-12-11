@@ -132,6 +132,10 @@ class SupabaseTransaction implements Transaction {
   async claimJob(claim: Claim): Promise<Job | null> {
     const businessId = claim.businessIds[0];
     if (!businessId) return null;
+    if (claim.capabilities) {
+      unwrap(await this.client.from("devices").update({ capabilities: claim.capabilities })
+        .eq("id", claim.worker).eq("business_id", businessId).is("revoked_at", null));
+    }
     const response = unwrap(await this.client.rpc("mos_claim_device", {
       p_types: claim.types, p_device: claim.worker, p_lease: claim.leaseSeconds, p_business: businessId,
     }));
@@ -161,13 +165,13 @@ class SupabaseTransaction implements Transaction {
   }
 
   async devices(businessId: string) {
-    const rows = unwrap(await this.client.from("devices").select("id,name,business_id,last_seen_at,revoked_at")
+    const rows = unwrap(await this.client.from("devices").select("id,name,business_id,last_seen_at,revoked_at,capabilities")
       .eq("business_id", businessId).order("id")) as DeviceRow[] | null;
     return (rows ?? []).map(decodeDevice);
   }
 
   async deviceById(id: string) {
-    const row = unwrap(await this.client.from("devices").select("id,name,business_id,last_seen_at,revoked_at")
+    const row = unwrap(await this.client.from("devices").select("id,name,business_id,last_seen_at,revoked_at,capabilities")
       .eq("id", id).maybeSingle()) as DeviceRow | null;
     return row ? { ...decodeDevice(row), businessId: row.business_id } : undefined;
   }
@@ -192,7 +196,12 @@ class SupabaseTransaction implements Transaction {
     const businessId = unwrap(await this.client.rpc("mos_redeem_link", {
       p_hash: hash, p_device_id: device.id, p_name: device.name, p_device_hash: device.tokenHash,
     }));
-    return typeof businessId === "string" ? { ...device, businessId } : undefined;
+    if (typeof businessId !== "string") return undefined;
+    if (device.capabilities) {
+      unwrap(await this.client.from("devices").update({ capabilities: device.capabilities })
+        .eq("id", device.id).eq("business_id", businessId));
+    }
+    return { ...device, businessId };
   }
 }
 

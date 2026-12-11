@@ -1212,6 +1212,18 @@ export function createInitialMockState(): MockState {
       businessIds: [DEMO_IDS.business],
       workerOnline: true,
       lastSeenAt: "2026-12-11T06:16:20.000Z",
+      capabilities: {
+        ffmpegVersion: "ffmpeg version 7.1-full_build",
+        gpus: ["NVIDIA GeForce RTX 4070"],
+        encoders: [
+          { name: "h264_nvenc", kind: "gpu", verified: true, testEncodeMs: 142 },
+          { name: "libx264", kind: "cpu", verified: true, testEncodeMs: 310 },
+        ],
+        preferred: "h264_nvenc",
+        hasWhisper: true,
+        hasCudaWhisper: true,
+        checkedAt: "2026-12-11T06:15:00.000Z",
+      },
     }),
   ];
 

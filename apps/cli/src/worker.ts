@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Job, LocalWorkerJobType, type MediaEngine } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
 import { z } from "zod";
-import { workspaceModule } from "./modules.ts";
+import { detectDeviceCapabilities, workspaceModule } from "./modules.ts";
 import { uploadIntakeDerivative, uploadRender, uploadWebsite } from "./upload.ts";
 import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps } from "./worker-context.ts";
 
@@ -141,12 +141,22 @@ export async function workerLoop(client: Client, options: {
   const halt = () => stop.abort();
   process.on("SIGINT", halt);
   process.on("SIGTERM", halt);
+  let lastReportAt = 0;
+  let cachedCapabilities = await detectDeviceCapabilities();
+  const reportIntervalMs = 15 * 60_000;
   try {
     while (!stop.signal.aborted) {
       try {
+        const now = Date.now();
+        let capabilities = undefined;
+        if (!lastReportAt || now - lastReportAt >= reportIntervalMs) {
+          if (lastReportAt) cachedCapabilities = await detectDeviceCapabilities();
+          capabilities = cachedCapabilities;
+        }
         const { job } = await client("workerClaim", {
-          body: { deviceId: options.deviceId, types, leaseSeconds }, signal: stop.signal,
+          body: { deviceId: options.deviceId, types, leaseSeconds, capabilities }, signal: stop.signal,
         });
+        if (capabilities) lastReportAt = now;
         if (job) await executeClaim(client, job, handler, { ...options, signal: stop.signal });
         if (!job && !options.once) await delay(2500, undefined, { signal: stop.signal }).catch(() => undefined);
       } catch (error) {

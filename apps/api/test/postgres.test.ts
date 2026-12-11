@@ -16,6 +16,8 @@ const migrations = [
   "006_analytics.sql",
   "007_rule_attachments.sql",
   "008_analytics_ingest.sql",
+  "008_content_intake.sql",
+  "009_device_capabilities.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {
@@ -141,13 +143,33 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
       method: "POST", headers, body: JSON.stringify({ businessId }),
     });
     expect(link.status).toBe(200);
+    const sampleCaps = {
+      ffmpegVersion: "ffmpeg version 7.1",
+      gpus: ["NVIDIA GeForce RTX 4070"],
+      encoders: [{ name: "h264_nvenc", kind: "gpu" as const, verified: true, testEncodeMs: 120 }],
+      preferred: "h264_nvenc",
+      hasWhisper: true,
+      hasCudaWhisper: true,
+      checkedAt: now,
+    };
     const deviceLink = await app.request(api.linkComplete.path, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: api.linkStart.res.parse(await link.json()).code, deviceName: "AUD-01" }),
+      body: JSON.stringify({ code: api.linkStart.res.parse(await link.json()).code, deviceName: "AUD-01", capabilities: sampleCaps }),
     });
     expect(deviceLink.status).toBe(200);
-    const { deviceToken, businessIds } = api.linkComplete.res.parse(await deviceLink.json());
+    const { deviceId, deviceToken, businessIds } = api.linkComplete.res.parse(await deviceLink.json());
     expect(businessIds).toEqual([businessId]);
+    const listedDevices = api.listDevices.res.parse(await (await app.request(`/v1/businesses/${businessId}/devices`, { headers })).json());
+    expect(listedDevices.find((d) => d.id === deviceId)?.capabilities).toEqual(sampleCaps);
+    const updatedCaps = { ...sampleCaps, hasCudaWhisper: false, preferred: "libx264" };
+    const claimResp = await app.request(api.workerClaim.path, {
+      method: "POST",
+      headers: { ...headers, Authorization: "Bearer " + deviceToken },
+      body: JSON.stringify({ deviceId, types: ["proxy"], leaseSeconds: 120, capabilities: updatedCaps }),
+    });
+    expect(claimResp.status).toBe(200);
+    const refreshedDevices = api.listDevices.res.parse(await (await app.request(`/v1/businesses/${businessId}/devices`, { headers })).json());
+    expect(refreshedDevices.find((d) => d.id === deviceId)?.capabilities).toEqual(updatedCaps);
     const deviceHeaders = { ...headers, Authorization: "Bearer " + deviceToken };
     const firstPull = await app.request(api.syncPull.path + "?businessId=" + businessId, { headers: deviceHeaders });
     const pulled = api.syncPull.res.parse(await firstPull.json());
@@ -389,7 +411,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     expect((await db.query("select id from public.calendar")).rows).toHaveLength(1);
     expect((await db.query("select id from public.jobs")).rows).toHaveLength(1);
     expect((await db.query("select id from public.notifications")).rows).toHaveLength(1);
-    expect((await db.query("select id, name, last_seen_at from public.devices")).rows).toHaveLength(1);
+    expect((await db.query("select id, name, last_seen_at, capabilities from public.devices")).rows).toHaveLength(1);
     expect((await db.query("select business_id, expires_at from public.link_codes")).rows).toHaveLength(1);
     expect((await db.query("select id, provider, status from public.analytics_integrations")).rows).toHaveLength(1);
     expect((await db.query("select id, views from public.analytics_daily_snapshots")).rows).toHaveLength(1);

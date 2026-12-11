@@ -1,5 +1,5 @@
 import {
-  AssetId, AttachmentId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, IsoDate, Job, MediaAsset,
+  AssetId, AttachmentId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, type HardwareReport, IsoDate, Job, MediaAsset,
   Notification, Preferences, Revision, RuleAttachmentKind, RuleId, RULE_ATTACHMENT_MIMES, UploadRequestBody, type JobType,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -50,6 +50,7 @@ export interface LinkedDevice {
   businessId: string;
   name: string;
   tokenHash: string;
+  capabilities?: HardwareReport;
 }
 
 export interface Claim {
@@ -57,6 +58,7 @@ export interface Claim {
   types: JobType[];
   worker: string;
   leaseSeconds: number;
+  capabilities?: HardwareReport;
 }
 
 export interface ListPage {

@@ -85,6 +85,7 @@ class MemoryTransaction implements Transaction {
     const device = [...this.state.devices.values()].find(({ id }) => id === claim.worker);
     if (!device || device.revokedAt || !claim.businessIds.includes(device.businessId)) return null;
     device.lastSeenAt = now;
+    if (claim.capabilities) device.capabilities = claim.capabilities;
     const jobs = (await this.list("job", claim.businessIds)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     for (let row of jobs) {
       let job = row.data;

@@ -35,15 +35,21 @@ async function checkHardware(force: boolean): Promise<HardwareReport> {
     } catch { /* Missing or stale cache is safe to rebuild. */ }
   }
 
-  const [listing, hasCudaWhisper] = await Promise.all([
+  const [listing, whisperMode] = await Promise.all([
     run(ffmpeg, ["-hide_banner", "-encoders"], { timeoutMs: 10_000 }),
     run(python(), ["-c", [
-      "import importlib.util, ctranslate2",
-      "assert importlib.util.find_spec('faster_whisper')",
-      "assert ctranslate2.get_cuda_device_count() > 0",
-      "assert 'float16' in ctranslate2.get_supported_compute_types('cuda')",
-    ].join("\n")], { timeoutMs: 15_000 }).then(() => true, () => false),
+      "import importlib.util",
+      "if not importlib.util.find_spec('faster_whisper'): print('none'); raise SystemExit(0)",
+      "try:",
+      " import ctranslate2",
+      " ok = ctranslate2.get_cuda_device_count() > 0 and 'float16' in ctranslate2.get_supported_compute_types('cuda')",
+      " print('cuda' if ok else 'cpu')",
+      "except Exception:",
+      " print('cpu')",
+    ].join("\n")], { timeoutMs: 15_000 }).then((out) => out.trim(), () => "none"),
   ]);
+  const hasWhisper = whisperMode === "cuda" || whisperMode === "cpu";
+  const hasCudaWhisper = whisperMode === "cuda";
   const listed = new Set([...listing.matchAll(/^\s*V\S{5}\s+(\S+)/gm)].map((match) => match[1]));
   const encoders: HardwareReport["encoders"] = [];
   for (const name of candidates) {
@@ -57,7 +63,7 @@ async function checkHardware(force: boolean): Promise<HardwareReport> {
   }
   const preferred = encoders.find((entry) => entry.verified)?.name;
   if (!preferred) throw new Error("No hay un codificador H.264 operativo en FFmpeg.");
-  const report: HardwareReport = { ffmpegVersion, gpus, encoders, preferred, hasCudaWhisper, checkedAt: new Date().toISOString() };
+  const report: HardwareReport = { ffmpegVersion, gpus, encoders, preferred, hasWhisper, hasCudaWhisper, checkedAt: new Date().toISOString() };
   const draft = cachePath + "." + randomUUID();
   try {
     await writeFile(draft, JSON.stringify(report));

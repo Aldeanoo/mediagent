@@ -7,7 +7,7 @@ import { Command } from "commander";
 import { z } from "zod";
 import { apiOrigin, configDir, loadCredentials, loadEnv, loadSettings, root, saveCredentials, saveSettings } from "./config.ts";
 import { doctor } from "./doctor.ts";
-import { loadAdapter } from "./modules.ts";
+import { detectDeviceCapabilities, loadAdapter } from "./modules.ts";
 import { workerLoop } from "./worker.ts";
 
 loadEnv();
@@ -56,8 +56,9 @@ program.command("link").alias("login").description("Enlaza el equipo con el cód
   .action(async (options: { code: string; name: string }) => {
     const settings = await loadSettings();
     const apiUrl = origin(settings?.apiUrl ?? (await loadCredentials())?.apiUrl);
+    const capabilities = await detectDeviceCapabilities();
     const linked = await createApiClient({ baseUrl: apiUrl })("linkComplete", {
-      body: LinkCompleteBody.parse({ code: options.code.trim().toUpperCase(), deviceName: options.name }),
+      body: LinkCompleteBody.parse({ code: options.code.trim().toUpperCase(), deviceName: options.name, capabilities }),
     });
     await saveCredentials({ ...linked, apiUrl });
     console.log("Dispositivo enlazado", linked.deviceId);

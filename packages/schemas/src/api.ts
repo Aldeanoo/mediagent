@@ -14,6 +14,7 @@ import {
 import { Brand, Business, MAX_RULE_ATTACHMENT_BYTES, Preferences, RULE_ATTACHMENT_MIMES, RuleAttachment, RuleAttachmentKind, StyleRule, WebsiteSettings } from "./business.ts";
 import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Revision } from "./content.ts";
 import { EditPlan } from "./edit-plan.ts";
+import { HardwareReport } from "./engine.ts";
 import { BusinessId, ContentId, DeviceId, IsoDate, JobId, RevisionId } from "./ids.ts";
 import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
@@ -134,7 +135,7 @@ export const ManualPreparationReceipt = Publication.pick({ id: true, contentId: 
 export type ManualPreparationReceipt = z.infer<typeof ManualPreparationReceipt>;
 
 export const LinkStartResponse = z.object({ code: z.string().length(8), expiresAt: IsoDate, verifyUrl: z.string() });
-export const LinkCompleteBody = z.object({ code: z.string().length(8), deviceName: z.string().max(80) });
+export const LinkCompleteBody = z.object({ code: z.string().length(8), deviceName: z.string().max(80), capabilities: HardwareReport.optional() });
 export const LinkCompleteResponse = z.object({ deviceId: DeviceId, deviceToken: z.string(), businessIds: z.array(BusinessId) });
 
 export const SyncChange = z.object({
@@ -155,7 +156,12 @@ export const SyncPullResponse = z.object({
 });
 
 export const CreateJobBody = z.object({ businessId: BusinessId, type: JobType, input: z.record(z.string(), z.unknown()), idempotencyKey: z.string(), compute: z.enum(["local", "modal"]).default("local") });
-export const WorkerClaimBody = z.object({ deviceId: DeviceId.optional(), types: z.array(JobType), leaseSeconds: z.number().int().min(30).max(3600).default(300) });
+export const WorkerClaimBody = z.object({
+  deviceId: DeviceId.optional(),
+  types: z.array(JobType),
+  leaseSeconds: z.number().int().min(30).max(3600).default(300),
+  capabilities: HardwareReport.optional(),
+});
 export const JobProgressBody = z.object({ progress: z.number().min(0).max(1), label: z.string().optional() });
 
 export const UpdateBusinessBody = Business.omit({ id: true, slug: true, createdAt: true, updatedAt: true, version: true }).partial().extend({ expectedVersion: z.number().int().nonnegative() });
