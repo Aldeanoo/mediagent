@@ -235,8 +235,18 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     await expect.poll(() => worker.evaluate(async () => Boolean(await chrome.alarms.get("mos.daily")))).toBe(true);
 
     const popup = await context.newPage();
-    await popup.setViewportSize({ width: 364, height: 520 });
-    await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+    await test.step("Keep the popup sized to its content at a 1 by 1 viewport", async () => {
+      await popup.setViewportSize({ width: 1, height: 1 });
+      await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+      const { scrollWidth, scrollHeight } = await popup.locator("html").evaluate((root) => ({
+        scrollWidth: root.scrollWidth,
+        scrollHeight: root.scrollHeight,
+      }));
+      expect(scrollWidth).toBeGreaterThanOrEqual(340);
+      expect(scrollHeight).toBeGreaterThan(1);
+      await expect(popup.getByRole("heading", { name: "Marketing OS", exact: true })).toBeVisible();
+    });
+    await popup.setViewportSize({ width: 360, height: 520 });
     await popup.getByRole("switch", { name: "Leer estadísticas de Facebook" }).focus();
     await popup.keyboard.press("Space");
     await expect(popup.getByText("Preferencia de Facebook guardada.")).toBeVisible();
