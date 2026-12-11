@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BusinessId, IsoDate, OrganizationId, RevisionId, ContentId, RuleId, Slug } from "./ids.ts";
+import { AttachmentId, BusinessId, IsoDate, OrganizationId, RevisionId, ContentId, RuleId, Slug } from "./ids.ts";
 
 export const MenuItem = z.object({
   name: z.string().min(1),
@@ -69,6 +69,26 @@ export const Brand = z.object({
 });
 export type Brand = z.infer<typeof Brand>;
 
+export const MAX_RULE_ATTACHMENT_BYTES = 10 * 1024 ** 2;
+export const RULE_ATTACHMENT_MIMES = ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"] as const;
+
+export const RuleAttachmentKind = z.enum(["do", "dont", "reference"]);
+export type RuleAttachmentKind = z.infer<typeof RuleAttachmentKind>;
+
+export const RuleAttachment = z.object({
+  id: AttachmentId,
+  kind: RuleAttachmentKind.default("reference"),
+  caption: z.string().max(300).optional(),
+  objectKey: z.string().max(512).optional(),
+  localPath: z.string().max(512).optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  mime: z.enum(RULE_ATTACHMENT_MIMES),
+  sizeBytes: z.number().int().positive().max(MAX_RULE_ATTACHMENT_BYTES).optional(),
+  createdAt: IsoDate.optional(),
+});
+export type RuleAttachment = z.infer<typeof RuleAttachment>;
+
 /**
  * A persistent rule of the business. Created by onboarding, by hand, or LEARNED
  * from a correction on a revision (Q21: "corrección → regla → siguiente reel ya corregido").
@@ -85,6 +105,8 @@ export const StyleRule = z.object({
   ]),
   /** Optional machine-checkable hint for QA, e.g. { check: "subtitle_position", value: "bottom" } */
   check: z.object({ check: z.string(), value: z.unknown() }).optional(),
+  /** Optional visual reference images ("así sí" / "así no" / "referencia") */
+  attachments: z.array(RuleAttachment).max(20).default([]),
   active: z.boolean().default(true),
   createdAt: IsoDate,
 });

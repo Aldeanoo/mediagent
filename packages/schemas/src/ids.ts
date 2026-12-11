@@ -15,6 +15,7 @@ export const ID_PREFIXES = {
   job: "job",
   deliverable: "dlv",
   rule: "rul",
+  attachment: "att",
   publication: "pub",
   report: "rpt",
   notification: "ntf",
@@ -53,6 +54,7 @@ export const RevisionId = idSchema("revision");
 export const JobId = idSchema("job");
 export const DeliverableId = idSchema("deliverable");
 export const RuleId = idSchema("rule");
+export const AttachmentId = idSchema("attachment");
 export const PublicationId = idSchema("publication");
 export const ReportId = idSchema("report");
 export const NotificationId = idSchema("notification");

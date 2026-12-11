@@ -1,14 +1,32 @@
 import {
-  AssetId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, IsoDate, Job, MediaAsset,
-  Notification, Preferences, Revision, UploadRequestBody, type JobType,
+  AssetId, AttachmentId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, IsoDate, Job, MediaAsset,
+  Notification, Preferences, Revision, RuleAttachmentKind, RuleId, RULE_ATTACHMENT_MIMES, UploadRequestBody, type JobType,
 } from "@mos/schemas";
 import { z } from "zod";
+
+export const RuleAttachmentRecord = z.object({
+  id: AttachmentId,
+  ruleId: RuleId,
+  fileName: z.string().min(1).max(255),
+  objectKey: z.string().min(1).max(512),
+  mime: z.enum(RULE_ATTACHMENT_MIMES),
+  sizeBytes: z.number().int().positive(),
+  kind: RuleAttachmentKind.default("reference"),
+  caption: z.string().max(300).optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  status: z.enum(["pending", "confirmed", "deleted"]).default("pending"),
+  expiresAt: IsoDate,
+  confirmedAt: IsoDate.optional(),
+});
+export type RuleAttachmentRecord = z.infer<typeof RuleAttachmentRecord>;
 
 export const entities = {
   business: Business, brand: Brand, preferences: Preferences, asset: MediaAsset,
   campaign: Campaign, content: ContentItem, revision: Revision, deliverable: Deliverable,
   job: Job, calendar: Calendar, notification: Notification,
   asset_upload: UploadRequestBody.extend({ id: AssetId, expiresAt: IsoDate }),
+  rule_attachment: RuleAttachmentRecord,
 } as const;
 
 export type Entity = keyof typeof entities;
