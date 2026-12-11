@@ -1,16 +1,14 @@
 import { z } from "zod";
+import { BuildWebsiteBody, WebsiteBuildOutput, type WebsiteSettings } from "@mos/schemas";
 
-export const ThemeArchetype = z.enum(["artisan", "modern", "bold"]);
+export const ThemeArchetype = BuildWebsiteBody.shape.themeVariant.unwrap();
 export type ThemeArchetype = z.infer<typeof ThemeArchetype>;
 
-export const SiteLocale = z.enum(["es", "it", "en"]);
+export const SiteLocale = BuildWebsiteBody.shape.locale.unwrap();
 export type SiteLocale = z.infer<typeof SiteLocale>;
 
-export const WebsiteBuildInput = z.object({
+export const WebsiteBuildInput = BuildWebsiteBody.extend({
   outDir: z.string().min(1).optional(),
-  siteUrl: z.url({ protocol: /^https?$/ }).optional(),
-  locale: SiteLocale.optional(),
-  themeVariant: ThemeArchetype.optional(),
 });
 export type WebsiteBuildInput = z.infer<typeof WebsiteBuildInput>;
 
@@ -19,6 +17,7 @@ export const SiteMenuItem = z.object({
   description: z.string().optional(),
   category: z.string().optional(),
   price: z.string().optional(),
+  featured: z.boolean().optional(),
   pricePending: z.boolean().default(true),
 });
 export type SiteMenuItem = z.infer<typeof SiteMenuItem>;
@@ -184,6 +183,8 @@ export const SiteModel = z.object({
 export type SiteModel = z.infer<typeof SiteModel>;
 
 export interface GenerateSiteOptions {
+  /** Settings captured when a remote build was queued. */
+  websiteSettings?: Partial<WebsiteSettings>;
   /** Public base URL used for canonical & Open Graph tags (e.g. "https://example.com"). */
   siteUrl?: string;
   /** Explicit Umami website ID; defaults to MOS_UMAMI_WEBSITE_ID or UMAMI_WEBSITE_ID env var. */
@@ -228,12 +229,11 @@ export interface GenerateSiteResult {
   site: SiteModel;
 }
 
-/** Local job contract until @mos/schemas exports the shared build result. */
-export type LocalWebsiteBuildResult = Omit<GenerateSiteResult, "site"> & {
-  builtAt: string;
-  previewPath: string;
-  screenshotPath?: string;
-};
+export const LocalWebsiteBuildResult = WebsiteBuildOutput.extend({
+  previewPath: z.string(),
+  screenshotPath: z.string().optional(),
+});
+export type LocalWebsiteBuildResult = z.infer<typeof LocalWebsiteBuildResult>;
 
 export interface PreviewSiteOptions {
   distDir: string;

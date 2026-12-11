@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, realpath, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { ZipFile } from "yazl";
-import { MAX_UPLOAD_BYTES, WebsiteBuildResult, WebsiteJobInput, websiteArchive, type Job } from "@mos/schemas";
+import { MAX_UPLOAD_BYTES, WebsiteBuildResult, WebsiteJobInput, WebsiteSettings, websiteArchive, type Job } from "@mos/schemas";
 import { generateSite } from "@mos/website";
 import { Workspace } from "@mos/workspace";
 import type { LocalWorkerDeps } from "./index.ts";
@@ -33,7 +33,7 @@ export async function buildWebsite(job: Job, deps: LocalWorkerDeps): Promise<Web
     throw new Error("El espacio local no corresponde al negocio de este trabajo.");
   }
   const { business, preferences } = await ws.bundle();
-  const options = settings ?? { ...business.website, ...preferences.website };
+  const options = settings ?? WebsiteSettings.parse({ ...business.website, ...preferences.website });
   const websiteDir = ws.p("website");
   await mkdir(websiteDir, { recursive: true });
   if (relative(websiteDir, await realpath(websiteDir))) {
@@ -43,10 +43,7 @@ export async function buildWebsite(job: Job, deps: LocalWorkerDeps): Promise<Web
   onProgress?.(.1, "Generando sitio Astro");
   const generated = await generateSite({
     workspaceDir: wsDir, businessSlug: ws.slug, outDir: project,
-    options: {
-      siteUrl: options.siteUrl, themeVariant: options.themeVariant, locale: options.locale,
-      menuItems: options.menu?.map((item) => ({ ...item, pricePending: !item.price })),
-    },
+    options: { websiteSettings: options },
   });
   signal?.throwIfAborted();
   onProgress?.(.8, "Empaquetando el sitio");

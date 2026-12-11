@@ -3,7 +3,7 @@ import { lstat, readdir } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Job } from "@mos/schemas";
 import { WorkspaceError, withLock, type Workspace } from "@mos/workspace";
-import { WebsiteBuildInput, type LocalWebsiteBuildResult } from "../../website/src/types.ts";
+import { LocalWebsiteBuildResult, WebsiteBuildInput } from "../../website/src/types.ts";
 
 export { WebsiteBuildInput };
 
@@ -87,7 +87,7 @@ export async function buildWebsite(
   } catch {
     warnings.push("El sitio está listo. No se pudo obtener la captura de Chromium para el panel.");
   }
-  return result;
+  return LocalWebsiteBuildResult.parse(result);
 }
 
 export async function websitePreviewDirectory(ws: Workspace): Promise<string> {

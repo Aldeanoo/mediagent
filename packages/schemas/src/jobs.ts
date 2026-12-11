@@ -70,14 +70,17 @@ export type Job = z.infer<typeof Job>;
 export const JobHandle = z.object({ jobId: JobId, status: JobStatus });
 export type JobHandle = z.infer<typeof JobHandle>;
 
-/** Website paths are relative to the workspace on the building device. */
-export const WebsiteBuildResult = z.object({
+export const WebsiteBuildOutput = z.object({
   projectDir: z.string(),
   distDir: z.string(),
   pages: z.array(z.string()),
   sizeBytes: z.number().int().nonnegative(),
   warnings: z.array(z.string()).default([]),
   builtAt: IsoDate,
+});
+
+/** Website paths are relative to the workspace on the building device. */
+export const WebsiteBuildResult = WebsiteBuildOutput.extend({
   zipSizeBytes: z.number().int().positive(),
   zipLocation: z.enum(["local", "remote"]),
 });

@@ -1,4 +1,4 @@
-import { PanelSnapshot, PanelContentCard, PanelJob, PanelDecision } from "../../../packages/schemas/src/panel.ts";
+import { PanelSnapshot, PanelContentCard, PanelJob, PanelDecision, PanelWebsiteState } from "../../../packages/schemas/src/panel.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const manifestUrl = new URL("../panel.json", import.meta.url);
@@ -57,11 +57,7 @@ const actions = [
   ["get_website_request", "Read the pending request from Generar sitio web. Call generate_website through Marketing OS for that business and send the job status with set_website.",
     object(), object({ request: websiteRequest, error }, [])],
   ["set_website", "Show the website build status, local index.html path and optional screenshot served from media/.",
-    object({
-      businessId: text(40), jobId: text(40), createdAt: text(40),
-      status: toSchema(PanelJob).properties.status,
-      localPath: text(1024), sizeBytes: count, posterFile: text(200), error: text(400),
-    }, ["businessId", "jobId", "createdAt", "status"])],
+    toSchema(PanelWebsiteState)],
 ].map(([name, description, input, output]) => ({
   name, description, kind: output ? "read" : "write", input, ...(output && { output }),
 }));

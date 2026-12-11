@@ -78,7 +78,7 @@ async function collectDistStats(distDir: string): Promise<{ pages: string[]; siz
  * and builds it locally with `astro build`.
  */
 export async function generateSite(input: GenerateSiteInput): Promise<GenerateSiteResult> {
-  const { workspaceDir, businessSlug, options } = input;
+  const { workspaceDir, businessSlug } = input;
   const ws = await openWorkspace(workspaceDir, businessSlug);
   const projectDir = resolve(input.outDir ?? ws.p("website"));
   const distDir = join(projectDir, "dist");
@@ -89,6 +89,8 @@ export async function generateSite(input: GenerateSiteInput): Promise<GenerateSi
     ws.contents(),
     ws.calendar(),
   ]);
+  const websiteSettings = input.options?.websiteSettings ?? { ...bundle.business.website, ...bundle.preferences.website };
+  const options = { ...input.options, websiteSettings };
 
   let strategy: string | undefined;
   try {
@@ -108,7 +110,7 @@ export async function generateSite(input: GenerateSiteInput): Promise<GenerateSi
   await rm(publicMediaDir, { recursive: true, force: true });
   await mkdir(publicMediaDir, { recursive: true });
 
-  const theme = deriveBrandTheme(bundle.brand, bundle.business, options?.themeVariant);
+  const theme = deriveBrandTheme(bundle.brand, bundle.business, options.themeVariant ?? websiteSettings.themeVariant);
   const media = await prepareWebsiteMedia({
     ws,
     business: bundle.business,

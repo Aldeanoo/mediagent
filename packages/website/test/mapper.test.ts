@@ -142,6 +142,28 @@ describe("data mapping", () => {
     expect(model.menu.pendingNote).toBeTruthy();
   });
 
+  it("uses structured settings for the menu, reservation and WhatsApp", () => {
+    const { business, brand, preferences } = makeFuocoFixtures();
+    const model = buildSiteModel({
+      business: Business.parse({ ...business, website: { locale: "it" } }),
+      brand,
+      preferences: Preferences.parse({ ...preferences, website: {
+        reservationUrl: "https://fuocolento.example/reserva",
+        whatsappPhone: "+39 123 456 7890",
+        menu: [{ name: "Focaccia" }, { name: "Margherita", featured: true, price: "€10" }],
+      } }),
+      media: { ogImageSrc: "/media/og-image.jpg", galleryItems: [], usingPlaceholders: false, warnings: [] },
+      env: {},
+    });
+
+    expect(model.locale).toBe("it");
+    expect(model.menu.items.map(({ name, pricePending }) => [name, pricePending])).toEqual([
+      ["Margherita", false], ["Focaccia", true],
+    ]);
+    expect(model.visit.ctaActions[0]).toMatchObject({ id: "reserve", kind: "primary", href: "https://fuocolento.example/reserva" });
+    expect(model.visit.ctaActions.find(({ id }) => id === "whatsapp")?.href).toMatch(/^https:\/\/wa\.me\/391234567890\?/);
+  });
+
   it("cleans phone numbers, social handles, and monograms", () => {
     expect(buildMonogram("Pizzeria Fuoco Lento")).toBe("FL");
     expect(buildMonogram("Atelier")).toBe("AT");

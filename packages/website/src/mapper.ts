@@ -1,4 +1,4 @@
-import type { Brand, Business, Calendar, ContentItem, Preferences, Revision } from "@mos/schemas";
+import type { Brand, Business, Calendar, ContentItem, Preferences, Revision, WebsiteSettings } from "@mos/schemas";
 import { SITE_COPY, resolveSiteLocale, type SiteCopy } from "./i18n.ts";
 import { deriveBrandTheme } from "./theme.ts";
 import {
@@ -117,13 +117,22 @@ function capitalize(str: string): string {
   return str.length > 0 ? str[0]!.toUpperCase() + str.slice(1) : str;
 }
 
-function buildActions(business: Business, copy: SiteCopy): SiteAction[] {
+function buildActions(business: Business, copy: SiteCopy, settings: Partial<WebsiteSettings>): SiteAction[] {
   const actions: SiteAction[] = [];
   const phone = cleanPhoneForLinks(business.contact?.phone);
+  const whatsapp = settings.whatsappPhone ? cleanPhoneForLinks(settings.whatsappPhone) : phone;
   const isFood = FOOD_SECTOR_RE.test(`${business.sector ?? ""} ${business.offering ?? ""}`);
   const isExamplePhone = business.isExample || phone.looksExample;
+  const reservation = normalizeSiteUrl(settings.reservationUrl, undefined);
 
-  if (phone.waDigits) {
+  if (reservation) {
+    actions.push({
+      id: "reserve", label: copy.ctaReserve, href: reservation, kind: "primary",
+      umamiEvent: "cta-reserve", external: true, isExample: business.isExample,
+    });
+  }
+
+  if (whatsapp.waDigits) {
     const prefill = encodeURIComponent(
       isFood
         ? `Hola ${business.name}, me gustaría reservar o consultar disponibilidad.`
@@ -131,12 +140,12 @@ function buildActions(business: Business, copy: SiteCopy): SiteAction[] {
     );
     actions.push({
       id: "whatsapp",
-      label: isFood ? copy.ctaReserve : copy.ctaWhatsapp,
-      href: `https://wa.me/${phone.waDigits}?text=${prefill}`,
-      kind: "primary",
+      label: isFood && !reservation ? copy.ctaReserve : copy.ctaWhatsapp,
+      href: `https://wa.me/${whatsapp.waDigits}?text=${prefill}`,
+      kind: actions.length === 0 ? "primary" : "secondary",
       umamiEvent: "cta-whatsapp",
       external: true,
-      isExample: isExamplePhone,
+      isExample: business.isExample || whatsapp.looksExample,
     });
   }
 
@@ -254,10 +263,11 @@ function buildJsonLd(params: {
  * Pure deterministic data mapper from Marketing OS workspace entities to the static Astro `SiteModel`.
  */
 export function buildSiteModel(input: SiteMapperInput): SiteModel {
-  const { business, brand, media, options, env = process.env } = input;
-  const locale = resolveSiteLocale(business.languages, options?.locale);
+  const { business, brand, media, preferences, options, env = process.env } = input;
+  const settings = options?.websiteSettings ?? { ...business.website, ...preferences.website };
+  const locale = resolveSiteLocale(business.languages, options?.locale ?? settings.locale);
   const copy = SITE_COPY[locale];
-  const theme = deriveBrandTheme(brand, business, options?.themeVariant);
+  const theme = deriveBrandTheme(brand, business, options?.themeVariant ?? settings.themeVariant);
   const warnings = [...media.warnings];
 
   if (business.isExample) {
@@ -267,10 +277,10 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   const pendingSet = new Set(business.pending ?? []);
 
   // Menu / services (NEVER invent prices)
-  const explicitItems = options?.menuItems?.map((item) => ({
+  const explicitItems = (options?.menuItems ?? settings.menu)?.map((item) => ({
     ...item,
-    pricePending: item.price ? false : (item.pricePending ?? true),
-  }));
+    pricePending: !item.price && (!("pricePending" in item) || item.pricePending),
+  })).toSorted((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
   const parsedItems = explicitItems && explicitItems.length > 0 ? explicitItems : parseOfferingItems(business.offering);
   const offeringIsPending = pendingSet.has("offering") || parsedItems.length === 0;
   const pricesPending = offeringIsPending || parsedItems.some((item) => item.pricePending || !item.price);
@@ -296,7 +306,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
     .filter(([, value]) => Boolean(value?.trim()))
     .map(([network, handle]) => normalizeSocialUrl(network, handle));
 
-  const actions = buildActions(business, copy);
+  const actions = buildActions(business, copy, settings);
 
   // SEO & Analytics
   const tagline = business.sector?.trim() || business.offering?.trim() || business.name;
@@ -311,7 +321,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
     .join(". ");
   const seoDescription = rawDesc.length > 160 ? `${rawDesc.slice(0, 157).trimEnd()}...` : rawDesc || business.name;
 
-  const canonicalUrl = normalizeSiteUrl(options?.siteUrl, business.isExample ? undefined : business.contact?.website);
+  const canonicalUrl = normalizeSiteUrl(options?.siteUrl ?? settings.siteUrl, business.isExample ? undefined : business.contact?.website);
   const jsonLd = buildJsonLd({
     business,
     description: seoDescription,

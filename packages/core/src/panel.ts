@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
-import { PanelSnapshot, PanelSnapshotInput, type PanelContentCard } from "@mos/schemas";
+import { PanelSnapshot, PanelSnapshotInput, PanelWebsiteState, type PanelContentCard } from "@mos/schemas";
 import { Workspace, withLock } from "@mos/workspace";
 import { inventorySummary } from "./ops.ts";
 
@@ -103,7 +103,7 @@ async function publishPanelMedia(candidates: PanelMedia[]) {
   });
 }
 
-export async function buildWebsitePanelState(ws: Workspace) {
+export async function buildWebsitePanelState(ws: Workspace): Promise<PanelWebsiteState | undefined> {
   const latest = (await ws.jobs()).findLast((job) => job.type === "build_website" && job.compute === "local");
   if (!latest) return undefined;
   const { id: jobId, businessId, status, createdAt, error, result } = latest;
@@ -142,13 +142,13 @@ export async function buildWebsitePanelState(ws: Workspace) {
       // The build and its local path stay available when the panel cannot copy the image.
     }
   }
-  return {
+  return PanelWebsiteState.parse({
     businessId, jobId, status, createdAt,
     ...(typeof result?.previewPath === "string" && { localPath: result.previewPath }),
     ...(typeof result?.sizeBytes === "number" && { sizeBytes: result.sizeBytes }),
     ...(posterFile && { posterFile }),
     ...(error && { error: error.message.slice(0, 400) }),
-  };
+  });
 }
 
 async function replacePanelFile({ name, source, bytes }: PanelFile, dir: string) {
@@ -219,7 +219,7 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
  * Split a snapshot for the Deska actions: `set_snapshot` gets the transport shape, then
  * each card that has storyboard frames is sent again with `upsert_content`.
  */
-export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: Awaited<ReturnType<typeof buildWebsitePanelState>>) {
+export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: PanelWebsiteState) {
   const { contents, rules, jobs, calendar, ...rest } = PanelSnapshot.parse(snapshot);
   const setSnapshot: PanelSnapshotInput = { ...rest, contents: [], rules: [], jobs: [], calendar: [] };
   const upsertContents: PanelContentCard[] = [];

@@ -33,6 +33,18 @@ export const PanelJob = z.object({
 });
 export type PanelJob = z.infer<typeof PanelJob>;
 
+export const PanelWebsiteState = z.object({
+  businessId: z.string().max(40),
+  jobId: PanelJob.shape.jobId,
+  createdAt: z.string().max(40),
+  status: PanelJob.shape.status,
+  localPath: z.string().max(1024).optional(),
+  sizeBytes: z.number().int().nonnegative().optional(),
+  posterFile: z.string().max(200).optional(),
+  error: z.string().max(400).optional(),
+});
+export type PanelWebsiteState = z.infer<typeof PanelWebsiteState>;
+
 export const PanelSnapshot = z.object({
   business: z.object({ id: z.string().max(40), name: z.string().max(80), isExample: z.boolean() }),
   inventory: z.object({ videos: z.number().int(), photos: z.number().int(), analyzed: z.number().int(), totalMinutes: z.number() }),
