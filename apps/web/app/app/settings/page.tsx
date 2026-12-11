@@ -1,9 +1,21 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
+  Building2,
+  Clock3,
+  Cpu,
+  Monitor,
+  Palette,
+  Plug,
+  Puzzle,
+  Server,
+  SlidersHorizontal,
+  Smartphone,
+  UserRound,
   Check,
   CheckCircle2,
   Copy,
@@ -18,6 +30,8 @@ import {
 import { toast } from "sonner";
 import { SocialLinks, type BusinessBundle, type ComputeCapabilities, type Device } from "@mos/schemas";
 import { ExtensionSettings } from "@/components/analytics/extension-settings";
+import { AppearanceSettings } from "@/components/workspace/appearance-settings";
+import { PageBody } from "@/components/workspace/page-layout";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   CopyableId,
@@ -57,14 +71,6 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError, type LinkStartResult } from "@/lib/api";
@@ -72,7 +78,25 @@ import { isExpired } from "@/lib/signed-media";
 import { getApiBaseUrl } from "@/lib/env";
 import { cn, formatDateShort, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
 
-const VALID_SETTINGS_TABS = new Set(["profile", "repo", "devices", "compute", "extension"]);
+const sections = [
+  { value: "profile", label: "Negocio", icon: Building2 },
+  { value: "brand", label: "Marca", icon: Palette },
+  { value: "preferences", label: "Preferencias", icon: SlidersHorizontal },
+  { value: "appearance", label: "Apariencia", icon: Monitor },
+  { value: "devices", label: "Dispositivos", icon: Laptop },
+  { value: "extension", label: "Extensión", icon: Puzzle },
+  { value: "repo", label: "Integraciones", icon: Plug },
+  { value: "compute", label: "Cómputo", icon: Cpu },
+  { value: "account", label: "Cuenta", icon: UserRound },
+];
+const VALID_SETTINGS_TABS = new Set(sections.map(({ value }) => value));
+
+function DeviceIcon({ name }: { name: string }) {
+  const Icon = /server|servidor|nas/i.test(name) ? Server
+    : /iphone|ipad|android|móvil|mobile|pixel/i.test(name) ? Smartphone
+    : /laptop|macbook|portátil|notebook/i.test(name) ? Laptop : Monitor;
+  return <Icon aria-hidden="true" className="size-5 text-primary" />;
+}
 
 function SettingsPageInner() {
   const { activeBusinessId, activeBundle, loading } = useWorkspace();
@@ -133,9 +157,9 @@ function ComputeSettings({ businessId }: { businessId: string }) {
   }, [businessId]);
 
   return (
-    <Card className="max-w-2xl">
+    <Card>
       <CardHeader>
-        <CardTitle className="font-sans text-base font-semibold">
+        <CardTitle as="h2" className="font-sans text-base font-semibold">
           Destinos de cómputo
         </CardTitle>
         <CardDescription>
@@ -169,7 +193,7 @@ function ComputeSettings({ businessId }: { businessId: string }) {
           </p>
         ) : null}
 
-        <ul className="flex flex-col gap-3">
+        <ul className="grid gap-3 @2xl:grid-cols-2">
           {(["modal", "colab"] as const).map((target) => {
             const capability = capabilities?.[target];
             const available = capability?.available === true;
@@ -215,15 +239,22 @@ function BusinessSettings({
   initialBundle: BusinessBundle;
   requestedTab: string;
 }) {
-  const { refreshAll, isMock } = useWorkspace();
+  const { refreshAll, isMock, userEmail, signOut } = useWorkspace();
   const [business, setBusiness] = React.useState(initialBundle.business);
   const [brand, setBrand] = React.useState(initialBundle.brand);
   const businessId = business.id;
   const [tab, setTab] = React.useState(requestedTab);
-
-  React.useEffect(() => {
+  const [lastRequested, setLastRequested] = React.useState(requestedTab);
+  if (requestedTab !== lastRequested) {
+    setLastRequested(requestedTab);
     setTab(requestedTab);
-  }, [requestedTab]);
+  }
+  function selectTab(next: string) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", url);
+  }
   const [profileConflict, setProfileConflict] = React.useState(false);
   const [brandConflict, setBrandConflict] = React.useState(false);
 
@@ -547,27 +578,25 @@ function BusinessSettings({
   };
 
   return (
-    <Tabs value={tab} onValueChange={setTab} className="flex flex-col gap-6">
+    <PageBody className="workspace-view-enter">
       <PageHeader
+        icon={Settings}
         title="Configuración"
-        description="Perfil del negocio, vinculación con tu repositorio local y dispositivos."
+        description="Gestiona tu negocio, tus equipos y la apariencia del espacio de trabajo."
       />
 
-      <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1">
-        <TabsTrigger value="profile" className="flex-none h-8">Perfil del negocio</TabsTrigger>
-        <TabsTrigger value="repo" className="flex-none h-8">Conectar repositorio</TabsTrigger>
-        <TabsTrigger value="devices" className="flex-none h-8 gap-1.5">
-          <span>Dispositivos</span>
-          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-            {devices.length}
-          </span>
-        </TabsTrigger>
-        <TabsTrigger value="compute" className="flex-none h-8">Cómputo</TabsTrigger>
-        <TabsTrigger value="extension" className="flex-none h-8">Extensión</TabsTrigger>
-      </TabsList>
+      <Tabs orientation="vertical" value={tab} onValueChange={selectTab} className="grid min-w-0 items-start gap-4 @2xl:grid-cols-[11rem_minmax(0,1fr)] @5xl:grid-cols-[13rem_minmax(0,1fr)] @5xl:gap-6">
+        <TabsList aria-label="Secciones de configuración" className="grid w-full grid-cols-2 gap-1 self-start p-1 @2xl:grid-cols-1">
+          {sections.map(({ value, label, icon: Icon }) => (
+            <TabsTrigger key={value} value={value} className="min-h-10 justify-start whitespace-normal text-left">
+              <Icon aria-hidden="true" />{label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <div className="min-w-0">
 
       {/* TAB 1: PROFILE */}
-      <TabsContent value="profile" className="mt-0">
+      <TabsContent value="profile" className="workspace-view-enter min-w-0">
         <form onSubmit={handleSaveProfile} noValidate className="flex flex-col gap-6">
           {business.pending.length > 0 ? (
             <InfoBanner
@@ -620,9 +649,9 @@ function BusinessSettings({
               {profileMsg ? (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3 text-xs text-foreground"
+                  className="flex items-start gap-2 rounded-lg border border-success/25 bg-success-soft p-3 text-xs text-foreground"
                 >
-                  <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
+                  <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success mt-0.5" />
                   <span>{profileMsg}</span>
                 </div>
               ) : null}
@@ -652,24 +681,26 @@ function BusinessSettings({
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="set-offering">Qué vendes</Label>
-                <Textarea
-                  id="set-offering"
-                  name="offering"
-                  value={offering}
-                  onChange={(e) => setOffering(e.target.value)}
-                />
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="set-audience">Público objetivo</Label>
-                <Textarea
-                  id="set-audience"
-                  name="audience"
-                  value={audience}
-                  onChange={(e) => setAudience(e.target.value)}
-                />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="set-offering">Qué vendes</Label>
+                  <Textarea
+                    id="set-offering"
+                    name="offering"
+                    value={offering}
+                    onChange={(e) => setOffering(e.target.value)}
+                  />
+                </div>
+  
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="set-audience">Público objetivo</Label>
+                  <Textarea
+                    id="set-audience"
+                    name="audience"
+                    value={audience}
+                    onChange={(e) => setAudience(e.target.value)}
+                  />
+                </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2 items-end">
@@ -904,8 +935,10 @@ function BusinessSettings({
               </div>
             </CardContent>
           </Card>
+        </form>
+      </TabsContent>
 
-          {/* Brand summary & tone editor */}
+      <TabsContent value="brand" className="workspace-view-enter min-w-0">
           <Card>
             <CardHeader>
               <CardTitle className="font-sans text-base font-semibold">
@@ -943,9 +976,9 @@ function BusinessSettings({
               {brandMsg ? (
                 <div
                   role="status"
-                  className="flex items-start gap-2 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3 text-xs text-foreground"
+                  className="flex items-start gap-2 rounded-lg border border-success/25 bg-success-soft p-3 text-xs text-foreground"
                 >
-                  <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
+                  <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success mt-0.5" />
                   <span>{brandMsg}</span>
                 </div>
               ) : null}
@@ -1020,12 +1053,11 @@ function BusinessSettings({
               ) : null}
             </CardContent>
           </Card>
-        </form>
       </TabsContent>
 
       {/* TAB 2: LINK REPOSITORY */}
-      <TabsContent value="repo" className="mt-0">
-        <Card className="max-w-2xl">
+      <TabsContent value="repo" className="workspace-view-enter min-w-0">
+        <Card>
           <CardHeader>
             <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
               <Link2 aria-hidden="true" className="size-4 text-primary" />
@@ -1127,20 +1159,22 @@ function BusinessSettings({
         </Card>
       </TabsContent>
 
-      {/* TAB 3: DEVICES */}
-      <TabsContent value="extension" className="mt-0">
+      {/* TAB 3: EXTENSION & DEVICES */}
+      <TabsContent value="extension" className="workspace-view-enter min-w-0">
         <ExtensionSettings businessId={businessId} isMock={isMock} settings />
       </TabsContent>
-      <TabsContent value="devices" className="mt-0">
-        <Card className="max-w-3xl overflow-hidden">
-          <CardHeader>
-            <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
-              <Laptop aria-hidden="true" className="size-4 text-primary" />
-              Dispositivos vinculados
-            </CardTitle>
-            <CardDescription>
-              Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo para {business.name}.
-            </CardDescription>
+      <TabsContent value="devices" className="workspace-view-enter min-w-0">
+        <Card>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                <Laptop aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                Dispositivos vinculados
+              </CardTitle>
+              <CardDescription>
+                Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo para {business.name}.
+              </CardDescription>
+            </div>
             <CardAction>
               <Button
                 type="button"
@@ -1168,71 +1202,47 @@ function BusinessSettings({
               <Skeleton className="h-24 w-full rounded-lg" />
             ) : devices.length === 0 && !devicesErr ? (
               <p className="text-sm text-muted-foreground">
-                No hay equipos vinculados todavía. Genera un código en «Conectar repositorio».
+                No hay equipos vinculados todavía. Genera un código en Integraciones.
               </p>
             ) : (
-              <div className="rounded-lg border border-border overflow-hidden">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="pl-3.5">Dispositivo</TableHead>
-                      <TableHead>Estado</TableHead>
-                      <TableHead className="hidden sm:table-cell">Identificador</TableHead>
-                      <TableHead className="pr-3.5 text-right">Acción</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {devices.map((dev) => {
-                      const isRevoked = Boolean(dev.revokedAt);
-                      return (
-                        <TableRow key={dev.id} className={cn(isRevoked && "opacity-65")}>
-                          <TableCell className="pl-3.5 whitespace-normal">
-                            <p className="text-sm font-medium text-foreground">{dev.name}</p>
-                            <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                              {dev.revokedAt
-                                ? `Revocado: ${formatDateShort(dev.revokedAt)}`
-                                : dev.lastSeenAt
-                                  ? `Última señal: ${formatDateShort(dev.lastSeenAt)}`
-                                  : "Sin señal reciente"}
-                            </p>
-                          </TableCell>
-                          <TableCell>
-                            {isRevoked ? (
-                              <ToneBadge tone="destructive" dot>
-                                Revocado
-                              </ToneBadge>
-                            ) : (
-                              <ToneBadge tone={dev.workerOnline ? "success" : "neutral"} dot>
-                                {dev.workerOnline ? "Worker conectado" : "Sin conexión"}
-                              </ToneBadge>
-                            )}
-                          </TableCell>
-                          <TableCell className="hidden sm:table-cell">
-                            <CopyableId label="ID dispositivo" value={dev.id} compact />
-                          </TableCell>
-                          <TableCell className="pr-3.5 text-right">
-                            {!isRevoked ? (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={revokingId !== null || devicesLoading || isMock}
-                                onClick={() => setDeviceToRevoke(dev)}
-                                className="text-destructive hover:text-destructive"
-                              >
-                                <ShieldOff aria-hidden="true" data-icon="inline-start" />
-                                {revokingId === dev.id ? "Revocando…" : "Revocar acceso"}
-                              </Button>
-                            ) : (
-                              <span className="text-xs text-muted-foreground">—</span>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
+              <PageBody variant="cards" stagger>
+                {devices.map((dev) => {
+                  const revoked = Boolean(dev.revokedAt);
+                  return (
+                    <Card key={dev.id} className="min-w-0 bg-background shadow-none">
+                      <CardHeader>
+                        <div className="flex items-start gap-3">
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft">
+                            <DeviceIcon name={dev.name} />
+                          </span>
+                          <div className="min-w-0">
+                            <CardTitle as="h3" className="break-words">{dev.name}</CardTitle>
+                            <CardDescription className="mt-1 flex items-start gap-1.5">
+                              <Clock3 aria-hidden="true" className="mt-1 size-3.5 shrink-0" />
+                              {dev.lastSeenAt ? "Última conexión · " + formatDateShort(dev.lastSeenAt) : "Sin conexión registrada"}
+                            </CardDescription>
+                          </div>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="flex flex-col items-start gap-3">
+                        <ToneBadge tone={revoked ? "destructive" : dev.workerOnline ? "success" : "neutral"} dot>
+                          {revoked ? "Revocado" : dev.workerOnline ? "Worker conectado" : "Sin conexión"}
+                        </ToneBadge>
+                        <div className="flex flex-wrap gap-1.5">
+                          {["GPU / NVENC", "FFmpeg", "Whisper"].map((name) => <ToneBadge key={name}>{name} · Sin datos</ToneBadge>)}
+                        </div>
+                        <CopyableId label="ID dispositivo" value={dev.id} compact />
+                        {!revoked ? (
+                          <Button type="button" variant="outline" size="sm" disabled={revokingId !== null || devicesLoading || isMock} onClick={() => setDeviceToRevoke(dev)}>
+                            <ShieldOff aria-hidden="true" data-icon="inline-start" />
+                            {revokingId === dev.id ? "Revocando…" : "Revocar acceso"}
+                          </Button>
+                        ) : null}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </PageBody>
             )}
           </CardContent>
         </Card>
@@ -1280,9 +1290,36 @@ function BusinessSettings({
       </TabsContent>
 
       {/* TAB 4: COMPUTE */}
-      <TabsContent value="compute" className="mt-0">
+      <TabsContent value="compute" className="workspace-view-enter min-w-0">
         <ComputeSettings businessId={businessId} />
       </TabsContent>
-    </Tabs>
+      <TabsContent value="appearance" className="workspace-view-enter min-w-0"><AppearanceSettings /></TabsContent>
+      <TabsContent value="preferences" className="workspace-view-enter min-w-0">
+        <PageBody variant="grid">
+          <Card>
+            <CardHeader><CardTitle as="h2">Idiomas</CardTitle><CardDescription>Idiomas configurados para este negocio.</CardDescription></CardHeader>
+            <CardContent className="flex flex-col gap-3 text-sm">
+              <dl className="grid grid-cols-2 gap-3">
+                <div><dt className="text-muted-foreground">Interfaz</dt><dd>{new Intl.DisplayNames(["es"], { type: "language" }).of(business.languages.ui)}</dd></div>
+                <div><dt className="text-muted-foreground">Contenido</dt><dd>{new Intl.DisplayNames(["es"], { type: "language" }).of(business.languages.content)}</dd></div>
+              </dl>
+              <Button variant="outline" size="sm" className="self-start" onClick={() => selectTab("profile")}>Editar en Negocio</Button>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle as="h2">Reglas editoriales</CardTitle><CardDescription>Indicaciones que se aplican al planificar y revisar contenido.</CardDescription></CardHeader>
+            <CardContent><Button variant="outline" size="sm" asChild><Link href="/app/rules">Abrir reglas del negocio</Link></Button></CardContent>
+          </Card>
+        </PageBody>
+      </TabsContent>
+      <TabsContent value="account" className="workspace-view-enter min-w-0">
+        <Card>
+          <CardHeader><CardTitle as="h2">Cuenta</CardTitle><CardDescription>{isMock ? "Estás explorando el espacio de demostración." : userEmail}</CardDescription></CardHeader>
+          <CardContent>{isMock ? <Button asChild variant="outline"><Link href="/auth/login">Iniciar sesión</Link></Button> : <Button variant="outline" onClick={() => void signOut()}>Cerrar sesión</Button>}</CardContent>
+        </Card>
+      </TabsContent>
+        </div>
+      </Tabs>
+    </PageBody>
   );
 }

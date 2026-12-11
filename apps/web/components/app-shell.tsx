@@ -666,6 +666,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const activeBusiness = activeBundle?.business;
   const crumbs = resolveBreadcrumbs(pathname);
+  const fluid = ["/app", "/app/settings", "/app/studio", "/app/website", "/app/rules", "/app/calendar"].includes(pathname);
 
   const handleResetDemo = () => {
     resetMockState();
@@ -712,7 +713,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               role="status"
               className="border-b border-border bg-secondary/70 px-4 py-1.5 text-xs text-muted-foreground"
             >
-              <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2">
+              <div className={cn("mx-auto flex w-full flex-wrap items-center justify-between gap-2", !fluid && "max-w-6xl")}>
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span
                     aria-hidden="true"
@@ -809,11 +810,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main
             id="main-content"
             tabIndex={-1}
-            className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 outline-none"
+            className={cn("flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 outline-none", fluid && "workspace-fluid @container 2xl:px-10")}
           >
             <div
               key={activeBusinessId ?? "no-business"}
-              className="mx-auto w-full max-w-6xl"
+              className={cn("mx-auto w-full", !fluid && "max-w-6xl")}
             >
               {error && pathname !== "/app" ? (
                 <ErrorBanner

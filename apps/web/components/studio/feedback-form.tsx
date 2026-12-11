@@ -159,9 +159,9 @@ export function FeedbackForm({
       {result ? (
         <div
           role="status"
-          className="flex items-start gap-2.5 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3 text-xs"
+          className="flex items-start gap-2.5 rounded-lg border border-success/25 bg-success-soft p-3 text-xs"
         >
-          <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
+          <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success mt-0.5" />
           <div className="flex flex-col gap-0.5">
             <p className="font-medium text-foreground">Corrección registrada.</p>
             {result.rule ? (

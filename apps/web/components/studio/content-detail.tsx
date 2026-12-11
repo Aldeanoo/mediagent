@@ -648,11 +648,11 @@ export function ContentDetail({
                     </span>
                   ) : null}
                   {approved ? (
-                    <span className="rounded-full bg-[#5A6B3A]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#3F4E26]">
+                    <span className="rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">
                       {hasFinal ? "Final" : "Aprobada"}
                     </span>
                   ) : rev.feedback ? (
-                    <span className="rounded-full bg-[#B7791F]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#7C4E0E]">
+                    <span className="rounded-full bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-foreground">
                       Con cambios
                     </span>
                   ) : null}
@@ -872,7 +872,7 @@ export function ContentDetail({
                 {actionMessage ? (
                   <div
                     role="status"
-                    className="rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 px-3.5 py-2.5 text-xs text-foreground"
+                    className="rounded-lg border border-success/25 bg-success-soft px-3.5 py-2.5 text-xs text-foreground"
                   >
                     {actionMessage}
                   </div>
@@ -954,7 +954,7 @@ export function ContentDetail({
                   </p>
                 ) : null}
                 {isCurrentRevision && content.status === "in_review" && reviewBlocker ? (
-                  <p className="text-xs text-[#7C4E0E]">{reviewBlocker}</p>
+                  <p className="text-xs text-warning-foreground">{reviewBlocker}</p>
                 ) : null}
 
                 {/* Active or failed jobs linked to this piece */}
@@ -1013,7 +1013,7 @@ export function ContentDetail({
 
                 {/* Recorded feedback OR inline feedback form when in_review / changes_requested */}
                 {activeRevision.feedback ? (
-                  <div className="rounded-lg border border-[#B7791F]/30 bg-[#B7791F]/10 p-3.5 text-xs flex flex-col gap-2">
+                  <div className="rounded-lg border border-warning/30 bg-warning-soft p-3.5 text-xs flex flex-col gap-2">
                     <p className="font-medium text-foreground">
                       Corrección registrada en v{activeRevision.number}
                     </p>
@@ -1185,7 +1185,7 @@ export function ContentDetail({
                                   <TableRow
                                     key={`${check.name}-${i}`}
                                     className={cn(
-                                      isWarn && "bg-[#B7791F]/8",
+                                      isWarn && "bg-warning-soft",
                                       isFail && "bg-destructive/6"
                                     )}
                                   >
@@ -1194,12 +1194,12 @@ export function ContentDetail({
                                         {check.passed ? (
                                           <CheckCircle2
                                             aria-hidden="true"
-                                            className="size-4 shrink-0 text-[#5A6B3A] mt-0.5"
+                                            className="size-4 shrink-0 text-success mt-0.5"
                                           />
                                         ) : isWarn ? (
                                           <AlertTriangle
                                             aria-hidden="true"
-                                            className="size-4 shrink-0 text-[#B7791F] mt-0.5"
+                                            className="size-4 shrink-0 text-warning-foreground mt-0.5"
                                           />
                                         ) : (
                                           <XCircle

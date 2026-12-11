@@ -15,7 +15,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
   SheetContent,
@@ -250,43 +249,7 @@ export function EntityStatusBadge({
  * Uniform page header for every internal /app/** view.
  * Brand serif (Fraunces) is applied ONLY here on the main page title (h1).
  */
-export function PageHeader({
-  title,
-  description,
-  badge,
-  actions,
-  className,
-}: {
-  title: string;
-  description?: React.ReactNode;
-  badge?: React.ReactNode;
-  actions?: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <header className={cn("flex flex-col gap-4", className)}>
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-foreground leading-tight text-balance">
-              {title}
-            </h1>
-            {badge}
-          </div>
-          {description ? (
-            <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed text-pretty">
-              {description}
-            </p>
-          ) : null}
-        </div>
-        {actions ? (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>
-        ) : null}
-      </div>
-      <Separator />
-    </header>
-  );
-}
+export { PageHeader } from "@/components/workspace/page-layout";
 
 /**
  * Clean sans-serif section heading (strictly sans, never serif).

@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, ArrowUpRight, BookMarked, ImagePlus, Plus, Repeat, X } from "lucide-react";
+import { ClipboardList, AlertCircle, ArrowUpRight, BookMarked, ImagePlus, Plus, Repeat, X } from "lucide-react";
 import { toast } from "sonner";
 import type { RuleAttachmentKind, StyleRule } from "@mos/schemas";
+import { PageBody } from "@/components/workspace/page-layout";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   ATTACHMENT_KIND_META,
@@ -201,8 +202,9 @@ function RulesPageInner() {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <PageBody className="workspace-view-enter">
       <PageHeader
+        icon={ClipboardList}
         title="Reglas del negocio"
         description="Criterios e imágenes de referencia que el agente aplica al planificar cada pieza y comprueba antes de enviarte una vista previa."
         badge={
@@ -511,7 +513,7 @@ function RulesPageInner() {
           )}
         </TabsContent>
       </Tabs>
-    </div>
+    </PageBody>
   );
 }
 

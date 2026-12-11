@@ -311,7 +311,7 @@ export function InventoryGrid({
                 key={asset.id}
                 className={cn(
                   "overflow-hidden flex flex-col py-0 gap-0",
-                  isUnusable && "opacity-80"
+                  isUnusable && "border-dashed"
                 )}
               >
                 <div className="relative aspect-[4/3] bg-muted border-b border-border overflow-hidden">

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import { PageToaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { themeBootstrap } from "@/lib/workspace-theme";
 import "./globals.css";
 
 const headingFont = Fraunces({
@@ -46,9 +47,11 @@ export default function RootLayout({
   return (
     <html
       lang="es"
+      suppressHydrationWarning
       data-scroll-behavior="smooth"
       className={`${headingFont.variable} ${bodyFont.variable} ${codeFont.variable}`}
     >
+      <head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head>
       <body className="min-h-dvh bg-background text-foreground antialiased overflow-x-clip">
         <TooltipProvider delayDuration={300}>
           {children}

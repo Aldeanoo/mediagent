@@ -628,6 +628,14 @@ export const mockStore = {
     });
   },
 
+  saveCalendar(calendar: Calendar): Calendar {
+    const state = readState();
+    const saved = Calendar.parse({ ...calendar, version: calendar.version + 1 });
+    state.calendars = [...state.calendars.filter((item) => item.businessId !== saved.businessId), saved];
+    persistState(state);
+    return saved;
+  },
+
   getCalendar(businessId: string): Calendar {
     const state = readState();
     const found = state.calendars.find((c) => c.businessId === businessId);

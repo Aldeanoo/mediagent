@@ -80,10 +80,12 @@ it("clears forms on selection, ignores late profile and jobs, and saves the matc
   render(<WorkspaceProvider><Harness /></WorkspaceProvider>);
   const profile = await screen.findByRole("textbox", { name: "Nombre del negocio" });
   fireEvent.change(profile, { target: { value: "Borrador privado" } });
-  fireEvent.change(screen.getByLabelText("Negocio"), { target: { value: slow.business.id } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Negocio" }), { target: { value: slow.business.id } });
   expect(screen.queryByDisplayValue("Borrador privado")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Negocio"), { target: { value: last.business.id } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Negocio" }), { target: { value: last.business.id } });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("tab", { name: "Marca" }));
   expect(await screen.findByDisplayValue("Tono Último")).toBeInTheDocument();
 
   const lateJob = { ...createInitialMockState().jobs[0]!, businessId: slow.business.id, progressLabel: "Trabajo ajeno" };
@@ -91,7 +93,9 @@ it("clears forms on selection, ignores late profile and jobs, and saves the matc
   expect(screen.queryByText("Trabajo ajeno")).not.toBeInTheDocument();
   expect(screen.queryByDisplayValue("Tono Lento")).not.toBeInTheDocument();
 
+  await user.click(screen.getByRole("tab", { name: "Negocio" }));
   fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
+  await user.click(screen.getByRole("tab", { name: "Marca" }));
   fireEvent.click(screen.getByRole("button", { name: "Guardar tono de marca" }));
   expect(api.updateBusiness).toHaveBeenCalledWith(last.business.id,
     expect.objectContaining({ name: "Último", expectedVersion: last.business.version }));
@@ -116,7 +120,7 @@ it("shows only the active business's available compute destinations and keeps lo
   render(<WorkspaceProvider><Harness /></WorkspaceProvider>);
   await user.click(await screen.findByRole("tab", { name: "Cómputo" }));
   expect(api.computeCapabilities).toHaveBeenCalledWith(first.business.id);
-  fireEvent.change(screen.getByLabelText("Negocio"), { target: { value: last.business.id } });
+  fireEvent.change(screen.getByRole("combobox", { name: "Negocio" }), { target: { value: last.business.id } });
   await screen.findByDisplayValue("Último");
   await user.click(screen.getByRole("tab", { name: "Cómputo" }));
   expect((await screen.findByText("Modal sin proveedor activo.")).closest("li")).toHaveTextContent("Modal · Desactivado");
