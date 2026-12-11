@@ -101,7 +101,7 @@ async function capture(scenario, width, feedbackState) {
       assert.equal(await page.getByText("Activa", { exact: true }).count(), 2);
       await page.getByText("Desactivada", { exact: true }).waitFor();
       await page.getByText("Aprendida", { exact: true }).waitFor();
-      await page.getByText("Onboarding", { exact: true }).waitFor();
+      await page.getByText("Configuración inicial", { exact: true }).waitFor();
     }
     if (scenario === "revision") {
       const navRows = await page.locator("nav button").evaluateAll(buttons =>

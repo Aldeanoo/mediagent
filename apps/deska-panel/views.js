@@ -32,7 +32,7 @@ const statusLabels = new Map(Object.entries({
   inactive: ["Desactivada"],
 }));
 const labels = new Map(Object.entries({
-  correction: "Aprendida", onboarding: "Onboarding", manual: "Manual", example: "Ejemplo",
+  correction: "Aprendida", onboarding: "Configuración inicial", manual: "Manual", example: "Ejemplo",
   render_preview: "Generar previsualización", render_final: "Renderizar versión final",
   analyze: "Analizar material", build_website: "Generar sitio web",
   import: "Importar material", proxy: "Preparar copias de revisión", contact_sheet: "Preparar fotogramas",

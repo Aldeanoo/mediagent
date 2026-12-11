@@ -6,3 +6,4 @@ node_modules/
 .mos-panel-browser/
 /dev/screenshots/*.png
 /dev/screenshots/new-york/
+/dev/screenshots/v4/
