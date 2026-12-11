@@ -20,6 +20,7 @@ import {
   type LatestWebsiteBuild,
   type UmamiWebsiteConfig,
 } from "@mos/schemas";
+import { PageBody } from "@/components/workspace/page-layout";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   EmptyStateCard,
@@ -672,10 +673,11 @@ function WebsiteBuilds({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="grid min-w-0 items-start gap-6 @3xl:grid-cols-2">
       {isMock ? (
         <InfoBanner
           tone="warning"
+          className="@3xl:col-span-2"
           title="Modo demostración (Ejemplo)"
           description="Puedes activar y probar la configuración de Umami aquí; para compilar el sitio Astro real conecta la API y tu equipo vinculado."
           action={
@@ -769,7 +771,7 @@ function WebsiteBuilds({
         </CardContent>
       </Card>
 
-      <Card>
+      <Card className="@3xl:col-span-2">
         <CardHeader className="flex flex-row items-center justify-between gap-3">
           <CardTitle className="font-sans text-base font-semibold">Última compilación</CardTitle>
           {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
@@ -917,8 +919,9 @@ export default function WebsiteStudioPage() {
   const { activeBusinessId, activeBundle, isMock, loading } = useWorkspace();
 
   return (
-    <div className="flex flex-col gap-6 max-w-3xl">
+    <PageBody className="workspace-view-enter">
       <PageHeader
+        icon={Globe}
         title="Estudio web"
         description="Compila una web estática en Astro con la marca, el perfil, las piezas aprobadas y analítica Umami sin cookies."
       />
@@ -943,6 +946,6 @@ export default function WebsiteStudioPage() {
           description="Selecciona o crea un negocio para abrir el estudio web."
         />
       )}
-    </div>
+    </PageBody>
   );
 }

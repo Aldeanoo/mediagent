@@ -206,6 +206,7 @@ function BusinessStudio({
       className="flex flex-col gap-6"
     >
       <PageHeader
+        icon={Clapperboard}
         title="Estudio de contenido"
         description="Revisa tus piezas, compara revisiones de vídeo y aprueba el video final."
         actions={
@@ -231,7 +232,7 @@ function BusinessStudio({
           value="inventory"
           forceMount
           hidden={tab !== "inventory"}
-          className="mt-0 flex flex-col gap-4 data-[state=inactive]:hidden"
+          className="workspace-view-enter mt-0 flex flex-col gap-4 data-[state=inactive]:hidden"
         >
           {assetError ? (
             <ErrorBanner message={assetError} onRetry={() => void loadAssets()} />
@@ -251,7 +252,7 @@ function BusinessStudio({
         </TabsContent>
       ) : null}
 
-      <TabsContent value="campaigns" className="mt-0 flex flex-col gap-5">
+      <TabsContent value="campaigns" className="workspace-view-enter mt-0 flex flex-col gap-5">
         {campaignError ? (
           <ErrorBanner message={campaignError} onRetry={() => void loadCampaigns()} />
         ) : null}

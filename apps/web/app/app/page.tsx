@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import {
+import { LayoutDashboard,
   ArrowRight,
   BookMarked,
   Clapperboard,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Campaign } from "@mos/schemas";
+import { PageBody } from "@/components/workspace/page-layout";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   CopyableId,
@@ -159,8 +160,9 @@ export default function DashboardPage() {
   const unreadNotifications = notifications.filter((n) => !n.read);
 
   return (
-    <div className="flex flex-col gap-6">
+    <PageBody className="workspace-view-enter">
       <PageHeader
+        icon={LayoutDashboard}
         title={business.name}
         badge={business.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
         description={
@@ -553,6 +555,6 @@ export default function DashboardPage() {
           </Card>
         </section>
       </div>
-    </div>
+    </PageBody>
   );
 }

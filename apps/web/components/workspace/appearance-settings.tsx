@@ -1,0 +1,122 @@
+"use client";
+
+import { Check, LayoutGrid, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { useWorkspaceTheme } from "@/components/workspace/theme-provider";
+import { PageBody } from "@/components/workspace/page-layout";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { DEFAULT_THEME, THEME_PRESETS, type WorkspaceTheme } from "@/lib/workspace-theme";
+
+const modes = [
+  { value: "light", label: "Claro", icon: Sun },
+  { value: "dark", label: "Oscuro", icon: Moon },
+  { value: "system", label: "Sistema", icon: Monitor },
+] as const;
+
+export function AppearanceSettings() {
+  const { theme, updateTheme } = useWorkspaceTheme();
+  const update = (patch: Partial<WorkspaceTheme>) => updateTheme({ ...theme, ...patch });
+
+  return (
+    <PageBody variant="grid">
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2" className="flex items-center gap-2"><Palette aria-hidden="true" className="size-4 text-primary" /> Apariencia</CardTitle>
+          <CardDescription>Elige el modo de color y los detalles del espacio de trabajo.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <FieldGroup>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              className="flex-wrap"
+              aria-label="Modo de color"
+              value={theme.mode}
+              onValueChange={(mode) => {
+                if (mode === "light" || mode === "dark" || mode === "system") update({ mode });
+              }}
+            >
+              {modes.map(({ value, label, icon: Icon }) => (
+                <ToggleGroupItem key={value} value={value}><Icon aria-hidden="true" />{label}</ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            <Field orientation="horizontal">
+              <Switch id="custom-theme" checked={theme.custom} onCheckedChange={(custom) => update({ custom })} />
+              <FieldLabel htmlFor="custom-theme">Tema personalizado</FieldLabel>
+            </Field>
+            {theme.custom ? (
+              <FieldGroup className="workspace-view-enter">
+                <Field>
+                  <span className="text-sm font-medium" id="theme-presets">Preajustes</span>
+                  <ToggleGroup type="single" variant="outline" aria-labelledby="theme-presets" className="flex-wrap gap-1 [--gap:1]"
+                    value={THEME_PRESETS.find(({ primary, accent }) => theme.primary.toLowerCase() === primary.toLowerCase() && theme.accent.toLowerCase() === accent.toLowerCase())?.name ?? ""}
+                    onValueChange={(name) => {
+                      const preset = THEME_PRESETS.find((item) => item.name === name);
+                      if (preset) update({ primary: preset.primary, accent: preset.accent });
+                    }}
+                  >
+                    {THEME_PRESETS.map(({ name, primary }) => (
+                      <ToggleGroupItem key={name} value={name} className="gap-1.5">
+                        <span className="size-3 rounded-full border border-current" style={{ backgroundColor: primary }} aria-hidden="true" />
+                        {name}
+                      </ToggleGroupItem>
+                    ))}
+                  </ToggleGroup>
+                </Field>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["primary", "accent"] as const).map((field) => (
+                    <Field key={field}>
+                      <FieldLabel htmlFor={field}>{field === "primary" ? "Color primario" : "Color de acento"}</FieldLabel>
+                      <Input id={field} name={field} type="color" className="h-10 p-1" value={theme[field]} onChange={(event) => update({ [field]: event.target.value })} />
+                    </Field>
+                  ))}
+                </div>
+                <Field>
+                  <FieldLabel htmlFor="theme-radius">Radio de bordes <span className="tabular-nums text-muted-foreground">{theme.radius} px</span></FieldLabel>
+                  <input id="theme-radius" name="radius" type="range" min={4} max={20} className="min-h-8 w-full accent-primary" value={theme.radius} onChange={(event) => update({ radius: event.target.valueAsNumber })} />
+                </Field>
+                <Field>
+                  <span id="theme-density" className="text-sm font-medium">Densidad</span>
+                  <ToggleGroup type="single" variant="outline" aria-labelledby="theme-density" value={theme.density}
+                    onValueChange={(density) => {
+                      if (density === "compact" || density === "comfortable") update({ density });
+                    }}
+                  >
+                    <ToggleGroupItem value="comfortable">Cómoda</ToggleGroupItem>
+                    <ToggleGroupItem value="compact">Compacta</ToggleGroupItem>
+                  </ToggleGroup>
+                </Field>
+                <Button type="button" variant="outline" onClick={() => updateTheme({ ...DEFAULT_THEME, mode: theme.mode, custom: true })}>Restablecer personalización</Button>
+              </FieldGroup>
+            ) : null}
+          </FieldGroup>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle as="h2" className="flex items-center gap-2"><LayoutGrid aria-hidden="true" className="size-4 text-primary" /> Vista previa</CardTitle>
+          <CardDescription>Los cambios se aplican al instante en el espacio de trabajo.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="workspace-page-body flex flex-col rounded-lg border bg-background p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-accent p-3 text-accent-foreground">
+              <p className="font-semibold">Estudio de contenido</p>
+              <Badge variant="secondary"><Check aria-hidden="true" /> Aprobado</Badge>
+            </div>
+            <div>
+              <p className="font-medium">Del banco al horno</p>
+              <p className="text-sm text-muted-foreground">Revisión de vídeo · Instagram</p>
+            </div>
+            <span className="self-start rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground">Ver pieza</span>
+          </div>
+        </CardContent>
+      </Card>
+    </PageBody>
+  );
+}
+
