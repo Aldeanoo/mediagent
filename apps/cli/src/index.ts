@@ -1,0 +1,112 @@
+import { createHash } from "node:crypto";
+import { hostname } from "node:os";
+import { join, resolve } from "node:path";
+import { BusinessId, LinkCompleteBody } from "@mos/schemas";
+import { createApiClient, SyncClient } from "@mos/sync";
+import { Command } from "commander";
+import { apiOrigin, configDir, loadCredentials, loadEnv, loadSettings, saveCredentials, saveSettings } from "./config.ts";
+import { doctor } from "./doctor.ts";
+import { loadAdapter } from "./modules.ts";
+import { workerLoop } from "./worker.ts";
+
+loadEnv();
+const program = new Command()
+  .name("marketing-os").description("Conecta el espacio de trabajo local con Marketing OS.")
+  .option("--api-url <url>", "URL de la API");
+
+const origin = (fallback?: string) =>
+  apiOrigin(program.opts<{ apiUrl?: string }>().apiUrl || process.env.MOS_API_URL || fallback || "http://127.0.0.1:8787");
+
+async function session() {
+  const credentials = await loadCredentials();
+  if (!credentials) throw new Error("Enlaza este equipo con marketing-os link --code CODIGO.");
+  const apiUrl = origin(credentials.apiUrl);
+  if (apiUrl !== credentials.apiUrl) throw new Error("El token pertenece a otra API. Vuelve a enlazar el dispositivo.");
+  return { credentials, apiUrl, call: createApiClient({ baseUrl: apiUrl, token: credentials.deviceToken }) };
+}
+
+program.command("init").description("Selecciona el negocio y la carpeta de trabajo para este equipo.")
+  .option("--business-id <id>", "Identificador del negocio")
+  .option("--workspace-dir <dir>", "Raíz de espacios de trabajo")
+  .option("--adapter <file>", "Módulo del adaptador de sincronización")
+  .action(async (options: { businessId?: string; workspaceDir?: string; adapter?: string }) => {
+    const credentials = await loadCredentials();
+    const previous = await loadSettings();
+    const apiUrl = origin(credentials?.apiUrl ?? previous?.apiUrl);
+    const allowed = credentials?.apiUrl === apiUrl ? credentials.businessIds : undefined;
+    const fallback = previous?.apiUrl === apiUrl ? previous.businessId : undefined;
+    const businessId = BusinessId.parse(options.businessId ?? (allowed?.length === 1 ? allowed[0] : fallback));
+    if (allowed && !allowed.includes(businessId)) throw new Error("Este equipo no está enlazado a ese negocio.");
+    await saveSettings({
+      apiUrl, businessId,
+      workspaceDir: options.workspaceDir ? resolve(options.workspaceDir) : previous?.workspaceDir,
+      adapter: options.adapter ? resolve(options.adapter) : previous?.adapter,
+    });
+    console.log("Configuración guardada para", businessId);
+  });
+
+program.command("doctor").description("Comprueba los requisitos del equipo.")
+  .option("--dir <dir>", "Carpeta donde comprobar escritura")
+  .action(async (options: { dir?: string }) => doctor(resolve(options.dir ?? (await loadSettings())?.workspaceDir ?? process.cwd())));
+
+program.command("link").alias("login").description("Enlaza el equipo con el código que muestra la web.")
+  .requiredOption("--code <code>", "Código de ocho caracteres")
+  .option("--name <name>", "Nombre para este dispositivo", hostname().slice(0, 80))
+  .action(async (options: { code: string; name: string }) => {
+    const settings = await loadSettings();
+    const apiUrl = origin(settings?.apiUrl ?? (await loadCredentials())?.apiUrl);
+    const linked = await createApiClient({ baseUrl: apiUrl })("linkComplete", {
+      body: LinkCompleteBody.parse({ code: options.code.trim().toUpperCase(), deviceName: options.name }),
+    });
+    await saveCredentials({ ...linked, apiUrl });
+    console.log("Dispositivo enlazado", linked.deviceId);
+  });
+
+program.command("sync").description("Envía cambios pendientes y descarga cambios del negocio.")
+  .option("--adapter <file>", "Módulo del adaptador de sincronización")
+  .action(async (options: { adapter?: string }) => {
+    const { credentials, apiUrl } = await session();
+    const stored = await loadSettings();
+    const settings = stored?.apiUrl === apiUrl ? stored : undefined;
+    const businessId = settings?.businessId ?? credentials.businessIds[0];
+    if (!businessId || !credentials.businessIds.includes(businessId)) throw new Error("Selecciona un negocio enlazado con marketing-os init.");
+    const adapter = await loadAdapter(options.adapter ?? process.env.MOS_WORKSPACE_ADAPTER ?? settings?.adapter, { workspaceDir: settings?.workspaceDir });
+    const suffix = createHash("sha256").update(apiUrl).digest("hex").slice(0, 12);
+    const sync = new SyncClient({
+      baseUrl: apiUrl, token: credentials.deviceToken, businessId, adapter,
+      queueFile: join(configDir, "sync", businessId + "-" + suffix + ".json"),
+    });
+    const result = await sync.sync();
+    const conflicts = [...result.push.conflicts, ...result.pull.conflicts];
+    console.log(`Enviados ${result.push.applied.length}. Recibidos ${result.pull.changes.length}. Conflictos ${conflicts.length}.`);
+    if (conflicts.length) {
+      console.table(conflicts.map(({ entity, id }) => ({ entity, id })));
+      process.exitCode = 2;
+    }
+  });
+
+program.command("status").description("Muestra los trabajos del equipo.")
+  .option("--business-id <id>", "Filtra por negocio")
+  .action(async (options: { businessId?: string }) => {
+    const { call } = await session();
+    const jobs = await call("listJobs", { query: { businessId: BusinessId.optional().parse(options.businessId) } });
+    console.table(jobs.map((job) => ({ id: job.id, tipo: job.type, estado: job.status, progreso: Math.round(job.progress * 100) + "%", error: job.error?.message })));
+  });
+
+program.command("worker").description("Reclama y ejecuta trabajos locales.")
+  .option("--once", "Realiza una sola consulta a la cola")
+  .option("--types <types...>", "Tipos de trabajo aceptados")
+  .option("--workspace-dir <dir>", "Raíz de espacios de trabajo")
+  .action(async (options: { once?: boolean; types?: string[]; workspaceDir?: string }) => {
+    const { call, credentials, apiUrl } = await session();
+    const stored = await loadSettings();
+    const workspaceDir = options.workspaceDir ?? (stored?.apiUrl === apiUrl ? stored.workspaceDir : undefined);
+    await workerLoop(call, { ...options, workspaceDir, deviceId: credentials.deviceId });
+  });
+
+try {
+  await program.parseAsync(process.argv);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : "No se pudo ejecutar el comando.");
+  process.exitCode = 1;
+}

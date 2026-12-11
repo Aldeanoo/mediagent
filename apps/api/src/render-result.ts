@@ -1,0 +1,55 @@
+import { Deliverable, RevisionId, type Job } from "@mos/schemas";
+import { z } from "zod";
+import type { Actor } from "./auth.ts";
+import { ApiFailure, conflict, invalid } from "./errors.ts";
+import { compareAndPut, getRow } from "./operations.ts";
+import type { Transaction } from "./repo.ts";
+
+const RenderOutput = z.object({
+  deliverable: Deliverable,
+  posterPath: z.string().optional(),
+  storyboardPaths: z.array(z.string()).max(10).optional(),
+});
+
+export async function publishRender(
+  tx: Transaction, actor: Actor, job: Job, result: Job["result"],
+): Promise<{ status: "review" | "completed"; result: NonNullable<Job["result"]> }> {
+  const parsed = RenderOutput.safeParse(result);
+  if (!parsed.success) throw invalid("El ejecutor debe devolver los metadatos del entregable renderizado.");
+  const { deliverable, posterPath, storyboardPaths } = parsed.data;
+  const revisionId = RevisionId.parse(job.input.revisionId ?? deliverable.revisionId);
+  const kind = job.type === "render_preview" ? "preview" : "final";
+  if (deliverable.kind !== kind || deliverable.revisionId !== revisionId) {
+    throw invalid("El entregable no coincide con la revisión o el tipo de render.");
+  }
+  if (kind === "final" && !deliverable.qa?.passed) {
+    throw new ApiFailure(409, "qa_failed", "El entregable final requiere controles de calidad aprobados.");
+  }
+  const knownRevision = await getRow(tx, actor, "revision", revisionId);
+  const content = await getRow(tx, actor, "content", knownRevision.data.contentId, true);
+  const revision = await getRow(tx, actor, "revision", revisionId, true);
+  if (revision.businessId !== job.businessId || content.data.currentRevisionId !== revisionId
+    || (kind === "final" && content.data.approvedRevisionId !== revisionId)
+    || (kind === "preview" && ["approved", "final_ready", "scheduled", "published"].includes(content.data.status))) {
+    throw new ApiFailure(409, "stale_revision", "El trabajo corresponde a una revisión que ya cambió.");
+  }
+  const previous = await tx.get("deliverable", deliverable.id, true);
+  if (previous && (previous.businessId !== job.businessId || previous.data.revisionId !== revisionId)) throw conflict(null);
+  if (!(await tx.put("deliverable", deliverable.id, job.businessId, deliverable, previous?.version ?? null))) {
+    throw conflict(previous?.data ?? null);
+  }
+  await compareAndPut(tx, "revision", revision, {
+    ...revision.data, [kind]: deliverable,
+    ...(kind === "preview" ? {
+      posterPath: posterPath ?? revision.data.posterPath,
+      storyboardPaths: storyboardPaths ?? revision.data.storyboardPaths,
+    } : {}),
+  });
+  await compareAndPut(tx, "content", content, {
+    ...content.data, status: kind === "preview" ? "in_review" : "final_ready", updatedAt: await tx.now(),
+  });
+  return {
+    status: kind === "preview" ? "review" : "completed",
+    result: { ...result, revisionId, deliverableId: deliverable.id },
+  };
+}

@@ -1,0 +1,151 @@
+import { randomUUID } from "node:crypto";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { BusinessId, IsoDate, SyncChange, SyncPullResponse, SyncPushResponse } from "@mos/schemas";
+import lockfile from "proper-lockfile";
+import { z } from "zod";
+import { createApiClient, type ApiOptions } from "./api.ts";
+
+export { ApiClientError, createApiClient, type ApiOptions } from "./api.ts";
+
+export type LocalChange = z.output<typeof SyncChange>;
+type PullResponse = z.output<typeof SyncPullResponse>;
+type PushResponse = z.output<typeof SyncPushResponse>;
+export type RemoteChange = PullResponse["changes"][number];
+export type SyncConflict = PushResponse["conflicts"][number];
+export type AppliedChange = PushResponse["applied"][number];
+
+export interface WorkspaceAdapter {
+  /** Return changed snapshots with the last acknowledged server version, or null for a new record. */
+  collectChanges(businessId: string): Promise<readonly LocalChange[]>;
+  /** Persist remote bases for the exact submitted snapshots. Preserve any edits made since collection. */
+  acknowledge(businessId: string, applied: readonly (AppliedChange & { sent: LocalChange })[]): Promise<void>;
+  /** Apply snapshots idempotently and return records protected by a local edit. */
+  applyRemoteChanges(businessId: string, changes: readonly RemoteChange[]): Promise<readonly SyncConflict[]>;
+}
+
+const QueueFile = z.object({
+  businessId: BusinessId,
+  baseUrl: z.url(),
+  cursor: IsoDate.optional(),
+  pending: z.array(SyncChange),
+});
+
+type Queue = z.output<typeof QueueFile>;
+export interface SyncOptions extends ApiOptions {
+  businessId: string;
+  queueFile: string;
+  adapter: WorkspaceAdapter;
+}
+
+const reference = (change: { entity: string; id: string }) => change.entity + ":" + change.id;
+
+export class SyncClient {
+  private readonly call: ReturnType<typeof createApiClient>;
+  private readonly file: string;
+  private readonly businessId: string;
+  private readonly baseUrl: string;
+
+  constructor(private options: SyncOptions) {
+    this.businessId = BusinessId.parse(options.businessId);
+    this.baseUrl = new URL(options.baseUrl).origin;
+    this.file = resolve(options.queueFile);
+    this.call = createApiClient(options);
+  }
+
+  private async withQueue<T>(fn: (queue: Queue) => Promise<T>): Promise<T> {
+    await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
+    const unlock = await lockfile.lock(this.file, {
+      realpath: false, stale: 60_000, retries: { retries: 5, minTimeout: 100, maxTimeout: 500 },
+    });
+    try {
+      let queue: Queue = { businessId: this.businessId, baseUrl: this.baseUrl, pending: [] };
+      try {
+        queue = QueueFile.parse(JSON.parse(await readFile(this.file, "utf8")));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      if (queue.businessId !== this.businessId || queue.baseUrl !== this.baseUrl) {
+        throw new Error("La cola de sincronización pertenece a otro negocio o servidor.");
+      }
+      return await fn(queue);
+    } finally {
+      await unlock();
+    }
+  }
+
+  private async save(queue: Queue) {
+    const temporary = this.file + "." + randomUUID() + ".tmp";
+    try {
+      await writeFile(temporary, JSON.stringify(queue, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+      if (process.platform !== "win32") await chmod(temporary, 0o600);
+      await rename(temporary, this.file);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  private async pushQueue(queue: Queue, changes: readonly LocalChange[]): Promise<PushResponse> {
+    const pending = new Map(queue.pending.map((change) => [reference(change), change]));
+    for (const input of changes) {
+      const change = SyncChange.parse(input);
+      pending.set(reference(change), change);
+    }
+    queue.pending = [...pending.values()];
+    await this.save(queue);
+    const result: PushResponse = { applied: [], conflicts: [] };
+    const snapshot = queue.pending.slice();
+    for (let offset = 0; offset < snapshot.length; offset += 500) {
+      const batch = snapshot.slice(offset, offset + 500);
+      const response = await this.call("syncPush", { body: { businessId: this.businessId, changes: batch } });
+      const sent = new Map(batch.map((change) => [reference(change), change]));
+      const applied = response.applied.map((change) => {
+        const candidate = sent.get(reference(change));
+        if (!candidate) throw new Error("La API confirmó un cambio que no se envió.");
+        return { ...change, sent: candidate };
+      });
+      if (applied.length) {
+        await this.options.adapter.acknowledge(this.businessId, applied);
+        for (const change of applied) pending.delete(reference(change));
+        queue.pending = [...pending.values()];
+        await this.save(queue);
+      }
+      result.applied.push(...response.applied);
+      result.conflicts.push(...response.conflicts);
+      // Later batches can depend on records in this batch.
+      if (response.conflicts.length) break;
+    }
+    return result;
+  }
+
+  private async pullQueue(queue: Queue, since?: string) {
+    const response = await this.call("syncPull", { query: { businessId: this.businessId, since: since ?? queue.cursor } });
+    const pending = new Set(queue.pending.map(reference));
+    const applicable = response.changes.filter((change) => !pending.has(reference(change)));
+    const conflicts: SyncConflict[] = response.changes.filter((change) => pending.has(reference(change))).map((change) => ({
+      entity: change.entity, id: change.id, current: { ...change.data, version: change.version },
+    }));
+    conflicts.push(...await this.options.adapter.applyRemoteChanges(this.businessId, applicable));
+    if (!conflicts.length && (!queue.cursor || response.cursor > queue.cursor)) {
+      queue.cursor = response.cursor;
+      await this.save(queue);
+    }
+    return { ...response, conflicts };
+  }
+
+  push(changes: readonly LocalChange[] = []): Promise<PushResponse> {
+    return this.withQueue((queue) => this.pushQueue(queue, changes));
+  }
+
+  pull(since?: string) {
+    return this.withQueue((queue) => this.pullQueue(queue, since));
+  }
+
+  sync() {
+    return this.withQueue(async (queue) => {
+      const push = await this.pushQueue(queue, await this.options.adapter.collectChanges(this.businessId));
+      const pull = await this.pullQueue(queue);
+      return { push, pull };
+    });
+  }
+}

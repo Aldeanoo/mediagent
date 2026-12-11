@@ -1,0 +1,43 @@
+import { readFile } from "node:fs/promises";
+import { resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { z } from "zod";
+import type { WorkspaceAdapter } from "@mos/sync";
+import { root } from "./config.ts";
+
+export async function workspaceModule(name: string, knownPath: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    return await import(name) as Record<string, unknown>;
+  } catch (error) {
+    const e = error as NodeJS.ErrnoException;
+    if (e.code !== "ERR_MODULE_NOT_FOUND" || !e.message.includes("'" + name + "'")) throw error;
+  }
+  const directory = resolve(root, knownPath);
+  let manifest: string;
+  try {
+    manifest = await readFile(resolve(directory, "package.json"), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const { main } = z.object({ name: z.literal(name), main: z.string() }).parse(JSON.parse(manifest));
+  const entry = resolve(directory, main);
+  if (!entry.startsWith(directory + sep)) throw new Error("La entrada del paquete queda fuera de su carpeta.");
+  return await import(pathToFileURL(entry).href) as Record<string, unknown>;
+}
+
+export async function loadAdapter(modulePath: string | undefined, options: { workspaceDir?: string }) {
+  const mod = modulePath
+    ? await import(pathToFileURL(resolve(modulePath)).href) as Record<string, unknown>
+    : await workspaceModule("@mos/workspace", "packages/workspace");
+  const factory = mod?.createSyncAdapter;
+  if (typeof factory !== "function") {
+    throw new Error("Falta createSyncAdapter en @mos/workspace. Configura MOS_WORKSPACE_ADAPTER con el módulo del adaptador.");
+  }
+  const adapter = await factory(options) as WorkspaceAdapter;
+  if (!adapter || typeof adapter.collectChanges !== "function" || typeof adapter.acknowledge !== "function"
+    || typeof adapter.applyRemoteChanges !== "function") {
+    throw new Error("El módulo no implementa WorkspaceAdapter.");
+  }
+  return adapter;
+}
