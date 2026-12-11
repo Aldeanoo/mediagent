@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AssetId, BusinessId, IsoDate, Sha256 } from "./ids.ts";
+import { AssetId, BusinessId, DeviceId, IsoDate, Sha256 } from "./ids.ts";
 
 /**
  * Where the bytes of a file live. Originals stay where the user authorized them
@@ -58,6 +58,10 @@ export const MediaAsset = z.object({
   originalPath: z.string().optional(),
   objectKey: z.string().optional(),
   location: FileLocation.default("local"),
+  sourceDeviceId: DeviceId.optional(),
+  remoteDerivatives: z.object({
+    poster: z.string().optional(), contactSheet: z.string().optional(), proxy: z.string().optional(),
+  }).optional(),
   probe: MediaProbe,
   /** Workspace-relative derived files */
   derived: z

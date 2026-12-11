@@ -5,6 +5,7 @@ import type { MediaAsset, MediaProbe } from "@mos/schemas";
 import { detectHardware } from "./hardware.ts";
 import { requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, run } from "./process.ts";
+import { mediaInput } from "./media-input.ts";
 
 export function original(asset: MediaAsset): string {
   if (!asset.originalPath) throw new Error("Falta el original del recurso " + asset.id);
@@ -12,7 +13,7 @@ export function original(asset: MediaAsset): string {
   return asset.originalPath;
 }
 
-export const fileInput = ["-protocol_whitelist", "file,pipe"];
+export const fileInput = mediaInput;
 export const colorTags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
 export const colorParams = "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
 export const aac = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"];

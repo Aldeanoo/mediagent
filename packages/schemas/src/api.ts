@@ -19,6 +19,7 @@ import { EditPlan } from "./edit-plan.ts";
 import { BusinessId, ContentId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
 import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
+import { BrowserBatchRequest, CreatePieceRequest, PathImportRequest, PathPreviewRequest } from "./intake.ts";
 
 /**
  * REST contract of apps/api (Hono). apps/web and apps/cli consume ONLY this.
@@ -100,6 +101,7 @@ const EditorialPiece = ContentItem.pick({ id: true, campaignId: true, title: tru
 const EditorialRender = Deliverable.pick({ id: true, revisionId: true, kind: true, createdAt: true, sha256: true, renderSeconds: true })
   .extend({ contentId: ContentId, qa: QaReport.pick({ passed: true, at: true, fileSha256: true }).optional() });
 const EditorialJob = Job.pick({ id: true, type: true, status: true, attempts: true, createdAt: true, finishedAt: true }).extend({
+  type: JobType.transform((type) => type === "import_path" || type === "intake_batch" ? "import" : type),
   contentId: ContentId.optional(), revisionId: RevisionId.optional(), elapsedSeconds: z.number().nonnegative().optional(),
   errorCode: Job.shape.error.unwrap().shape.code.optional(),
 });
@@ -284,6 +286,11 @@ export const API_ROUTES = {
   revisionImageUrl: { method: "GET", path: "/v1/revisions/:revisionId/image-url", res: SignedUrl },
   getCalendar: { method: "GET", path: "/v1/businesses/:businessId/calendar", res: Calendar },
   listJobs: { method: "GET", path: "/v1/jobs", res: z.array(Job) },
+  previewPath: { method: "POST", path: "/v1/businesses/:businessId/intake/preview", body: PathPreviewRequest, res: JobHandle },
+  importPath: { method: "POST", path: "/v1/businesses/:businessId/intake/import", body: PathImportRequest, res: JobHandle },
+  saveBrowserBatch: { method: "POST", path: "/v1/businesses/:businessId/intake/browser", body: BrowserBatchRequest, res: Job },
+  createPiece: { method: "POST", path: "/v1/businesses/:businessId/intake/pieces", body: CreatePieceRequest,
+    res: z.object({ content: ContentItem, job: JobHandle }) },
   getJob: { method: "GET", path: "/v1/jobs/:jobId", res: Job },
   createJob: { method: "POST", path: "/v1/jobs", body: CreateJobBody, res: JobHandle },
   workerClaim: { method: "POST", path: "/v1/worker/claim", body: WorkerClaimBody, res: z.object({ job: Job.nullable() }) },

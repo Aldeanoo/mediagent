@@ -3,7 +3,7 @@ import { Job, LocalWorkerJobType, type MediaEngine } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
 import { z } from "zod";
 import { workspaceModule } from "./modules.ts";
-import { uploadRender, uploadWebsite } from "./upload.ts";
+import { uploadIntakeDerivative, uploadRender, uploadWebsite } from "./upload.ts";
 import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps } from "./worker-context.ts";
 
 type Client = ReturnType<typeof createApiClient>;
@@ -68,6 +68,11 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
         uploadWebsite: (archive, sizeBytes) => uploadWebsite(client, job, prepared.deps.workspaceDir, archive, sizeBytes, signal)
           .catch(() => { throw new JobSetupError("upload_failed", "No se pudo subir el ZIP del sitio web.", true); }),
       });
+    } else if (job.type === "import_path") {
+      outcome = await handler(prepared.job, {
+        ...prepared.deps,
+        uploadIntakeDerivative: (assetId, kind, path) => uploadIntakeDerivative(client, job, prepared.deps.workspaceDir, assetId, kind, path, signal),
+      });
     } else {
       outcome = await handler(prepared.job, prepared.deps);
     }
@@ -76,6 +81,8 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
       failure = { code: error.code, message: error.message, retryable: error.retryable };
     } else if (error instanceof z.ZodError) {
       failure = { code: "handler_validation", message: "La entrada o salida del ejecutor local no es válida.", retryable: false };
+    } else if (error instanceof Error && error.name === "PathIntakeError") {
+      failure = { code: "path_intake", message: error.message, retryable: false };
     } else if (error instanceof Error && error.name === "UnsupportedLocalJobError") {
       failure = { code: "handler_missing", message: "Falta un ejecutor local para " + job.type + ".", retryable: false };
     } else {

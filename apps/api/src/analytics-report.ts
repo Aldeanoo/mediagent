@@ -73,7 +73,8 @@ export function editorialAnalytics(repo: Repo, trafficReader: TrafficReader, man
         const contentId = revisionId ? revisionById.get(revisionId)?.contentId
           : fromInput && contentById.has(fromInput) ? fromInput : undefined;
         if (contentId) related.add(contentId);
-        const { id, type, status, attempts, createdAt, error } = data;
+        const { id, status, attempts, createdAt, error } = data;
+        const type = data.type === "import_path" || data.type === "intake_batch" ? "import" : data.type;
         const elapsedMs = finishedAt && inPeriod(finishedAt) ? Date.parse(finishedAt) - Date.parse(createdAt) : -1;
         return [{ id, type, status, attempts, createdAt, finishedAt, errorCode: status === "failed" ? error?.code : undefined,
           revisionId: revisionId && revisionById.has(revisionId) ? revisionId : undefined, contentId,

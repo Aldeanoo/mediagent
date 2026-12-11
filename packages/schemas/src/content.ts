@@ -34,6 +34,7 @@ export const ContentItem = z.object({
   kind: z.enum(["reel", "photo", "carousel", "story", "post"]),
   title: z.string(),
   concept: z.string().optional(),
+  sourceAssetIds: z.array(AssetId).optional(),
   platforms: z.array(Platform).default([]),
   copy: z.object({ caption: z.string().default(""), hashtags: z.array(z.string()).default([]) }).default({ caption: "", hashtags: [] }),
   status: ContentStatus.default("draft"),

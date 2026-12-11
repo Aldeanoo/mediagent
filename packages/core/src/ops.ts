@@ -8,12 +8,14 @@ import {
   type ContentItem,
   type Job,
   type MediaAsset,
+  type MediaEngine,
   type Revision,
   type StyleRule,
 } from "@mos/schemas";
 import { ContentId } from "@mos/schemas";
 import { Workspace, WorkspaceError, nowIso, withDiskLock } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
+import { validateLocalSource } from "./local-source.ts";
 import { assertReviewedPreview, captureRevisionInputs, missingRenderInputs } from "./revision-inputs.ts";
 
 export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".webm", ".heic", ".heif", ".avif", ".jpg", ".jpeg", ".png", ".webp", ".wav", ".m4a", ".mp3"]);
@@ -23,15 +25,18 @@ export function withReviewLock<T>(ws: Workspace, contentId: string, fn: () => Pr
 }
 
 /** Lists importable files in an authorized folder (no reading of contents). */
-export async function scanFolder(folder: string, opts: { recursive?: boolean; include?: string[] } = {}): Promise<string[]> {
+export async function scanFolder(folder: string, opts: { recursive?: boolean; include?: string[]; limit?: number; validatePath?: boolean } = {}): Promise<string[]> {
   const out: string[] = [];
   const walk = async (dir: string) => {
     for (const e of await readdir(dir, { withFileTypes: true })) {
       const p = join(dir, e.name);
       if (e.isDirectory()) {
-        if (opts.recursive) await walk(p);
+        if (opts.recursive && (!opts.validatePath || !e.name.startsWith(".") && await validateLocalSource(p).catch(() => false))) await walk(p);
       } else if (e.isFile() && MEDIA_EXTENSIONS.has(extname(e.name).toLowerCase())) {
-        if (!opts.include || opts.include.some((n) => n.toLowerCase() === e.name.toLowerCase())) out.push(p);
+        if (opts.include && !opts.include.some((n) => n.toLowerCase() === e.name.toLowerCase())) continue;
+        if (opts.validatePath && (e.name.startsWith(".") || !await validateLocalSource(p, "file").catch(() => false))) continue;
+        out.push(p);
+        if (opts.limit && out.length > opts.limit) throw new WorkspaceError("invalid", `La carpeta supera el límite de ${opts.limit} medios. Elige una subcarpeta.`);
       }
     }
   };
@@ -40,21 +45,32 @@ export async function scanFolder(folder: string, opts: { recursive?: boolean; in
 }
 
 /** Registers files from an authorized folder: hash + probe only, originals untouched. */
-export async function importFiles(ws: Workspace, files: string[], onProgress?: (p: number, label?: string) => void): Promise<{ imported: MediaAsset[]; skipped: { path: string; reason: string }[] }> {
-  const engine = await getEngine();
+export async function importFiles(ws: Workspace, files: string[], onProgress?: (p: number, label?: string) => void,
+  options: { engine?: MediaEngine; validatePath?: boolean; signal?: AbortSignal } = {},
+): Promise<{ imported: MediaAsset[]; skipped: { path: string; reason: string }[] }> {
+  const engine = options.engine ?? await getEngine();
   const business = await ws.business();
   const imported: MediaAsset[] = [];
   const skipped: { path: string; reason: string }[] = [];
   const existing = new Map((await ws.assets()).map((a) => [a.sha256, a]));
   for (const [i, path] of files.entries()) {
+    options.signal?.throwIfAborted();
     onProgress?.(i / files.length, `Analizando ${path.split(/[\\/]/).pop()}`);
     if (!(await ws.isAuthorizedSourcePath(path))) {
       skipped.push({ path, reason: "not inside an authorized source folder" });
       continue;
     }
     try {
-      if (!(await stat(path)).isFile()) throw new Error("La ruta no es un archivo.");
+      if (options.validatePath) await validateLocalSource(path, "file");
+      const before = await stat(path);
+      if (!before.isFile()) throw new Error("La ruta no es un archivo.");
       const pr = await engine.probe(path);
+      if (options.validatePath) {
+        await validateLocalSource(path, "file");
+        const after = await stat(path);
+        if (before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs
+          || before.ino !== after.ino || pr.sizeBytes !== after.size) throw new Error("El archivo cambió durante el análisis.");
+      }
       if (pr.kind === "other") throw new Error("Formato de medio no reconocido.");
       const prev = existing.get(pr.sha256);
       const asset: MediaAsset = {
@@ -77,6 +93,7 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
       skipped.push({ path, reason: (e as Error).message });
     }
   }
+  options.signal?.throwIfAborted();
   const updated = new Map((await ws.upsertAssets(imported)).map((asset) => [asset.sha256, asset]));
   onProgress?.(1, "Importación completada");
   return { imported: [...new Set(imported.map(({ sha256 }) => sha256))].map((hash) => updated.get(hash)!), skipped };

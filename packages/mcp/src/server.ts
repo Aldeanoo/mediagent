@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
-import { CalendarEntry, MediaAnalysis, Report, RuleAttachmentKind, SocialLinks, TranscriptSelection, type Job } from "@mos/schemas";
+import { CalendarEntry, MediaAnalysis, PanelIntakeCatalog, Report, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, type Job } from "@mos/schemas";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
@@ -16,9 +16,11 @@ import {
   businessContextMarkdown,
   getEngine,
   importFiles,
+  inspectSourceFolder,
   inventorySummary,
   kickRunner,
   proposeRevision,
+  previewSourceFolder,
   queueFinalRender,
   queueWebsiteBuild,
   recordAnalysis,
@@ -26,6 +28,7 @@ import {
   requestChanges,
   retryLocalJob,
   scanFolder,
+  validateLocalSource,
   toPanelTransport,
   startWebsitePreview,
   websitePreviewDirectory,
@@ -235,29 +238,45 @@ export function createServer(): McpServer {
 
   // ===== Media =====
   server.registerTool(
+    "preview_source_folder",
+    { description: "Lee nombres, tamaños y duraciones de una carpeta multimedia local sin registrarla. Devuelve una huella para confirmar la importación.", inputSchema: {
+      ...businessArg, path: z.string(), recursive: z.boolean().default(false), limit: z.number().int().min(1).max(500).default(20),
+    } },
+    safe(async ({ business, path, recursive, limit }) => {
+      await ws(business);
+      const scan = await inspectSourceFolder(path, recursive);
+      return ok({ ...(await previewSourceFolder({ ...scan, entries: scan.entries.slice(0, limit) })), total: scan.entries.length });
+    }),
+  );
+  server.registerTool(
     "add_source_folder",
     { description: "Authorize a local folder as a READ-ONLY media source for this business (originals are never modified or copied).", inputSchema: { ...businessArg, path: z.string(), label: z.string().optional() } },
     safe(async ({ business, path, label }) => {
       const w = await ws(business);
-      const src = await w.addSource(path, label);
-      const files = await scanFolder(src.path);
+      const src = await w.addSource(await validateLocalSource(path), label);
+      const files = await scanFolder(src.path, { validatePath: true });
       return ok({ source: src, mediaFilesFound: files.length, sample: files.slice(0, 10).map((f) => f.split(/[\\/]/).pop()) });
     }),
   );
 
   server.registerTool(
     "import_media",
-    { description: "Register media from an authorized folder (hash + technical probe, no editing). Returns a jobId. Use `files` (names) to import a subset.", inputSchema: { ...businessArg, folder: z.string(), files: z.array(z.string()).optional().describe("File names to include; default all"), recursive: z.boolean().default(false) } },
-    safe(async ({ business, folder, files, recursive }) => {
+    { description: "Register media from an authorized absolute local folder. Returns a jobId. Use `files` (names) to import a subset.", inputSchema: { ...businessArg, folder: z.string().optional(), path: z.string().optional(), manifest: Sha256.optional(), files: z.array(z.string()).optional().describe("File names to include; default all"), recursive: z.boolean().default(false) } },
+    safe(async ({ business, folder, path, manifest, files, recursive }) => {
       const w = await ws(business);
-      if (!(await w.isAuthorizedSourcePath(resolve(folder)))) throw new WorkspaceError("invalid", `folder not authorized; call add_source_folder first: ${folder}`);
-      const list = await scanFolder(folder, { recursive, include: files });
+      if ((!folder && !path) || (folder && path && folder !== path)) throw new WorkspaceError("invalid", "Indica una única ruta.");
+      const source = await validateLocalSource(path ?? folder!);
+      if (!(await w.isAuthorizedSourcePath(source))) throw new WorkspaceError("invalid", "Autoriza la ruta con add_source_folder.");
+      const scan = manifest ? await inspectSourceFolder(source, recursive) : undefined;
+      if (scan && scan.manifest !== manifest) throw new WorkspaceError("invalid", "La carpeta cambió. Solicita otra vista previa.");
+      const list = scan && !files ? scan.entries.map(({ file }) => file) :
+        await scanFolder(source, { recursive, include: files, validatePath: true });
       const sourceStats = await Promise.all(list.map(async (path) => {
         if (!(await w.isAuthorizedSourcePath(path))) return null;
         const info = await stat(path).catch(() => undefined);
         return info ? [info.size, info.mtimeMs, info.ctimeMs] : null;
       }));
-      const { job } = await w.createJob({ type: "import", input: { files: list, sourceStats } });
+      const { job } = await w.createJob({ type: "import", input: { files: list, sourceStats, validatePath: true } });
       start(w);
       return ok({ ...jobView(job), files: list.length });
     }),
@@ -526,8 +545,15 @@ export function createServer(): McpServer {
     safe(async ({ business, focusContentId }) => {
       const w = await ws(business);
       const snapshot = await buildPanelSnapshot(w, { focusContentId });
-      const [setWebsite, setRules] = await Promise.all([buildWebsitePanelState(w), buildRuleAttachmentsPanelState(w)]);
-      return ok(toPanelTransport(snapshot, setWebsite, setRules), undefined, true);
+      const [setWebsite, setRules, assets, campaigns] = await Promise.all([
+        buildWebsitePanelState(w), buildRuleAttachmentsPanelState(w), w.assets(), w.campaigns(),
+      ]);
+      const setIntakeCatalog = PanelIntakeCatalog.parse({
+        businessId: snapshot.business.id,
+        campaigns: campaigns.slice(-30).reverse().map(({ id, title }) => ({ id, name: title.slice(0, 255) })),
+        assets: assets.slice(-100).reverse().map(({ id, fileName }) => ({ id, name: fileName.slice(0, 255) })),
+      });
+      return ok({ ...toPanelTransport(snapshot, setWebsite, setRules), setIntakeCatalog }, undefined, true);
     }),
   );
 

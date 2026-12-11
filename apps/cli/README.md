@@ -14,4 +14,6 @@ pnpm --filter @mos/cli start worker
 
 Usa `worker --once` para una sola consulta a la cola. `--types` limita los trabajos reclamados y `--workspace-dir` apunta a otra raíz de espacios. Los tokens quedan en el directorio de configuración de la CLI. [Permisos y resolución de conflictos](../api/README.md#sincronización-y-archivos).
 
+La Web App puede encolar `import_path` en un equipo vinculado. El worker primero lista los medios y, tras la confirmación, registra la carpeta como origen de solo lectura y comparte el inventario con la API. Ajusta `MOS_IMPORT_ROOTS` para dar acceso a raíces adicionales o restringir el equipo a una carpeta dedicada. De forma predeterminada se admiten el perfil de usuario y los volúmenes de datos, con exclusiones para ubicaciones protegidas. La variable sustituye esos valores y usa el separador de rutas del sistema (`;` en Windows, `:` en macOS o Linux).
+
 `pnpm --filter @mos/cli typecheck` y `pnpm --filter @mos/cli test` comprueban tipos, credenciales, sincronización y worker.

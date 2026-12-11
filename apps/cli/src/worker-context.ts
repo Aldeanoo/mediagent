@@ -6,7 +6,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ApiClientError } from "@mos/sync";
 import { ContentId, Deliverable, EditPlan, Job, RevisionId, newId,
-  MAX_UPLOAD_BYTES, type MediaAsset, type RenderContext, type SourceFolder, type Transcript,
+  MAX_UPLOAD_BYTES, type IntakeDerivative, type MediaAsset, type RenderContext, type SourceFolder, type Transcript,
 } from "@mos/schemas";
 import type { createApiClient } from "@mos/sync";
 import { z } from "zod";
@@ -28,6 +28,7 @@ export interface WorkerDeps {
   getAsset(assetId: string): Promise<MediaAsset>;
   getRenderContext?: (job: Job) => Promise<RenderContext>;
   uploadWebsite?: (archive: string, sizeBytes: number) => Promise<void>;
+  uploadIntakeDerivative?: (assetId: string, kind: IntakeDerivative, path: string) => Promise<number | undefined>;
   cleanupSources?: () => Promise<void>;
 }
 

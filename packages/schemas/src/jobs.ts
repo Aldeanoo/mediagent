@@ -3,6 +3,8 @@ import { BusinessId, DeviceId, IsoDate, JobId, NotificationId, Sha256 } from "./
 
 export const JobType = z.enum([
   "import", // register files from an authorized folder (hash + probe)
+  "import_path", // preview and index media on a selected linked device
+  "intake_batch", // receipt for a browser upload batch
   "proxy", // tone-mapped low-res proxies + posters
   "contact_sheet", // frames grid for agent vision
   "transcribe", // faster-whisper word timestamps
@@ -14,7 +16,7 @@ export const JobType = z.enum([
   "report",
 ]);
 export type JobType = z.infer<typeof JobType>;
-export const LocalWorkerJobType = JobType.exclude(["import", "qa", "report"]);
+export const LocalWorkerJobType = JobType.exclude(["import", "intake_batch", "qa", "report"]);
 
 export const JobStatus = z.enum(["queued", "analyzing", "processing", "review", "approved", "completed", "failed", "cancelled"]);
 export type JobStatus = z.infer<typeof JobStatus>;
