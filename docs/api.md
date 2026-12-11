@@ -84,7 +84,9 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `linkComplete` | `POST` | `/v1/link/complete` | Código de enlace | Canjea el código por credenciales de dispositivo. |
 | `syncPull` | `GET` | `/v1/sync/pull` | Ámbito | Descarga cambios paginados. Admite `businessId`, `since`, `limit` y `page`. |
 | `syncPush` | `POST` | `/v1/sync/push` | Ámbito | Aplica cambios por versión y devuelve conflictos. |
-| `chat` | `POST` | `/v1/chat` | Ámbito | Devuelve un stream de mensajes de AI SDK para el negocio. |
+| `chat` | `POST` | `/v1/chat` | Demo pública o ámbito | Devuelve un stream de AI SDK para Fuoco Lento o el negocio activo. |
+| Estado de chat | `GET` | `/v1/chat/status` | Pública | Devuelve `available`, `label` y `maxInputChars`. |
+| Confirmación de chat | `POST` | `/v1/chat/confirm` | Demo pública o ámbito | Valida una propuesta firmada y devuelve su estado. |
 
 ## Comportamiento de las solicitudes
 
@@ -92,7 +94,10 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 - Las respuestas de error usan `{ error: { code, message, details? } }`. Para `409 version_conflict`, consulta `error.details.current` si la operación lo devuelve.
 - Un trabajo encolado devuelve `{ jobId, status }`. Sigue ese ID. Al pedir de nuevo un final con intentos agotados, la API puede devolver un ID nuevo.
 - `requestUpload` devuelve un ticket. Para originales de inventario, completa el PUT firmado y llama después a `completeAssetUpload`. Las lecturas de medios devuelven URL temporal o `{ location: "local" }`.
-- `chat` requiere MiniMax y recibe `businessId` y `messages` en el formato de mensajes de interfaz de AI SDK.
+- `chat` recibe hasta 24 turnos `user` / `assistant` con `parts: [{ type: "text", text }]`. El último debe ser del usuario. Con `businessId` y autorización válida se comprueba la pertenencia al negocio. Sin `businessId` se usa el ejemplo público Fuoco Lento. Un identificador privado requiere autorización.
+- El asistente entrega texto en streaming y propuestas como partes `data-proposal`. `get_business`, `list_contents`, `get_content`, `list_rules`, `get_calendar`, `list_assets`, `get_job_status` y `search` son herramientas de lectura. La búsqueda comparte implementación con la ruta existente. Si el usuario pide aprobar una pieza lista para revisión, la parte `data-review` abre su ficha en Estudio para que decida allí. El servidor incorpora el resumen de «Sobre Marketing OS» de la documentación del repo.
+- La confirmación recibe `{ token, demo? }`. El token firmado vence en 15 minutos. El servidor valida sesión, negocio, versión y referencias antes de crear la regla, solicitar cambios en la revisión o añadir la entrada de calendario. Una propuesta obsoleta devuelve `409`. En el ejemplo público devuelve `demo_confirmed` y la interfaz conserva esa decisión en el historial del navegador.
+- Una solicitud aceptada consume cuota aunque se detenga desde el cliente. Al llegar al límite, el servidor devuelve `429` y el número de segundos restantes en `Retry-After`. Sin MiniMax, devuelve `503`. [Configuración del asistente](setup.md#asistente-minimax-y-prueba-abierta).
 - Las credenciales de Umami (`apiKey`, `token`, `password`) se guardan exclusivamente en servidor (`analytics_integrations.secrets` o `analytics/integrations.secret.json`) y nunca se devuelven al navegador. Consulta [Proveedores de analíticas y Umami](analytics-providers.md).
 
 [Arranque, enlace y secuencia de subida](../apps/api/README.md) · [Website Studio](website-studio.md).

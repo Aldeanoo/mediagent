@@ -225,7 +225,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [clearWorkspaceData, mock]);
 
   React.useEffect(() => {
-    if (!authChecked || authenticated || mock) return;
+    if (!authChecked || authenticated || mock || pathname === "/app/chat") return;
     const next = pathname.startsWith("/app") ? `?next=${encodeURIComponent(pathname)}` : "";
     router.replace(`/auth/login${next}`);
   }, [authChecked, authenticated, mock, pathname, router]);

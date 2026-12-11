@@ -46,6 +46,32 @@ Invoke-RestMethod http://127.0.0.1:8787/v1/health
 
 El API local escucha en loopback. Desde **Configuración** solicita el código del negocio y ejecuta la [secuencia de enlace y worker](../apps/cli/README.md). Si ya tienes un negocio local, registra su mismo `business.id` mediante la API antes de enlazar para poder sincronizarlo. [Alta y ejecución local](../apps/api/README.md).
 
+## Asistente MiniMax y prueba abierta
+
+La ruta `/app/chat` admite visitas sin cuenta y usa el ejemplo de Pizzeria Fuoco Lento. En la aplicación, abre el asistente desde la cabecera o con **Ctrl+J**. Las propuestas de la demo se confirman como ensayo. Con una sesión y un negocio activo, el botón de confirmación aplica el cambio al negocio.
+
+En despliegue, configura `MINIMAX_API_KEY` únicamente en el entorno de ejecución de `@mos/api`. Configura `NEXT_PUBLIC_API_URL` con la URL HTTPS de Hono y `MOS_WEB_ORIGIN` con el origen HTTPS de la web. Asegúrate de que el proxy entregue SSE sin buffering y permita hasta 75 segundos para la respuesta. Tanto la web en modo conectado como la web con fixtures usan Hono para el chat.
+
+| Variable del servidor | Valor por defecto | Uso |
+| --- | --- | --- |
+| `MINIMAX_API_KEY` | Vacío | Credencial de MiniMax en el servidor desplegado. |
+| `MINIMAX_MODEL` | `MiniMax-M4` | Identificador enviado al proveedor. |
+| `MINIMAX_MODEL_LABEL` | `MiniMax M4` | Etiqueta visible del asistente. Ajústala si se cambia el modelo. |
+| `MINIMAX_BASE_URL` | `https://api.minimax.io/v1` | Endpoint compatible con Chat Completions. |
+| `MINIMAX_FUNCTION_TOOLS` | `1` | Usa `0` para un modelo que solo acepte texto. En ese caso el asistente responde con contexto recuperado en servidor. |
+| `MOS_CHAT_ANON_PER_HOUR` | `20` | Mensajes de demo por IP cada hora. |
+| `MOS_CHAT_USER_PER_DAY` | `100` | Mensajes por usuario o dispositivo cada 24 horas. |
+| `MOS_CHAT_AUTH_IP_PER_DAY` | `200` | Mensajes autenticados por IP cada 24 horas. |
+| `MOS_CHAT_GLOBAL_PER_HOUR` | `300` | Mensajes totales por instancia cada hora. |
+| `MOS_CHAT_MAX_INPUT_CHARS` | `4000` | Caracteres del último mensaje. El historial enviado tiene un máximo de seis veces este valor y el cuerpo un límite de 192 KiB. |
+| `MOS_CHAT_MAX_OUTPUT_TOKENS` | `3072` | Presupuesto de generación por respuesta, incluido el razonamiento. |
+| `MOS_CHAT_TRUSTED_IP_HEADER` | Vacío | Cabecera de IP única escrita por el proxy de confianza. Si se configura, el proxy debe sobrescribirla y el acceso directo a la API debe quedar restringido a través de ese proxy. |
+| `MOS_CHAT_SIGNING_SECRET` | Aleatorio por proceso | Secreto independiente para validar propuestas. Configura el mismo valor en todas las réplicas para que las propuestas sobrevivan a reinicios o balanceo. |
+
+Con una instancia de Hono, los contadores se mantienen en memoria y se reinician al reiniciar el proceso. Para varias réplicas configura también límites compartidos en el proxy. `GET /v1/chat/status` indica si la clave está configurada. La prueba E2E ejecuta Hono y un proveedor MiniMax simulado en loopback. [API de chat](api.md) · [Referencia oficial de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api).
+
+Para verificar un build con la suite E2E, compila la web con `NEXT_PUBLIC_API_MOCK=1` y `NEXT_PUBLIC_API_URL=http://127.0.0.1:13106`. Ejecuta `pnpm test:e2e` con `E2E_USE_BUILD=1`. Si cambias `E2E_CHAT_PORT`, usa ese puerto también en la URL de compilación.
+
 ## Analíticas gratuitas y Umami
 
 Desde **Analíticas → Redes** puedes subir informes CSV o XLSX. Empareja la extensión desde **Configuración → Extensión**. Para activar el respaldo, instala las dependencias Python del trabajador y mantén el trabajador local enlazado y en ejecución. En modo local, configura `MOS_WORKSPACES_DIR` para guardar las instantáneas de negocios registrados con el mismo ID que el workspace. La configuración de Umami Cloud (plan Hobby gratuito) y Umami autoalojado se documenta en las [guías de analíticas](analytics-providers.md).

@@ -32,13 +32,15 @@ import { ComputeJobBody, createCompute, type Compute } from "./compute.ts";
 import { inspectRuleAttachment, ruleAttachmentKeyParts, validateRuleAttachmentFormat } from "./rule-attachments.ts";
 import { searchBusiness } from "./search.ts";
 import { completePath, confirmPath, createPiece, intakeMediaFile, previewPath, saveBrowserBatch } from "./intake.ts";
+import { chatPaths, type minimaxChat } from "./chat.ts";
+import { CHAT_BODY_BYTES } from "./chat-limits.ts";
 
 export interface AppOptions {
   repo: Repo;
   verifyUser: VerifyUser;
   storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject">;
   webOrigin?: string;
-  chat?: (context: AppContext, options: AppOptions) => Promise<Response>;
+  chat?: ReturnType<typeof minimaxChat>;
   linkVerifyUrl?: string;
   revisionPlanner?: RevisionPlanner;
   analytics?: ReturnType<typeof editorialAnalytics>;
@@ -130,11 +132,13 @@ export function createApp(options: AppOptions) {
     },
     allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt", "Idempotency-Key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    exposeHeaders: ["x-vercel-ai-ui-message-stream"],
+    exposeHeaders: ["x-vercel-ai-ui-message-stream", "Retry-After"],
   }));
   app.use("/v1/*", async (c, next) => {
     const path = c.req.path;
-    if ((path === r.health.path && c.req.method === "GET") || ([r.linkComplete.path, r.extensionPair.path].some((allowed) => path === allowed) && c.req.method === "POST")) {
+    const publicChat = (c.req.method === "GET" && path === chatPaths.status)
+      || (c.req.method === "POST" && (path === r.chat.path || path === chatPaths.confirm) && !c.req.header("Authorization"));
+    if (publicChat || (path === r.health.path && c.req.method === "GET") || ([r.linkComplete.path, r.extensionPair.path].some((allowed) => path === allowed) && c.req.method === "POST")) {
       return next();
     }
     const extensionOnly = (path === r.extensionConfig.path && c.req.method === "GET") || (ingestPath.test(path) && c.req.method === "POST");
@@ -142,7 +146,7 @@ export function createApp(options: AppOptions) {
     return next();
   });
   app.use("/v1/*", (c, next) => bodyLimit({
-    maxSize: c.req.path === r.chat.path ? 512 * 1024 : 16 * 1024 ** 2,
+    maxSize: c.req.path === r.chat.path || c.req.path === chatPaths.confirm ? CHAT_BODY_BYTES : 16 * 1024 ** 2,
     onError: (ctx) => ctx.json({ error: { code: "body_too_large", message: "La solicitud supera el tamaño permitido." } }, 413),
   })(c, next));
 
@@ -896,6 +900,11 @@ export function createApp(options: AppOptions) {
     const body = await readBody(c, r.syncPush.body);
     return repo.run((tx) => pushChanges(tx, actor(c), body, options.storage));
   });
-  route("chat", (c) => options.chat ? options.chat(c, options) : unavailable("minimax_unavailable", "Configura MINIMAX_API_KEY para habilitar el chat."));
+  const chatOptions = { ...options, analyticsService };
+  app.get(chatPaths.status, (c) => options.chat?.status(c)
+    ?? c.json({ available: false, label: "MiniMax M4", maxInputChars: 4000 }, 200, { "Cache-Control": "no-store" }));
+  app.post(chatPaths.confirm, (c) => options.chat?.confirm(c, chatOptions)
+    ?? unavailable("minimax_unavailable", "La API de MiniMax no está configurada."));
+  route("chat", (c) => options.chat ? options.chat(c, chatOptions) : unavailable("minimax_unavailable", "La API de MiniMax no está configurada."));
   return app;
 }
