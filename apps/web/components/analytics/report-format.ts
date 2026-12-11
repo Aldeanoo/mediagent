@@ -1,4 +1,4 @@
-import type { AnalyticsReport } from "@mos/schemas";
+import type { AnalyticsReport, SocialAnalyticsResponse, WebAnalyticsResponse } from "@mos/schemas";
 
 export const metricLabels = {
   pageviews: "Páginas vistas", visitors: "Visitantes únicos", visits: "Visitas",
@@ -45,21 +45,37 @@ function markdownText(value: string) {
     .replace(/[\\`*_[\]]/g, "\\$&");
 }
 
-export function editorialMarkdown(report: AnalyticsReport) {
+export function editorialMarkdown(
+  report: AnalyticsReport,
+  social?: SocialAnalyticsResponse,
+  web?: WebAnalyticsResponse
+) {
   const { traffic, operations } = report;
   const lines = [
     "# Informe editorial", "", "Negocio · " + markdownText(report.businessName) + " · " + report.businessId,
     "Periodo UTC · " + report.period.start + " — " + report.period.end, "Generado · " + report.generatedAt,
-    "", "## Tráfico web", "", "Fuente · " + traffic.source + " · Consulta · " + traffic.checkedAt,
+    "", "## Tráfico web", "", "Fuente · " + (web?.source ?? traffic.source) + " · Consulta · " + traffic.checkedAt,
   ];
-  switch (traffic.status) {
-    case "ready":
-      lines.push("Sitio · " + traffic.siteId, "", ...Object.entries(metricLabels).map(([key, label]) =>
-        "- " + label + " · " + traffic.metrics[key as keyof typeof metricLabels]));
-      break;
-    case "empty": lines.push("Sitio · " + traffic.siteId, "Sin actividad registrada en el periodo."); break;
-    case "disconnected": lines.push("Umami sin conectar."); break;
-    case "error": lines.push(trafficMessages[traffic.reason]); break;
+  if (web?.status === "ready" && web.metrics) {
+    lines.push(
+      ...(web.siteId ? ["Sitio · " + web.siteId] : []),
+      "",
+      "- Visitantes · " + web.metrics.visitors,
+      "- Visitas · " + web.metrics.visits,
+      "- Páginas vistas · " + web.metrics.pageviews,
+      "- Rebote · " + web.metrics.bounceRate + " %",
+      "- Duración media · " + web.metrics.avgDurationSec + " s"
+    );
+  } else {
+    switch (traffic.status) {
+      case "ready":
+        lines.push("Sitio · " + traffic.siteId, "", ...Object.entries(metricLabels).map(([key, label]) =>
+          "- " + label + " · " + traffic.metrics[key as keyof typeof metricLabels]));
+        break;
+      case "empty": lines.push("Sitio · " + traffic.siteId, "Sin actividad registrada en el periodo."); break;
+      case "disconnected": lines.push("Umami sin conectar."); break;
+      case "error": lines.push(trafficMessages[traffic.reason]); break;
+    }
   }
   lines.push("", "## Operaciones editoriales", "", "Fuente · " + operations.source,
     "", "### Piezas vinculadas al periodo · " + operations.pieces.length, "",
@@ -76,7 +92,19 @@ export function editorialMarkdown(report: AnalyticsReport) {
       (job.elapsedSeconds === undefined ? "" : " · Tiempo desde el alta, con espera incluida " + job.elapsedSeconds + " s") +
       (job.errorCode ? " · Error " + markdownText(job.errorCode) : "") +
       (job.contentId ? " · Pieza " + job.contentId : "") + (job.revisionId ? " · Revisión " + job.revisionId : "")),
-    "", "## Redes sociales", "", socialMessage, "");
+    "", "## Redes sociales", "");
+
+  if (social && (social.daily.length > 0 || social.topPosts.length > 0)) {
+    lines.push(
+      "- Reproducciones · " + social.summary.views.current,
+      "- Alcance · " + social.summary.reach.current,
+      "- Interacciones · " + social.summary.interactions.current,
+      "- Seguidores · " + social.summary.followers.current,
+      ""
+    );
+  } else {
+    lines.push(socialMessage, "");
+  }
   return lines.join("\n");
 }
 

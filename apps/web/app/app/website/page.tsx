@@ -102,6 +102,7 @@ function UmamiAnalyticsCard({
   const [statusMessage, setStatusMessage] = useState<string>();
 
   useEffect(() => {
+    if (typeof api.listIntegrations !== "function") return;
     let active = true;
     void api
       .listIntegrations(businessId)
