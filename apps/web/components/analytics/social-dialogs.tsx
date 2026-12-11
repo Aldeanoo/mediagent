@@ -1,13 +1,11 @@
 "use client";
 
-import { useState, type ChangeEvent, type FormEvent } from "react";
-import { AlertCircle, CheckCircle2, FileUp, Link2, Save } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { AlertCircle, Link2, Save } from "lucide-react";
 import { toast } from "sonner";
 import {
   SocialLinks,
   type Business,
-  type CsvImportProvider,
-  type ImportCsvResponse,
 } from "@mos/schemas";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,14 +17,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 
-const nativeSelectClass =
-  "flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 export function EditSocialLinksDialog({
   open,
@@ -226,180 +221,6 @@ export function EditSocialLinksDialog({
             <Button type="submit" size="sm" disabled={saving}>
               {saving ? <Spinner aria-hidden="true" data-icon="inline-start" /> : <Save aria-hidden="true" data-icon="inline-start" />}
               {saving ? "Guardando…" : "Guardar enlaces"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-const CSV_EXPORT_HELP: Record<CsvImportProvider, string> = {
-  instagram: "Meta Business Suite → Estadísticas → Contenido → Exportar datos (CSV).",
-  facebook: "Meta Business Suite → Estadísticas → Contenido → Exportar datos (CSV).",
-  meta: "Meta Business Suite → Estadísticas → Contenido → Exportar datos (CSV).",
-  tiktok: "TikTok Studio → Analíticas → Contenido → Descargar datos (CSV UTF-8).",
-  youtube: "YouTube Studio → Estadísticas → Modo avanzado → Exportar vista actual (.csv).",
-};
-
-export function ImportCsvDialog({
-  open,
-  onOpenChange,
-  businessId,
-  defaultProvider = "instagram",
-  onImported,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  businessId: string;
-  defaultProvider?: CsvImportProvider;
-  onImported: (result: ImportCsvResponse) => void;
-}) {
-  const [provider, setProvider] = useState<CsvImportProvider>(defaultProvider);
-  const [fileName, setFileName] = useState<string>();
-  const [csv, setCsv] = useState("");
-  const [importing, setImporting] = useState(false);
-  const [error, setError] = useState<string>();
-  const [result, setResult] = useState<ImportCsvResponse>();
-
-  async function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setError(undefined);
-    setFileName(file.name);
-    try {
-      const text = await file.text();
-      setCsv(text);
-    } catch {
-      setError("No se pudo leer el archivo seleccionado.");
-    }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (importing) return;
-    setError(undefined);
-    setResult(undefined);
-
-    if (!csv.trim()) {
-      setError("Selecciona un archivo CSV o pega el contenido exportado antes de importar.");
-      return;
-    }
-
-    setImporting(true);
-    try {
-      const res = await api.importAnalyticsCsv(businessId, {
-        provider,
-        csv: csv.trim(),
-        fileName,
-      });
-      setResult(res);
-      toast.success(
-        `CSV importado: ${res.importedPosts} publicaciones y ${res.importedDaily} registros diarios`
-      );
-      onImported(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo importar el CSV.");
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto overscroll-contain">
-        <DialogHeader>
-          <DialogTitle className="font-sans text-lg font-semibold flex items-center gap-2">
-            <FileUp aria-hidden="true" className="size-4 text-primary" />
-            Importar exportación nativa (CSV)
-          </DialogTitle>
-          <DialogDescription>
-            Vía gratuita y de máxima precisión: conserva alcance, impresiones, guardados y retención sin esperar a revisiones de API.
-          </DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
-          <FieldGroup className="gap-4">
-            <Field>
-              <FieldLabel htmlFor="csv-provider">Plataforma de origen</FieldLabel>
-              <select
-                id="csv-provider"
-                className={nativeSelectClass}
-                value={provider}
-                onChange={(e) => setProvider(e.target.value as CsvImportProvider)}
-              >
-                <option value="instagram">Instagram (Meta Business Suite)</option>
-                <option value="facebook">Facebook (Meta Business Suite)</option>
-                <option value="meta">Meta Business Suite (mixto IG + FB)</option>
-                <option value="tiktok">TikTok Studio</option>
-                <option value="youtube">YouTube Studio (Table data.csv)</option>
-              </select>
-              <FieldDescription className="text-xs">{CSV_EXPORT_HELP[provider]}</FieldDescription>
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="csv-file-input">Archivo CSV (.csv)</FieldLabel>
-              <Input
-                id="csv-file-input"
-                type="file"
-                accept=".csv,text/csv,text/plain"
-                onChange={(e) => void handleFileChange(e)}
-                className="h-9 cursor-pointer file:mr-3 file:text-xs file:font-medium"
-              />
-              {fileName ? (
-                <FieldDescription className="font-mono text-xs">
-                  Archivo cargado: {fileName}
-                </FieldDescription>
-              ) : null}
-            </Field>
-
-            <Field>
-              <FieldLabel htmlFor="csv-raw-text">O pega aquí el contenido CSV</FieldLabel>
-              <Textarea
-                id="csv-raw-text"
-                rows={5}
-                spellCheck={false}
-                placeholder="Título,Fecha,Alcance,Reproducciones,Me gusta,Comentarios,Guardados…"
-                value={csv}
-                onChange={(e) => setCsv(e.target.value)}
-                className="font-mono text-xs"
-              />
-            </Field>
-          </FieldGroup>
-
-          {error ? (
-            <Alert variant="destructive" role="alert" className="border-destructive/30 bg-destructive-soft/70 py-2.5">
-              <AlertCircle aria-hidden="true" />
-              <AlertDescription className="text-xs text-destructive">{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {result ? (
-            <div
-              role="status"
-              className="flex items-start gap-2 rounded-lg border border-success/25 bg-success-soft px-3 py-2.5 text-xs text-foreground"
-            >
-              <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success mt-0.5" />
-              <div className="flex flex-col gap-0.5">
-                <span className="font-medium">
-                  Importación completada ({result.importedPosts} publicaciones · {result.importedDaily} días)
-                </span>
-                <span className="text-muted-foreground">
-                  {result.matchedContentCount > 0
-                    ? `${result.matchedContentCount} publicación(es) enlazadas automáticamente con el estudio de contenido.`
-                    : "Datos guardados y normalizados en el negocio."}
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-          <DialogFooter>
-            <Button type="button" variant="outline" size="sm" onClick={() => onOpenChange(false)}>
-              Cerrar
-            </Button>
-            <Button type="submit" size="sm" disabled={importing}>
-              {importing ? <Spinner aria-hidden="true" data-icon="inline-start" /> : <FileUp aria-hidden="true" data-icon="inline-start" />}
-              {importing ? "Importando…" : "Importar métricas"}
             </Button>
           </DialogFooter>
         </form>

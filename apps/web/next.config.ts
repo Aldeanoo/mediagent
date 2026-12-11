@@ -58,7 +58,8 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   devIndicators: false,
-  transpilePackages: ["@mos/schemas"],
+  serverExternalPackages: ["read-excel-file"],
+  transpilePackages: ["@mos/schemas", "@mos/analytics", "@mos/workspace"],
   env: {
     NEXT_PUBLIC_SUPABASE_URL: supabaseUrl,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: supabaseAnonKey,

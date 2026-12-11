@@ -1,5 +1,9 @@
 import {
   API_ROUTES,
+  AnalyticsDailySnapshot,
+  AnalyticsPostSnapshot,
+  AnalyticsFileImportResult,
+  type AnalyticsFileImportBody,
   ApiError,
   LinkStartResponse,
   MediaAsset,
@@ -14,8 +18,6 @@ import {
   type Calendar,
   type Campaign,
   type ComputeCapabilities,
-  type ConnectIntegrationBody,
-  type ConnectIntegrationResponse,
   type ContentItem,
   type ConfirmManualPreparationBody,
   type CreateBusinessBody,
@@ -42,8 +44,6 @@ import {
   type SaveUmamiConfigResponse,
   type SocialAnalyticsResponse,
   type StyleRule,
-  type SyncAnalyticsBody,
-  type SyncAnalyticsResponse,
   type UpdateBusinessBody,
   type UpdateRuleAttachmentBody,
   type UploadRequestBody,
@@ -340,20 +340,6 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("listIntegrations", { params: { businessId }, resSchema: API_ROUTES.listIntegrations.res });
     },
 
-    async connectIntegration(
-      businessId: string,
-      provider: AnalyticsProviderId,
-      body: ConnectIntegrationBody = {},
-    ): Promise<ConnectIntegrationResponse> {
-      if (resolveMockMode()) return mockStore.connectIntegration(businessId, provider, body);
-      return request("connectIntegration", {
-        params: { businessId, provider },
-        body,
-        bodySchema: API_ROUTES.connectIntegration.body,
-        resSchema: API_ROUTES.connectIntegration.res,
-      });
-    },
-
     async disconnectIntegration(
       businessId: string,
       provider: AnalyticsProviderId,
@@ -363,6 +349,35 @@ export function createApiClient(options: ApiClientOptions = {}) {
         params: { businessId, provider },
         resSchema: API_ROUTES.disconnectIntegration.res,
       });
+    },
+
+    async importAnalyticsFiles(businessId: string, body: AnalyticsFileImportBody): Promise<AnalyticsFileImportResult> {
+      if (resolveMockMode()) {
+        const response = await fetch("/api/demo/analytics-import?businessId=" + encodeURIComponent(businessId), {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        });
+        if (!response.ok) throw new Error("No se pudieron leer los archivos de ejemplo.");
+        const parsed = AnalyticsFileImportResult.omit({ saved: true }).extend({
+          daily: z.array(AnalyticsDailySnapshot), posts: z.array(AnalyticsPostSnapshot),
+        }).parse(await response.json());
+        const saved = body.confirm && Boolean(parsed.daily.length || parsed.posts.length);
+        if (saved) mockStore.saveAnalyticsFiles(businessId, parsed.daily, parsed.posts);
+        return { files: parsed.files, saved };
+      }
+      return request("importAnalyticsFiles", {
+        params: { businessId }, body,
+        bodySchema: API_ROUTES.importAnalyticsFiles.body, resSchema: API_ROUTES.importAnalyticsFiles.res,
+      });
+    },
+
+    async refreshPublicAnalytics(businessId: string): Promise<z.infer<typeof API_ROUTES.refreshPublicAnalytics.res>> {
+      if (resolveMockMode()) return { message: "Ejemplo · El respaldo se ejecuta en un espacio con trabajador local." };
+      return request("refreshPublicAnalytics", { params: { businessId }, resSchema: API_ROUTES.refreshPublicAnalytics.res });
+    },
+
+    async extensionLinkStart(businessId: string): Promise<LinkStartResult> {
+      if (resolveMockMode()) return mockStore.linkStart(businessId);
+      return request("extensionLinkStart", { params: { businessId }, resSchema: API_ROUTES.extensionLinkStart.res });
     },
 
     async importAnalyticsCsv(
@@ -375,19 +390,6 @@ export function createApiClient(options: ApiClientOptions = {}) {
         body,
         bodySchema: API_ROUTES.importAnalyticsCsv.body,
         resSchema: API_ROUTES.importAnalyticsCsv.res,
-      });
-    },
-
-    async syncAnalytics(
-      businessId: string,
-      body: SyncAnalyticsBody = {},
-    ): Promise<SyncAnalyticsResponse> {
-      if (resolveMockMode()) return mockStore.syncAnalytics(businessId);
-      return request("syncAnalytics", {
-        params: { businessId },
-        body,
-        bodySchema: API_ROUTES.syncAnalytics.body,
-        resSchema: API_ROUTES.syncAnalytics.res,
       });
     },
 

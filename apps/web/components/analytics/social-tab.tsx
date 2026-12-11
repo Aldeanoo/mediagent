@@ -3,28 +3,17 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
   ExternalLink,
-  FileUp,
   Link2,
-  Pencil,
-  Plug,
   RefreshCw,
 } from "lucide-react";
-import { toast } from "sonner";
 import {
-  formatSocialLinkDisplay,
-  type AnalyticsProviderId,
   type Business,
-  type CsvImportProvider,
-  type IntegrationStatus,
-  type IntegrationSummary,
   type PeriodMetric,
   type SocialAnalyticsResponse,
-  type SocialLinkKey,
+  type SocialMetricProvenance,
 } from "@mos/schemas";
 import { EmptyStateCard, ToneBadge } from "@/components/studio/ui-primitives";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +23,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Spinner } from "@/components/ui/spinner";
 import {
   Table,
   TableBody,
@@ -46,37 +34,10 @@ import {
 import { api } from "@/lib/api";
 import { PlatformBreakdownChart, SocialTrendChart } from "./charts";
 import { numberLabel } from "./report-format";
-import { EditSocialLinksDialog, ImportCsvDialog } from "./social-dialogs";
-
-interface NetworkRowConfig {
-  linkKey: SocialLinkKey;
-  provider?: AnalyticsProviderId;
-  label: string;
-  canConnect: boolean;
-  csvProvider?: CsvImportProvider;
-}
-
-const NETWORK_ROWS: NetworkRowConfig[] = [
-  { linkKey: "instagram", provider: "instagram", label: "Instagram", canConnect: true, csvProvider: "instagram" },
-  { linkKey: "tiktok", provider: "tiktok", label: "TikTok", canConnect: true, csvProvider: "tiktok" },
-  { linkKey: "youtube", provider: "youtube", label: "YouTube", canConnect: true, csvProvider: "youtube" },
-  { linkKey: "facebook", provider: "facebook", label: "Facebook", canConnect: true, csvProvider: "facebook" },
-  { linkKey: "googleBusiness", provider: "google_business", label: "Perfil de Empresa en Google", canConnect: false },
-  { linkKey: "x", provider: "x", label: "X (Twitter)", canConnect: false },
-  { linkKey: "linkedin", provider: "linkedin", label: "LinkedIn", canConnect: false },
-  { linkKey: "website", label: "Sitio web", canConnect: false },
-];
-
-const STATUS_META: Record<
-  IntegrationStatus,
-  { label: string; tone: "success" | "warning" | "neutral" | "destructive" }
-> = {
-  connected: { label: "Conectada", tone: "success" },
-  public_only: { label: "Solo pública", tone: "warning" },
-  not_configured: { label: "Falta configurar", tone: "neutral" },
-  disconnected: { label: "Sin conectar", tone: "neutral" },
-  error: { label: "Con error", tone: "destructive" },
-};
+import { EditSocialLinksDialog } from "./social-dialogs";
+import { ImportStatistics } from "./import-statistics";
+import { Competitors } from "./competitors";
+import { ExtensionSettings, ReadingLog, networkLabels, sourceLabel } from "./extension-settings";
 
 const PROVIDER_LABELS: Record<string, string> = {
   instagram: "Instagram",
@@ -87,6 +48,11 @@ const PROVIDER_LABELS: Record<string, string> = {
   x: "X",
   linkedin: "LinkedIn",
 };
+
+function MetricSource({ info }: { info?: SocialMetricProvenance }) {
+  if (!info) return null;
+  return <dd className="text-[11px] text-muted-foreground">{[...new Set(info.sources.map(sourceLabel))].join(" / ")} · {shortDate(info.capturedAt)}</dd>;
+}
 
 function DeltaPill({ metric }: { metric: PeriodMetric }) {
   if (metric.deltaPct === null) {
@@ -134,62 +100,61 @@ export function SocialAnalyticsTab({
   onBusinessUpdated: (updated: Business) => void;
 }) {
   const [editOpen, setEditOpen] = useState(false);
-  const [csvOpen, setCsvOpen] = useState(false);
-  const [csvProvider, setCsvProvider] = useState<CsvImportProvider>("instagram");
-  const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [notice, setNotice] = useState<{ tone: "info" | "error"; text: string } | null>(null);
+  const [jobId, setJobId] = useState<string>();
+  const [notice, setNotice] = useState("");
+  const [failed, setFailed] = useState(false);
+  const readings = social.readings ?? [];
+  const publicReadings = readings.filter(({ source }) => source === "ytdlp" || source === "instaloader");
+  const blockedNetworks = new Set(publicReadings.filter((reading, index) =>
+    publicReadings.findIndex((entry) => entry.profileUrl === reading.profileUrl) === index && reading.status === "login_wall",
+  ).map((reading) => networkLabels[reading.platform]));
 
   useEffect(() => {
     const anchor = window.location.hash.slice(1);
-    if (anchor.startsWith("red-")) document.getElementById(anchor)?.scrollIntoView();
+    const target = document.getElementById(anchor);
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    target?.scrollIntoView();
   }, []);
 
-  const byProvider = new Map<string, IntegrationSummary>(
-    social.integrations.map((item) => [item.provider, item])
-  );
-  const links = business.socialLinks ?? social.socialLinks ?? {};
+  useEffect(() => {
+    if (!jobId) return;
+    let active = true;
+    const interval = window.setInterval(async () => {
+      try {
+        const job = await api.getJob(jobId);
+        if (!active) return;
+        if (job.status === "processing") setNotice("El equipo local está leyendo los perfiles públicos.");
+        if (job.status === "completed" || job.status === "cancelled" || (job.status === "failed" && !job.error?.retryable)) {
+          setJobId(undefined);
+          setFailed(job.status !== "completed");
+          setNotice(job.status === "completed" ? "Lectura pública completada." : job.error?.message ?? "La lectura pública se canceló.");
+          onReload();
+        }
+      } catch {
+        if (active) setNotice("No se pudo consultar el estado de la lectura pública.");
+      }
+    }, 5000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [jobId, onReload]);
 
-  async function handleConnect(provider: AnalyticsProviderId) {
-    if (connectingProvider) return;
-    setConnectingProvider(provider);
-    setNotice(null);
-    try {
-      const res = await api.connectIntegration(business.id, provider, {});
-      if (res.authUrl) {
-        window.location.assign(res.authUrl);
-        return;
-      }
-      if (res.status === "not_configured") {
-        setNotice({ tone: "info", text: res.message });
-      } else {
-        toast.success(res.message);
-        onReload();
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "No se pudo iniciar la conexión.";
-      setNotice({ tone: "error", text: msg });
-    } finally {
-      setConnectingProvider(null);
-    }
+  function updateBusiness(updated: Business) {
+    onBusinessUpdated(updated);
+    onReload();
   }
 
-  async function handleSync() {
-    if (syncing) return;
+  async function refreshPublic() {
     setSyncing(true);
-    setNotice(null);
+    setFailed(false);
+    setNotice("");
     try {
-      const res = await api.syncAnalytics(business.id, {});
-      const totalPosts = res.results.reduce((sum, item) => sum + item.importedPosts, 0);
-      toast.success(
-        res.results.length > 0
-          ? `Sincronización completada (${totalPosts} publicaciones actualizadas)`
-          : "Sin integraciones API activas para sincronizar; puedes importar un CSV nativo"
-      );
+      const result = await api.refreshPublicAnalytics(business.id);
+      setNotice(result.message);
+      setJobId(result.jobId);
       onReload();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "No se pudieron actualizar las estadísticas.";
-      setNotice({ tone: "error", text: msg });
+    } catch (error) {
+      setFailed(true);
+      setNotice(error instanceof Error ? error.message : "No se pudo solicitar la lectura pública.");
     } finally {
       setSyncing(false);
     }
@@ -199,160 +164,31 @@ export function SocialAnalyticsTab({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Conecta tus redes */}
-      <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex flex-col gap-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="font-sans text-base font-semibold">Conecta tus redes</CardTitle>
-              {isMock || social.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
+      <ImportStatistics businessId={business.id} onSaved={onReload} />
+      <ExtensionSettings businessId={business.id} readings={readings} isMock={isMock} />
+      <Card id="respaldo-publico" className="scroll-mt-20">
+        <CardHeader>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <CardTitle as="h2">Respaldo automático público</CardTitle>
+              <CardDescription>El equipo local consulta los perfiles públicos si la extensión lleva 24 horas sin leerlos.</CardDescription>
             </div>
-            <CardDescription>
-              Enlaces del negocio y estado de conexión gratuito (API pública, OAuth o importación CSV nativa).
-            </CardDescription>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
-              <Pencil aria-hidden="true" data-icon="inline-start" />
-              Editar enlaces
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setCsvProvider("instagram");
-                setCsvOpen(true);
-              }}
-            >
-              <FileUp aria-hidden="true" data-icon="inline-start" />
-              Importar CSV
-            </Button>
-            <Button type="button" size="sm" disabled={syncing} onClick={() => void handleSync()}>
-              {syncing ? (
-                <Spinner aria-hidden="true" data-icon="inline-start" />
-              ) : (
-                <RefreshCw aria-hidden="true" data-icon="inline-start" />
-              )}
-              {syncing ? "Actualizando…" : "Actualizar"}
+            <Button size="sm" variant="outline" disabled={syncing || Boolean(jobId)} onClick={() => void refreshPublic()}>
+              <RefreshCw aria-hidden="true" data-icon="inline-start" /> {syncing ? "Solicitando…" : "Actualizar"}
             </Button>
           </div>
         </CardHeader>
-
-        <CardContent className="flex flex-col gap-4">
-          {notice ? (
-            <Alert
-              variant={notice.tone === "error" ? "destructive" : "default"}
-              role={notice.tone === "error" ? "alert" : "status"}
-              className="py-2.5"
-            >
-              <AlertCircle aria-hidden="true" />
-              <AlertDescription className="text-xs">{notice.text}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          <ul className="divide-y divide-border rounded-lg border border-border bg-background/50">
-            {NETWORK_ROWS.map((row) => {
-              const linkUrl = links[row.linkKey];
-              const displayHandle = formatSocialLinkDisplay(row.linkKey, linkUrl);
-              const integration = row.provider ? byProvider.get(row.provider) : undefined;
-              const status: IntegrationStatus =
-                row.linkKey === "website"
-                  ? byProvider.get("umami")?.status ?? "disconnected"
-                  : integration?.status ?? "disconnected";
-              const isCsv = integration?.mode === "csv_import" && status === "connected";
-              const statusMeta = isCsv ? { label: "Datos importados", tone: "success" as const } : STATUS_META[status];
-              const canReconnect = (status === "connected" && !isCsv) || status === "public_only";
-              const isBusy = row.provider && connectingProvider === row.provider;
-
-              return (
-                <li
-                  key={row.linkKey}
-                  id={`red-${row.linkKey}`}
-                  className="flex scroll-mt-20 flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="flex flex-col gap-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-foreground">{row.label}</span>
-                      <ToneBadge tone={statusMeta.tone} dot>
-                        {statusMeta.label}
-                      </ToneBadge>
-                      {isMock && (isCsv || canReconnect) ? (
-                        <ToneBadge tone="warning">Ejemplo</ToneBadge>
-                      ) : null}
-                      {isCsv ? (
-                        <Badge variant="outline" className="text-[11px] font-normal">
-                          CSV nativo
-                        </Badge>
-                      ) : null}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                      {linkUrl && displayHandle ? (
-                        <a
-                          href={linkUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          translate="no"
-                          className="inline-flex items-center gap-1 font-mono text-foreground hover:text-primary underline underline-offset-4 truncate max-w-[260px]"
-                        >
-                          <span className="truncate">{displayHandle}</span>
-                          <ExternalLink aria-hidden="true" className="size-3 shrink-0" />
-                        </a>
-                      ) : (
-                        <span>Sin enlace configurado</span>
-                      )}
-                      {integration?.note ? (
-                        <span className="text-muted-foreground">· {integration.note}</span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {row.canConnect && row.provider ? (
-                      <Button
-                        type="button"
-                        variant={canReconnect ? "outline" : "secondary"}
-                        size="xs"
-                        disabled={Boolean(connectingProvider)}
-                        onClick={() => void handleConnect(row.provider!)}
-                      >
-                        {isBusy ? (
-                          <Spinner aria-hidden="true" data-icon="inline-start" />
-                        ) : (
-                          <Plug aria-hidden="true" data-icon="inline-start" />
-                        )}
-                        {canReconnect ? "Reconectar" : "Conectar"}
-                      </Button>
-                    ) : null}
-
-                    {row.csvProvider ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => {
-                          setCsvProvider(row.csvProvider!);
-                          setCsvOpen(true);
-                        }}
-                      >
-                        <FileUp aria-hidden="true" data-icon="inline-start" />
-                        CSV
-                      </Button>
-                    ) : null}
-
-                    {row.linkKey === "website" ? (
-                      <Button type="button" variant="outline" size="xs" asChild>
-                        <Link href="/app/website">Configurar Umami</Link>
-                      </Button>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+        <CardContent className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button id="perfiles-del-negocio" variant="ghost" size="sm" onClick={() => setEditOpen(true)}>Editar enlaces del negocio</Button>
+            {isMock && <ToneBadge tone="warning">Ejemplo</ToneBadge>}
+          </div>
+          {notice && <p role={failed ? "alert" : "status"} className={failed ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{notice}</p>}
+          {blockedNetworks.size > 0 && <p className="text-sm text-warning-foreground">Lectura pública limitada por la red · {[...blockedNetworks].join(", ")}</p>}
+          <ReadingLog readings={publicReadings} />
         </CardContent>
       </Card>
+      <Competitors business={business} comparison={social.comparison} onSaved={updateBusiness} />
 
       {/* Social KPIs & Charts */}
       {hasSocialData ? (
@@ -366,6 +202,7 @@ export function SocialAnalyticsTab({
               <dd>
                 <DeltaPill metric={social.summary.views} />
               </dd>
+              <MetricSource info={social.provenance?.views} />
             </div>
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
               <dt className="text-xs text-muted-foreground">Alcance</dt>
@@ -375,6 +212,7 @@ export function SocialAnalyticsTab({
               <dd>
                 <DeltaPill metric={social.summary.reach} />
               </dd>
+              <MetricSource info={social.provenance?.reach} />
             </div>
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
               <dt className="text-xs text-muted-foreground">Interacciones</dt>
@@ -384,6 +222,7 @@ export function SocialAnalyticsTab({
               <dd>
                 <DeltaPill metric={social.summary.interactions} />
               </dd>
+              <MetricSource info={social.provenance?.interactions} />
             </div>
             <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
               <dt className="text-xs text-muted-foreground">Seguidores</dt>
@@ -393,6 +232,7 @@ export function SocialAnalyticsTab({
               <dd>
                 <DeltaPill metric={social.summary.followers} />
               </dd>
+              <MetricSource info={social.provenance?.followers} />
             </div>
             <div className="col-span-2 flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel lg:col-span-1">
               <dt className="text-xs text-muted-foreground">Retención media</dt>
@@ -402,6 +242,7 @@ export function SocialAnalyticsTab({
               <dd className="text-[11px] text-muted-foreground">
                 {social.summary.avgRetentionPct !== null ? "Cuando la fuente la aporta" : "Disponible vía CSV"}
               </dd>
+              <MetricSource info={social.provenance?.retentionPct} />
             </div>
           </dl>
 
@@ -472,6 +313,7 @@ export function SocialAnalyticsTab({
                           <TableCell className="max-w-[280px] px-3 py-3 whitespace-normal sm:py-2">
                             <div className="flex flex-col gap-0.5">
                               <span className="font-medium text-foreground">{post.title}</span>
+                              <span className="text-xs text-muted-foreground">{sourceLabel(post.source)} · Leído el {shortDate(post.capturedAt)}</span>
                               <p className="text-xs text-muted-foreground sm:hidden">
                                 {PROVIDER_LABELS[post.provider] ?? post.provider} · {shortDate(post.publishedAt)}
                               </p>
@@ -545,21 +387,8 @@ export function SocialAnalyticsTab({
       ) : (
         <EmptyStateCard
           icon={Link2}
+          description="Importa tus estadísticas o espera la primera lectura."
           title="Todavía no hay métricas de redes guardadas"
-          description="Conecta YouTube con clave pública gratuita (YOUTUBE_API_KEY), autoriza Meta o TikTok si están configurados, o importa un CSV nativo de Meta Business Suite, TikTok Studio o YouTube Studio."
-          action={
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                setCsvProvider("instagram");
-                setCsvOpen(true);
-              }}
-            >
-              <FileUp aria-hidden="true" data-icon="inline-start" />
-              Importar CSV nativo
-            </Button>
-          }
         />
       )}
 
@@ -568,20 +397,9 @@ export function SocialAnalyticsTab({
         open={editOpen}
         onOpenChange={setEditOpen}
         business={business}
-        onSaved={(updated) => {
-          onBusinessUpdated(updated);
-          onReload();
-        }}
+        onSaved={updateBusiness}
       />
 
-      <ImportCsvDialog
-        key={`${csvProvider}-${csvOpen ? "open" : "closed"}`}
-        open={csvOpen}
-        onOpenChange={setCsvOpen}
-        businessId={business.id}
-        defaultProvider={csvProvider}
-        onImported={() => onReload()}
-      />
     </div>
   );
 }

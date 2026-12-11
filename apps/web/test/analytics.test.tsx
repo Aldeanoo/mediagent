@@ -209,9 +209,9 @@ it("queries the active business, displays Resumen/Redes/Web tabs and exports the
   expect(report).toContain("Fuente · Umami · Consulta · " + at);
   expect(report).toContain(contentId);
 
-  // Switch to Redes tab and verify Conecta tus redes & linked post
+  // Switch to Redes tab and verify Importar estadísticas & linked post
   await user.click(screen.getByRole("tab", { name: /Redes/ }));
-  expect(await screen.findByText("Conecta tus redes")).toBeVisible();
+  expect(await screen.findByText("Importar estadísticas")).toBeVisible();
   expect(screen.getByRole("link", { name: "Ver en el estudio de contenido" })).toHaveAttribute(
     "href",
     `/app/studio/${contentId}`

@@ -4,10 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  AlertCircle,
   ArrowRight,
   BarChart3,
-  CheckCircle2,
   Download,
   Globe,
   RefreshCw,
@@ -27,7 +25,6 @@ import {
   LoadingSkeleton,
   ToneBadge,
 } from "@/components/studio/ui-primitives";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -229,8 +226,6 @@ export function AnalyticsDashboard({
 }) {
   const searchParams = useSearchParams();
   const queryTab = parseTabParam(searchParams?.get("tab") ?? null);
-  const oauthConnected = searchParams?.get("connected") ?? null;
-  const oauthError = searchParams?.get("oauth_error") ?? null;
 
   const [tabState, setTabState] = useState<{ fromQuery: AnalyticsTab; value: AnalyticsTab }>({
     fromQuery: queryTab,
@@ -313,7 +308,7 @@ export function AnalyticsDashboard({
     return () => {
       active = false;
     };
-  }, [businessId, business?.socialLinks, days, requestNumber]);
+  }, [businessId, business?.socialLinks, business?.competitors, days, requestNumber]);
 
   function reloadAll() {
     if (state.status !== "ready") {
@@ -339,24 +334,6 @@ export function AnalyticsDashboard({
 
   return (
     <div className="flex flex-col gap-5">
-      {oauthConnected ? (
-        <Alert className="border-success/30 bg-success-soft py-2.5" role="status">
-          <CheckCircle2 aria-hidden="true" className="text-success" />
-          <AlertDescription className="text-xs text-foreground">
-            Integración con <strong>{oauthConnected}</strong> conectada correctamente.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {oauthError ? (
-        <Alert variant="destructive" className="border-destructive/30 bg-destructive-soft/70 py-2.5" role="alert">
-          <AlertCircle aria-hidden="true" />
-          <AlertDescription className="text-xs text-destructive">
-            No se pudo completar la autorización: {oauthError}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1.5">
@@ -389,7 +366,7 @@ export function AnalyticsDashboard({
               data-icon="inline-start"
               className={refreshing ? "animate-spin" : undefined}
             />
-            {refreshing ? "Actualizando…" : "Actualizar"}
+            {refreshing ? "Actualizando…" : activeTab === "redes" ? "Recargar vista" : "Actualizar"}
           </Button>
 
           {ready ? (
@@ -554,7 +531,7 @@ export function AnalyticsDashboard({
                         size="sm"
                         onClick={() => setActiveTab("redes")}
                       >
-                        Ir a Conecta tus redes
+                        Abrir Analíticas de redes
                       </Button>
                     </div>
                   )}
@@ -564,7 +541,7 @@ export function AnalyticsDashboard({
               <Card className="min-w-0">
                 <CardHeader>
                   <CardTitle className="font-sans text-base font-semibold">
-                    Fuentes conectadas
+                    Fuentes de datos
                   </CardTitle>
                   <CardDescription>
                     Solo integraciones gratuitas y exportaciones nativas.
@@ -607,7 +584,7 @@ export function AnalyticsDashboard({
                       className="w-full justify-between"
                       onClick={() => setActiveTab("redes")}
                     >
-                      <span>Gestionar redes e importar CSV</span>
+                      <span>Gestionar redes e importar estadísticas</span>
                       <ArrowRight aria-hidden="true" className="size-3.5" />
                     </Button>
                     {webReady ? (

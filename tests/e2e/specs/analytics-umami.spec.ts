@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import type { Locator } from "@playwright/test";
 import type AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "../fixtures/a11y.ts";
 
@@ -13,79 +15,67 @@ async function expectNoAxeViolations(makeAxeBuilder: () => AxeBuilder) {
 }
 
 test.describe("Social analytics, CSV import, and the Umami website studio (demo mode)", () => {
-  test("labels demo social data, connects demo YouTube stats, and imports native CSV", async ({
-    page,
-    makeAxeBuilder,
-  }) => {
-    await page.goto("/app/analytics");
-    await expect(
-      page.getByRole("heading", { level: 1, name: "Analíticas e informes" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText("Modo demostración · datos etiquetados como Ejemplo"),
-    ).toBeVisible();
+  for (const width of [1440, 390]) {
+    test(`imports reports, pairs an extension and manages competitors at ${width}px`, async ({ page, makeAxeBuilder }) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      const shot = async (name: string, focus?: Locator) => {
+        if (process.env.ANALYTICS_SCREENSHOTS !== "1") return;
+        const path = resolve("../../apps/web/.screenshots/analytics-import", width + "-" + name + ".png");
+        if (name === "redes") {
+          const viewport = page.viewportSize()!;
+          await page.setViewportSize({ width, height: 2500 });
+          const panel = await page.locator("#respaldo-publico").boundingBox();
+          await page.screenshot({ path, clip: { x: 0, y: 0, width, height: Math.ceil(panel!.y + panel!.height + 24) }, animations: "disabled" });
+          await page.setViewportSize(viewport);
+        } else {
+          const viewport = page.viewportSize()!;
+          if (width === 390 && name === "competencia") await page.setViewportSize({ width, height: 1250 });
+          await focus?.evaluate((element, block) => element.scrollIntoView({ block }), name === "competencia" ? "start" as const : "center" as const);
+          await page.screenshot({ path, animations: "disabled" });
+          if (width === 390 && name === "competencia") await page.setViewportSize(viewport);
+        }
+      };
+      await page.goto("/app/analytics?tab=redes");
+      await expect(page.getByText("Modo demostración · datos etiquetados como Ejemplo")).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Importar estadísticas" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Extensión para Chrome/Edge" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Respaldo automático público" })).toBeVisible();
+      await expectNoAxeViolations(makeAxeBuilder);
+      await shot("redes");
 
-    // Check Resumen tab a11y
-    await expect(page.getByRole("tab", { name: "Resumen" })).toHaveAttribute(
-      "data-state",
-      "active",
-    );
-    await expectNoAxeViolations(makeAxeBuilder);
+      await page.locator("#red-youtube summary").click();
+      await expect(page.getByRole("link", { name: "Abrir YouTube Studio" })).toHaveAttribute("href", "https://studio.youtube.com/");
+      await shot("guia", page.locator("#red-youtube"));
+      await page.getByLabel("Seleccionar archivos").setInputFiles({
+        name: "TikTok Studio.csv", mimeType: "text/csv",
+        buffer: Buffer.from("Video title,Post time,Video views,Likes,Comments,Shares,Watched full video\nMasa madre 48h en vivo,2026-12-09 18:00,8420,690,44,82,46.5%"),
+      });
+      await expect(page.getByRole("heading", { name: "Resumen de importación" })).toBeVisible();
+      await expect(page.getByText("TikTok · 1 fila · 1 publicación")).toBeVisible();
+      await expectNoAxeViolations(makeAxeBuilder);
+      await shot("resumen", page.getByRole("heading", { name: "Resumen de importación" }));
+      await page.getByRole("button", { name: "Confirmar importación" }).click();
+      await expect(page.getByText("Estadísticas importadas")).toBeVisible();
+      await expect(page.getByText("Masa madre 48h en vivo")).toBeVisible();
 
-    // Switch to Redes tab
-    await page.getByRole("tab", { name: "Redes" }).click();
-    await expect(page.getByText("Conecta tus redes")).toBeVisible();
-    for (const id of ["instagram", "tiktok"]) {
-      const row = page.locator(`#red-${id}`);
-      await expect(row.getByText("Datos importados")).toBeVisible();
-      await expect(row.getByText("Ejemplo", { exact: true })).toBeVisible();
-      await expect(row.getByText(/Falta configurar/)).toHaveCount(0);
-    }
-    await expectNoAxeViolations(makeAxeBuilder);
+      await page.getByRole("button", { name: "Añadir competidor" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Nombre").fill("Forno Vecchio");
+      await dialog.getByLabel("Instagram").fill("@fornovecchio");
+      await expect(dialog).toHaveCSS("opacity", "1");
+      await expectNoAxeViolations(makeAxeBuilder);
+      await dialog.getByRole("button", { name: "Guardar competidor" }).click();
+      await expect(page.getByText("Forno Vecchio", { exact: true })).toBeVisible();
+      await shot("competencia", page.locator("#competencia"));
 
-    // Connect YouTube (public API key demo)
-    const youtubeRow = page.locator("li", { hasText: "YouTube" });
-    await youtubeRow.getByRole("button", { name: "Conectar" }).click();
-    await expect(youtubeRow.getByText("Solo pública")).toBeVisible();
-    const toast = page.locator("[data-sonner-toast]").filter({ hasText: /canal.*conectado/i });
-    await expect(toast).toBeVisible();
-    const main = page.getByRole("main");
-    const scrollRegion = await main.locator("..").boundingBox();
-    const toastBox = await toast.boundingBox();
-    expect(toastBox!.y).toBeGreaterThanOrEqual(scrollRegion!.y + scrollRegion!.height);
-    await toast.getByRole("button", { name: "Cerrar aviso" }).click();
-
-    // Demo OAuth explains the CSV option without asking for server configuration.
-    const facebookRow = page.locator("li", { hasText: "Facebook" });
-    await facebookRow.getByRole("button", { name: "Conectar" }).click();
-    await expect(
-      page.getByRole("status").filter({ hasText: /En la demostración puedes importar un CSV de Meta/i }).first(),
-    ).toBeVisible();
-
-    // Import native TikTok Studio CSV
-    await page.getByRole("button", { name: "Importar CSV" }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await dialog.getByLabel("Plataforma de origen").selectOption("tiktok");
-    await dialog
-      .getByLabel("O pega aquí el contenido CSV")
-      .fill(
-        [
-          "Video title,Post time,Video views,Likes,Comments,Shares,Watched full video",
-          "Masa madre 48h en vivo,2026-12-09 18:00,8420,690,44,82,46.5%",
-        ].join("\n"),
-      );
-    await dialog.getByRole("button", { name: "Importar métricas" }).click();
-    await expect(dialog.getByText(/Importación completada/)).toBeVisible();
-    await dialog.getByRole("button", { name: "Cerrar" }).first().click();
-    await expect(dialog).toBeHidden();
-
-    // Verify imported post is listed in Top publicaciones
-    await expect(page.getByText("Masa madre 48h en vivo")).toBeVisible();
-    await expect(
-      page.getByRole("link", { name: "Ver en el estudio de contenido" }).first(),
-    ).toBeVisible();
-  });
+      await page.getByRole("link", { name: "Configuración de la extensión" }).click();
+      await expect(page.getByRole("heading", { name: "Extensión del navegador" })).toBeVisible();
+      await page.getByRole("button", { name: "Generar código" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Código de ejemplo" })).toContainText(/[A-Z0-9]{8}/);
+      await expectNoAxeViolations(makeAxeBuilder);
+      await shot("configuracion", page.locator("#extension-navegador"));
+    });
+  }
 
   test("activates Umami Cloud in the website studio, renders Web tab stats, and passes axe", async ({
     page,

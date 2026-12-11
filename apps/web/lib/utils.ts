@@ -92,6 +92,7 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   render_final: "Generar máster final",
   photo_enhance: "Ajuste de foto",
   qa: "Control de calidad",
+  analytics_public_sync: "Actualizar estadísticas públicas",
   build_website: "Generar web Astro",
   report: "Informe de resultados",
 };

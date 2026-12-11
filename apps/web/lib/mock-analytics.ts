@@ -1,18 +1,17 @@
 import {
   AnalyticsReport,
-  ConnectIntegrationResponse,
   ImportCsvResponse,
   IntegrationSummary,
   SaveUmamiConfigBody,
   SaveUmamiConfigResponse,
   SocialAnalyticsResponse,
-  SyncAnalyticsResponse,
   UmamiWebsiteConfig,
   WebAnalyticsResponse,
+  AnalyticsPlatform,
+  formatSocialLinkDisplay,
   newId,
   type AnalyticsDailySnapshot,
   type AnalyticsPostSnapshot,
-  type AnalyticsProviderId,
   type Business,
   type ContentItem,
   type ImportCsvBody,
@@ -533,6 +532,25 @@ export function buildMockSocialAnalytics(
     },
     daily: [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, vals]) => ({ date, ...vals })),
     byPlatform,
+    comparison: [
+      { name: business.name, socialLinks: business.socialLinks ?? {}, isOwn: true },
+      ...(business.competitors ?? []).map((entry) => ({ ...entry, isOwn: false })),
+    ].flatMap(({ name, socialLinks, isOwn }) => AnalyticsPlatform.options.flatMap((platform) => {
+      const profileUrl = socialLinks[platform];
+      if (!profileUrl) return [];
+      const rollup = isOwn ? byPlatform.find((row) => row.provider === platform) : undefined;
+      const posts = isOwn ? bucket.posts.filter((post) => post.provider === platform && post.views !== undefined) : [];
+      const dates = posts.filter((post) => post.publishedAt && post.publishedAt >= new Date(startMs).toISOString());
+      return [{
+        name, platform, profileUrl, isOwn, enabled: true,
+        handle: formatSocialLinkDisplay(platform, profileUrl) ?? profileUrl,
+        followers: rollup?.followers ?? undefined,
+        averageViews: posts.length ? posts.reduce((total, post) => total + (post.views ?? 0), 0) / posts.length : undefined,
+        postsPerWeek: dates.length ? dates.length * 7 / days : undefined,
+        source: rollup?.sources.includes("csv_import") ? "csv" : rollup ? "ytdlp" : undefined,
+        collectedAt: posts.map((post) => post.capturedAt).sort().at(-1),
+      }];
+    })),
     topPosts: [...bucket.posts].sort((a, b) => (b.views ?? b.reach ?? 0) - (a.views ?? a.reach ?? 0)),
   });
 }
@@ -693,87 +711,6 @@ export function buildMockAnalyticsReport(
   });
 }
 
-export function mockConnectIntegration(
-  business: Business,
-  bucket: MockAnalyticsBucket,
-  provider: AnalyticsProviderId,
-): ConnectIntegrationResponse {
-  const now = new Date().toISOString();
-  if (provider === "youtube") {
-    const handle = business.socialLinks?.youtube ? "@fuocolento.example" : "@canal-demo";
-    const summary: IntegrationSummary = {
-      provider: "youtube",
-      status: "public_only",
-      mode: "public_api_key",
-      configuredOnServer: true,
-      missingEnv: [],
-      accountId: "UC_DEMO_FUOCO_LENTO_01",
-      accountHandle: handle,
-      accountName: business.name,
-      profileUrl: business.socialLinks?.youtube,
-      hasCredentials: false,
-      lastSyncAt: now,
-      note: "Estadísticas públicas (ejemplo) sincronizadas mediante YouTube Data API v3.",
-    };
-    bucket.integrations.youtube = summary;
-    bucket.daily.push({
-      id: newId("snapshot"),
-      businessId: business.id,
-      provider: "youtube",
-      source: "public_api",
-      date: isoDayOffset(0),
-      followers: 1280,
-      views: 4860,
-      likes: 342,
-      comments: 29,
-      interactions: 371,
-      capturedAt: now,
-    });
-    if (!bucket.posts.some((p) => p.externalId === "yt_demo_forno_01")) {
-      bucket.posts.push({
-        id: newId("snapshot"),
-        businessId: business.id,
-        contentId: DEMO_IDS.contentOvenReel,
-        provider: "youtube",
-        source: "public_api",
-        externalId: "yt_demo_forno_01",
-        title: "Dal banco al forno (Short)",
-        url: "https://youtube.com/@fuocolento.example",
-        publishedAt: isoOffset(2),
-        views: 4860,
-        likes: 342,
-        comments: 29,
-        interactions: 371,
-        capturedAt: now,
-      });
-    }
-    return ConnectIntegrationResponse.parse({
-      provider: "youtube",
-      status: "public_only",
-      missingEnv: [],
-      message: `Canal ${handle} conectado en modo demostración (solo estadísticas públicas).`,
-      integration: summary,
-    });
-  }
-
-  if (provider === "meta" || provider === "instagram" || provider === "facebook" || provider === "tiktok") {
-    const source = provider === "tiktok" ? "TikTok Studio" : "Meta Business Suite";
-    return ConnectIntegrationResponse.parse({
-      provider,
-      status: "not_configured",
-      missingEnv: [],
-      message: `La conexión directa está reservada a espacios reales. En la demostración puedes importar un CSV de ${source}.`,
-    });
-  }
-
-  return ConnectIntegrationResponse.parse({
-    provider,
-    status: "disconnected",
-    missingEnv: [],
-    message: "Esta plataforma no dispone de conexión OAuth gratuita inmediata.",
-  });
-}
-
 export function mockImportCsv(
   business: Business,
   bucket: MockAnalyticsBucket,
@@ -803,19 +740,6 @@ export function mockImportCsv(
     matchedContentCount: parsed.matched,
     warnings: [],
   });
-}
-
-export function mockSyncAnalytics(
-  business: Business,
-  bucket: MockAnalyticsBucket,
-): SyncAnalyticsResponse {
-  const now = new Date().toISOString();
-  const results: SyncAnalyticsResponse["results"] = [];
-  if (bucket.integrations.youtube?.status === "public_only") {
-    bucket.integrations.youtube.lastSyncAt = now;
-    results.push({ provider: "youtube", status: "public_only", importedDaily: 1, importedPosts: 1 });
-  }
-  return SyncAnalyticsResponse.parse({ syncedAt: now, results });
 }
 
 export function mockSaveUmamiConfig(
