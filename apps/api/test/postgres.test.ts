@@ -39,7 +39,7 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
       create publication supabase_realtime;
       insert into auth.users values ('00000000-0000-4000-8000-000000000001'), ('00000000-0000-4000-8000-000000000002');
     `);
-    for (const file of ["001_schema.sql", "002_queue.sql", "003_supabase_rpc.sql", "004_audit_backend.sql"]) {
+    for (const file of ["001_schema.sql", "002_queue.sql", "003_supabase_rpc.sql", "004_audit_backend.sql", "005_audit_hardening.sql"]) {
       const sql = await readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8");
       await db.exec(sql);
       await db.exec(sql);
@@ -242,6 +242,151 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     await expect(db.query("select public.mos_commit_ops($1::jsonb)", [
       JSON.stringify([{ op: "active_device", id: device, businessId: cloudBusiness.id }]),
     ])).rejects.toMatchObject({ code: "40001" });
+  } finally {
+    await db.close();
+  }
+}, 30_000);
+
+test("enforces cross-tenant RLS across all tables, indexes all foreign keys and hardens SECURITY DEFINER exposure", async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon; create role authenticated; create role service_role;
+      create schema auth;
+      create table auth.users(id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+      $$;
+      create publication supabase_realtime;
+      insert into auth.users values
+        ('00000000-0000-4000-8000-000000000001'),
+        ('00000000-0000-4000-8000-000000000002');
+    `);
+    const migrations = ["001_schema.sql", "002_queue.sql", "003_supabase_rpc.sql", "004_audit_backend.sql", "005_audit_hardening.sql"];
+    for (const file of migrations) {
+      const sql = await readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8");
+      await db.exec(sql);
+      await db.exec(sql);
+    }
+    await db.exec("set mos.seed_user_id = '00000000-0000-4000-8000-000000000001'");
+    await db.exec(await readFile(new URL("../../../supabase/seed.sql", import.meta.url), "utf8"));
+
+    const businessId = "biz_01M9HQREN1GJXM6N4VYRP7N9XB";
+    const deviceId = newId("device");
+    await db.query("insert into public.devices(id,business_id,name,token_hash) values ($1,$2,$3,$4)", [
+      deviceId, businessId, "Mac-01", "d".repeat(64),
+    ]);
+    await db.query("insert into public.link_codes(id,business_id,expires_at) values ($1,$2,clock_timestamp() + interval '10 minutes')", [
+      "e".repeat(64), businessId,
+    ]);
+    const jobId = newId("job");
+    const now = new Date().toISOString();
+    await db.query("insert into public.jobs(id,business_id,data) values ($1,$2,$3)", [
+      jobId, businessId, Job.parse({
+        id: jobId, businessId, type: "proxy", status: "completed", createdAt: now, updatedAt: now,
+        input: {}, idempotencyKey: "rls-audit-job",
+      }),
+    ]);
+
+    // 1. Every foreign key in public must have a valid prefix index.
+    const unindexedFks = await db.query<{ tbl: string; conname: string }>(`
+      select c.conrelid::regclass::text as tbl, c.conname
+      from pg_constraint c
+      where c.contype = 'f' and c.connamespace = 'public'::regnamespace
+        and not exists (
+          select 1 from pg_index i
+          where i.indrelid = c.conrelid and i.indisvalid
+            and (string_to_array(i.indkey::text, ' '))[1:array_length(c.conkey,1)] = (
+              select array_agg(x::text order by o) from unnest(c.conkey) with ordinality as u(x,o)
+            )
+        )
+    `);
+    expect(unindexedFks.rows).toEqual([]);
+
+    // 2. Partial indexes for multi-tenant job claim and processing device revocation exist.
+    const partialIndexes = await db.query<{ indexname: string }>(
+      "select indexname from pg_indexes where schemaname = 'public' and tablename = 'jobs' and indexname in ('jobs_business_claim_idx','jobs_processing_claimed_by_idx') order by indexname",
+    );
+    expect(partialIndexes.rows.map((r) => r.indexname)).toEqual([
+      "jobs_business_claim_idx",
+      "jobs_processing_claimed_by_idx",
+    ]);
+
+    // 3. asset_uploads has touch_updated_at trigger and non-negative version check.
+    const uploadTriggers = await db.query<{ tgname: string }>(
+      "select tgname from pg_trigger where tgrelid = 'public.asset_uploads'::regclass and tgname = 'touch_updated_at'",
+    );
+    expect(uploadTriggers.rows).toHaveLength(1);
+    const badAsset = newId("asset");
+    await expect(db.query(
+      "insert into public.asset_uploads(id,business_id,version,data) values ($1,$2,-1,$3)",
+      [badAsset, businessId, { id: badAsset }],
+    )).rejects.toThrow(/check constraint/i);
+
+    // 4. Least privilege on public functions: no SECURITY DEFINER or trigger helper executable by anon/authenticated.
+    const exposedFns = await db.query<{ proname: string }>(`
+      select proname from pg_proc
+      where pronamespace = 'public'::regnamespace
+        and (has_function_privilege('anon', oid, 'EXECUTE') or has_function_privilege('authenticated', oid, 'EXECUTE'))
+      order by proname
+    `);
+    expect(exposedFns.rows).toEqual([]);
+
+    // 5. RLS plan does not double-evaluate mos_is_member per row.
+    await db.exec("set role authenticated; set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001'");
+    const plan = await db.query<{ "QUERY PLAN": string }>(
+      "explain select * from public.jobs where business_id = $1", [businessId],
+    );
+    const planText = plan.rows.map((r) => r["QUERY PLAN"]).join("\n");
+    expect(planText).not.toContain("mos_is_member");
+
+    // 6. User 1 sees their own rows across readable tables, never sensitive columns or write access.
+    expect((await db.query("select id from public.organizations")).rows).toHaveLength(1);
+    expect((await db.query("select organization_id from public.members")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.businesses")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.campaigns")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.contents")).rows).toHaveLength(2);
+    expect((await db.query("select id from public.revisions")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.calendar")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.jobs")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.notifications")).rows).toHaveLength(1);
+    expect((await db.query("select id, name, last_seen_at from public.devices")).rows).toHaveLength(1);
+    expect((await db.query("select business_id, expires_at from public.link_codes")).rows).toHaveLength(1);
+    await expect(db.query("select token_hash from public.devices")).rejects.toThrow("permission denied");
+    await expect(db.query("select id from public.link_codes")).rejects.toThrow("permission denied");
+    await expect(db.query("select id from public.asset_uploads")).rejects.toThrow("permission denied");
+    await expect(db.query("select public.mos_is_member('org_00000000000000000000000001')")).rejects.toThrow("permission denied");
+    await expect(db.query("delete from public.jobs where id = $1", [jobId])).rejects.toThrow("permission denied");
+    await expect(db.query("update public.businesses set version = 99 where id = $1", [businessId])).rejects.toThrow("permission denied");
+
+    // 7. User 2 sees 0 rows across every readable table (strict multi-tenant isolation).
+    await db.exec("set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002'");
+    for (const [table, col] of [
+      ["organizations", "id"], ["members", "organization_id"], ["businesses", "id"],
+      ["assets", "id"], ["campaigns", "id"], ["contents", "id"], ["revisions", "id"],
+      ["deliverables", "id"], ["jobs", "id"], ["notifications", "id"], ["publications", "id"],
+      ["reports", "id"], ["calendar", "id"], ["devices", "id"], ["link_codes", "business_id"],
+    ] as const) {
+      expect((await db.query(`select ${col} from public.${table}`)).rows, `user 2 must not see ${table}`).toHaveLength(0);
+    }
+
+    // 8. anon cannot read any table or execute any RPC.
+    await db.exec("reset role; set role anon");
+    for (const table of [
+      "organizations", "members", "businesses", "assets", "campaigns", "contents", "revisions",
+      "deliverables", "jobs", "notifications", "publications", "reports", "calendar",
+      "devices", "link_codes", "asset_uploads",
+    ]) {
+      await expect(db.query(`select 1 from public.${table}`)).rejects.toThrow("permission denied");
+    }
+    await expect(db.query("select mos_internal.user_business_ids()")).rejects.toThrow("permission denied");
+    await expect(db.query("select public.mos_clock(false)")).rejects.toThrow("permission denied");
+
+    // 9. service_role retains access to RPCs, triggers and all tables including publications/reports.
+    await db.exec("reset role; set role service_role");
+    expect((await db.query("select id from public.publications")).rows).toEqual([]);
+    expect((await db.query("select id from public.reports")).rows).toEqual([]);
+    await db.exec("reset role");
   } finally {
     await db.close();
   }
