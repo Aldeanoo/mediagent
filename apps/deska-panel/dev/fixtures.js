@@ -5,8 +5,8 @@ export const card = {
   revision: 2,
   videoFile: "media/spike.mp4",
   posterFile: "media/spike-01.jpg",
-  caption: "Dal banco al forno, in cinque secondi. 🍕",
-  qaSummary: "Muestra sintética. El encuadre vertical y el audio sirven para probar el reproductor.",
+  caption: "Dal banco al forno, cinque secondi nella nostra cucina.",
+  qaSummary: "Muestra sintética de 5 s en formato vertical, con audio y dos fotogramas.",
   updatedAt: "2026-12-11T12:15:00Z",
 };
 
@@ -26,4 +26,35 @@ export const snapshot = {
   rules: [{ id: "rul_fuoco_01", text: "Abrir con una acción visible en cocina.", source: "correction" }],
   calendar: [{ date: "2026-12-14", contentId: card.contentId, platform: "Instagram", status: "planned" }],
   updatedAt: "2026-12-11T12:15:00Z",
+};
+
+export const rules = [
+  ...snapshot.rules,
+  { id: "rul_fuoco_02", text: "Cerrar con una toma fija del logotipo.", source: "manual", active: false },
+];
+
+export const website = {
+  businessId: snapshot.business.id, jobId: "job_site", createdAt: snapshot.updatedAt,
+  status: "completed", localPath: "workspace/website/dist/index.html", sizeBytes: 430_000,
+};
+
+export const scenarios = {
+  "sin-snapshot": "Sin estado del negocio",
+  cargando: "Cargando",
+  "sin-contenidos": "Negocio sin contenidos",
+  inventario: "Inventario sin miniaturas",
+  miniaturas: "Inventario con miniaturas",
+  contenido: "Lista de contenido",
+  revision: "Vídeo en revisión",
+  aprobado: "Contenido aprobado",
+  final: "Vídeo final",
+  "trabajo-fallido": "Trabajo fallido",
+  pendiente: "Decisión pendiente",
+  cola: "Cola de decisiones",
+  "no-aplicada": "Decisión no aplicada",
+  reglas: "Reglas activas y desactivadas",
+  "error-video": "Error de vídeo con fotogramas",
+  calendario: "Calendario",
+  web: "Sitio web listo",
+  "error-almacenamiento": "Fallo de almacenamiento",
 };

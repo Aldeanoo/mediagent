@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "marketing-os",
   "name": "Marketing OS",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Revisa avances, contenido y calendario de tu negocio.",
   "author": "Marketing OS team",
   "category": "productivity",
@@ -93,7 +93,8 @@
                   "contentId",
                   "revision",
                   "decision",
-                  "at"
+                  "at",
+                  "decisionId"
                 ]
               },
               "maxItems": 4
@@ -106,6 +107,7 @@
               "maxLength": 8,
               "enum": [
                 "failed",
+                "invalid",
                 "conflict"
               ]
             }
@@ -279,9 +281,10 @@
             },
             "error": {
               "type": "string",
-              "maxLength": 6,
+              "maxLength": 7,
               "enum": [
-                "failed"
+                "failed",
+                "invalid"
               ]
             }
           },
@@ -339,6 +342,14 @@
                 },
                 "totalMinutes": {
                   "type": "number"
+                },
+                "thumbnailFiles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "maxItems": 6
                 }
               },
               "required": [
@@ -454,6 +465,9 @@
                   "source": {
                     "type": "string",
                     "maxLength": 20
+                  },
+                  "active": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -662,6 +676,9 @@
                   "source": {
                     "type": "string",
                     "maxLength": 20
+                  },
+                  "active": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -785,9 +802,10 @@
             },
             "error": {
               "type": "string",
-              "maxLength": 6,
+              "maxLength": 7,
               "enum": [
-                "failed"
+                "failed",
+                "invalid"
               ]
             }
           },

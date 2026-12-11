@@ -20,15 +20,18 @@ const object = (properties = {}, required = Object.keys(properties)) => ({
 const list = (items, maxItems) => ({ type: "array", items, maxItems });
 const count = { type: "integer", minimum: 0 };
 const snapshot = toSchema(PanelSnapshotInput);
+// Optional panel projections. The core transport can still be sent as-is.
+snapshot.properties.inventory.properties.thumbnailFiles = list({ type: "string", maxLength: 200 }, 6);
+snapshot.properties.rules.items.properties.active = { type: "boolean" };
 const card = toSchema(PanelContentCard);
 const { contentId, revision } = card.properties;
 const reference = object({ contentId, revision });
 const decision = toSchema(PanelDecision);
 decision.properties.decision.maxLength = Math.max(...decision.properties.decision.enum.map(value => value.length));
-const error = { type: "string", maxLength: 6, enum: ["failed"] };
+const error = { type: "string", maxLength: 7, enum: ["failed", "invalid"] };
 const businessId = snapshot.properties.business.properties.id;
 const decisionId = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
-const decisionItem = object({ ...decision.properties, decisionId }, decision.required);
+const decisionItem = object({ ...decision.properties, decisionId }, [...decision.required, "decisionId"]);
 const outcome = { type: "string", maxLength: 9, enum: ["applied", "stale", "not_found", "rejected"] };
 const resolution = object({ contentId, revision, decisionId, outcome }, ["contentId", "revision"]);
 const websiteRequest = object({ businessId, requestedAt: { type: "string", maxLength: 40 } });
@@ -38,7 +41,7 @@ const actions = [
   ["get_pending_decisions", "Read up to four decisions for the active business. Use the last decisionId as afterDecisionId to continue past retryable failures.",
     object({ businessId, afterDecisionId: decisionId }, []),
     object({ businessId, decisions: list(decisionItem, 4), hasMore: { type: "boolean" },
-      error: { type: "string", maxLength: 8, enum: ["failed", "conflict"] } }, ["decisions", "hasMore"])],
+      error: { ...error, maxLength: 8, enum: [...error.enum, "conflict"] } }, ["decisions", "hasMore"])],
   ["ack_decisions", "Resolve decisions after checking the core. Pass the read businessId and each decisionId with applied, stale, not_found or rejected. Leave retryable decisions pending.",
     scoped(object({ decisions: list(resolution, 100) }))],
   ["get_panel_state", "Read the active business, counts, projected revisions and focused card.",
@@ -72,7 +75,7 @@ export const manifest = {
   schema: 1,
   id: "marketing-os",
   name: "Marketing OS",
-  version: "0.2.0",
+  version: "0.3.0",
   description: "Revisa avances, contenido y calendario de tu negocio.",
   author: "Marketing OS team",
   category: "productivity",
