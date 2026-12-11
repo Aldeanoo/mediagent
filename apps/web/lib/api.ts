@@ -17,6 +17,7 @@ import {
   type ConnectIntegrationBody,
   type ConnectIntegrationResponse,
   type ContentItem,
+  type CreatePieceRequest,
   type ConfirmManualPreparationBody,
   type CreateBusinessBody,
   type CreateJobBody,
@@ -621,6 +622,30 @@ export function createApiClient(options: ApiClientOptions = {}) {
         throw new ApiClientError(502, "invalid_response", "La API no confirmó el registro del archivo subido.");
       }
       return asset;
+    },
+
+    demoIntakeUpload(businessId: string, file: File) {
+      return mockStore.addIntakeFile(businessId, file);
+    },
+
+    async previewPath(businessId: string, body: z.input<typeof routes.previewPath.body>) {
+      if (resolveMockMode()) return mockStore.previewIntakePath(businessId, routes.previewPath.body.parse(body));
+      return request("previewPath", { params: { businessId }, body, bodySchema: routes.previewPath.body, resSchema: routes.previewPath.res });
+    },
+
+    async importPath(businessId: string, body: z.input<typeof routes.importPath.body>) {
+      if (resolveMockMode()) return mockStore.importIntakePath(businessId, body.previewJobId);
+      return request("importPath", { params: { businessId }, body, bodySchema: routes.importPath.body, resSchema: routes.importPath.res });
+    },
+
+    async saveBrowserBatch(businessId: string, body: z.input<typeof routes.saveBrowserBatch.body>) {
+      if (resolveMockMode()) return mockStore.saveIntakeBatch(businessId, body);
+      return request("saveBrowserBatch", { params: { businessId }, body, bodySchema: routes.saveBrowserBatch.body, resSchema: routes.saveBrowserBatch.res });
+    },
+
+    async createPiece(businessId: string, body: CreatePieceRequest) {
+      if (resolveMockMode()) return mockStore.createIntakePiece(businessId, routes.createPiece.body.parse(body));
+      return request("createPiece", { params: { businessId }, body, bodySchema: routes.createPiece.body, resSchema: routes.createPiece.res });
     },
 
     async listCampaigns(businessId: string): Promise<Campaign[]> {

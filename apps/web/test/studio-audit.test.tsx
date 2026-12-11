@@ -5,6 +5,7 @@ import StudioPage from "../app/app/studio/page.tsx";
 import { ContentDetail } from "../components/studio/content-detail.tsx";
 import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
+import { loadUploadSession, uploadIntakeFile } from "../lib/intake-upload.ts";
 
 const { useWorkspace, query } = vi.hoisted(() => ({ useWorkspace: vi.fn(), query: new URLSearchParams() }));
 vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace }));
@@ -73,8 +74,16 @@ it("discards a late list for the old business and adds the verified upload after
   vi.mocked(api.completeAssetUpload)
     .mockRejectedValueOnce(new Error("No se pudo registrar el material."))
     .mockResolvedValueOnce(asset);
-  const put = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
-  vi.stubGlobal("fetch", put);
+  const put = vi.fn();
+  vi.stubGlobal("XMLHttpRequest", class {
+    upload = {};
+    status = 200;
+    open = put;
+    setRequestHeader() {}
+    onload?: () => void;
+    onloadend?: () => void;
+    send() { this.onload?.(); this.onloadend?.(); }
+  });
 
   const { rerender } = render(<StudioPage />);
   expect(api.listAssets).toHaveBeenCalledWith(bundle.business.id);
@@ -83,19 +92,16 @@ it("discards a late list for the old business and adds the verified upload after
   await act(async () => { slow.resolve([sample]); });
   expect(screen.queryByText(sample.fileName)).not.toBeInTheDocument();
 
-  fireEvent.change(screen.getByLabelText("Archivo de inventario"), {
-    target: { files: [new File(["fixture"], "clip-nuevo.mp4", { type: "video/mp4" })] },
-  });
-  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo registrar el material.");
-  expect(screen.queryByText(/se añadió al inventario/)).not.toBeInTheDocument();
-  expect(screen.queryByText("clip-nuevo.mp4", { exact: true })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Reintentar registro" }));
-
-  expect(await screen.findByText("clip-nuevo.mp4", { exact: true })).toBeVisible();
+  const file = new File(["fixture"], "clip-nuevo.mp4", { type: "video/mp4" });
+  const session = {};
+  const signal = new AbortController().signal;
+  await expect(uploadIntakeFile(nextId, file, session, vi.fn(), signal)).rejects.toThrow("No se pudo registrar el material.");
+  const resumed = loadUploadSession(nextId, file);
+  expect(resumed.uploaded).toBe(true);
+  await expect(uploadIntakeFile(nextId, file, resumed, vi.fn(), signal)).resolves.toEqual(asset);
   expect(api.completeAssetUpload).toHaveBeenNthCalledWith(1, nextId, "fixture/clip");
   expect(api.completeAssetUpload).toHaveBeenNthCalledWith(2, nextId, "fixture/clip");
-  expect(put).toHaveBeenCalledExactlyOnceWith("https://storage.example.test/upload",
-    expect.objectContaining({ method: "PUT", referrerPolicy: "no-referrer" }));
+  expect(put).toHaveBeenCalledExactlyOnceWith("PUT", "https://storage.example.test/upload");
 });
 
 it("follows the replacement master job returned by a retry", async () => {

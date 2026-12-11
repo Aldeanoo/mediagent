@@ -2,21 +2,15 @@
 
 import * as React from "react";
 import {
-  AlertCircle,
-  CheckCircle2,
   Film,
   HardDrive,
   Image as ImageIcon,
   RefreshCw,
-  Upload,
 } from "lucide-react";
-import { toast } from "sonner";
-import { MAX_UPLOAD_BYTES, type MediaAsset } from "@mos/schemas";
+import { type MediaAsset } from "@mos/schemas";
 import { useSignedMedia } from "@/hooks/use-signed-media";
-import { isExpired } from "@/lib/signed-media";
-import { api, ApiClientError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { cn, formatBytes, formatDuration } from "@/lib/utils";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -29,25 +23,15 @@ import {
 } from "./ui-primitives.tsx";
 
 export function InventoryGrid({
-  businessId,
   assets,
-  onAssetUploaded,
   onRefresh,
   listReady,
 }: {
-  businessId: string;
   assets: MediaAsset[];
-  onAssetUploaded: (asset: MediaAsset) => void;
   onRefresh: () => void;
   listReady: boolean;
 }) {
-  const [uploadNotice, setUploadNotice] = React.useState<string | null>(null);
-  const [uploadError, setUploadError] = React.useState<string | null>(null);
-  const [uploading, setUploading] = React.useState(false);
-  const [pendingKey, setPendingKey] = React.useState<string | null>(null);
   const [qualityFilter, setQualityFilter] = React.useState<"all" | "usable" | "unusable">("all");
-  const busy = React.useRef(false);
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const totalDurationSec = React.useMemo(
     () => assets.reduce((sum, a) => sum + (a.probe.durationSec ?? 0), 0),
@@ -68,84 +52,6 @@ export function InventoryGrid({
     }
     return assets;
   }, [assets, qualityFilter]);
-
-  const registerUpload = async (objectKey: string) => {
-    try {
-      const asset = await api.completeAssetUpload(businessId, objectKey);
-      onAssetUploaded(asset);
-      setPendingKey(null);
-      const notice = `«${asset.fileName}» se añadió al inventario.`;
-      setUploadNotice(notice);
-      toast.success(notice);
-    } catch (err) {
-      if (err instanceof ApiClientError && [410, 415, 422].includes(err.status)) {
-        setPendingKey(null);
-        throw new Error(
-          `${err.message} Selecciona un archivo para volver a intentar la subida.`
-        );
-      }
-      throw err;
-    }
-  };
-
-  const runUpload = async (task: () => Promise<void>, fallback: string) => {
-    if (busy.current) return;
-    busy.current = true;
-    setUploading(true);
-    setUploadNotice(null);
-    setUploadError(null);
-    try {
-      await task();
-    } catch (err) {
-      setUploadError(err instanceof Error ? err.message : fallback);
-    } finally {
-      busy.current = false;
-      setUploading(false);
-    }
-  };
-
-  const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.currentTarget.files?.[0];
-    e.currentTarget.value = "";
-    if (!file || api.isMock || pendingKey || busy.current) return;
-
-    void runUpload(async () => {
-      if (!file.size || file.size > MAX_UPLOAD_BYTES) {
-        throw new Error(
-          "Selecciona un archivo de entre 1 byte y 50 MB. El material más pesado se incorpora desde el equipo local."
-        );
-      }
-      const mime = file.type || "application/octet-stream";
-      const ticket = await api.requestUpload(businessId, {
-        fileName: file.name,
-        sizeBytes: file.size,
-        mime,
-      });
-      if (isExpired(ticket.expiresAt)) {
-        throw new Error(
-          "El permiso de subida ha caducado. Vuelve a seleccionar el archivo."
-        );
-      }
-      const putRes = await fetch(ticket.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": mime },
-        body: file,
-        referrerPolicy: "no-referrer",
-        redirect: "error",
-      }).catch(() => {
-        throw new Error(
-          "No se pudo conectar con el almacenamiento. Vuelve a seleccionar el archivo."
-        );
-      });
-      if (!putRes.ok) {
-        throw new Error(
-          `El almacenamiento rechazó la subida (${putRes.status}). Vuelve a seleccionar el archivo.`
-        );
-      }
-      setPendingKey(ticket.objectKey);
-      await registerUpload(ticket.objectKey);
-    }, "No se pudo subir el archivo.");
-  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -175,29 +81,9 @@ export function InventoryGrid({
             variant="outline"
             size="sm"
             onClick={onRefresh}
-            disabled={uploading}
           >
             <RefreshCw aria-hidden="true" data-icon="inline-start" />
             Actualizar inventario
-          </Button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            aria-label="Archivo de inventario"
-            disabled={uploading || api.isMock || Boolean(pendingKey)}
-            accept="video/*,image/*,audio/*"
-            onChange={handleFilePicked}
-            className="sr-only"
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={uploading || api.isMock || Boolean(pendingKey)}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <Upload aria-hidden="true" data-icon="inline-start" />
-            {uploading ? "Procesando subida…" : "Subir archivo"}
           </Button>
         </div>
       </div>
@@ -235,64 +121,6 @@ export function InventoryGrid({
               </span>
             </ToggleGroupItem>
           </ToggleGroup>
-
-          {api.isMock ? (
-            <p className="text-xs text-muted-foreground">
-              La subida de archivos está disponible con la API real.
-            </p>
-          ) : null}
-        </div>
-      ) : api.isMock ? (
-        <p className="text-xs text-muted-foreground">
-          La subida de archivos está disponible con la API real.
-        </p>
-      ) : null}
-
-      {uploadError ? (
-        <Alert variant="destructive" className="border-destructive/30 bg-destructive/5">
-          <AlertCircle aria-hidden="true" />
-          <AlertDescription className="text-xs text-destructive">
-            {uploadError}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {pendingKey ? (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3.5 text-xs text-muted-foreground">
-          <span>El archivo está en almacenamiento. Falta registrarlo en el inventario.</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={uploading}
-            onClick={() =>
-              void runUpload(() => registerUpload(pendingKey), "No se pudo registrar el archivo.")
-            }
-          >
-            Reintentar registro
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={uploading}
-            onClick={() => {
-              setPendingKey(null);
-              setUploadError(null);
-            }}
-          >
-            Seleccionar otro archivo
-          </Button>
-        </div>
-      ) : null}
-
-      {uploadNotice ? (
-        <div
-          role="status"
-          className="flex items-start gap-2.5 rounded-lg border border-[#5A6B3A]/25 bg-[#5A6B3A]/10 p-3.5 text-xs text-foreground"
-        >
-          <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-[#5A6B3A] mt-0.5" />
-          <span>{uploadNotice}</span>
         </div>
       ) : null}
 
@@ -396,7 +224,7 @@ export function InventoryGrid({
 
 function AssetPoster({ asset }: { asset: MediaAsset }) {
   const localDemo = api.isMock ? studioDemoImagePath(asset.derived.posterPath) : undefined;
-  const hasPoster = Boolean(asset.derived.posterPath);
+  const hasPoster = Boolean(asset.derived.posterPath || asset.remoteDerivatives?.poster);
   const load = React.useCallback(
     () => api.assetPosterUrl(asset.id),
     [asset.id, asset.derived.posterPath]
