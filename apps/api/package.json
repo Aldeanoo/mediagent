@@ -14,6 +14,7 @@
     "@mos/analytics": "workspace:*",
     "@mos/schemas": "workspace:*",
     "@mos/storage": "workspace:*",
+    "@mos/workspace": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
     "@ai-sdk/openai-compatible": "3.0.103",
     "ai": "^7.1.4",

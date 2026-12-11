@@ -1,3 +1,5 @@
+import { analyticsProfiles, dailyAtLocal } from "@mos/analytics";
+import { AnalyticsIngestBatch } from "@mos/schemas";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { deviceLink } from "./link.ts";
 import { StorageInputError, StorageUnavailable, MAX_UPLOAD_BYTES, type ObjectStorage } from "@mos/storage";
@@ -116,20 +118,25 @@ export function createApp(options: AppOptions) {
   );
   const analyticsService = options.analyticsService ?? createAnalyticsService({ repo });
 
+  const ingestPath = /^\/v1\/businesses\/biz_[0-9A-HJKMNP-TV-Z]{26}\/analytics\/ingest$/;
+  const webOrigins = ["http://localhost:3000", options.webOrigin];
   app.use("/v1/*", cors({
-    origin: options.webOrigin ? ["http://localhost:3000", options.webOrigin] : "http://localhost:3000",
+    origin: (origin, c) => {
+      const path = c.req.path;
+      const extensionRoute = path === r.extensionConfig.path || path === r.extensionPair.path || ingestPath.test(path);
+      return webOrigins.includes(origin) || (extensionRoute && /^(chrome-extension|extension):\/\/[a-z0-9-]+$/i.test(origin)) ? origin : null;
+    },
     allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt", "Idempotency-Key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     exposeHeaders: ["x-vercel-ai-ui-message-stream"],
   }));
   app.use("/v1/*", async (c, next) => {
     const path = c.req.path;
-    const isOAuthCallback =
-      c.req.method === "GET" && /^\/v1\/businesses\/biz_[0-9A-HJKMNP-TV-Z]{26}\/integrations\/[a-z_]+\/callback$/.test(path);
-    if ((path === r.health.path && c.req.method === "GET") || (path === r.linkComplete.path && c.req.method === "POST") || isOAuthCallback) {
+    if ((path === r.health.path && c.req.method === "GET") || ([r.linkComplete.path, r.extensionPair.path].some((allowed) => path === allowed) && c.req.method === "POST")) {
       return next();
     }
-    c.set("actor", await authenticate(repo, options.verifyUser, c.req.header("Authorization")));
+    const extensionOnly = (path === r.extensionConfig.path && c.req.method === "GET") || (ingestPath.test(path) && c.req.method === "POST");
+    c.set("actor", await authenticate(repo, options.verifyUser, c.req.header("Authorization"), extensionOnly));
     return next();
   });
   app.use("/v1/*", (c, next) => bodyLimit({
@@ -195,10 +202,67 @@ export function createApp(options: AppOptions) {
     const { days } = AnalyticsQuery.parse(c.req.query());
     return analyticsService.getWebAnalytics(id(c, "businessId"), actor(c), Number(days));
   });
-  route("syncAnalytics", async (c) => {
+  const lastPublicScan = new Map<string, number>();
+
+  async function queuePublicSync(identity: Actor, businessId: string, manual = false) {
+    const business = await repo.run(async (tx) => (await getRow(tx, identity, "business", businessId)).data);
+    const profiles = analyticsProfiles(business);
+    if (!profiles.length) return { message: "Añade un enlace de perfil para activar el respaldo público." };
+    const now = new Date();
+    const localHour = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
+    if (!manual && localHour < dailyAtLocal) return { message: "Pendiente del horario diario." };
+    const recentlyRead = await analyticsService.recentExtensionProfiles(businessId, now.toISOString());
+    const pending = profiles.filter(({ profileUrl }) => !recentlyRead.has(profileUrl));
+    if (!pending.length) {
+      return { message: "La extensión ya leyó estadísticas en las últimas 24 horas." };
+    }
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].join("-");
+    const job = await repo.run((tx) => enqueue(tx, {
+      type: "analytics_public_sync", businessId, compute: "local", input: { profiles: pending },
+      idempotencyKey: "analytics_public_sync:" + (manual ? Math.floor(now.getTime() / 120_000) : day),
+    }));
+    return { jobId: job.id, message: "Respaldo público en cola para el equipo local." };
+  }
+
+  route("refreshPublicAnalytics", (c) => queuePublicSync(actor(c), id(c, "businessId"), true), 202);
+  route("extensionLinkStart", (c) => {
     c.header("Cache-Control", "no-store");
-    const body = c.req.raw.body ? await readBody(c, r.syncAnalytics.body) : {};
-    return analyticsService.syncAnalytics(id(c, "businessId"), actor(c), body?.providers);
+    return link.start(actor(c), id(c, "businessId"), "extension");
+  }, 201);
+  route("extensionPair", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const { code } = await readBody(c, r.extensionPair.body);
+    const peer = c.env && typeof c.env === "object" && "incoming" in c.env ? getConnInfo(c).remote.address ?? "local" : "local";
+    const { deviceToken } = await link.complete({ code, deviceName: "" }, peer, "extension");
+    return { token: deviceToken, apiBaseUrl: new URL(c.req.url).origin };
+  });
+  route("extensionConfig", (c) => {
+    c.header("Cache-Control", "no-store");
+    return repo.run(async (tx) => {
+      const identity = actor(c);
+      const businesses = await tx.list("business", await scoped(tx, identity));
+      return {
+        apiVersion: 1, schedule: { dailyAtLocal },
+        businesses: businesses.map(({ data: business }) => ({
+          businessId: business.id, name: business.name, profiles: analyticsProfiles(business),
+        })),
+      };
+    });
+  });
+  route("ingestAnalytics", async (c) => {
+    const body = await readBody(c, AnalyticsIngestBatch);
+    if (body.source !== "extension") throw invalid("La extensión debe enviar su propio origen.");
+    const businessId = id(c, "businessId");
+    const identity = worker(c);
+    const business = await repo.run(async (tx) => {
+      await guardDevice(tx, identity);
+      return (await getRow(tx, identity, "business", businessId)).data;
+    });
+    return analyticsService.ingest(business, body);
+  });
+  route("importAnalyticsFiles", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return analyticsService.importFiles(id(c, "businessId"), actor(c), await readBody(c, r.importAnalyticsFiles.body));
   });
   route("importAnalyticsCsv", async (c) => {
     c.header("Cache-Control", "no-store");
@@ -208,20 +272,6 @@ export function createApp(options: AppOptions) {
   route("listIntegrations", (c) => {
     c.header("Cache-Control", "no-store");
     return analyticsService.listIntegrations(id(c, "businessId"), actor(c));
-  });
-  route("connectIntegration", async (c) => {
-    c.header("Cache-Control", "no-store");
-    const body = c.req.raw.body ? await readBody(c, r.connectIntegration.body) : {};
-    const requestOrigin = new URL(c.req.url).origin;
-    return analyticsService.connectIntegration(id(c, "businessId"), actor(c), c.req.param("provider") ?? "", body ?? {}, requestOrigin);
-  });
-  route("oauthCallback", (c) => {
-    c.header("Cache-Control", "no-store");
-    return analyticsService.handleOAuthCallback(id(c, "businessId"), c.req.param("provider") ?? "", {
-      code: c.req.query("code"),
-      state: c.req.query("state"),
-      error: c.req.query("error"),
-    });
   });
   route("disconnectIntegration", (c) => {
     c.header("Cache-Control", "no-store");
@@ -613,6 +663,7 @@ export function createApp(options: AppOptions) {
         throw new ApiFailure(422, "worker_unavailable", "No hay un ejecutor disponible para ese tipo de trabajo y destino.");
       }
       const type = supported.data;
+      if (type === "analytics_public_sync") throw invalid("Solicita el respaldo desde Analíticas.");
       if (type === "build_website") {
         return buildWebsite(tx, actor(c), body.businessId, BuildWebsiteBody.parse(body.input), body.idempotencyKey);
       }
@@ -647,6 +698,17 @@ export function createApp(options: AppOptions) {
     const body = await readBody(c, r.workerClaim.body);
     const device = worker(c);
     if (body.deviceId && body.deviceId !== device.deviceId) throw new ApiFailure(403, "device_mismatch", "El dispositivo no coincide.");
+    if (body.types.includes("analytics_public_sync") && Date.now() - (lastPublicScan.get(device.businessId) ?? 0) >= 60_000) {
+      await repo.run((tx) => guardDevice(tx, device));
+      const checkedAt = Date.now();
+      lastPublicScan.set(device.businessId, checkedAt);
+      try {
+        await queuePublicSync(device, device.businessId);
+      } catch (error) {
+        lastPublicScan.delete(device.businessId);
+        if (!(error instanceof ApiFailure && error.status === 404)) throw error;
+      }
+    }
     return repo.run(async (tx) => ({ job: await tx.claimJob({
       ...body, types: body.types.filter((type) => LocalWorkerJobType.safeParse(type).success),
       worker: device.deviceId, businessIds: [device.businessId],
@@ -701,6 +763,15 @@ export function createApp(options: AppOptions) {
         && row.data.completionReceipt.digest === completionReceipt.digest
         && ["completed", "review", "approved"].includes(row.data.status)) return row.data;
       await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+      if (row.data.type === "analytics_public_sync") {
+        const batches = z.object({ batches: z.array(AnalyticsIngestBatch).max(2) }).parse(body.result).batches;
+        if (batches.some(({ source }) => source !== "ytdlp" && source !== "instaloader")) throw invalid("Origen público no válido.");
+        const { data: business } = await getRow(tx, device, "business", row.businessId);
+        const readings = [];
+        for (const batch of batches) readings.push(await analyticsService.ingest(business, batch));
+        const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+        return finishJob(tx, row, now, { status: "completed", result: { readings }, completionReceipt });
+      }
       if (row.data.type === "build_website") {
         const result = WebsiteBuildResult.parse(body.result);
         const remote = result.zipSizeBytes <= MAX_UPLOAD_BYTES;

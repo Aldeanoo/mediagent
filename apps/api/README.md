@@ -30,7 +30,6 @@ Invoke-RestMethod http://127.0.0.1:8787/v1/health
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
 | `MOS_DEV_TOKEN` | Token elegido por el operador, de 32 caracteres o más, para ejecutar en memoria sin Supabase Auth. Requiere que la API escuche en loopback. |
 | `MOS_API_URL`, `MOS_WORKSPACES_DIR`, `MOS_WORKSPACE_ADAPTER`, `MOS_PYTHON` | URL de la API, raíz local de espacios, módulo de sincronización e intérprete de la CLI. |
-| `YOUTUBE_API_KEY` | Opcional y gratuita (YouTube Data API v3) para estadísticas públicas de canal y vídeos en `/app/analytics`. |
 | `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI` | Opcionales para OAuth de Instagram/Facebook (Meta Graph API). Si faltan, la API responde «Falta configurar la app» y sigue activa la importación CSV nativa. |
 | `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REDIRECT_URI` | Opcionales para OAuth de TikTok (Login Kit / Display API v2). Si faltan, la API responde «Falta configurar la app» y sigue activa la importación CSV nativa. |
 

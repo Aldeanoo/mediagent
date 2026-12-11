@@ -15,6 +15,7 @@ const migrations = [
   "005_audit_hardening.sql",
   "006_analytics.sql",
   "007_rule_attachments.sql",
+  "008_analytics_ingest.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {

@@ -32,3 +32,4 @@ apps/deska-panel/media/
 .e2e.log
 playwright-report/
 test-results/
+/supabase/migrations/apply-008.sql

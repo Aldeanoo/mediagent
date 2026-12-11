@@ -27,15 +27,17 @@ export function supabaseVerifier(url: string | undefined, anonKey: string | unde
   };
 }
 
-export async function authenticate(repo: Repo, verifyUser: VerifyUser, authorization?: string): Promise<Actor> {
+export async function authenticate(repo: Repo, verifyUser: VerifyUser, authorization?: string, extensionOnly = false): Promise<Actor> {
   const token = authorization?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) throw unauthorized();
-  if (token.startsWith("mos_device_")) {
-    if (!/^mos_device_[A-Za-z0-9_-]{43}$/.test(token)) throw unauthorized();
+  if (extensionOnly || token.startsWith("mos_device_")) {
+    const pattern = extensionOnly ? /^mos_extension_[A-Za-z0-9_-]{43}$/ : /^mos_device_[A-Za-z0-9_-]{43}$/;
+    if (!pattern.test(token)) throw unauthorized();
     const device = await repo.run((tx) => tx.device(hash(token)));
     if (!device) throw unauthorized();
     return { kind: "device", deviceId: device.id, businessId: device.businessId };
   }
+  if (token.startsWith("mos_extension_")) throw unauthorized();
   const userId = await verifyUser(token);
   if (!userId) throw unauthorized();
   return { kind: "user", userId };

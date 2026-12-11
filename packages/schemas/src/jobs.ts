@@ -11,6 +11,7 @@ export const JobType = z.enum([
   "photo_enhance",
   "qa",
   "build_website",
+  "analytics_public_sync",
   "report",
 ]);
 export type JobType = z.infer<typeof JobType>;

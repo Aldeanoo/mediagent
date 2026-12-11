@@ -36,12 +36,12 @@ const SnapshotBundleSchema = z.object({
   posts: z.array(AnalyticsPostSnapshot).default([]),
 });
 
-function dailyKey(s: Pick<AnalyticsDailySnapshot, "businessId" | "provider" | "date" | "source">): string {
-  return `${s.businessId}:${s.provider}:${s.date}:${s.source}`;
+function dailyKey(s: Pick<AnalyticsDailySnapshot, "businessId" | "provider" | "date" | "source" | "reading">): string {
+  return `${s.businessId}:${s.provider}:${s.date}:${s.source}:${s.reading ? s.reading.profileUrl + ":" + s.reading.collectedAt : ""}`;
 }
 
-function postKey(s: Pick<AnalyticsPostSnapshot, "businessId" | "provider" | "externalId" | "source">): string {
-  return `${s.businessId}:${s.provider}:${s.externalId}:${s.source}`;
+function postKey(s: Pick<AnalyticsPostSnapshot, "businessId" | "provider" | "externalId" | "source" | "profileUrl" | "capturedAt">): string {
+  return `${s.businessId}:${s.provider}:${s.externalId}:${s.source}:${s.profileUrl ?? ""}:${s.capturedAt.slice(0, 10)}`;
 }
 
 /** In-memory AnalyticsStore used by tests and non-persistent dev API instances. */

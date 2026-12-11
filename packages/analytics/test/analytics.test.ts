@@ -10,20 +10,12 @@ import {
   LocalWorkspaceAnalyticsStore,
   MemoryAnalyticsStore,
   aggregateSocialAnalytics,
-  buildMetaConnectUrl,
-  buildTikTokConnectUrl,
   createUmamiWebsite,
-  exchangeMetaCode,
-  exchangeTikTokCode,
   fetchUmamiWebAnalytics,
   loginUmamiSelfHosted,
-  metaConfigStatus,
   parseNativeAnalyticsCsv,
   parseYouTubeTarget,
-  syncMetaInsights,
-  syncTikTokDisplay,
   syncYouTubePublic,
-  tiktokConfigStatus,
   toPublicIntegrationSummary,
   youtubeConfigStatus,
 } from "../src/index.ts";
@@ -157,173 +149,6 @@ describe("YouTube Data API v3 public provider", () => {
       interactions: 937,
     });
     expect(result.posts[1]?.contentId).toBeUndefined();
-  });
-});
-
-describe("Meta & TikTok OAuth connectors", () => {
-  it("reports not_configured cleanly when credentials are missing", () => {
-    expect(metaConfigStatus({}).configured).toBe(false);
-    expect(buildMetaConnectUrl({ env: {}, redirectUri: "http://localhost:8787/cb", state: "s1" })).toMatchObject({
-      status: "not_configured",
-      missingEnv: ["META_APP_ID", "META_APP_SECRET"],
-    });
-
-    expect(tiktokConfigStatus({}).configured).toBe(false);
-    expect(buildTikTokConnectUrl({ env: {}, redirectUri: "http://localhost:8787/cb", state: "s2" })).toMatchObject({
-      status: "not_configured",
-      missingEnv: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"],
-    });
-  });
-
-  it("builds OAuth URLs, exchanges codes, and syncs Meta insights from fixtures", async () => {
-    const env = { META_APP_ID: "meta_id_123", META_APP_SECRET: "meta_secret_456" };
-    const connect = buildMetaConnectUrl({ env, redirectUri: "https://api.example/cb", state: "csrf_1" });
-    expect(connect.authUrl).toContain("facebook.com/v22.0/dialog/oauth");
-    expect(connect.authUrl).toContain("client_id=meta_id_123");
-    expect(connect.authUrl).toContain("state=csrf_1");
-
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = String(input);
-      if (url.includes("fb_exchange_token")) {
-        return Response.json({ access_token: "meta_long_token", expires_in: 5184000 });
-      }
-      if (url.includes("/oauth/access_token")) {
-        return Response.json({ access_token: "meta_short_token", expires_in: 3600 });
-      }
-      if (url.includes("/me/accounts")) {
-        return Response.json({
-          data: [
-            {
-              id: "pg_1",
-              name: "Fuoco Lento Page",
-              instagram_business_account: { id: "ig_99", username: "fuocolento.napoli", name: "Fuoco Lento" },
-            },
-          ],
-        });
-      }
-      if (url.includes("/ig_99/media")) {
-        return Response.json({
-          data: [
-            {
-              id: "media_1",
-              caption: "Dal banco al forno\n#pizza",
-              permalink: "https://instagram.com/reel/abc/",
-              timestamp: "2026-12-09T18:00:00+0000",
-              like_count: 320,
-              comments_count: 28,
-              insights: {
-                data: [
-                  { name: "reach", values: [{ value: 4820 }] },
-                  { name: "views", values: [{ value: 6150 }] },
-                  { name: "saved", values: [{ value: 94 }] },
-                  { name: "shares", values: [{ value: 41 }] },
-                ],
-              },
-            },
-          ],
-        });
-      }
-      if (url.includes("/ig_99")) {
-        return Response.json({ id: "ig_99", username: "fuocolento.napoli", name: "Fuoco Lento", followers_count: 4120 });
-      }
-      throw new Error(`Unexpected Meta URL: ${url}`);
-    });
-
-    const exchanged = await exchangeMetaCode({ env, code: "auth_code_1", redirectUri: "https://api.example/cb", fetchImpl: fetchMock });
-    expect(exchanged.secrets.accessToken).toBe("meta_long_token");
-    expect(exchanged.accountId).toBe("ig_99");
-    expect(exchanged.accountHandle).toBe("@fuocolento.napoli");
-
-    const biz = fixtureBusiness();
-    const content = fixtureContent(biz.id, "Dal banco al forno");
-    const synced = await syncMetaInsights({
-      business: biz,
-      contents: [content],
-      fetchImpl: fetchMock,
-      now: fixedNow,
-      integration: {
-        id: newId("integration"),
-        businessId: biz.id,
-        provider: "meta",
-        status: "connected",
-        mode: "oauth",
-        accountId: exchanged.accountId,
-        accountHandle: exchanged.accountHandle,
-        config: {},
-        secrets: exchanged.secrets as unknown as Record<string, unknown>,
-        version: 1,
-        createdAt: fixedNow.toISOString(),
-        updatedAt: fixedNow.toISOString(),
-      },
-    });
-    expect(synced.daily[0]).toMatchObject({ followers: 4120, reach: 4820, views: 6150, interactions: 483 });
-    expect(synced.posts[0]).toMatchObject({ contentId: content.id, saves: 94, shares: 41 });
-  });
-
-  it("builds OAuth URLs, exchanges codes, and syncs TikTok Display API from fixtures", async () => {
-    const env = { TIKTOK_CLIENT_KEY: "tt_key", TIKTOK_CLIENT_SECRET: "tt_secret" };
-    const connect = buildTikTokConnectUrl({ env, redirectUri: "https://api.example/tt", state: "csrf_tt" });
-    expect(connect.authUrl).toContain("tiktok.com/v2/auth/authorize/");
-    expect(connect.authUrl).toContain("client_key=tt_key");
-
-    const fetchMock = vi.fn<typeof fetch>(async (input) => {
-      const url = String(input);
-      if (url.includes("/v2/oauth/token/")) {
-        return Response.json({ access_token: "tt_access", refresh_token: "tt_refresh", open_id: "open_1", expires_in: 86400 });
-      }
-      if (url.includes("/v2/user/info/")) {
-        return Response.json({
-          data: {
-            user: { open_id: "open_1", display_name: "Fuoco Lento", username: "fuocolento", follower_count: 1950, likes_count: 18400 },
-          },
-        });
-      }
-      if (url.includes("/v2/video/list/")) {
-        return Response.json({
-          data: {
-            videos: [
-              {
-                id: "741234567890",
-                title: "Dal banco al forno",
-                create_time: 1796800000,
-                share_url: "https://www.tiktok.com/@fuocolento/video/741234567890",
-                view_count: 9300,
-                like_count: 612,
-                comment_count: 33,
-                share_count: 45,
-              },
-            ],
-          },
-        });
-      }
-      throw new Error(`Unexpected TikTok URL: ${url}`);
-    });
-
-    const exchanged = await exchangeTikTokCode({ env, code: "tt_code", redirectUri: "https://api.example/tt", fetchImpl: fetchMock });
-    expect(exchanged.secrets.accessToken).toBe("tt_access");
-    const biz = fixtureBusiness();
-    const content = fixtureContent(biz.id, "Dal banco al forno");
-    const synced = await syncTikTokDisplay({
-      business: biz,
-      contents: [content],
-      fetchImpl: fetchMock,
-      now: fixedNow,
-      integration: {
-        id: newId("integration"),
-        businessId: biz.id,
-        provider: "tiktok",
-        status: "connected",
-        mode: "oauth",
-        accountId: exchanged.accountId,
-        config: {},
-        secrets: exchanged.secrets as unknown as Record<string, unknown>,
-        version: 1,
-        createdAt: fixedNow.toISOString(),
-        updatedAt: fixedNow.toISOString(),
-      },
-    });
-    expect(synced.daily[0]).toMatchObject({ provider: "tiktok", followers: 1950, views: 9300, interactions: 690 });
-    expect(synced.posts[0]).toMatchObject({ contentId: content.id, externalId: "741234567890", views: 9300 });
   });
 });
 

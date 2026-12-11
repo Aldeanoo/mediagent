@@ -31,6 +31,7 @@ interface DailyDbRow {
   provider: AnalyticsProviderId;
   source: AnalyticsDailySnapshot["source"];
   snapshot_date: string | Date;
+  reading: unknown;
   followers: number | null;
   reach: number | null;
   impressions: number | null;
@@ -51,6 +52,9 @@ interface PostDbRow {
   provider: AnalyticsPostSnapshot["provider"];
   source: AnalyticsPostSnapshot["source"];
   external_id: string;
+  profile_url: string;
+  is_own: boolean | null;
+  post_type: AnalyticsPostSnapshot["type"] | null;
   title: string;
   url: string | null;
   published_at: string | Date | null;
@@ -103,15 +107,16 @@ function decodeDaily(row: DailyDbRow): AnalyticsDailySnapshot {
     provider: row.provider,
     source: row.source,
     date: toDay(row.snapshot_date),
-    followers: row.followers ?? undefined,
-    reach: row.reach ?? undefined,
-    impressions: row.impressions ?? undefined,
-    views: row.views ?? undefined,
-    interactions: row.interactions ?? undefined,
-    likes: row.likes ?? undefined,
-    comments: row.comments ?? undefined,
-    shares: row.shares ?? undefined,
-    saves: row.saves ?? undefined,
+    reading: row.reading ?? undefined,
+    followers: toNum(row.followers),
+    reach: toNum(row.reach),
+    impressions: toNum(row.impressions),
+    views: toNum(row.views),
+    interactions: toNum(row.interactions),
+    likes: toNum(row.likes),
+    comments: toNum(row.comments),
+    shares: toNum(row.shares),
+    saves: toNum(row.saves),
     retentionPct: toNum(row.retention_pct),
     capturedAt: toIso(row.captured_at)!,
   });
@@ -125,17 +130,20 @@ function decodePost(row: PostDbRow): AnalyticsPostSnapshot {
     provider: row.provider,
     source: row.source,
     externalId: row.external_id,
+    profileUrl: row.profile_url || undefined,
+    isOwn: row.is_own ?? undefined,
+    type: row.post_type ?? undefined,
     title: row.title,
     url: row.url ?? undefined,
     publishedAt: toIso(row.published_at),
-    reach: row.reach ?? undefined,
-    impressions: row.impressions ?? undefined,
-    views: row.views ?? undefined,
-    interactions: row.interactions ?? undefined,
-    likes: row.likes ?? undefined,
-    comments: row.comments ?? undefined,
-    shares: row.shares ?? undefined,
-    saves: row.saves ?? undefined,
+    reach: toNum(row.reach),
+    impressions: toNum(row.impressions),
+    views: toNum(row.views),
+    interactions: toNum(row.interactions),
+    likes: toNum(row.likes),
+    comments: toNum(row.comments),
+    shares: toNum(row.shares),
+    saves: toNum(row.saves),
     retentionPct: toNum(row.retention_pct),
     avgWatchSec: toNum(row.avg_watch_sec),
     capturedAt: toIso(row.captured_at)!,
@@ -229,9 +237,10 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
     for (const s of snapshots) {
       await this.pool.query(
         `insert into public.analytics_daily_snapshots
-           (id, business_id, provider, source, snapshot_date, followers, reach, impressions, views, interactions, likes, comments, shares, saves, retention_pct, captured_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-         on conflict (business_id, provider, snapshot_date, source) do update set
+           (id, business_id, provider, source, snapshot_date, followers, reach, impressions, views, interactions, likes, comments, shares, saves, retention_pct, captured_at, profile_key, reading)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         on conflict (business_id, provider, snapshot_date, source, profile_key) do update set
+           reading = excluded.reading,
            followers = coalesce(excluded.followers, public.analytics_daily_snapshots.followers),
            reach = coalesce(excluded.reach, public.analytics_daily_snapshots.reach),
            impressions = coalesce(excluded.impressions, public.analytics_daily_snapshots.impressions),
@@ -248,7 +257,7 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
           s.id, s.businessId, s.provider, s.source, s.date,
           s.followers ?? null, s.reach ?? null, s.impressions ?? null, s.views ?? null,
           s.interactions ?? null, s.likes ?? null, s.comments ?? null, s.shares ?? null,
-          s.saves ?? null, s.retentionPct ?? null, s.capturedAt,
+          s.saves ?? null, s.retentionPct ?? null, s.capturedAt, s.reading ? s.reading.profileUrl + ":" + s.reading.collectedAt : "", s.reading ?? null,
         ],
       );
     }
@@ -267,9 +276,11 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
     for (const s of snapshots) {
       await this.pool.query(
         `insert into public.analytics_post_snapshots
-           (id, business_id, content_id, provider, source, external_id, title, url, published_at, reach, impressions, views, interactions, likes, comments, shares, saves, retention_pct, avg_watch_sec, captured_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
-         on conflict (business_id, provider, external_id, source) do update set
+           (id, business_id, content_id, provider, source, external_id, title, url, published_at, reach, impressions, views, interactions, likes, comments, shares, saves, retention_pct, avg_watch_sec, captured_at, profile_url, is_own, collected_date, post_type)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+         on conflict (business_id, provider, external_id, source, profile_url, collected_date) do update set
+           is_own = excluded.is_own,
+           post_type = excluded.post_type,
            content_id = coalesce(excluded.content_id, public.analytics_post_snapshots.content_id),
            title = excluded.title,
            url = coalesce(excluded.url, public.analytics_post_snapshots.url),
@@ -291,7 +302,7 @@ export class PostgresAnalyticsStore implements AnalyticsStore {
           s.title, s.url ?? null, s.publishedAt ?? null,
           s.reach ?? null, s.impressions ?? null, s.views ?? null, s.interactions ?? null,
           s.likes ?? null, s.comments ?? null, s.shares ?? null, s.saves ?? null,
-          s.retentionPct ?? null, s.avgWatchSec ?? null, s.capturedAt,
+          s.retentionPct ?? null, s.avgWatchSec ?? null, s.capturedAt, s.profileUrl ?? "", s.isOwn ?? null, s.capturedAt.slice(0, 10), s.type ?? null,
         ],
       );
     }
@@ -388,6 +399,8 @@ export class SupabaseAnalyticsStore implements AnalyticsStore {
       provider: s.provider,
       source: s.source,
       snapshot_date: s.date,
+      profile_key: s.reading ? s.reading.profileUrl + ":" + s.reading.collectedAt : "",
+      reading: s.reading ?? null,
       followers: s.followers ?? null,
       reach: s.reach ?? null,
       impressions: s.impressions ?? null,
@@ -402,7 +415,7 @@ export class SupabaseAnalyticsStore implements AnalyticsStore {
     }));
     const { error } = await this.client
       .from("analytics_daily_snapshots")
-      .upsert(rows, { onConflict: "business_id,provider,snapshot_date,source" });
+      .upsert(rows, { onConflict: "business_id,provider,snapshot_date,source,profile_key" });
     if (error) throw Object.assign(new Error("No se pudieron guardar las métricas diarias."), { code: error.code });
     return snapshots.length;
   }
@@ -426,6 +439,10 @@ export class SupabaseAnalyticsStore implements AnalyticsStore {
       provider: s.provider,
       source: s.source,
       external_id: s.externalId,
+      profile_url: s.profileUrl ?? "",
+      is_own: s.isOwn ?? null,
+      collected_date: s.capturedAt.slice(0, 10),
+      post_type: s.type ?? null,
       title: s.title,
       url: s.url ?? null,
       published_at: s.publishedAt ?? null,
@@ -443,7 +460,7 @@ export class SupabaseAnalyticsStore implements AnalyticsStore {
     }));
     const { error } = await this.client
       .from("analytics_post_snapshots")
-      .upsert(rows, { onConflict: "business_id,provider,external_id,source" });
+      .upsert(rows, { onConflict: "business_id,provider,external_id,source,profile_url,collected_date" });
     if (error) throw Object.assign(new Error("No se pudieron guardar las publicaciones."), { code: error.code });
     return snapshots.length;
   }

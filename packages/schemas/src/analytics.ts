@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AnalyticsComparison, AnalyticsPublicationType, AnalyticsReading } from "./analytics-ingest.ts";
 import { BusinessId, ContentId, IntegrationId, IsoDate, SnapshotId } from "./ids.ts";
 import { JobHandle } from "./jobs.ts";
 import { SocialLinks } from "./social.ts";
@@ -46,6 +47,9 @@ export const AnalyticsDataSource = z.enum([
   "public_api",
   "csv_import",
   "umami_api",
+  "extension",
+  "ytdlp",
+  "instaloader",
 ]);
 export type AnalyticsDataSource = z.infer<typeof AnalyticsDataSource>;
 
@@ -101,6 +105,7 @@ export const AnalyticsDailySnapshot = z.object({
   provider: AnalyticsProviderId,
   source: AnalyticsDataSource,
   date: IsoDay,
+  reading: AnalyticsReading.optional(),
   followers: NonNegInt.optional(),
   reach: NonNegInt.optional(),
   impressions: NonNegInt.optional(),
@@ -120,7 +125,10 @@ export const AnalyticsPostSnapshot = z.object({
   businessId: BusinessId,
   contentId: ContentId.optional(),
   provider: SocialSnapshotProvider,
-  source: z.enum(["oauth_api", "public_api", "csv_import"]),
+  source: AnalyticsDataSource.exclude(["umami_api"]),
+  profileUrl: z.string().optional(),
+  isOwn: z.boolean().optional(),
+  type: AnalyticsPublicationType.optional(),
   externalId: z.string().min(1),
   title: z.string().min(1),
   url: z.string().optional(),
@@ -156,6 +164,7 @@ export const SocialPlatformRollup = z.object({
   avgRetentionPct: Pct.nullable(),
   postsCount: NonNegInt,
   sources: z.array(AnalyticsDataSource),
+  capturedAt: IsoDate.optional(),
 });
 export type SocialPlatformRollup = z.infer<typeof SocialPlatformRollup>;
 
@@ -168,6 +177,12 @@ export const SocialDailyPoint = z.object({
   followers: NonNegInt.nullable(),
 });
 export type SocialDailyPoint = z.infer<typeof SocialDailyPoint>;
+
+export const SocialMetricProvenance = z.object({
+  sources: z.array(AnalyticsDataSource),
+  capturedAt: IsoDate,
+});
+export type SocialMetricProvenance = z.infer<typeof SocialMetricProvenance>;
 
 export const SocialAnalyticsResponse = z.object({
   businessId: BusinessId,
@@ -191,6 +206,16 @@ export const SocialAnalyticsResponse = z.object({
   daily: z.array(SocialDailyPoint),
   byPlatform: z.array(SocialPlatformRollup),
   topPosts: z.array(AnalyticsPostSnapshot),
+  provenance: z.object({
+    followers: SocialMetricProvenance.optional(),
+    reach: SocialMetricProvenance.optional(),
+    impressions: SocialMetricProvenance.optional(),
+    views: SocialMetricProvenance.optional(),
+    interactions: SocialMetricProvenance.optional(),
+    retentionPct: SocialMetricProvenance.optional(),
+  }).optional(),
+  readings: z.array(AnalyticsReading).optional(),
+  comparison: z.array(AnalyticsComparison).optional(),
 });
 export type SocialAnalyticsResponse = z.infer<typeof SocialAnalyticsResponse>;
 
@@ -242,33 +267,6 @@ export const WebAnalyticsResponse = z.object({
   devices: z.array(WebMetricItem).default([]),
 });
 export type WebAnalyticsResponse = z.infer<typeof WebAnalyticsResponse>;
-
-export const ConnectIntegrationBody = z
-  .object({
-    redirectUri: z.url({ protocol: /^https?$/ }).optional(),
-    channelHandleOrUrl: z.string().trim().min(1).max(300).optional(),
-  })
-  .strict();
-export type ConnectIntegrationBody = z.infer<typeof ConnectIntegrationBody>;
-
-export const ConnectIntegrationResponse = z.object({
-  provider: AnalyticsProviderId,
-  status: IntegrationStatus,
-  authUrl: z.url({ protocol: /^https?$/ }).optional(),
-  state: z.string().optional(),
-  missingEnv: z.array(z.string()).default([]),
-  message: z.string(),
-  integration: IntegrationSummary.optional(),
-});
-export type ConnectIntegrationResponse = z.infer<typeof ConnectIntegrationResponse>;
-
-export const OAuthCallbackResult = z.object({
-  provider: AnalyticsProviderId,
-  status: IntegrationStatus,
-  message: z.string(),
-  integration: IntegrationSummary.optional(),
-});
-export type OAuthCallbackResult = z.infer<typeof OAuthCallbackResult>;
 
 export const CsvImportProvider = z.enum(["meta", "instagram", "facebook", "tiktok", "youtube"]);
 export type CsvImportProvider = z.infer<typeof CsvImportProvider>;
@@ -337,3 +335,18 @@ export const SaveUmamiConfigResponse = z.object({
   message: z.string(),
 });
 export type SaveUmamiConfigResponse = z.infer<typeof SaveUmamiConfigResponse>;
+
+export const AnalyticsFileImportBody = z.object({
+  confirm: z.boolean().default(false),
+  providerHint: CsvImportProvider.optional(),
+  files: z.array(z.object({ name: z.string().min(1).max(255), base64: z.base64().min(1).max(11_184_812) })).min(1).max(10),
+});
+export type AnalyticsFileImportBody = z.infer<typeof AnalyticsFileImportBody>;
+export const AnalyticsFileImportResult = z.object({
+  files: z.array(z.object({
+    fileName: z.string(), provider: CsvImportProvider.optional(), rows: NonNegInt, posts: NonNegInt,
+    periodStart: IsoDay.optional(), periodEnd: IsoDay.optional(), warnings: z.array(z.string()),
+  })),
+  saved: z.boolean(),
+});
+export type AnalyticsFileImportResult = z.infer<typeof AnalyticsFileImportResult>;
