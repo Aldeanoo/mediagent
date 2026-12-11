@@ -46,7 +46,7 @@ La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_busi
 | --- | --- | --- |
 | `get_calendar` | Selector de negocio | Calendario local con versión. |
 | `set_calendar` | `entries`, `expectedVersion` | Calendario guardado. |
-| `write_report` | `name`, `markdown`, `kind?`, `periodStart`, `periodEnd`, `metrics?`, `recommendations?` | Informe con ID y ruta. |
+| `write_report` | `name`, `markdown`, `kind?`, `periodStart?`, `periodEnd?`, `metrics?`, `recommendations?` | Informe con ID y ruta. |
 | `list_reports` | Selector de negocio | `reports` con el historial. |
 | `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |
 | `preview_website` | `port?` | `url`, `port`, `distDir` de la vista local. |

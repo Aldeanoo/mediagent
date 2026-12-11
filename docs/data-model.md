@@ -7,6 +7,7 @@
 | Ruta relativa al espacio del negocio | Contenido |
 | --- | --- |
 | `business.json`, `brand.json`, `preferences.json`, `strategy.md` | Identidad, marca, edición, reglas y estrategia. |
+| `brand/`, `music/` | Logotipo, cierre de marca, fuentes y pistas licenciadas del espacio. |
 | `sources.json`, `inventory/assets.json` | Carpetas autorizadas y metadatos con hashes y rutas de los medios. |
 | `inventory/proxies/`, `inventory/contact-sheets/`, `inventory/transcripts/` | Derivados. Las transcripciones distinguen idioma y modelo. |
 | `campaigns/<campaignId>/contents/<contentId>/revisions/<n>/` | `revision.json`, `plan.json`, `preview.mp4`, `poster.jpg`, `storyboard/`, `final.mp4` y metadatos de QA y render. |
