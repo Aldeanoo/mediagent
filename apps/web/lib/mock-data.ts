@@ -104,7 +104,16 @@ export function createInitialMockState(): MockState {
       website: "fuocolento.example",
       social: {
         instagram: "@fuocolento.example",
+        tiktok: "@fuocolento.example",
+        youtube: "@fuocolento.example",
       },
+    },
+    socialLinks: {
+      instagram: "https://instagram.com/fuocolento.example",
+      tiktok: "https://tiktok.com/@fuocolento.example",
+      youtube: "https://youtube.com/@fuocolento.example",
+      facebook: "https://facebook.com/fuocolento.example",
+      website: "https://fuocolento.example",
     },
     pending: ["contact.hours"],
     version: 1,

@@ -496,7 +496,12 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
     warnings.push("El logotipo está pendiente. La web muestra el monograma del negocio.");
   }
 
-  const socialLinks = Object.entries(business.contact?.social ?? {})
+  const mergedSocialRecord: Record<string, string> = { ...(business.contact?.social ?? {}) };
+  for (const [key, val] of Object.entries(business.socialLinks ?? {})) {
+    if (!val || key === "website" || key === "googleBusiness") continue;
+    mergedSocialRecord[key] = val;
+  }
+  const socialLinks = Object.entries(mergedSocialRecord)
     .map(([network, handle]) => normalizeSocialUrl(network, handle))
     .filter((link) => link !== undefined);
 
@@ -510,7 +515,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   const seoTitle = buildSeoTitle(business.name, tagline, locationHint, copy);
   const seoDescription = buildSeoDescription(business.sector, business.offering, locationHint, copy, business.name);
 
-  const publicWebsite = parseWebUrl(business.contact?.website, true);
+  const publicWebsite = parseWebUrl(business.socialLinks?.website ?? business.contact?.website, true);
   const canonicalUrl = canonicalSiteUrl(options?.siteUrl ?? settings.siteUrl, business.isExample ? undefined : publicWebsite);
   const sitemapUrl = canonicalUrl ? new URL("sitemap.xml", canonicalUrl).href : undefined;
   const ogImage = canonicalUrl ? new URL(media.ogImageSrc.replace(/^\/+/, ""), canonicalUrl).href : media.ogImageSrc;

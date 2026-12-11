@@ -15,7 +15,7 @@ import {
   Terminal,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { BusinessBundle, ComputeCapabilities, Device } from "@mos/schemas";
+import { SocialLinks, type BusinessBundle, type ComputeCapabilities, type Device } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   CopyableId,
@@ -212,7 +212,14 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
   const [hours, setHours] = React.useState(business.contact.hours ?? "");
   const [phone, setPhone] = React.useState(business.contact.phone ?? "");
   const [email, setEmail] = React.useState(business.contact.email ?? "");
-  const [website, setWebsite] = React.useState(business.contact.website ?? "");
+  const [website, setWebsite] = React.useState(business.socialLinks?.website ?? business.contact.website ?? "");
+  const [igLink, setIgLink] = React.useState(business.socialLinks?.instagram ?? business.contact.social?.instagram ?? "");
+  const [ttLink, setTtLink] = React.useState(business.socialLinks?.tiktok ?? business.contact.social?.tiktok ?? "");
+  const [ytLink, setYtLink] = React.useState(business.socialLinks?.youtube ?? business.contact.social?.youtube ?? "");
+  const [fbLink, setFbLink] = React.useState(business.socialLinks?.facebook ?? business.contact.social?.facebook ?? "");
+  const [xLink, setXLink] = React.useState(business.socialLinks?.x ?? business.contact.social?.x ?? "");
+  const [liLink, setLiLink] = React.useState(business.socialLinks?.linkedin ?? business.contact.social?.linkedin ?? "");
+  const [gbpLink, setGbpLink] = React.useState(business.socialLinks?.googleBusiness ?? "");
   const [uiLang, setUiLang] = React.useState(business.languages.ui);
   const [contentLang, setContentLang] = React.useState(business.languages.content);
 
@@ -266,7 +273,14 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
       setHours(b.contact.hours ?? "");
       setPhone(b.contact.phone ?? "");
       setEmail(b.contact.email ?? "");
-      setWebsite(b.contact.website ?? "");
+      setWebsite(b.socialLinks?.website ?? b.contact.website ?? "");
+      setIgLink(b.socialLinks?.instagram ?? b.contact.social?.instagram ?? "");
+      setTtLink(b.socialLinks?.tiktok ?? b.contact.social?.tiktok ?? "");
+      setYtLink(b.socialLinks?.youtube ?? b.contact.social?.youtube ?? "");
+      setFbLink(b.socialLinks?.facebook ?? b.contact.social?.facebook ?? "");
+      setXLink(b.socialLinks?.x ?? b.contact.social?.x ?? "");
+      setLiLink(b.socialLinks?.linkedin ?? b.contact.social?.linkedin ?? "");
+      setGbpLink(b.socialLinks?.googleBusiness ?? "");
       setUiLang(b.languages.ui);
       setContentLang(b.languages.content);
       setProfileConflict(false);
@@ -320,6 +334,24 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
       return;
     }
 
+    const parsedSocial = SocialLinks.safeParse({
+      instagram: igLink,
+      tiktok: ttLink,
+      youtube: ytLink,
+      facebook: fbLink,
+      x: xLink,
+      linkedin: liLink,
+      googleBusiness: gbpLink,
+      website,
+    });
+    if (!parsedSocial.success) {
+      setProfileErr(
+        parsedSocial.error.issues[0]?.message ??
+          "Revisa los enlaces de redes sociales (usa una URL https:// o un @usuario)."
+      );
+      return;
+    }
+
     const nextPending = business.pending.filter((field) => {
       if (field === "sector" && sector.trim()) return false;
       if (field === "offering" && offering.trim()) return false;
@@ -353,8 +385,18 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
           hours: hours.trim() || undefined,
           phone: phone.trim() || undefined,
           email: email.trim() || undefined,
-          website: website.trim() || undefined,
+          website: parsedSocial.data.website ?? (website.trim() || undefined),
+          social: {
+            ...business.contact.social,
+            ...(parsedSocial.data.instagram ? { instagram: parsedSocial.data.instagram } : {}),
+            ...(parsedSocial.data.tiktok ? { tiktok: parsedSocial.data.tiktok } : {}),
+            ...(parsedSocial.data.youtube ? { youtube: parsedSocial.data.youtube } : {}),
+            ...(parsedSocial.data.facebook ? { facebook: parsedSocial.data.facebook } : {}),
+            ...(parsedSocial.data.x ? { x: parsedSocial.data.x } : {}),
+            ...(parsedSocial.data.linkedin ? { linkedin: parsedSocial.data.linkedin } : {}),
+          },
         },
+        socialLinks: parsedSocial.data,
         pending: nextPending,
         expectedVersion: business.version,
       });
@@ -362,6 +404,14 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
         throw new Error("La API devolvió datos de otro negocio.");
       }
       setBusiness(updated);
+      setWebsite(updated.socialLinks?.website ?? updated.contact.website ?? "");
+      setIgLink(updated.socialLinks?.instagram ?? "");
+      setTtLink(updated.socialLinks?.tiktok ?? "");
+      setYtLink(updated.socialLinks?.youtube ?? "");
+      setFbLink(updated.socialLinks?.facebook ?? "");
+      setXLink(updated.socialLinks?.x ?? "");
+      setLiLink(updated.socialLinks?.linkedin ?? "");
+      setGbpLink(updated.socialLinks?.googleBusiness ?? "");
       void refreshAll();
       setProfileMsg("Cambios guardados correctamente.");
       toast.success("Perfil del negocio actualizado");
@@ -701,10 +751,118 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
                     name="website"
                     autoComplete="url"
                     spellCheck={false}
+                    placeholder="https://tunegocio.com"
                     value={website}
                     onChange={(e) => setWebsite(e.target.value)}
                     className="h-9"
                   />
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-0.5">
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Enlaces de redes sociales
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Aceptan URL completa o <code translate="no" className="font-mono">@usuario</code>. Se normalizan al guardar y alimentan Analíticas y Website Studio.
+                  </p>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="set-social-ig">Instagram</Label>
+                    <Input
+                      id="set-social-ig"
+                      name="socialInstagram"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="@tunegocio o https://instagram.com/…"
+                      value={igLink}
+                      onChange={(e) => setIgLink(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="set-social-tt">TikTok</Label>
+                    <Input
+                      id="set-social-tt"
+                      name="socialTiktok"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="@tunegocio o https://tiktok.com/@…"
+                      value={ttLink}
+                      onChange={(e) => setTtLink(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="set-social-yt">YouTube</Label>
+                    <Input
+                      id="set-social-yt"
+                      name="socialYoutube"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="@tucanal o https://youtube.com/@…"
+                      value={ytLink}
+                      onChange={(e) => setYtLink(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="set-social-fb">Facebook</Label>
+                    <Input
+                      id="set-social-fb"
+                      name="socialFacebook"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="@tupagina o https://facebook.com/…"
+                      value={fbLink}
+                      onChange={(e) => setFbLink(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="set-social-x">X (Twitter)</Label>
+                    <Input
+                      id="set-social-x"
+                      name="socialX"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="@tunegocio o https://x.com/…"
+                      value={xLink}
+                      onChange={(e) => setXLink(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="set-social-li">LinkedIn</Label>
+                    <Input
+                      id="set-social-li"
+                      name="socialLinkedin"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="tu-empresa o https://linkedin.com/company/…"
+                      value={liLink}
+                      onChange={(e) => setLiLink(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5 sm:col-span-2">
+                    <Label htmlFor="set-social-gbp">Perfil de Empresa en Google</Label>
+                    <Input
+                      id="set-social-gbp"
+                      name="socialGoogleBusiness"
+                      type="url"
+                      autoComplete="url"
+                      spellCheck={false}
+                      placeholder="https://maps.app.goo.gl/…"
+                      value={gbpLink}
+                      onChange={(e) => setGbpLink(e.target.value)}
+                      className="h-9"
+                    />
+                  </div>
                 </div>
               </div>
 

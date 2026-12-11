@@ -1,4 +1,6 @@
 export * from "./ids.ts";
+export * from "./social.ts";
+export * from "./analytics.ts";
 export * from "./business.ts";
 export * from "./media.ts";
 export * from "./edit-plan.ts";

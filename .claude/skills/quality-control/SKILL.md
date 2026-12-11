@@ -5,8 +5,8 @@ description: Revisa una preview o un final de Marketing OS antes de enseñarlo o
 
 # Control de calidad
 
-1. `get_content`: lee el `qa` del entregable (duración, resolución, audio, decodificación completa y controles de voz si `requireNarrationContinuity`). Si hay un control `blocker` fallido, **no lo enseñes como listo**: corrige el plan y vuelve a renderizar.
-2. Mira el storyboard: encuadre, presencia del protagonista si es obligatoria, subtítulos legibles y sin tapar el cierre, y que no haya planos tapados ni movidos.
+1. Llama a `get_content` y lee `preview.qa` o `final.qa` en la revisión solicitada. Comprueba duración, resolución, audio y decodificación completa. Si hay subtítulos, comprueba los resultados de `subtitle_content` y `subtitle_timeline` contra el texto y los intervalos esperados. `render_provenance` contrasta el SHA-256 del MP4 con el comprobante del render y los insumos esperados. Con `requireNarrationContinuity` se comprueban además las palabras cortadas y la correspondencia del audio renderizado con el original. Una tarea bloqueada por QA conserva su informe para diagnóstico. Corrige el plan y crea otra revisión si hay que cambiar la edición.
+2. Abre el storyboard y comprueba el gancho, el encuadre, la presencia del protagonista y la legibilidad de los subtítulos. En un montaje con cierre comprueba que la tarjeta se superpone al último fotograma y que el karaoke termina antes del cierre.
 3. Repasa **cada regla activa** del negocio y confirma si el plan y el resultado la cumplen. Las que no puedas verificar por imagen o datos, márcalas como "no verificable automáticamente". No digas que se cumplen.
 4. Comprueba que lo que hay en el copy sale realmente en el vídeo (ingredientes, nombres, precios). No inventes.
-5. Resume en una tabla corta: control, resultado y detalle. Si mencionas una revisión humana, distingue lo comprobado automáticamente de lo que debe mirar una persona.
+5. Resume los bloqueos y los avisos con sus detalles. `qa.passed` permite avisos, por ejemplo una pausa larga. Atribuye cada comprobación a los datos del motor o al visionado.

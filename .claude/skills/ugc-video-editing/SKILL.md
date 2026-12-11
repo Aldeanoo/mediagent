@@ -21,7 +21,7 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 - **Ritmo natural**: cambia de plano cuando la acción lo pida (orientativo, `shotChangeSeconds`). Evita los zooms digitales grandes, los insertos repetidos y ralentizar la acción bajo una voz que no le corresponde.
 - **Orden del proceso**: en recetas, no adelantes el plato terminado si luego vuelves a la masa.
 - Subtítulos, cierre, música y color según `preferences.editing`. Los subtítulos terminan antes del cierre.
-- Lista en `rulesApplied` los ids de **todas** las reglas activas que el plan respeta.
+- Lista en `rulesApplied` los ids de todas las reglas activas con alcance `video` o `all`. Si alguna resulta imposible con el lote, aclara qué alternativa acepta el usuario antes de enviar el plan.
 
 ```json
 {
@@ -43,10 +43,12 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 ## Ciclo
 
 1. `render_preview` (crea la revisión n+1 y devuelve un `jobId`), `wait_for_jobs` y después `get_content`. Revisa el QA y el storyboard antes de enseñarlo.
-2. Enséñalo: `get_panel_snapshot`, después `marketing_os__set_snapshot` y `marketing_os__focus_content` con `autoplay`, para que el vídeo se reproduzca en el panel de Deska. Explica en dos o tres líneas qué hiciste y qué reglas aplicaste.
-3. Si el usuario corrige, usa `request_changes`. Redacta una regla **general y reutilizable** en `ruleText` (no "quita el segundo 4", sino "No empezar con planos de manos sin la cara del pizzaiolo"). Por defecto `learnRule: true`; si la corrección es puntual y no debe repetirse, `learnRule: false`. Después escribe el plan nuevo **respetando la regla nueva** y vuelve al paso 1.
-4. Las decisiones tomadas en el panel se leen con `marketing_os__get_pending_decisions`, se ejecutan con las herramientas del núcleo y se confirman con `marketing_os__ack_decisions`.
-5. Aprobación explícita: `approve_revision` y después `render_final` (desde los originales). Comprueba el QA del final.
+2. Usa `get_panel_snapshot` con `focusContentId`. Envía `setSnapshot` a `marketing_os__set_snapshot`, cada ficha de `upsertContents` a `marketing_os__upsert_content` y luego llama a `marketing_os__focus_content` con `autoplay: true`. El panel puede conservar una copia de reproducción más ligera. El original de cada entrega queda en su carpeta de revisión.
+3. Si el usuario corrige, llama a `request_changes` con el ID de la revisión actual y copia el feedback. Usa `learnRule: true` y una formulación reutilizable en `ruleText` para preferencias persistentes. Para un cambio puntual usa `learnRule: false`. Relee las reglas con `get_business`, aplica el cambio al montaje y añade el ID de la regla devuelta a `rulesApplied` en la nueva revisión.
+4. Lee las decisiones del panel con `marketing_os__get_pending_decisions`. Resuelve su número de versión al ID devuelto por `get_content`, transmite el valor de `learnRule` y confirma las decisiones aplicadas con `marketing_os__ack_decisions`.
+5. Tras la aprobación explícita, usa `approve_revision` para la revisión actual con QA superado y después `render_final` desde los originales. Comprueba el QA del final y actualiza el panel con la entrega verificada.
+
+La revisión fija los ajustes, las transcripciones, los hashes de los originales y los archivos de música y cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para una tarea fallida recuperable, `retry_job` conserva su ID. Si una aprobación antigua carece de insumos fijados y de final verificado, confirma con el propietario que desea volver a revisar, usa `reopen_legacy_revision` y genera una nueva preview para su aprobación.
 
 ## Honestidad
 
