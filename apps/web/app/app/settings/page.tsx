@@ -1159,14 +1159,16 @@ function BusinessSettings({
       {/* TAB 3: DEVICES */}
       <TabsContent value="devices" className="workspace-view-enter min-w-0">
         <Card>
-          <CardHeader>
-            <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
-              <Laptop aria-hidden="true" className="size-4 text-primary" />
-              Dispositivos vinculados
-            </CardTitle>
-            <CardDescription>
-              Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo para {business.name}.
-            </CardDescription>
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:justify-between">
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
+                <Laptop aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                Dispositivos vinculados
+              </CardTitle>
+              <CardDescription>
+                Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo para {business.name}.
+              </CardDescription>
+            </div>
             <CardAction>
               <Button
                 type="button"
@@ -1204,10 +1206,13 @@ function BusinessSettings({
                     <Card key={dev.id} className="min-w-0 bg-background shadow-none">
                       <CardHeader>
                         <div className="flex items-start gap-3">
-                          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft"><DeviceIcon name={dev.name} /></span>
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary-soft">
+                            <DeviceIcon name={dev.name} />
+                          </span>
                           <div className="min-w-0">
                             <CardTitle as="h3" className="break-words">{dev.name}</CardTitle>
-                            <CardDescription className="mt-1 flex items-center gap-1.5"><Clock3 aria-hidden="true" className="size-3.5 shrink-0" />
+                            <CardDescription className="mt-1 flex items-start gap-1.5">
+                              <Clock3 aria-hidden="true" className="mt-1 size-3.5 shrink-0" />
                               {dev.lastSeenAt ? "Última conexión · " + formatDateShort(dev.lastSeenAt) : "Sin conexión registrada"}
                             </CardDescription>
                           </div>

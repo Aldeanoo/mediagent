@@ -274,7 +274,7 @@ function EventButton({ item, showDay, disabled, onOpen, onDrag }: {
       className="flex min-w-0 cursor-pointer flex-col gap-1 rounded-md border bg-background p-2 text-left transition-colors duration-150 hover:bg-accent"
       aria-label={"Editar " + item.title + " " + detail + (showDay ? " " + CALENDAR_STATUS_LABELS[item.status] : "")}
     >
-      <span className="truncate text-xs font-semibold">{item.title}</span>
+      <span className={cn("text-xs font-semibold", showDay ? "wrap-anywhere" : "truncate")}>{item.title}</span>
       <span className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
         <Clock3 aria-hidden="true" className="size-3 shrink-0" />
         {detail}
