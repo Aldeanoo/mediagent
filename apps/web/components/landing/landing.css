@@ -686,7 +686,6 @@
   color: var(--lp-muted);
   font-size: 13px;
   font-weight: 700;
-  transition: color 180ms ease, background-color 180ms ease;
 }
 
 .lp-view-options input:checked + label {
@@ -724,11 +723,6 @@
 .lp-gallery:has(#lp-view-rules:checked) [data-view="rules"],
 .lp-gallery:has(#lp-view-chat:checked) [data-view="chat"] {
   display: block;
-  animation: lp-gallery-enter 260ms var(--lp-ease);
-}
-
-@keyframes lp-gallery-enter {
-  from { opacity: .58; transform: translateY(3px); }
 }
 
 .lp-gallery-laptop {
