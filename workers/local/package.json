@@ -14,6 +14,12 @@
   "dependencies": {
     "@mos/media-engine": "workspace:*",
     "@mos/schemas": "workspace:*",
+    "@mos/website": "workspace:*",
+    "@mos/workspace": "workspace:*",
+    "yazl": "^3.3.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/yazl": "^3.3.1"
   }
 }

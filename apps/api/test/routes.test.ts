@@ -2,8 +2,9 @@ import { once } from "node:events";
 import { serve } from "@hono/node-server";
 import {
   API_ROUTES, ApiError, Brand, BusinessBundle, Campaign, ContentItem, Deliverable, Device, Job, JobHandle, LinkCompleteResponse,
-  LinkStartResponse, Notification, Revision, SyncPushResponse, newId, type Business,
+  LinkStartResponse, MAX_UPLOAD_BYTES, Notification, Revision, SyncPushResponse, newId, type Business,
 } from "@mos/schemas";
+import { ObjectStorage } from "@mos/storage";
 import { z } from "zod";
 import { expect, test } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -15,11 +16,11 @@ const secondUser = "other-user";
 const startAt = Date.parse("2026-07-14T11:00:00Z");
 const api = API_ROUTES;
 
-function harness() {
+function harness(storage?: ObjectStorage) {
   let now = startAt;
   const repo = new MemoryRepo(() => now);
   const app = createApp({
-    repo, verifyUser: async (token) => [user, secondUser].includes(token) ? token : null, chat: minimaxChat({}),
+    repo, storage, verifyUser: async (token) => [user, secondUser].includes(token) ? token : null, chat: minimaxChat({}),
   });
   async function request(method: string, url: string, body?: unknown, token = user, attempt?: number) {
     return app.request(url, {
@@ -48,6 +49,77 @@ function harness() {
   }
   return { repo, app, request, business, code, link, jump: (ms: number) => { now += ms; } };
 }
+
+test("queues Website Studio builds and signs only the archive from the completed attempt", async () => {
+  const expiresAt = new Date(startAt + 120_000).toISOString();
+  const uploaded = new Map<string, number>();
+  const storage = new ObjectStorage({
+    presignPut: async () => ({ url: "https://storage.example/upload", expiresAt }),
+    presignGet: async () => ({ url: "https://storage.example/site.zip", expiresAt }),
+    head: async (key) => uploaded.has(key) ? { sizeBytes: uploaded.get(key)! } : null,
+    delete: async (key) => { uploaded.delete(key); },
+  });
+  const { app, request, link, jump } = harness(storage);
+  const created = await request("POST", api.createBusiness.path, {
+    business: { slug: "studio", name: "Studio", website: { locale: "it" } },
+    preferences: { website: { themeVariant: "bold", menu: [{ name: "Pizza", price: "12 €" }] } },
+  });
+  const { business, preferences } = BusinessBundle.parse(await created.json());
+  expect(preferences.website?.menu[0]?.featured).toBe(false);
+  const { id } = business;
+  const base = "/v1/businesses/" + id;
+  const path = base + "/website/build";
+  expect(await (await request("GET", path)).json()).toBeNull();
+  expect((await request("POST", path, { siteUrl: "file:///tmp/site" })).status).toBe(400);
+  expect((await request("POST", path, {}, secondUser)).status).toBe(404);
+  const post = () => app.request(path, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + user, "Idempotency-Key": "request-1", "Content-Type": "application/json" },
+    body: JSON.stringify({ locale: "es" }),
+  });
+  const first = await post();
+  expect(first.status).toBe(202);
+  const handle = JobHandle.parse(await first.json());
+  expect(await (await post()).json()).toEqual(handle);
+  expect(await (await request("GET", path)).json()).toMatchObject({ ...handle, progress: 0 });
+  expect((await request("GET", path, undefined, secondUser)).status).toBe(404);
+
+  const { deviceToken } = await link(id);
+  const claim = async () => api.workerClaim.res.parse(await (await request("POST", api.workerClaim.path,
+    { types: ["build_website"] }, deviceToken)).json()).job!;
+  const job = await claim();
+  expect(job).toMatchObject({
+    id: handle.jobId, compute: "local", type: "build_website",
+    input: { settings: { themeVariant: "bold", locale: "es", menu: [{ name: "Pizza", price: "12 €" }] } },
+  });
+  const upload = base + "/uploads?kind=website&id=" + job.id;
+  const body = { fileName: "website-1.zip", sizeBytes: 120, mime: "application/zip" };
+  expect((await request("POST", upload, body)).status).toBe(403);
+  expect((await request("POST", upload, body, deviceToken, 2)).status).toBe(409);
+  expect((await request("POST", upload, { ...body, mime: "text/html" }, deviceToken, 1)).status).toBe(400);
+  const ticket = api.requestUpload.res.parse(await (await request("POST", upload, body, deviceToken, 1)).json());
+  expect(ticket.objectKey).toBe(id + "/website/" + job.id + "/website-1.zip");
+  const result = {
+    projectDir: "website/build", distDir: "website/build/dist", pages: ["/"], sizeBytes: 300,
+    warnings: [], builtAt: new Date(startAt).toISOString(), zipSizeBytes: 120, zipLocation: "remote",
+  };
+  const finish = (jobId: string, value: unknown) =>
+    request("POST", "/v1/jobs/" + jobId + "/complete", { result: value }, deviceToken, 1);
+  expect((await finish(job.id, result)).status).toBe(400);
+  uploaded.set(ticket.objectKey, body.sizeBytes);
+  expect((await finish(job.id, result)).status).toBe(200);
+  expect(await (await request("GET", path)).json()).toMatchObject({
+    jobId: job.id, status: "completed", result, zip: { location: "remote", url: "https://storage.example/site.zip" },
+  });
+
+  jump(1000);
+  expect((await request("POST", path)).status).toBe(202);
+  const second = await claim();
+  expect((await finish(second.id, { ...result, zipSizeBytes: MAX_UPLOAD_BYTES + 1, zipLocation: "local" })).status).toBe(200);
+  expect(await (await request("GET", path)).json()).toMatchObject({
+    jobId: second.id, status: "completed", zip: { location: "local" },
+  });
+});
 
 test("serves device linking through the Node adapter", async () => {
   const { app, business } = harness();

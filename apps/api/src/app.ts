@@ -6,8 +6,8 @@ import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import {
-  API_ROUTES, AssetId, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, DeviceId,
-  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, type Deliverable, type SignedUrl, type UploadRequestBody, type UploadTicket,
+  API_ROUTES, AssetId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, DeviceId, WebsiteBuildResult,
+  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, websiteArchive, type Deliverable, type SignedUrl, type UploadRequestBody, type UploadTicket,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
@@ -18,11 +18,13 @@ import { assertLease, enqueue, finishJob } from "./queue.ts";
 import { publishRender } from "./render-result.ts";
 import { pullChanges, pushChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
+import { buildWebsite } from "./website.ts";
 
 interface Storage {
   upload(businessId: string, kind: string, id: string, input: z.output<typeof UploadRequestBody>): Promise<z.output<typeof UploadTicket>>;
   deliverableUrl(businessId: string, id: string, objectKey?: string): Promise<z.output<typeof SignedUrl>>;
   signedUrl(businessId: string, kind: string, id: string, file: string): Promise<z.output<typeof SignedUrl>>;
+  objectSize(businessId: string, kind: string, id: string, file: string): Promise<number | null>;
 }
 
 export interface AppOptions {
@@ -92,7 +94,7 @@ export function createApp(options: AppOptions) {
 
   app.use("/v1/*", cors({
     origin: options.webOrigin ? ["http://localhost:3000", options.webOrigin] : "http://localhost:3000",
-    allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt"],
+    allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt", "Idempotency-Key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "OPTIONS"],
     exposeHeaders: ["x-vercel-ai-ui-message-stream"],
   }));
@@ -171,16 +173,47 @@ export function createApp(options: AppOptions) {
     await requireScope(tx, actor(c), businessId);
     return (await tx.list("asset", [businessId])).map((row) => row.data);
   }));
+  route("buildWebsite", async (c) => {
+    const body = c.req.raw.body ? await readBody(c, BuildWebsiteBody) : {};
+    const requestId = z.string().min(1).max(128).optional().parse(c.req.header("Idempotency-Key"));
+    return repo.run((tx) => buildWebsite(tx, actor(c), id(c, "businessId"), body, requestId));
+  }, 202);
+  route("latestWebsiteBuild", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const businessId = id(c, "businessId");
+    const job = await repo.run(async (tx) => {
+      await requireScope(tx, actor(c), businessId);
+      return (await tx.list("job", [businessId])).map(({ data }) => data)
+        .filter(({ type }) => type === "build_website")
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id))[0];
+    });
+    if (!job) return null;
+    const { id: jobId, status, progress, progressLabel, error } = job;
+    const result = status === "completed" ? WebsiteBuildResult.safeParse(job.result).data : undefined;
+    const zip = result && (result.zipLocation === "remote" && options.storage
+      ? await options.storage.signedUrl(businessId, "website", jobId, websiteArchive(job.attempts))
+      : { location: "local" as const });
+    return { jobId, status, progress, progressLabel, error, result, zip };
+  });
   route("requestUpload", async (c) => {
     const businessId = id(c, "businessId");
     const body = await readBody(c, r.requestUpload.body);
     if (body.sizeBytes > MAX_UPLOAD_BYTES) throw invalid("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
-    const kind = z.enum(["asset", "deliverable", "asset-poster", "revision-image"]).default("asset").parse(c.req.query("kind"));
+    const kind = z.enum(["asset", "deliverable", "asset-poster", "revision-image", "website"]).default("asset").parse(c.req.query("kind"));
     const objectId = kind === "asset"
       ? AssetId.optional().parse(c.req.query("id")) ?? newId("asset")
-      : (kind === "asset-poster" ? AssetId : kind === "revision-image" ? RevisionId : DeliverableId).parse(c.req.query("id"));
+      : (kind === "asset-poster" ? AssetId : kind === "revision-image" ? RevisionId : kind === "website" ? JobId : DeliverableId).parse(c.req.query("id"));
     await repo.run(async (tx) => {
       await requireScope(tx, actor(c), businessId);
+      if (kind === "website") {
+        const device = worker(c);
+        const job = await getRow(tx, device, "job", objectId);
+        if (job.businessId !== businessId || job.data.type !== "build_website") throw missing();
+        await assertLease(tx, job.data, device.deviceId, attempt(c));
+        if (body.fileName !== websiteArchive(job.data.attempts) || body.mime !== "application/zip") {
+          throw invalid("El archivo ZIP no corresponde a la compilación reservada.");
+        }
+      }
       if (kind === "deliverable") {
         const jobId = JobId.optional().parse(c.req.query("jobId"));
         if (jobId) {
@@ -294,6 +327,9 @@ export function createApp(options: AppOptions) {
     const body = await readBody(c, r.createJob.body);
     return repo.run(async (tx) => {
       await requireScope(tx, actor(c), body.businessId);
+      if (body.type === "build_website") {
+        return buildWebsite(tx, actor(c), body.businessId, BuildWebsiteBody.parse(body.input), body.idempotencyKey);
+      }
       if (body.type === "render_final") {
         const revisionId = RevisionId.parse(body.input.revisionId);
         const revision = await getRow(tx, actor(c), "revision", revisionId);
@@ -340,6 +376,17 @@ export function createApp(options: AppOptions) {
     return repo.run(async (tx) => {
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+      if (row.data.type === "build_website") {
+        const result = WebsiteBuildResult.parse(body.result);
+        const remote = result.zipSizeBytes <= MAX_UPLOAD_BYTES;
+        if ((result.zipLocation === "remote") !== remote || body.status !== "completed") {
+          throw invalid("La ubicación del ZIP no coincide con el resultado de la compilación.");
+        }
+        if (remote && await options.storage?.objectSize(row.businessId, "website", row.id, websiteArchive(claimedAttempt)) !== result.zipSizeBytes) {
+          throw invalid("El ZIP remoto no coincide con los metadatos de la compilación.");
+        }
+        return finishJob(tx, row, now, { status: "completed", result });
+      }
       const render = row.data.type === "render_preview" || row.data.type === "render_final";
       const outcome = render ? await publishRender(tx, device, row.data, body.result) : { ...body, result: body.result };
       return finishJob(tx, row, now, outcome);

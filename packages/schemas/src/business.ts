@@ -1,6 +1,26 @@
 import { z } from "zod";
 import { BusinessId, IsoDate, OrganizationId, RevisionId, ContentId, RuleId, Slug } from "./ids.ts";
 
+export const MenuItem = z.object({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  category: z.string().optional(),
+  /** Formatted price entered by the owner. Omit when unknown. */
+  price: z.string().optional(),
+  featured: z.boolean().default(false),
+});
+export type MenuItem = z.infer<typeof MenuItem>;
+
+export const WebsiteSettings = z.object({
+  siteUrl: z.url({ protocol: /^https?$/ }).optional(),
+  themeVariant: z.enum(["artisan", "modern", "bold"]).optional(),
+  locale: z.enum(["es", "it", "en"]).optional(),
+  whatsappPhone: z.string().optional(),
+  reservationUrl: z.url({ protocol: /^https?$/ }).optional(),
+  menu: z.array(MenuItem).default([]),
+});
+export type WebsiteSettings = z.infer<typeof WebsiteSettings>;
+
 /**
  * Business profile, written by the `business-onboarding` skill (repo) or the
  * onboarding wizard (web). Unknown answers go to `pending`, never invented.
@@ -28,6 +48,7 @@ export const Business = z.object({
     .default({ social: {} }),
   /** Field paths the owner did not know yet, e.g. ["contact.hours"] */
   pending: z.array(z.string()).default([]),
+  website: WebsiteSettings.optional(),
   version: z.number().int().nonnegative().default(1),
   createdAt: IsoDate,
   updatedAt: IsoDate,
@@ -107,6 +128,7 @@ export type EditingPreferences = z.infer<typeof EditingPreferences>;
 /** workspaces/<slug>/preferences.json */
 export const Preferences = z.object({
   businessId: BusinessId,
+  website: WebsiteSettings.optional(),
   editing: EditingPreferences.default(EditingPreferences.parse({})),
   photo: z.object({ aspect: z.enum(["4:5", "1:1", "9:16", "original"]).default("4:5"), keepNaturalColor: z.boolean().default(true) }).default({ aspect: "4:5", keepNaturalColor: true }),
   rules: z.array(StyleRule).default([]),

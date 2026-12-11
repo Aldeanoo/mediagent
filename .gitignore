@@ -17,6 +17,7 @@ workspaces/*/contact-sheets/
 workspaces/*/campaigns/**/*.mp4
 workspaces/*/campaigns/**/*.mov
 workspaces/*/exports/
+workspaces/*/website/
 apps/deska-panel/media/
 .claude/settings.local.json
 .tmp/

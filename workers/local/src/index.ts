@@ -9,6 +9,7 @@ export interface LocalWorkerDeps {
   workspaceDir: string;
   getAsset(assetId: string): Promise<MediaAsset>;
   getRenderContext?(job: Job): Promise<RenderContext>;
+  uploadWebsite?(archive: string, sizeBytes: number): Promise<void>;
   onProgress?: ProgressFn;
   signal?: AbortSignal;
   engine?: MediaEngine;
@@ -43,6 +44,10 @@ export async function runJob(input: Job, deps: LocalWorkerDeps) {
   const inventory = join(workspaceDir, "inventory");
 
   switch (job.type) {
+    case "build_website": {
+      const { buildWebsite } = await import("./website.ts");
+      return buildWebsite(job, deps);
+    }
     case "proxy": {
       const { assetId } = assetInput.parse(job.input);
       return engine.makeProxy(await loadAsset(assetId), join(inventory, "proxies"), onProgress);

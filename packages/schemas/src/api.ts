@@ -1,8 +1,8 @@
 import { z } from "zod";
-import { Brand, Business, Preferences, StyleRule } from "./business.ts";
+import { Brand, Business, Preferences, StyleRule, WebsiteSettings } from "./business.ts";
 import { Calendar, Campaign, ContentItem, Revision } from "./content.ts";
 import { BusinessId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
-import { Device, Job, JobHandle, JobType, Notification } from "./jobs.ts";
+import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
 
 /**
@@ -39,6 +39,20 @@ export const SignedUrl = z.discriminatedUnion("location", [
   /** the file only exists on the user's computer: UI shows "solo local", never a broken link */
   z.object({ location: z.literal("local"), deviceId: DeviceId.optional() }),
 ]);
+
+export const MAX_UPLOAD_BYTES = 50 * 1024 ** 2;
+export const BuildWebsiteBody = WebsiteSettings.pick({ siteUrl: true, themeVariant: true, locale: true }).strict();
+export type BuildWebsiteBody = z.infer<typeof BuildWebsiteBody>;
+export const WebsiteJobInput = z.object({ settings: WebsiteSettings.optional() }).strict();
+export const websiteArchive = (attempt: number) => "website-" + attempt + ".zip";
+export const LatestWebsiteBuild = JobHandle.extend({
+  progress: Job.shape.progress,
+  progressLabel: Job.shape.progressLabel,
+  error: Job.shape.error,
+  result: WebsiteBuildResult.optional(),
+  zip: SignedUrl.optional(),
+}).nullable();
+export type LatestWebsiteBuild = z.infer<typeof LatestWebsiteBuild>;
 
 export const LinkStartResponse = z.object({ code: z.string().length(8), expiresAt: IsoDate, verifyUrl: z.string() });
 export const LinkCompleteBody = z.object({ code: z.string().length(8), deviceName: z.string().max(80) });
@@ -95,6 +109,8 @@ export const API_ROUTES = {
   updateBusiness: { method: "PATCH", path: "/v1/businesses/:businessId", body: UpdateBusinessBody, res: Business },
   updateBrand: { method: "PATCH", path: "/v1/businesses/:businessId/brand", body: UpdateBrandBody, res: Brand },
   updatePreferences: { method: "PUT", path: "/v1/businesses/:businessId/preferences", body: Preferences, res: Preferences },
+  buildWebsite: { method: "POST", path: "/v1/businesses/:businessId/website/build", body: BuildWebsiteBody.optional(), res: JobHandle },
+  latestWebsiteBuild: { method: "GET", path: "/v1/businesses/:businessId/website/build", res: LatestWebsiteBuild },
   addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", body: AddRuleBody, res: StyleRule },
   setRuleActive: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId", body: z.object({ active: z.boolean() }), res: StyleRule },
   listAssets: { method: "GET", path: "/v1/businesses/:businessId/assets", res: z.array(MediaAsset) },

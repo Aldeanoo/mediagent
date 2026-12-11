@@ -3,7 +3,7 @@ import { Job, JobType, type MediaEngine } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
 import { z } from "zod";
 import { workspaceModule } from "./modules.ts";
-import { uploadRender } from "./upload.ts";
+import { uploadRender, uploadWebsite } from "./upload.ts";
 import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps } from "./worker-context.ts";
 
 type Client = ReturnType<typeof createApiClient>;
@@ -68,6 +68,12 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
         throw new JobSetupError("upload_failed", "No se pudo subir el render" + status + ".", true);
       });
       outcome = { ...normalized, deliverable };
+    } else if (job.type === "build_website") {
+      outcome = await handler(prepared.job, {
+        ...prepared.deps,
+        uploadWebsite: (archive, sizeBytes) => uploadWebsite(client, job, prepared.deps.workspaceDir, archive, sizeBytes, signal)
+          .catch(() => { throw new JobSetupError("upload_failed", "No se pudo subir el ZIP del sitio web.", true); }),
+      });
     } else {
       outcome = await handler(prepared.job, prepared.deps);
     }
