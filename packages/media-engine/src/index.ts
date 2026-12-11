@@ -3,3 +3,4 @@ export { probe } from "./probe.ts";
 export { makeProxy } from "./proxy.ts";
 export { makeContactSheet } from "./contact-sheet.ts";
 export { render } from "./render.ts";
+export { EnginePlanError, validatePlan } from "./validate.ts";

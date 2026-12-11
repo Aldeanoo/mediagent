@@ -1,12 +1,13 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
-import { EditPlan, RenderKind, type MediaEngine, type RenderContext } from "@mos/schemas";
+import { dirname, join } from "node:path";
+import { RenderKind, type EditPlan, type MediaEngine } from "@mos/schemas";
 import { sampleTimes } from "./contact-sheet.ts";
-import { mediaFacts, probe, readMedia } from "./probe.ts";
+import { probe } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
 import { buildAss } from "./subtitles.ts";
-import { cardFrames, clipFrames, contentFrames, durationSec, outputSize, resolveAssets } from "./timeline.ts";
-import { aac, checkOutputs, draftPath, encodeH264, fileInput, frameArgs, inside, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
+import { cardFrames, clipFrames, contentFrames, durationSec, outputSize } from "./timeline.ts";
+import { EnginePlanError, inspectPlan } from "./validate.ts";
+import { aac, checkOutputs, colorParams, draftPath, encodeH264, fileInput, frameArgs, inside, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
 
 function cropFilters(crop: EditPlan["clips"][number]["crop"], width: number, height: number): string[] {
   const rect = typeof crop === "string" ? [] : [
@@ -38,29 +39,18 @@ function graphPath(path: string): string {
   return portable.replace(/[\\':]/g, "\\$&").replace(/[\\'[\];,]/g, "\\$&");
 }
 
-export function musicInput(plan: EditPlan, ctx: RenderContext): string | undefined {
-  if (!plan.music) return;
-  if (ctx.musicPath) return ctx.musicPath;
-  if (plan.music.source !== "local") throw new Error("Falta el archivo local de la pista seleccionada.");
-  const path = resolve(ctx.workspaceDir, plan.music.trackRef);
-  inside(ctx.workspaceDir, path);
-  return path;
-}
-
 export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
-  const plan = EditPlan.parse(inputPlan);
   RenderKind.parse(kind);
   ctx.signal?.throwIfAborted();
   const started = performance.now();
   const commands: string[][] = [];
-  const assets = await resolveAssets(plan, ctx);
+  const inspected = await inspectPlan(inputPlan, ctx);
+  if (!inspected.ok) throw new EnginePlanError(inspected.errors);
+  const { plan, assets, music, closing } = inspected;
   const size = outputSize(plan, kind, ctx, assets);
   const duration = durationSec(plan);
   const contentDuration = contentFrames(plan) / plan.fps;
-  const music = musicInput(plan, ctx);
-  const closing = plan.closingCard.enabled ? ctx.closingCardPath : undefined;
-  if (plan.closingCard.enabled && !closing) throw new Error("Falta la tarjeta de cierre.");
-  const sources = [...Array.from(assets.values(), original), ...(music ? [music] : []), ...(closing ? [closing] : [])];
+  const sources = [...Array.from(assets.values(), original), ...(music ? [music] : []), ...(closing ? [closing.path] : [])];
   const outputPath = join(ctx.outDir, kind + ".mp4");
   const relativePath = inside(ctx.workspaceDir, outputPath);
   const posterPath = join(ctx.outDir, kind === "preview" ? "poster.jpg" : "final-poster.jpg");
@@ -86,7 +76,7 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
       ...cropFilters(clip.crop, size.width, size.height),
       ...videoFilters(asset.probe.hdr, size.width, size.height),
       ...(plan.colorProfile === "warm-natural" ? [
-        "colorbalance=rs=0.025:gs=0.008:bs=-0.024:rm=0.02:bm=-0.02:pl=1", "format=yuv420p",
+        "colorbalance=rs=0.025:gs=0.008:bs=-0.024:rm=0.02:bm=-0.02:pl=0", "format=yuv420p", colorParams,
       ] : []),
       "tpad=stop_mode=clone:stop=" + frames, "trim=end_frame=" + frames, "setpts=N/(" + plan.fps + "*TB)",
     ];
@@ -102,8 +92,8 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
   if (closing) {
     const frames = cardFrames(plan);
     const length = frames / plan.fps;
-    const card = mediaFacts(await readMedia(closing, ctx.signal));
-    args.push(...videoThreads, "-t", String(length), ...fileInput, "-i", closing);
+    const card = closing.probe;
+    args.push(...videoThreads, "-t", String(length), ...fileInput, "-i", closing.path);
     const fitScale = "scale=" + size.width + ":" + size.height +
       ":force_original_aspect_ratio=decrease:force_divisible_by=2";
     const fitPad = "pad=" + size.width + ":" + size.height + ":(ow-iw)/2:(oh-ih)/2";
@@ -157,7 +147,7 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
         onLine: progressReader(duration, (value) => report(value * 0.9, "Renderizando desde los originales")),
       });
     const still = async (time: number, path: string) => {
-      const argv = frameArgs(video!.draft, time, path);
+      const argv = frameArgs(video!.draft, Math.floor(time * plan.fps) / plan.fps, path);
       commands.push(argv);
       await run(ffmpeg, argv, { signal: ctx.signal });
     };

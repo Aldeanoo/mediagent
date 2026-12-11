@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { MediaAsset, MediaProbe } from "@mos/schemas";
 import { detectHardware } from "./hardware.ts";
 import { requireAbsolute } from "./probe.ts";
@@ -14,6 +14,7 @@ export function original(asset: MediaAsset): string {
 
 export const fileInput = ["-protocol_whitelist", "file,pipe"];
 export const colorTags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"];
+export const colorParams = "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709";
 export const aac = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000"];
 export const mp4 = ["-map_metadata", "-1", "-map_chapters", "-1", "-movflags", "+faststart"];
 export const videoThreads = ["-threads", "4"];
@@ -32,7 +33,7 @@ export function videoFilters(hdr: MediaProbe["hdr"], width: string | number, hei
   const scale = "scale=w=" + width + ":h=" + height + ":flags=lanczos";
   return [
     hdr ? scale : scale + ":out_color_matrix=bt709:out_range=tv",
-    ...toneMap(hdr), "format=yuv420p", "setsar=1",
+    ...toneMap(hdr), "format=yuv420p", "setsar=1", colorParams,
   ];
 }
 
@@ -76,7 +77,7 @@ export function inside(root: string, path: string): string {
   requireAbsolute(root);
   requireAbsolute(path);
   const local = relative(root, path);
-  if (local === ".." || local.startsWith(".." + sep) || resolve(root, local) !== resolve(path)) {
+  if (local === ".." || local.startsWith(".." + sep) || isAbsolute(local)) {
     throw new Error("La salida debe estar dentro del espacio de trabajo: " + path);
   }
   return local.split(sep).join("/");

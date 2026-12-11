@@ -26,7 +26,3 @@ export function outputSize(plan: EditPlan, kind: RenderKind, ctx: RenderContext,
   return ctx.editing.finalResolution === "2160p" && nativeUhd ? uhd : dimensions(1080);
 }
 
-export async function resolveAssets(plan: EditPlan, ctx: RenderContext): Promise<Map<string, MediaAsset>> {
-  const ids = [...new Set(plan.clips.map(({ assetId }) => assetId))];
-  return new Map(await Promise.all(ids.map(async (id) => [id, await ctx.getAsset(id)] as const)));
-}
