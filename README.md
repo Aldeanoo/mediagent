@@ -56,7 +56,14 @@ flowchart LR
 
 4. Para la **Web App de demostración**, define `NEXT_PUBLIC_API_MOCK=1` en el entorno de la terminal o en el `.env` raíz y arranca solo la Web App. El aviso «Datos de demostración» identifica los fixtures. Reinicia Next tras cambiar de modo.
 5. Para **MCP**, registra el servidor de [.mcp.json](.mcp.json) con la raíz del repo como directorio de trabajo. Verifica la conexión llamando a `list_businesses`. [Configuración y herramientas](docs/mcp-tools.md).
-6. Para **Deska**, abre **Marketplace → Yours → My panels → Create a panel → Load a folder** y elige `apps/deska-panel`. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
+6. Para la **Extensión del navegador (Chrome/Edge)** (ID fijo `boaceooedcmicgcmfklgcomgafdhddbc`):
+   1. Ejecuta `pnpm extension:release` en la raíz del repositorio.
+   2. Abre `chrome://extensions` o `edge://extensions`.
+   3. Activa **Modo de desarrollador**.
+   4. Pulsa **Cargar descomprimida** y elige `<repo>/extension/marketing-os`.
+
+   Para actualizarla tras cambios, vuelve a ejecutar `pnpm extension:release` y pulsa **Recargar** en la ficha de la extensión. [Guía completa de la extensión](docs/browser-extension.md).
+7. Para **Deska**, abre **Marketplace → Yours → My panels → Create a panel → Load a folder** y elige `apps/deska-panel`. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
 
 ## Demo de Pizzeria Fuoco Lento
 

@@ -5,6 +5,7 @@
 # deps / builds
 node_modules/
 dist/
+/extension/
 .next/
 .astro/
 .turbo/

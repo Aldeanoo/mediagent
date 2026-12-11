@@ -13,7 +13,8 @@
     "test:e2e": "pnpm --filter @mos/e2e test:e2e",
     "lint": "pnpm -r --if-present lint",
     "skills": "node scripts/link-skills.mjs",
-    "mcp": "pnpm --filter @mos/mcp start"
+    "mcp": "pnpm --filter @mos/mcp start",
+    "extension:release": "node scripts/extension-release.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

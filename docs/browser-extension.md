@@ -4,11 +4,30 @@ La extensión recoge estadísticas de Instagram, TikTok, YouTube y Facebook con 
 
 ## Instalar y emparejar
 
-1. En la raíz del repositorio, ejecuta `pnpm install` y `pnpm --filter @mos/browser-extension build`. La carpeta que contiene `manifest.json` es `apps/browser-extension/dist`.
-2. En Chrome, abre `chrome://extensions`. En Edge, abre `edge://extensions`. Activa **Modo de desarrollador**, pulsa **Cargar descomprimida** y selecciona `dist`. Si recibiste el ZIP, extráelo y selecciona la carpeta que contiene `manifest.json`. [Guía de Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) · [Guía de Edge](https://learn.microsoft.com/microsoft-edge/extensions-chromium/getting-started/extension-sideloading)
-3. En la web de Marketing OS, abre **Configuración → Extensión del navegador** y genera un código. En el menú de la extensión, abre **Configuración**, conserva la URL predeterminada de la API (`127.0.0.1:8787` por HTTP) o usa `localhost:8787` con el mismo esquema, pega el código y pulsa **Emparejar**.
-4. Abre el popup y pulsa **Actualizar ahora**. Consulta el estado por red y abre **Ver registro** para revisar qué páginas se abrieron, a qué hora y con qué resultado. Puedes pausar cada red desde su interruptor.
-5. Si quieres desvincular este navegador, pulsa **Desemparejar**. La extensión elimina el token, la alarma y las últimas lecturas de este navegador.
+La extensión usa una clave pública RSA-2048 embebida en `manifest.json` (`"key"`) que fija su ID en Chrome y Edge independientemente de la carpeta desde la que se cargue:
+
+- **ID fijo:** `boaceooedcmicgcmfklgcomgafdhddbc`
+- **Versión:** `1.0.0` (visible en el popup y en la página de configuración)
+
+### Instalación oficial en 4 pasos
+
+1. Desde la raíz del repositorio, ejecuta `pnpm extension:release`. El script compila la extensión y deja los archivos descomprimidos en `<repo>/extension/marketing-os` (con `manifest.json` directamente dentro) junto con el paquete distribuible `<repo>/extension/marketing-os-extension.zip`, e imprime la ruta absoluta y el ID fijo.
+2. Abre `chrome://extensions` en Chrome o `edge://extensions` en Edge.
+3. Activa **Modo de desarrollador**.
+4. Pulsa **Cargar descomprimida** y selecciona `<repo>/extension/marketing-os`. [Guía de Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) · [Guía de Edge](https://learn.microsoft.com/microsoft-edge/extensions-chromium/getting-started/extension-sideloading)
+
+### Cómo actualizar
+
+Cuando haya cambios en la extensión, vuelve a ejecutar `pnpm extension:release` en la raíz del repositorio y pulsa el botón **Recargar** en la ficha de la extensión dentro de `chrome://extensions` o `edge://extensions`. Al mantener el ID fijo, se conservan el emparejamiento y las preferencias locales.
+
+### Emparejamiento y uso
+
+1. En la web de Marketing OS (`http://localhost:3000` o `http://127.0.0.1:3000`), abre **Configuración → Extensión del navegador**. La web detecta automáticamente si la extensión está instalada con su ID fijo (se puede sobrescribir opcionalmente con `NEXT_PUBLIC_EXTENSION_ID`).
+2. Pulsa **Generar código**. En el menú de la extensión, abre **Configuración**, conserva la URL predeterminada de la API (`http://127.0.0.1:8787` o `http://localhost:8787`), pega el código y pulsa **Emparejar**.
+3. Abre el popup y pulsa **Actualizar ahora**, o utiliza **Sincronizar ahora** desde **Analíticas → Redes** en la web. Consulta el estado por red y abre **Ver registro** para revisar qué páginas se abrieron, a qué hora y con qué resultado. Puedes pausar cada red desde su interruptor.
+4. Si quieres desvincular este navegador, pulsa **Desemparejar**. La extensión elimina el token, la alarma y las últimas lecturas de este navegador.
+
+> **Clave privada de firma:** la clave privada RSA-2048 correspondiente a `"key"` no se versiona en el repositorio. Se guarda localmente en `%APPDATA%/MarketingOS/extension-signing-key.pem` y solo es necesaria si en el futuro se empaqueta un `.crx`.
 
 La hora diaria viene de la configuración de Marketing OS. **Usar otra hora en este navegador** establece una preferencia local. Desmarca la opción y guarda el horario para volver a usar la hora de la web. Cada lectura diaria puede empezar hasta 15 minutos antes o después de la hora elegida. Al volver a abrir el navegador, se recupera una lectura vencida o una ausencia de más de 24 horas desde el último intento. Se necesita una ventana normal abierta.
 
@@ -37,11 +56,12 @@ Los permisos de sitio se limitan a Instagram, TikTok, YouTube, YouTube Studio, F
 
 Las lecturas abren una sola pestaña inactiva cada vez, esperan de 3 a 8 segundos entre páginas y tienen un tope de 20 páginas. Si una red pide login, verificación o CAPTCHA, la extensión deja de abrir páginas de esa red durante la lectura, muestra una alerta en el icono y solicita una notificación del navegador. Resuelve el aviso desde tu sesión habitual en la propia red. El permiso de notificaciones del sistema puede condicionar la aparición del aviso.
 
-La web puede solicitar una lectura o consultar su estado mediante mensajes externos. Se admiten los orígenes HTTP `localhost:3000` y `127.0.0.1:3000`. Usa el ID que aparece en la ficha de la extensión del navegador. El estado externo expone únicamente el emparejamiento, la fecha de la última lectura completada y el resumen por red. El token se envía en el encabezado Bearer de la API local.
+La web puede solicitar una lectura (`mos.sync_now`) o consultar su estado (`mos.status`) mediante mensajes externos dirigidos al ID fijo `boaceooedcmicgcmfklgcomgafdhddbc` (o el definido en `NEXT_PUBLIC_EXTENSION_ID`). Se admiten únicamente los orígenes HTTP `localhost:3000` y `127.0.0.1:3000`. El estado externo expone únicamente el emparejamiento, la fecha de la última lectura completada y el resumen por red. El token se envía en el encabezado Bearer de la API local.
 
 ## Verificación y mantenimiento
 
 ```sh
+pnpm extension:release
 pnpm --filter @mos/browser-extension typecheck
 pnpm --filter @mos/browser-extension test
 pnpm --filter @mos/browser-extension build
@@ -51,7 +71,7 @@ pnpm --filter @mos/browser-extension zip
 pnpm -r typecheck
 ```
 
-`dev` recompila con cambios locales. Recarga la ficha de la extensión desde el navegador para aplicar cambios al manifiesto o al service worker. `zip` genera `apps/browser-extension/marketing-os-browser-extension.zip` con los archivos de instalación. El E2E usa un mock HTTP en el puerto 8787 y un servidor HTTPS de fixtures local. Chromium conserva los nombres de dominio de las redes al abrir las pestañas de prueba. Las capturas se guardan en `apps/browser-extension/.screenshots/`. [Extensiones en Playwright](https://playwright.dev/docs/chrome-extensions)
+`pnpm extension:release` compila la extensión, genera `extension/marketing-os/` (carpeta estable ignorada por git) y `extension/marketing-os-extension.zip`, e imprime la ruta absoluta y el ID fijo. `dev` recompila con cambios locales. Recarga la ficha de la extensión desde el navegador para aplicar cambios al manifiesto o al service worker. El E2E usa un mock HTTP en un puerto efímero local (enrutado sin interferir con el puerto 8787 ni el 3000) y un servidor HTTPS de fixtures local. Chromium conserva los nombres de dominio de las redes al abrir las pestañas de prueba. Las capturas se guardan en `apps/browser-extension/.screenshots/`. [Extensiones en Playwright](https://playwright.dev/docs/chrome-extensions)
 
 Las fixtures sintéticas reproducen formas públicas de datos embebidos y HTML semántico con valores ficticios. [Renderizadores de YouTube](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/youtube/_tab.py) · [Datos de hidratación de TikTok](https://github.com/yt-dlp/yt-dlp/blob/master/yt_dlp/extractor/tiktok.py) · [Estructuras de Instagram](https://github.com/instaloader/instaloader/blob/master/instaloader/structures.py)
 
