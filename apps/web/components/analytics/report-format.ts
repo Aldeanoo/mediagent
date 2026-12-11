@@ -10,7 +10,7 @@ export const trafficMessages = {
   unavailable: "Umami no respondió correctamente. Inténtalo de nuevo.",
   invalid_response: "Umami devolvió un formato de estadísticas incompatible.",
 };
-export const socialMessage = "Métricas de redes desactivadas. Requieren una importación validada o una cuenta autorizada.";
+export const socialMessage = "Métricas de redes desactivadas. Puedes importarlas, recogerlas con la extensión o usar el respaldo público.";
 export const qaLabel = (render: AnalyticsReport["operations"]["renders"][number]) => {
   if (!render.qa) return "Sin resultado de calidad verificable";
   const result = render.qa.passed ? "QA aprobado" : "QA con fallos";
@@ -27,7 +27,7 @@ const jobLabels = {
 const jobTypeLabels = {
   import: "Importación", proxy: "Proxy", contact_sheet: "Hoja de contacto", transcribe: "Transcripción",
   render_preview: "Render de previsualización", render_final: "Render final", photo_enhance: "Mejora de foto",
-  qa: "Control de calidad", build_website: "Compilación web", report: "Informe",
+  qa: "Control de calidad", analytics_public_sync: "Actualizar estadísticas públicas", build_website: "Compilación web", report: "Informe",
 };
 export const pieceLabel = (status: keyof typeof pieceLabels) => pieceLabels[status];
 export const jobLabel = (job: AnalyticsReport["operations"]["jobs"][number]) =>

@@ -1,3 +1,5 @@
 faster-whisper==1.2.1
 ctranslate2==4.8.1
 numpy>=2.0,<3
+yt-dlp==2026.12.6
+instaloader==4.16.1

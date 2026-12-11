@@ -44,6 +44,10 @@ export async function runJob(input: Job, deps: LocalWorkerDeps) {
   const inventory = join(workspaceDir, "inventory");
 
   switch (job.type) {
+    case "analytics_public_sync": {
+      const { collectPublicAnalytics } = await import("./public-analytics.ts");
+      return collectPublicAnalytics(job, deps);
+    }
     case "build_website": {
       const { buildWebsite } = await import("./website.ts");
       return buildWebsite(job, deps);

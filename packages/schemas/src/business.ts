@@ -29,6 +29,11 @@ export type WebsiteSettings = z.infer<typeof WebsiteSettings>;
  * onboarding wizard (web). Unknown answers go to `pending`, never invented.
  * Stored as workspaces/<slug>/business.json and in Supabase `businesses`.
  */
+export const Competitor = z.object({
+  name: z.string().trim().min(1).max(120),
+  socialLinks: SocialLinks.pick({ instagram: true, tiktok: true, youtube: true, facebook: true }),
+});
+
 export const Business = z.object({
   id: BusinessId,
   organizationId: OrganizationId.optional(),
@@ -51,6 +56,7 @@ export const Business = z.object({
     .default({ social: {} }),
   /** Validated & normalized social profile links and public website URL */
   socialLinks: SocialLinks.optional(),
+  competitors: z.array(Competitor).max(11).optional(),
   /** Field paths the owner did not know yet, e.g. ["contact.hours"] */
   pending: z.array(z.string()).default([]),
   website: WebsiteSettings.optional(),

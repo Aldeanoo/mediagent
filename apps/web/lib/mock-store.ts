@@ -27,9 +27,9 @@ import {
   newId,
   type AnalyticsProviderId,
   type AnalyticsReport,
+  type AnalyticsDailySnapshot,
+  type AnalyticsPostSnapshot,
   type BusinessBundle,
-  type ConnectIntegrationBody,
-  type ConnectIntegrationResponse,
   type Device,
   type ImportCsvBody,
   type ImportCsvResponse,
@@ -38,7 +38,6 @@ import {
   type SaveUmamiConfigBody,
   type SaveUmamiConfigResponse,
   type SocialAnalyticsResponse,
-  type SyncAnalyticsResponse,
   type WebAnalyticsResponse,
 } from "@mos/schemas";
 import type { z } from "zod";
@@ -47,10 +46,8 @@ import {
   buildMockSocialAnalytics,
   buildMockWebAnalytics,
   createInitialMockAnalytics,
-  mockConnectIntegration,
   mockImportCsv,
   mockSaveUmamiConfig,
-  mockSyncAnalytics,
   type MockAnalyticsBucket,
 } from "./mock-analytics.ts";
 import { createInitialMockState, type MockState } from "./mock-data.ts";
@@ -935,20 +932,6 @@ export const mockStore = {
     return buildMockSocialAnalytics(bundle.business, bucket, 30).integrations;
   },
 
-  connectIntegration(
-    businessId: string,
-    provider: AnalyticsProviderId,
-    _body?: ConnectIntegrationBody,
-  ): ConnectIntegrationResponse {
-    const state = readState();
-    const bundle = state.businesses.find((b) => b.business.id === businessId);
-    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
-    const bucket = ensureAnalyticsBucket(state, businessId);
-    const res = mockConnectIntegration(bundle.business, bucket, provider);
-    persistState(state);
-    return res;
-  },
-
   disconnectIntegration(businessId: string, provider: AnalyticsProviderId): IntegrationSummary {
     const state = readState();
     const bundle = state.businesses.find((b) => b.business.id === businessId);
@@ -991,6 +974,16 @@ export const mockStore = {
     return buildMockWebAnalytics(bundle.business, bucket, days);
   },
 
+  saveAnalyticsFiles(businessId: string, daily: AnalyticsDailySnapshot[], posts: AnalyticsPostSnapshot[]) {
+    const state = readState();
+    const bucket = ensureAnalyticsBucket(state, businessId);
+    const keyedDaily = new Map([...bucket.daily, ...daily].map((row) => [row.provider + ":" + row.date + ":" + row.source, row]));
+    const keyedPosts = new Map([...bucket.posts, ...posts].map((row) => [row.provider + ":" + row.externalId + ":" + row.source, row]));
+    bucket.daily = [...keyedDaily.values()];
+    bucket.posts = [...keyedPosts.values()];
+    persistState(state);
+  },
+
   importAnalyticsCsv(businessId: string, body: ImportCsvBody): ImportCsvResponse {
     const state = readState();
     const bundle = state.businesses.find((b) => b.business.id === businessId);
@@ -998,16 +991,6 @@ export const mockStore = {
     const bucket = ensureAnalyticsBucket(state, businessId);
     const contents = state.contents.filter((c) => c.businessId === businessId);
     const res = mockImportCsv(bundle.business, bucket, contents, body);
-    persistState(state);
-    return res;
-  },
-
-  syncAnalytics(businessId: string): SyncAnalyticsResponse {
-    const state = readState();
-    const bundle = state.businesses.find((b) => b.business.id === businessId);
-    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
-    const bucket = ensureAnalyticsBucket(state, businessId);
-    const res = mockSyncAnalytics(bundle.business, bucket);
     persistState(state);
     return res;
   },

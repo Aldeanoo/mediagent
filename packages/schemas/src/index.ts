@@ -10,3 +10,4 @@ export * from "./engine.ts";
 export * from "./panel.ts";
 export * from "./api.ts";
 export * from "./analytics-search.ts";
+export * from "./analytics-ingest.ts";

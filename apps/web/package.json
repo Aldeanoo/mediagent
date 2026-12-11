@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.200",
+    "@mos/analytics": "workspace:*",
     "@mos/schemas": "workspace:*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",

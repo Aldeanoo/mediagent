@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { newId } from "@mos/schemas";
+import { ANALYTICS_EXTENSION_NAME, newId } from "@mos/schemas";
 import { hash, type Actor } from "./auth.ts";
 import { ApiFailure } from "./errors.ts";
 import { requireScope } from "./operations.ts";
@@ -26,29 +26,30 @@ export function deviceLink(repo: Repo, verifyUrl: string) {
   }
 
   return {
-    async start(actor: Actor, businessId: string) {
+    async start(actor: Actor, businessId: string, purpose: "worker" | "extension" = "worker") {
       if (actor.kind !== "user") throw new ApiFailure(403, "user_required", "El código debe solicitarse desde una cuenta de usuario.");
       return repo.run(async (tx) => {
         await requireScope(tx, actor, businessId);
         const expiresAt = addSeconds(await tx.now(), 600);
         for (let attempt = 0; attempt < 4; attempt++) {
           const code = Array.from(randomBytes(8), (byte) => alphabet[byte % 32]).join("");
-          if (await tx.addLink({ hash: hash(code), businessId, expiresAt })) return { code, expiresAt, verifyUrl };
+          if (await tx.addLink({ hash: hash(purpose === "extension" ? "extension:" + code : code), businessId, expiresAt })) return { code, expiresAt, verifyUrl };
         }
         throw new ApiFailure(503, "link_unavailable", "No se pudo reservar un código. Inténtalo de nuevo.");
       });
     },
 
-    async complete(body: { code: string; deviceName: string }, peer: string) {
+    async complete(body: { code: string; deviceName: string }, peer: string, purpose: "worker" | "extension" = "worker") {
       const rate = failedAttempts(peer);
       if (rate.count >= 20) throw new ApiFailure(429, "link_rate_limited", "Demasiados intentos. Espera un minuto.");
       rate.count++;
       const code = body.code.toUpperCase();
-      const deviceToken = "mos_device_" + randomBytes(32).toString("base64url");
+      const deviceToken = (purpose === "extension" ? "mos_extension_" : "mos_device_") + randomBytes(32).toString("base64url");
       const device = await repo.run(async (tx) => {
-        const name = body.deviceName.trim();
+        const name = purpose === "extension" ? ANALYTICS_EXTENSION_NAME : body.deviceName.trim();
+        if (purpose === "worker" && name === ANALYTICS_EXTENSION_NAME) return;
         if (!name || !/^[0-9A-HJKMNP-TV-Z]{8}$/.test(code)) return;
-        return tx.redeemLink(hash(code), await tx.now(), {
+        return tx.redeemLink(hash(purpose === "extension" ? "extension:" + code : code), await tx.now(), {
           id: newId("device"), tokenHash: hash(deviceToken), name,
         });
       });

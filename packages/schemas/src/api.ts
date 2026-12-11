@@ -1,22 +1,20 @@
+import { AnalyticsIngestBatch, AnalyticsIngestResponse, ExtensionConfig } from "./analytics-ingest.ts";
 import { z } from "zod";
 import {
-  ConnectIntegrationBody,
-  ConnectIntegrationResponse,
+  AnalyticsFileImportBody,
+  AnalyticsFileImportResult,
   ImportCsvBody,
   ImportCsvResponse,
   IntegrationSummary,
-  OAuthCallbackResult,
   SaveUmamiConfigBody,
   SaveUmamiConfigResponse,
   SocialAnalyticsResponse,
-  SyncAnalyticsBody,
-  SyncAnalyticsResponse,
   WebAnalyticsResponse,
 } from "./analytics.ts";
 import { Brand, Business, MAX_RULE_ATTACHMENT_BYTES, Preferences, RULE_ATTACHMENT_MIMES, RuleAttachment, RuleAttachmentKind, StyleRule, WebsiteSettings } from "./business.ts";
 import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Revision } from "./content.ts";
 import { EditPlan } from "./edit-plan.ts";
-import { BusinessId, ContentId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
+import { BusinessId, ContentId, DeviceId, IsoDate, JobId, RevisionId } from "./ids.ts";
 import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
 
@@ -250,11 +248,14 @@ export const API_ROUTES = {
   analyticsReport: { method: "GET", path: "/v1/businesses/:businessId/analytics", res: AnalyticsReport },
   socialAnalytics: { method: "GET", path: "/v1/businesses/:businessId/analytics/social", res: SocialAnalyticsResponse },
   webAnalytics: { method: "GET", path: "/v1/businesses/:businessId/analytics/web", res: WebAnalyticsResponse },
-  syncAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/sync", body: SyncAnalyticsBody.optional(), res: SyncAnalyticsResponse },
+  ingestAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/ingest", body: AnalyticsIngestBatch, res: AnalyticsIngestResponse },
+  refreshPublicAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/public-sync", res: z.object({ jobId: JobId.optional(), message: z.string() }) },
+  extensionConfig: { method: "GET", path: "/v1/extension/config", res: ExtensionConfig },
+  extensionPair: { method: "POST", path: "/v1/extension/pair", body: z.object({ code: z.string().trim().length(8) }), res: z.object({ token: z.string(), apiBaseUrl: z.url() }) },
+  extensionLinkStart: { method: "POST", path: "/v1/businesses/:businessId/extension/link", res: LinkStartResponse },
+  importAnalyticsFiles: { method: "POST", path: "/v1/businesses/:businessId/analytics/import", body: AnalyticsFileImportBody, res: AnalyticsFileImportResult },
   importAnalyticsCsv: { method: "POST", path: "/v1/businesses/:businessId/analytics/import-csv", body: ImportCsvBody, res: ImportCsvResponse },
   listIntegrations: { method: "GET", path: "/v1/businesses/:businessId/integrations", res: z.array(IntegrationSummary) },
-  connectIntegration: { method: "POST", path: "/v1/businesses/:businessId/integrations/:provider/connect", body: ConnectIntegrationBody.optional(), res: ConnectIntegrationResponse },
-  oauthCallback: { method: "GET", path: "/v1/businesses/:businessId/integrations/:provider/callback", res: OAuthCallbackResult },
   disconnectIntegration: { method: "DELETE", path: "/v1/businesses/:businessId/integrations/:provider", res: IntegrationSummary },
   saveUmamiConfig: { method: "PUT", path: "/v1/businesses/:businessId/website/umami", body: SaveUmamiConfigBody, res: SaveUmamiConfigResponse },
   confirmManualPreparation: { method: "POST", path: "/v1/businesses/:businessId/analytics/manual-preparation",

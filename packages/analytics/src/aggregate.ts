@@ -8,6 +8,7 @@ import {
   type SocialDailyPoint,
   type SocialPlatformRollup,
   type SocialSnapshotProvider,
+  type SocialMetricProvenance,
 } from "@mos/schemas";
 
 const DAY_MS = 86_400_000;
@@ -42,6 +43,11 @@ function latestFollowersByProvider(rows: readonly AnalyticsDailySnapshot[]): num
   return [...latest.values()].reduce((acc, item) => acc + item.followers, 0);
 }
 
+function provenance(rows: Array<AnalyticsDailySnapshot | AnalyticsPostSnapshot>): SocialMetricProvenance | undefined {
+  const capturedAt = rows.map((row) => row.capturedAt).sort().at(-1);
+  return capturedAt ? { sources: [...new Set(rows.map((row) => row.source))], capturedAt } : undefined;
+}
+
 export function aggregateSocialAnalytics(params: {
   business: Business;
   days: number;
@@ -59,7 +65,16 @@ export function aggregateSocialAnalytics(params: {
   const endDay = new Date(endMs).toISOString().slice(0, 10);
   const prevStartDay = new Date(prevStartMs).toISOString().slice(0, 10);
 
-  const socialDaily = params.daily.filter((row) => row.provider !== "umami");
+  const perDay = new Map<string, AnalyticsDailySnapshot>();
+  for (const row of params.daily.filter((row) => row.provider !== "umami")) {
+    const key = row.provider + ":" + row.date;
+    const existing = perDay.get(key);
+    if (!existing) { perDay.set(key, row); continue; }
+    const [preferred, alternate] = existing.source === "csv_import" || (row.source !== "csv_import" && existing.capturedAt > row.capturedAt)
+      ? [existing, row] : [row, existing];
+    perDay.set(key, { ...alternate, ...preferred, followers: preferred.followers ?? alternate.followers });
+  }
+  const socialDaily = [...perDay.values()];
   const currentRows = socialDaily.filter((row) => row.date >= startDay && row.date <= endDay);
   const previousRows = socialDaily.filter((row) => row.date >= prevStartDay && row.date < startDay);
   const hasPrevious = previousRows.length > 0;
@@ -137,6 +152,7 @@ export function aggregateSocialAnalytics(params: {
           : null,
       postsCount: pPosts.length,
       sources,
+      capturedAt: [...pRows, ...pPosts].map((row) => row.capturedAt).sort().at(-1),
     };
   });
 
@@ -170,5 +186,13 @@ export function aggregateSocialAnalytics(params: {
     daily: dailySeries,
     byPlatform,
     topPosts,
+    provenance: {
+      followers: provenance(socialDaily.filter((row) => row.followers !== undefined)),
+      reach: provenance(currentRows.filter((row) => row.reach !== undefined)),
+      impressions: provenance(currentRows.filter((row) => row.impressions !== undefined)),
+      views: provenance(currentRows.filter((row) => row.views !== undefined)),
+      interactions: provenance(currentRows.filter((row) => row.interactions !== undefined)),
+      retentionPct: provenance([...currentRows, ...params.posts].filter((row) => row.retentionPct !== undefined)),
+    },
   });
 }

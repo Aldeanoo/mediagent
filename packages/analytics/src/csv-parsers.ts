@@ -422,8 +422,8 @@ export function parseNativeAnalyticsCsv(params: {
       const dateRaw = getField(row, ["Date", "Fecha", "Post time", "Publish time", "Hora de publicacion", "Create time"]);
       const { iso: publishedAt, day } = parseDate(dateRaw);
       const externalIdRaw = getField(row, ["Video ID", "ID de video", "Content ID"]);
-      const url = getField(row, ["Video link", "Enlace del video", "Link", "URL"]);
-      const titleRaw = getField(row, ["Video title", "Titulo del video", "Title", "Caption", "Descripcion", "Description"]);
+      const url = getField(row, ["Video link", "Enlace del video", "Link", "URL", "Video URL"]);
+      const titleRaw = getField(row, ["Video title", "Titulo del video", "Title", "Caption", "Descripcion", "Description", "Video description"]);
 
       const views = parseIntMetric(getField(row, ["Video views", "Visualizaciones de video", "Views", "Visualizaciones", "Reproducciones"]));
       const reach = parseIntMetric(getField(row, ["Reached audience", "Reach", "Alcance", "Total viewers", "Espectadores totales"]));
@@ -431,7 +431,7 @@ export function parseNativeAnalyticsCsv(params: {
       const comments = parseIntMetric(getField(row, ["Comments", "Comentarios"]));
       const shares = parseIntMetric(getField(row, ["Shares", "Veces compartido", "Compartidos"]));
       const saves = parseIntMetric(getField(row, ["Saves", "Favorites", "Guardados", "Favoritos"]));
-      const followers = parseIntMetric(getField(row, ["Followers", "Seguidores", "Total followers", "New followers"]));
+      const followers = parseIntMetric(getField(row, ["Followers", "Seguidores", "Total followers", "New followers", "Net followers", "Nuevos seguidores"]));
       const retentionPct = parsePct(
         getField(row, ["Watched full video", "Vieron el video completo", "Retention", "Retencion", "Average watched %"]),
       );
@@ -513,7 +513,7 @@ export function parseNativeAnalyticsCsv(params: {
       const dateRaw = getField(row, ["Video publish time", "Hora de publicacion del video", "Date", "Fecha"]);
       const { iso: publishedAt, day } = parseDate(dateRaw);
 
-      const views = parseIntMetric(getField(row, ["Views", "Visualizaciones"]));
+      const views = parseIntMetric(getField(row, ["Views", "Visualizaciones", "Vistas"]));
       const impressions = parseIntMetric(getField(row, ["Impressions", "Impresiones"]));
       const likes = parseIntMetric(getField(row, ["Likes", "Me gusta"]));
       const comments = parseIntMetric(getField(row, ["Comments", "Comentarios", "Comments added"]));

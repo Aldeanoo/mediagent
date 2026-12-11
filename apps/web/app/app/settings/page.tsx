@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { SocialLinks, type BusinessBundle, type ComputeCapabilities, type Device } from "@mos/schemas";
+import { ExtensionSettings } from "@/components/analytics/extension-settings";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   CopyableId,
@@ -71,7 +72,7 @@ import { isExpired } from "@/lib/signed-media";
 import { getApiBaseUrl } from "@/lib/env";
 import { cn, formatDateShort, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
 
-const VALID_SETTINGS_TABS = new Set(["profile", "repo", "devices", "compute"]);
+const VALID_SETTINGS_TABS = new Set(["profile", "repo", "devices", "compute", "extension"]);
 
 function SettingsPageInner() {
   const { activeBusinessId, activeBundle, loading } = useWorkspace();
@@ -562,6 +563,7 @@ function BusinessSettings({
           </span>
         </TabsTrigger>
         <TabsTrigger value="compute" className="flex-none h-8">Cómputo</TabsTrigger>
+        <TabsTrigger value="extension" className="flex-none h-8">Extensión</TabsTrigger>
       </TabsList>
 
       {/* TAB 1: PROFILE */}
@@ -1126,6 +1128,9 @@ function BusinessSettings({
       </TabsContent>
 
       {/* TAB 3: DEVICES */}
+      <TabsContent value="extension" className="mt-0">
+        <ExtensionSettings businessId={businessId} isMock={isMock} settings />
+      </TabsContent>
       <TabsContent value="devices" className="mt-0">
         <Card className="max-w-3xl overflow-hidden">
           <CardHeader>

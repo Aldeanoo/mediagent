@@ -9,21 +9,6 @@ import type {
   IntegrationSummary,
 } from "@mos/schemas";
 
-export interface OAuthSecrets {
-  accessToken: string;
-  refreshToken?: string;
-  expiresAt?: string;
-  tokenType?: string;
-  scope?: string;
-  accountId?: string;
-  pageId?: string;
-}
-
-export interface UmamiSecrets {
-  apiKey?: string;
-  token?: string;
-}
-
 export interface StoredIntegration {
   id: string;
   businessId: string;
@@ -49,17 +34,6 @@ export interface ProviderConfigStatus {
   message: string;
 }
 
-export interface ProviderConnectResult {
-  status: IntegrationStatus;
-  authUrl?: string;
-  state?: string;
-  missingEnv: string[];
-  message: string;
-  accountId?: string;
-  accountHandle?: string;
-  accountName?: string;
-}
-
 export interface ProviderSyncOutput {
   daily: AnalyticsDailySnapshot[];
   posts: AnalyticsPostSnapshot[];
@@ -74,23 +48,6 @@ export interface AnalyticsProvider {
   readonly label: string;
   readonly mode: IntegrationMode;
   configStatus(env: NodeJS.ProcessEnv): ProviderConfigStatus;
-  buildConnectUrl?(params: {
-    env: NodeJS.ProcessEnv;
-    businessId: string;
-    redirectUri: string;
-    state: string;
-  }): ProviderConnectResult;
-  exchangeCode?(params: {
-    env: NodeJS.ProcessEnv;
-    code: string;
-    redirectUri: string;
-    fetchImpl?: typeof fetch;
-  }): Promise<{
-    secrets: OAuthSecrets;
-    accountId?: string;
-    accountHandle?: string;
-    accountName?: string;
-  }>;
   sync?(params: {
     env: NodeJS.ProcessEnv;
     business: Business;

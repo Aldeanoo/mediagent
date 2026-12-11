@@ -24,6 +24,18 @@ export function analyticsSearchEntries(business: Business): SearchEntry[] {
       href: "/app/analytics?tab=redes",
       keywords: ["estadísticas", "seguidores", "alcance", "retención", "publicaciones"],
     },
+    ...[
+      ["importar-estadisticas", "Importar estadísticas", "Guías y subida de CSV y XLSX"],
+      ["extension-navegador", "Extensión para Chrome/Edge", "Instalación, código y lecturas"],
+      ["respaldo-publico", "Respaldo automático público", "Actualizar estadísticas públicas"],
+      ["competencia", "Competencia", "Añadir y comparar competidores"],
+    ].map(([id, title, subtitle]) => ({
+      id: "analytics-" + id, title: title!, subtitle: subtitle!, href: "/app/analytics?tab=redes#" + id, keywords: [],
+    })),
+    {
+      id: "settings-extension", title: "Extensión del navegador", subtitle: "Configuración y revocación del acceso",
+      href: "/app/settings?tab=extension", keywords: ["emparejar", "generar código", "chrome", "edge"],
+    },
     {
       id: "analytics-web",
       title: "Analítica web",
@@ -42,7 +54,7 @@ export function analyticsSearchEntries(business: Business): SearchEntry[] {
       id: `analytics-${key}`,
       title,
       subtitle: business.socialLinks?.[key as keyof typeof socialLabels] ?? "Analíticas de redes sociales",
-      href: `/app/analytics?tab=redes#red-${key}`,
+      href: "/app/analytics?tab=redes#" + (["instagram", "facebook", "tiktok", "youtube"].includes(key) ? "red-" + key : "perfiles-del-negocio"),
       keywords: [],
     })),
   ];

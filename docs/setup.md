@@ -28,7 +28,7 @@ Abre `http://localhost:3000`. La interfaz identifica los datos de demostración 
 
 ## API y Web App con Supabase
 
-1. En un proyecto Supabase aplica las [migraciones](../supabase/README.md) en orden (`001` a `007_rule_attachments.sql`), mediante el SQL Editor o mediante `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` conectado directamente o por el pooler en modo sesión. En Storage crea un bucket privado llamado `marketing-os` con límite de 50 MiB por archivo. Comprueba que `SUPABASE_STORAGE_BUCKET` coincida.
+1. En un proyecto Supabase aplica las [migraciones](../supabase/README.md) en orden (`001` a `008_analytics_ingest.sql`), mediante el SQL Editor o mediante `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` conectado directamente o por el pooler en modo sesión. En Storage crea un bucket privado llamado `marketing-os` con límite de 50 MiB por archivo. Comprueba que `SUPABASE_STORAGE_BUCKET` coincida.
 2. Configura `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el `.env` raíz. La Web App usa la URL y la clave pública desde `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` cuando están definidas, o sus equivalentes de servidor para esos dos valores. La URL local de la API por defecto es `http://localhost:8787`. Usa la clave de servicio solo en el servidor.
 3. Deja `NEXT_PUBLIC_API_MOCK=0` y arranca cada servicio en una terminal. Registra la cuenta en la Web App. Si Supabase exige confirmación por correo, confírmala y entra antes de crear un negocio o cargar el seed SQL para ese usuario.
 
@@ -48,7 +48,7 @@ El API local escucha en loopback. Desde **Configuración** solicita el código d
 
 ## Analíticas gratuitas y Umami
 
-Las variables opcionales para analíticas sociales (`YOUTUBE_API_KEY`, `META_APP_ID`, `META_APP_SECRET`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`) y la configuración de Umami Cloud (plan Hobby gratuito) o Umami autoalojado están documentadas en [Proveedores de analíticas y Umami](analytics-providers.md). Sin claves de API también puedes importar exportaciones CSV nativas desde `/app/analytics`.
+Desde **Analíticas → Redes** puedes subir informes CSV o XLSX. Empareja la extensión desde **Configuración → Extensión**. Para activar el respaldo, instala las dependencias Python del trabajador y mantén el trabajador local enlazado y en ejecución. En modo local, configura `MOS_WORKSPACES_DIR` para guardar las instantáneas de negocios registrados con el mismo ID que el workspace. La configuración de Umami Cloud (plan Hobby gratuito) y Umami autoalojado se documenta en las [guías de analíticas](analytics-providers.md).
 
 ## Agente local y Deska
 

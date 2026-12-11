@@ -3,6 +3,8 @@ import { ObjectStorage, SupabaseStorageProvider } from "@mos/storage";
 import { createClient } from "@supabase/supabase-js";
 import { serve } from "@hono/node-server";
 import { minimaxChat } from "./chat.ts";
+import { LocalWorkspaceAnalyticsStore } from "@mos/analytics";
+import { Workspace, WorkspaceError } from "@mos/workspace";
 import { createAnalyticsService } from "./analytics-service.ts";
 import { PostgresAnalyticsStore, SupabaseAnalyticsStore } from "./analytics-store.ts";
 import { createApp } from "./app.ts";
@@ -28,7 +30,18 @@ const analyticsStore = supabase
   : connection
     ? new PostgresAnalyticsStore(connection)
     : undefined;
-const analyticsService = createAnalyticsService({ repo, store: analyticsStore });
+const localRoot = process.env.MOS_WORKSPACES_DIR;
+const analyticsService = createAnalyticsService({
+  repo, store: analyticsStore,
+  storeForBusiness: !analyticsStore && localRoot ? async (businessId) => {
+    try {
+      return new LocalWorkspaceAnalyticsStore(await Workspace.open(businessId, localRoot));
+    } catch (error) {
+      if (error instanceof WorkspaceError && error.code === "not_found") return undefined;
+      throw error;
+    }
+  } : undefined,
+});
 const port = Number(process.env.PORT || 8787);
 const hostname = process.env.MOS_API_HOST || "127.0.0.1";
 const devToken = process.env.MOS_DEV_TOKEN;
