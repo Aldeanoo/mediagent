@@ -839,7 +839,7 @@ export const mockStore = {
         scoreTextMatch(query, title, 1.05),
         scoreTextMatch(query, entry.platform, 1.0),
         scoreTextMatch(query, entry.date, 0.95),
-        scoreTextMatch(query, entry.notes, 1.0)
+        scoreTextMatch(query, entry.note, 1.0)
       );
       if (best > 0) {
         results.push({

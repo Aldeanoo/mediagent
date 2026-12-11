@@ -145,7 +145,7 @@ test("GET /v1/businesses/:businessId/search finds contents, revisions, rules, as
       business.id,
       Calendar.parse({
         businessId: business.id,
-        entries: [{ date: "2026-12-18T19:30:00.000Z", contentId, platform: "instagram", format: "reel", status: "confirmed", notes: "Publicar en viernes" }],
+        entries: [{ date: "2026-12-18T19:30:00.000Z", contentId, platform: "instagram", format: "reel", status: "confirmed", note: "Publicar en viernes" }],
         version: 1,
       }),
       1

@@ -67,7 +67,7 @@ export default function LandingPage() {
   const mock = isMockMode();
 
   return (
-    <div className="theme-editorial min-h-dvh bg-background text-foreground">
+    <div className="min-h-dvh bg-background text-foreground">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"

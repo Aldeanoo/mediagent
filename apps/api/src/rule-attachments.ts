@@ -27,7 +27,7 @@ const wrongSize = () =>
 
 export function validateRuleAttachmentFormat(body: Pick<RequestRuleAttachmentUploadBody, "fileName" | "mime" | "sizeBytes">) {
   if (body.sizeBytes > MAX_RULE_ATTACHMENT_BYTES) {
-    throw new ApiFailure(413, "file_too_large", "La imagen supera el límite de 10 MB.");
+    throw new ApiFailure(400, "file_too_large", "La imagen supera el límite de 10 MB.");
   }
   const ext = extname(body.fileName).toLowerCase();
   const allowedMimes = ALLOWED_EXTENSIONS[ext];

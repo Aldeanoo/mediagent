@@ -279,7 +279,7 @@ export async function searchBusiness(
       { text: title, weight: 1.05, snippet: false },
       { text: entry.platform, weight: 1.0, snippet: false },
       { text: entry.date, weight: 0.95, snippet: false },
-      { text: entry.notes, weight: 1.0 },
+      { text: entry.note, weight: 1.0 },
       { text: entry.status, weight: 0.65, snippet: false },
     ]);
     if (match.score > 0) {

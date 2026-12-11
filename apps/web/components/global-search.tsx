@@ -131,7 +131,7 @@ function iconForKind(kind: string): React.ComponentType<{ className?: string }> 
 function statusBadgeForResult(kind: string, status?: string): string | undefined {
   if (!status) return undefined;
   if (kind === "content" || kind === "revision") {
-    return CONTENT_STATUS_LABELS[status] ?? status;
+    return (CONTENT_STATUS_LABELS as Record<string, string>)[status] ?? status;
   }
   if (kind === "campaign") {
     return CAMPAIGN_STATUS_LABELS[status] ?? status;
@@ -726,14 +726,14 @@ export function GlobalSearch() {
           id,
           group: "calendar",
           title,
-          subtitle: `${formatDateShort(entry.date)}${entry.notes ? ` · ${entry.notes}` : ""}`,
+          subtitle: `${formatDateShort(entry.date)}${entry.note ? ` · ${entry.note}` : ""}`,
           badge: CALENDAR_STATUS_LABELS[entry.status] ?? entry.status,
           href: "/app/calendar",
           keywords: [
             entry.platform,
             entry.date,
             entry.status,
-            entry.notes ?? "",
+            entry.note ?? "",
             parent?.title ?? "",
           ],
           icon: CalendarDays,
