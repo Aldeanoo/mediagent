@@ -23,6 +23,7 @@ import {
   UpdateBusinessBody,
   UploadRequestBody,
   UploadTicket,
+  analyticsSearchEntries,
   newId,
   type AnalyticsProviderId,
   type AnalyticsReport,
@@ -725,6 +726,14 @@ export const mockStore = {
     const calendar = state.calendars.find((c) => c.businessId === businessId);
 
     const results: z.infer<typeof SearchResponse>["results"] = [];
+    for (const { keywords, ...entry } of bundle ? analyticsSearchEntries(bundle.business) : []) {
+      const score = Math.max(
+        scoreTextMatch(query, entry.title, 1.4),
+        scoreTextMatch(query, entry.subtitle),
+        ...keywords.map((keyword) => scoreTextMatch(query, keyword, 0.9)),
+      );
+      if (score > 0) results.push({ ...entry, kind: "analytics", score });
+    }
 
     for (const item of contents) {
       const revTexts = revisions

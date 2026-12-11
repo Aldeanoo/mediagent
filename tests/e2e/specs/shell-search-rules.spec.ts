@@ -7,6 +7,24 @@ const TINY_PNG = Buffer.from(
 );
 
 test.describe("Shell footer, global Ctrl+K search, and rule image attachments", () => {
+  test("finds social analytics and opens the Umami settings from the mobile search", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/app");
+    await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog");
+    const search = dialog.getByRole("combobox");
+    await search.fill("Instagram");
+    await dialog.getByRole("option", { name: /Instagram.*fuocolento/i }).first().click();
+    await expect(page).toHaveURL(/\/app\/analytics\?tab=redes#red-instagram$/);
+    await expect(page.locator("#red-instagram")).toBeInViewport();
+
+    await page.keyboard.press("Control+k");
+    await search.fill("Configurar Umami");
+    await dialog.getByRole("option", { name: /Configurar Umami/i }).first().click();
+    await expect(page).toHaveURL(/\/app\/website#umami$/);
+    await expect(page.locator("#umami")).toBeInViewport();
+  });
+
   test("opens global search with Ctrl+K, searches 'forno', and navigates to Dal banco al forno", async ({
     page,
     makeAxeBuilder,

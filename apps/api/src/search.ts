@@ -1,4 +1,4 @@
-import type { SearchResponse, SearchResultItem } from "@mos/schemas";
+import { analyticsSearchEntries, type SearchResponse, type SearchResultItem } from "@mos/schemas";
 import type { Actor } from "./auth.ts";
 import { requireScope } from "./operations.ts";
 import type { Transaction } from "./repo.ts";
@@ -118,13 +118,14 @@ export async function searchBusiness(
   if (!queryNorm) return { query, results: [], total: 0 };
 
   const tokens = queryNorm.split(" ").filter(Boolean);
-  const [prefsRow, campaignRows, contentRows, revisionRows, assetRows, calendarRow] = await Promise.all([
+  const [prefsRow, campaignRows, contentRows, revisionRows, assetRows, calendarRow, businessRow] = await Promise.all([
     tx.get("preferences", businessId),
     tx.list("campaign", [businessId]),
     tx.list("content", [businessId]),
     tx.list("revision", [businessId]),
     tx.list("asset", [businessId]),
     tx.get("calendar", businessId),
+    tx.get("business", businessId),
   ]);
 
   const contentsById = new Map(contentRows.map((row) => [row.id, row.data]));
@@ -136,6 +137,14 @@ export async function searchBusiness(
   }
 
   const results: SearchResultItem[] = [];
+  for (const { keywords, ...entry } of businessRow ? analyticsSearchEntries(businessRow.data) : []) {
+    const { score } = bestMatch(queryNorm, tokens, [
+      { text: entry.title, weight: 1.4 },
+      { text: entry.subtitle },
+      ...keywords.map((text) => ({ text, weight: 0.9 })),
+    ]);
+    if (score > 0) results.push({ ...entry, kind: "analytics", score });
+  }
 
   // 1. Contents
   for (const row of contentRows) {

@@ -21,7 +21,7 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `listBusinesses` | `GET` | `/v1/businesses` | Ámbito | Lista negocios accesibles. |
 | `createBusiness` | `POST` | `/v1/businesses` | Usuario | Crea un negocio, marca y preferencias. Acepta el ID del espacio local. |
 | `getBusiness` | `GET` | `/v1/businesses/:businessId` | Ámbito | Lee perfil, marca y preferencias. |
-| `searchBusiness` | `GET` | `/v1/businesses/:businessId/search` | Ámbito | Búsqueda difusa tolerante a acentos sobre piezas, revisiones, reglas, inventario, campañas y calendario (`?q=&limit=`). |
+| `searchBusiness` | `GET` | `/v1/businesses/:businessId/search` | Ámbito | Búsqueda difusa tolerante a acentos sobre contenido, revisiones, reglas, inventario, campañas, calendario, redes sociales y enlaces a analíticas y a la configuración de Umami (`?q=&limit=`). |
 | `updateBusiness` | `PATCH` | `/v1/businesses/:businessId` | Ámbito | Edita el perfil con versión esperada. |
 | `updateBrand` | `PATCH` | `/v1/businesses/:businessId/brand` | Ámbito | Edita la marca. |
 | `updatePreferences` | `PUT` | `/v1/businesses/:businessId/preferences` | Ámbito | Sustituye preferencias con control de versión. |

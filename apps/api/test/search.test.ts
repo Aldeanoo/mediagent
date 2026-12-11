@@ -34,6 +34,29 @@ function setup() {
   return { repo, request };
 }
 
+test("indexes social handles and the Umami configuration for the scoped business", async () => {
+  const { request } = setup();
+  const response = await request("POST", API_ROUTES.createBusiness.path, {
+    business: {
+      name: "Pizzeria Fuoco Lento",
+      slug: "fuoco-lento",
+      socialLinks: { instagram: "@uniquehandle" },
+      website: { umami: { enabled: false, mode: "cloud", domain: "pizza.example" } },
+    },
+  });
+  const { business } = BusinessBundle.parse(await response.json());
+  const path = `/v1/businesses/${business.id}/search`;
+  for (const [query, href] of [
+    ["uniquehandle", "/app/analytics?tab=redes#red-instagram"],
+    ["pizza.example", "/app/website#umami"],
+  ]) {
+    const result = await request("GET", `${path}?q=${query}`);
+    expect(SearchResponse.parse(await result.json()).results)
+      .toEqual(expect.arrayContaining([expect.objectContaining({ kind: "analytics", href })]));
+    expect((await request("GET", `${path}?q=${query}`, undefined, otherUser)).status).toBe(404);
+  }
+});
+
 test("GET /v1/businesses/:businessId/search finds contents, revisions, rules, assets, campaigns and calendar accent-insensitively", async () => {
   const { repo, request } = setup();
   const createdRes = await request("POST", API_ROUTES.createBusiness.path, {

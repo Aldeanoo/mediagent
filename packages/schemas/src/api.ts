@@ -194,7 +194,7 @@ export const UpdateRuleAttachmentBody = z.object({
 }).strict();
 export type UpdateRuleAttachmentBody = z.infer<typeof UpdateRuleAttachmentBody>;
 
-export const SearchResultKind = z.enum(["content", "revision", "rule", "asset", "campaign", "calendar"]);
+export const SearchResultKind = z.enum(["content", "revision", "rule", "asset", "campaign", "calendar", "analytics"]);
 export type SearchResultKind = z.infer<typeof SearchResultKind>;
 export const SearchResultItem = z.object({
   id: z.string().min(1),

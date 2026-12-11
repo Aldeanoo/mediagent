@@ -69,7 +69,8 @@ type PaletteGroup =
   | "rule"
   | "asset"
   | "campaign"
-  | "calendar";
+  | "calendar"
+  | "analytics";
 
 interface PaletteItem {
   id: string;
@@ -96,6 +97,7 @@ const GROUP_LABELS: Record<PaletteGroup, string> = {
   asset: "Medios del inventario",
   campaign: "Campañas",
   calendar: "Calendario",
+  analytics: "Analíticas e integraciones",
 };
 
 const GROUP_ORDER: PaletteGroup[] = [
@@ -105,6 +107,7 @@ const GROUP_ORDER: PaletteGroup[] = [
   "asset",
   "campaign",
   "calendar",
+  "analytics",
   "pages",
   "actions",
 ];
@@ -123,6 +126,8 @@ function iconForKind(kind: string): React.ComponentType<{ className?: string }> 
       return FolderKanban;
     case "calendar":
       return CalendarDays;
+    case "analytics":
+      return BarChart3;
     default:
       return Search;
   }
@@ -355,7 +360,7 @@ export function GlobalSearch() {
       },
       {
         id: "page-studio",
-        title: "Content Studio",
+        title: "Estudio de contenido",
         subtitle: "Piezas, revisiones 720p/4K e inventario",
         href: "/app/studio",
         shortcut: "G S",
@@ -391,7 +396,7 @@ export function GlobalSearch() {
       },
       {
         id: "page-website",
-        title: "Website Studio",
+        title: "Estudio web",
         subtitle: "Generación y descarga del sitio Astro",
         href: "/app/website",
         shortcut: "G W",
@@ -524,7 +529,7 @@ export function GlobalSearch() {
             id: "action-new-business",
             kind: "actions",
             title: "Crear nuevo negocio",
-            subtitle: "Onboarding",
+            subtitle: "Configuración inicial",
             href: "/onboarding",
           }),
       }
@@ -952,7 +957,7 @@ export function GlobalSearch() {
                   className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent cursor-pointer"
                 >
                   <Clapperboard aria-hidden="true" className="size-3.5" />
-                  Ir a Content Studio
+                  Ir al estudio de contenido
                 </button>
                 <button
                   type="button"
