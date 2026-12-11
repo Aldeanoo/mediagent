@@ -32,6 +32,16 @@ async function ensureParent(tx: Transaction, entity: Entity, id: string, busines
 const conflictData = (data: object | undefined, version: number | undefined) =>
   data ? { ...data, version } : null;
 
+function comparable(entity: Entity, input: object) {
+  const { version, ...data } = JSON.parse(JSON.stringify(input));
+  if (entity === "content" || entity === "business") delete data.updatedAt;
+  if (entity === "business") {
+    delete data.organizationId;
+    delete data.createdAt;
+  }
+  return data;
+}
+
 export async function pushChanges(tx: Transaction, actor: Actor, input: Push): Promise<PushResponse> {
   const { businessId } = input;
   await requireScope(tx, actor, businessId);
@@ -60,7 +70,12 @@ export async function pushChanges(tx: Transaction, actor: Actor, input: Push): P
     const current = await tx.get(entity, id, true);
     if (current && current.businessId !== businessId) throw missing();
     if ((current?.version ?? null) !== expectedVersion) {
-      result.conflicts.push({ ...ref, current: conflictData(current?.data, current?.version) });
+      if (current && isDeepStrictEqual(comparable(entity, current.data), comparable(entity, data))) {
+        // A previous request may have committed even if the client lost the response.
+        result.applied.push({ ...ref, version: current.version });
+      } else {
+        result.conflicts.push({ ...ref, current: conflictData(current?.data, current?.version) });
+      }
       continue;
     }
     const now = await tx.now();

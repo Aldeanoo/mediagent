@@ -1,0 +1,238 @@
+import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+import { Deliverable, EditPlan, LinkCompleteResponse } from "@mos/schemas";
+import { Workspace, readJson } from "@mos/workspace";
+import { createApiClient } from "../packages/sync/src/index.ts";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const envFile = resolve(process.env.MOS_E2E_ENV_FILE ?? join(root, ".env"));
+process.loadEnvFile(envFile);
+const workspaceSource = resolve(process.env.MOS_DEMO_WORKSPACE ?? join(dirname(envFile), "workspaces", "fuoco-lento"));
+const port = Number(process.env.MOS_E2E_PORT ?? 8787);
+assert(Number.isInteger(port) && port > 0 && port <= 65535, "MOS_E2E_PORT debe ser un puerto válido.");
+const apiUrl = "http://127.0.0.1:" + port;
+const email = "demo+mos@example.com";
+const marker = "marketing-os-remote-e2e";
+const started = performance.now();
+const exec = promisify(execFile);
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+const { SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, SUPABASE_STORAGE_BUCKET } = process.env;
+assert(SUPABASE_URL && SUPABASE_ANON_KEY && SUPABASE_SERVICE_ROLE_KEY, "Faltan las credenciales de Supabase.");
+const requireApi = createRequire(new URL("../apps/api/package.json", import.meta.url));
+const { createClient } = requireApi("@supabase/supabase-js");
+const auth = { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false };
+const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth });
+const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth });
+
+async function signInDemo() {
+  const password = randomBytes(32).toString("base64url");
+  const created = await admin.auth.admin.createUser({ email, password, email_confirm: true, app_metadata: { purpose: marker } });
+  if (created.error) {
+    assert.equal(created.error.code, "email_exists", "Error al crear el usuario de prueba.");
+    for (let page = 1; ; page++) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 100 });
+      assert(!error, "Error al buscar el usuario de prueba.");
+      const user = data.users.find((item: { email?: string }) => item.email === email);
+      if (user) {
+        assert.equal(user.app_metadata.purpose, marker, "La cuenta existente pertenece a otro flujo.");
+        const updated = await admin.auth.admin.updateUserById(user.id, { password });
+        assert(!updated.error, "Error al actualizar la contraseña temporal de la cuenta de prueba.");
+        break;
+      }
+      assert(data.nextPage, "No se encontró la cuenta de prueba.");
+    }
+  }
+  const session = await userClient.auth.signInWithPassword({ email, password });
+  assert(session.data.session, "Error al iniciar sesión en Supabase Auth.");
+  return session.data.session.access_token as string;
+}
+
+await mkdir(join(root, ".tmp"), { recursive: true });
+const scratch = await mkdtemp(join(root, ".tmp", "e2e-remote-"));
+const workspaceDir = join(scratch, "workspaces");
+const configDir = join(scratch, "cli");
+const source = await Workspace.open("fuoco-lento", dirname(workspaceSource));
+assert.equal(resolve(source.dir), workspaceSource, "El espacio importado debe llamarse fuoco-lento.");
+const { business, brand, preferences } = await source.bundle();
+assert(business.isExample, "El script solo acepta el negocio de demostración.");
+const { organizationId, ...profile } = business;
+const ws = await Workspace.create({ business: profile, brand, preferences }, workspaceDir);
+const assets = await source.assets();
+const first = assets.find(({ fileName }) => fileName === "IMG_1810.MOV");
+const second = assets.find(({ fileName }) => fileName === "IMG_1811.MOV");
+assert(first?.originalPath && second?.originalPath, "Importa IMG_1810.MOV e IMG_1811.MOV en el espacio de demostración.");
+const originalPaths = [first.originalPath, second.originalPath];
+const before = await Promise.all(originalPaths.map(async (path) => {
+  const { size, mtimeMs } = await stat(path);
+  return { size, mtimeMs };
+}));
+for (const authorized of await source.sources()) await ws.addSource(authorized.path, authorized.label);
+await ws.upsertAssets([first, second]);
+for (const { id } of [first, second]) {
+  const transcript = await source.transcript(id);
+  assert(transcript?.words.length, "Prepara las transcripciones locales del material de demostración.");
+  await writeFile(ws.p("inventory", "transcripts", id + ".json"), JSON.stringify(transcript));
+}
+const card = preferences.editing.closingCard.assetPath;
+if (card) {
+  await mkdir(dirname(ws.p(card)), { recursive: true });
+  await copyFile(source.p(card), ws.p(card));
+}
+const campaign = await ws.createCampaign({
+  title: "Demostración remota", objective: "Validar el circuito con material real", sourceAssetIds: [first.id, second.id],
+});
+const content = await ws.createContent({ campaignId: campaign.id, kind: "reel", title: "Impasto e forno", platforms: ["instagram"] });
+const plan = EditPlan.parse({
+  title: content.title, format: "9:16",
+  clips: [
+    { assetId: first.id, start: 5.5, end: 13 },
+    { assetId: first.id, start: 33, end: 40 },
+    { assetId: second.id, start: 0, end: 5 },
+  ],
+  subtitles: { enabled: true, language: business.languages.content, style: "karaoke", position: "bottom", activeWordColor: "#E53935" },
+  closingCard: { enabled: Boolean(card), durationSec: 3 },
+  rulesApplied: preferences.rules.filter(({ active }) => active).slice(1, 3).map(({ id }) => id),
+});
+const { revision } = await ws.createRevision(content.id, { editPlan: plan });
+
+const environment = { ...process.env, PORT: String(port), MOS_API_HOST: "127.0.0.1", MOS_DEV_TOKEN: "" };
+const api = spawn(process.execPath, ["--import", "tsx", "apps/api/src/index.ts"], {
+  cwd: root, env: environment, windowsHide: true, stdio: ["ignore", "pipe", "ignore"],
+});
+const exit = once(api, "exit");
+const cli = async (...args: string[]) => {
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, MOS_CLI_CONFIG_DIR: configDir, MOS_API_URL: apiUrl, MOS_WORKSPACE_ADAPTER: "" };
+  for (const name of ["SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_DB_URL", "MINIMAX_API_KEY"]) delete childEnv[name];
+  try {
+    const result = await exec(process.execPath, [join(root, "apps", "cli", "bin.mjs"), ...args], {
+      cwd: root, env: childEnv, timeout: 600_000, windowsHide: true,
+    });
+    process.stdout.write(result.stdout);
+    if (result.stderr) process.stderr.write(result.stderr);
+  } catch (error) {
+    const failure = error as { stdout?: string; stderr?: string; code?: number };
+    if (failure.stdout) process.stdout.write(failure.stdout);
+    if (failure.stderr) process.stderr.write(failure.stderr);
+    // The spawn exception embeds the command line, including the link code.
+    throw new Error("Falló marketing-os " + args[0] + " (" + (failure.code ?? "timeout") + ").");
+  }
+};
+
+let revoke: (() => Promise<unknown>) | undefined;
+try {
+  await Promise.race([
+    once(api.stdout!, "data"),
+    exit.then(() => { throw new Error("La API no pudo arrancar en el puerto " + port + "."); }),
+    delay(15_000, undefined, { ref: false }).then(() => { throw new Error("La API no arrancó a tiempo."); }),
+  ]);
+  const healthy = await fetch(new URL("/v1/health", apiUrl), { signal: AbortSignal.timeout(10_000) });
+  assert(healthy.ok);
+  assert.deepEqual(await healthy.json(), { ok: true });
+  const call = createApiClient({ baseUrl: apiUrl, token: await signInDemo() });
+  if (!(await call("listBusinesses")).some(({ id }) => id === business.id)) {
+    await call("createBusiness", { body: { business: profile, brand, preferences } });
+  }
+  console.log("Negocio registrado", business.id, email);
+  const { code } = await call("linkStart", { body: { businessId: business.id } });
+  await cli("link", "--name", "Demostración E2E remota", "--code", code);
+  const { deviceId } = await readJson(join(configDir, "credentials.json"), LinkCompleteResponse);
+  revoke = () => call("revokeDevice", { params: { deviceId } });
+  await cli("init", "--business-id", business.id, "--workspace-dir", workspaceDir);
+  const syncing = performance.now();
+  await cli("sync");
+  const syncSeconds = (performance.now() - syncing) / 1000;
+  const remoteAssets = await call("listAssets", { params: { businessId: business.id } });
+  for (const id of [first.id, second.id]) {
+    const remote = remoteAssets.find((asset) => asset.id === id);
+    assert(remote && !remote.originalPath && !remote.objectKey && remote.location === "local", "El inventario remoto expuso un original.");
+  }
+  assert.equal((await ws.asset(first.id)).originalPath, first.originalPath);
+
+  const queued = await call("createJob", { body: {
+    businessId: business.id, type: "render_preview", compute: "local", input: { revisionId: revision.id },
+    idempotencyKey: "render_preview:" + business.id + ":" + revision.id,
+  } });
+  assert.equal(queued.status, "queued");
+  console.log("Trabajo en cola", queued.jobId);
+  const rendering = performance.now();
+  let job = await call("getJob", { params: { jobId: queued.jobId } });
+  for (let attempt = 0; attempt < 10 && job.status === "queued"; attempt++) {
+    await cli("worker", "--once", "--types", "render_preview");
+    job = await call("getJob", { params: { jobId: queued.jobId } });
+  }
+  const workerSeconds = (performance.now() - rendering) / 1000;
+  assert.equal(job.status, "review", job.error?.code + " " + job.error?.message);
+  const deliverable = Deliverable.parse(job.result?.deliverable);
+  assert(deliverable.objectKey && deliverable.qa?.passed, "El render requiere un objeto remoto y QA aprobada.");
+  await cli("sync");
+  assert.equal((await ws.job(job.id)).status, "review");
+  const pulled = (await ws.revision(content.id, revision.id)).preview;
+  assert.equal(pulled?.objectKey, deliverable.objectKey);
+  assert.equal(pulled?.location, "synced");
+  assert(pulled.path && (await stat(ws.p(pulled.path))).size === deliverable.sizeBytes);
+
+  const download = async (signed: { location: string; url?: string }) => {
+    assert(signed.location === "remote" && signed.url, "La API no devolvió una URL remota.");
+    const response = await fetch(signed.url, { redirect: "error", signal: AbortSignal.timeout(90_000) });
+    assert(response.ok, "Error HTTP al descargar del almacenamiento privado.");
+    return new Uint8Array(await response.arrayBuffer());
+  };
+  const downloading = performance.now();
+  const video = await download(await call("deliverableUrl", { params: { deliverableId: deliverable.id } }));
+  const downloadSeconds = (performance.now() - downloading) / 1000;
+  assert.equal(video.length, deliverable.sizeBytes);
+  assert.equal(sha256(video), deliverable.sha256);
+  assert.equal(Buffer.from(video.subarray(4, 8)).toString(), "ftyp", "La descarga no es un MP4.");
+  const poster = await download(await call("revisionImageUrl", { params: { revisionId: revision.id } }));
+  assert.equal(Buffer.from(poster.subarray(0, 3)).toString("hex"), "ffd8ff", "La descarga no es un JPEG.");
+  const notifications = await call("listNotifications", { query: { businessId: business.id } });
+  const notification = notifications.find(({ jobId }) => jobId === job.id);
+  assert(notification, "Falta la notificación de revisión.");
+  const stored = await admin.storage.from(SUPABASE_STORAGE_BUCKET || "marketing-os")
+    .list(deliverable.objectKey.split("/").slice(0, -1).join("/"));
+  assert(!stored.error, "Error al verificar los objetos del render en el bucket.");
+  const objects = stored.data.map(({ name }: { name: string }) => name).sort();
+  assert.deepEqual(objects, ["poster.jpg", "preview.mp4"]);
+
+  const mirrorDir = join(scratch, "mirror");
+  await cli("init", "--business-id", business.id, "--workspace-dir", mirrorDir);
+  await cli("sync");
+  const mirror = await Workspace.open(business.id, mirrorDir);
+  const mirrored = (await mirror.revision(content.id, revision.id)).preview;
+  assert.equal(mirrored?.location, "remote-only");
+  assert.equal(mirrored?.objectKey, deliverable.objectKey);
+  assert.equal(mirrored.path, undefined);
+  assert.equal((await mirror.asset(first.id)).originalPath, undefined);
+  assert.deepEqual(await mirror.sources(), []);
+
+  const after = await Promise.all(originalPaths.map(async (path) => {
+    const { size, mtimeMs } = await stat(path);
+    return { size, mtimeMs };
+  }));
+  assert.deepEqual(after, before);
+  console.log(JSON.stringify({
+    email, businessId: business.id, deviceId, jobId: job.id, status: job.status, attempts: job.attempts,
+    revisionId: revision.id, deliverableId: deliverable.id, notificationId: notification.id,
+    videoBytes: video.length, posterBytes: poster.length, sha256: deliverable.sha256,
+    width: deliverable.width, height: deliverable.height, durationSec: deliverable.durationSec,
+    encoder: deliverable.encoder, qaPassed: deliverable.qa.passed, syncSeconds, workerSeconds,
+    renderSeconds: deliverable.renderSeconds, downloadSeconds, totalSeconds: (performance.now() - started) / 1000,
+  }, null, 2));
+} finally {
+  try {
+    if (revoke) await revoke();
+  } finally {
+    await rm(join(configDir, "credentials.json"), { force: true });
+    api.kill();
+    await exit;
+  }
+}

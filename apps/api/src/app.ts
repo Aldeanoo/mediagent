@@ -81,8 +81,7 @@ async function findDeliverable(tx: Transaction, who: Actor, deliverableId: strin
 }
 
 function staysLocal(file: Deliverable) {
-  return file.sizeBytes > MAX_UPLOAD_BYTES || (file.kind === "final" &&
-    (Math.min(file.width, file.height) >= 2160 || Math.max(file.width, file.height) >= 3840));
+  return file.sizeBytes > MAX_UPLOAD_BYTES;
 }
 
 export function createApp(options: AppOptions) {
@@ -183,9 +182,27 @@ export function createApp(options: AppOptions) {
     await repo.run(async (tx) => {
       await requireScope(tx, actor(c), businessId);
       if (kind === "deliverable") {
+        const jobId = JobId.optional().parse(c.req.query("jobId"));
+        if (jobId) {
+          const device = worker(c);
+          const job = await getRow(tx, device, "job", jobId);
+          if (job.businessId !== businessId) throw missing();
+          await assertLease(tx, job.data, device.deviceId, attempt(c));
+          const expected = job.data.type === "render_preview" ? "preview.mp4"
+            : job.data.type === "render_final" ? "final.mp4" : undefined;
+          if (!expected || !((body.fileName === expected && body.mime === "video/mp4")
+            || (body.fileName === "poster.jpg" && body.mime === "image/jpeg"))) {
+            throw invalid("El archivo no corresponde al render reservado.");
+          }
+          return;
+        }
         const record = await findDeliverable(tx, actor(c), objectId);
         if (record.businessId !== businessId) throw missing();
-        if (staysLocal(record.file)) throw invalid("Los finales en 4K y los archivos mayores de 50 MB se quedan en el espacio de trabajo local.");
+        if (staysLocal(record.file)) throw invalid("Los archivos mayores de 50 MB se quedan en el espacio de trabajo local.");
+        if (!((body.fileName === record.file.kind + ".mp4" && body.mime === "video/mp4" && body.sizeBytes === record.file.sizeBytes)
+          || (body.fileName === "poster.jpg" && body.mime === "image/jpeg"))) {
+          throw invalid("El archivo no coincide con los metadatos del entregable.");
+        }
       }
       if (kind === "asset-poster" || kind === "revision-image") {
         const row = await getRow(tx, actor(c), kind === "asset-poster" ? "asset" : "revision", objectId);
@@ -236,6 +253,13 @@ export function createApp(options: AppOptions) {
   route("deliverableUrl", async (c) => {
     const deliverableId = id(c, "deliverableId");
     const record = await repo.run((tx) => findDeliverable(tx, actor(c), deliverableId));
+    if (c.req.query("staged") !== undefined) {
+      worker(c);
+      const file = z.enum(["video", "poster"]).parse(c.req.query("staged"));
+      if (!options.storage || staysLocal(record.file)) return { location: "local" };
+      return options.storage.signedUrl(record.businessId, "deliverable", deliverableId,
+        file === "video" ? record.file.kind + ".mp4" : "poster.jpg");
+    }
     if (!record.file.objectKey || record.file.location === "local" || staysLocal(record.file)) return { location: "local" };
     if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para abrir el entregable.");
     return options.storage.deliverableUrl(record.businessId, deliverableId, record.file.objectKey);
@@ -247,7 +271,12 @@ export function createApp(options: AppOptions) {
   route("revisionImageUrl", async (c) => {
     const file = imageFile.parse(c.req.query("file") ?? "poster") + ".jpg";
     const row = await repo.run((tx) => getRow(tx, actor(c), "revision", id(c, "revisionId")));
-    return options.storage?.signedUrl(row.businessId, "revision-image", row.id, file) ?? { location: "local" };
+    if (!options.storage) return { location: "local" };
+    if (file === "poster.jpg" && row.data.preview?.objectKey) {
+      const poster = await options.storage.signedUrl(row.businessId, "deliverable", row.data.preview.id, file);
+      if (poster.location === "remote") return poster;
+    }
+    return options.storage.signedUrl(row.businessId, "revision-image", row.id, file);
   });
   route("getCalendar", (c) => repo.run(async (tx) => {
     const businessId = id(c, "businessId");

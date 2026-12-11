@@ -2,14 +2,14 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { BusinessId, LinkCompleteResponse } from "@mos/schemas";
 import { z } from "zod";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url));
-export const configDir = join(homedir(), ".marketing-os");
+export const configDir = process.env.MOS_CLI_CONFIG_DIR ? resolve(process.env.MOS_CLI_CONFIG_DIR) : join(homedir(), ".marketing-os");
 export const execute = promisify(execFile);
 const credentialsPath = join(configDir, "credentials.json");
 const settingsPath = join(configDir, "settings.json");

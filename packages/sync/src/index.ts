@@ -36,6 +36,8 @@ export interface SyncOptions extends ApiOptions {
   businessId: string;
   queueFile: string;
   adapter: WorkspaceAdapter;
+  /** This adapter returns every pending local change, including edits made since a failed push. */
+  workspaceAuthoritative?: boolean;
 }
 
 const reference = (change: { entity: string; id: string }) => change.entity + ":" + change.id;
@@ -126,7 +128,7 @@ export class SyncClient {
       entity: change.entity, id: change.id, current: { ...change.data, version: change.version },
     }));
     conflicts.push(...await this.options.adapter.applyRemoteChanges(this.businessId, applicable));
-    if (!conflicts.length && (!queue.cursor || response.cursor > queue.cursor)) {
+    if (!conflicts.length && (since === undefined || !queue.cursor)) {
       queue.cursor = response.cursor;
       await this.save(queue);
     }
@@ -143,8 +145,16 @@ export class SyncClient {
 
   sync() {
     return this.withQueue(async (queue) => {
-      const push = await this.pushQueue(queue, await this.options.adapter.collectChanges(this.businessId));
+      const initial = this.options.workspaceAuthoritative && !queue.cursor && !queue.pending.length
+        ? await this.pullQueue(queue) : undefined;
+      const changes = await this.options.adapter.collectChanges(this.businessId);
+      if (this.options.workspaceAuthoritative) queue.pending = [];
+      const push = await this.pushQueue(queue, changes);
       const pull = await this.pullQueue(queue);
+      if (initial) {
+        const received = new Map([...initial.changes, ...pull.changes].map((change) => [reference(change), change]));
+        pull.changes = [...received.values()];
+      }
       return { push, pull };
     });
   }
