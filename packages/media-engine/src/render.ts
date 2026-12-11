@@ -162,6 +162,7 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
       await mkdir(dirname(path), { recursive: true });
       await rename(draft, path);
     }
+    if (!ass) await rm(assPath, { force: true });
     report(1, "Render listo");
     return {
       deliverable: {

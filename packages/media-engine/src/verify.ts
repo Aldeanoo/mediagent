@@ -1,5 +1,5 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { access, mkdir, rm, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { EditPlan, QaReport, Transcript, type MediaEngine, type RenderContext } from "@mos/schemas";
 import { audioStream, hashFile, mediaFacts, readMedia, videoStream } from "./probe.ts";
 import { ffmpeg, run } from "./process.ts";
@@ -31,9 +31,11 @@ async function narrationChecks(outputPath: string, plan: EditPlan, ctx: RenderCo
   }
   await mkdir(ctx.outDir, { recursive: true });
   const manifest = draftPath(ctx.outDir + "/narration.json");
+  const ass = join(ctx.outDir, basename(outputPath, ".mp4") + ".ass");
+  const subtitlePath = plan.subtitles.enabled && await access(ass).then(() => true, () => false) ? ass : undefined;
   try {
     await writeFile(manifest, JSON.stringify({
-      outputPath, durationSec: durationSec(plan), contentDurationSec: contentFrames(plan) / plan.fps, clips,
+      outputPath, durationSec: durationSec(plan), contentDurationSec: contentFrames(plan) / plan.fps, clips, subtitlePath,
     }), { flag: "wx" });
     return QaReport.parse(JSON.parse(await runPython(["guard", "--manifest", manifest], { signal: ctx.signal })));
   } finally {

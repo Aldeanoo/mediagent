@@ -67,7 +67,8 @@ export async function buildAss(
       if (clip.keepAudio && assets.get(clip.assetId)?.probe.hasAudio) {
         const transcript = transcripts.get(clip.assetId) ?? await ctx.getTranscript(clip.assetId);
         if (!transcript) throw new Error("Falta la transcripción del recurso " + clip.assetId);
-        if (plan.subtitles.language && transcript.language.toLowerCase() !== plan.subtitles.language.toLowerCase()) {
+        const languageCode = (language: string) => language.toLowerCase().split(/[-_]/)[0];
+        if (plan.subtitles.language && languageCode(transcript.language) !== languageCode(plan.subtitles.language)) {
           throw new Error("El idioma de la transcripción no coincide para " + clip.assetId);
         }
         transcripts.set(clip.assetId, transcript);
@@ -85,8 +86,9 @@ export async function buildAss(
           const end = group[group.length - 1]!.end;
           const line = (active?: number) => group.map((word, index) => {
             const text = escapeText(word.text);
-            return index === active ? "{\\1c" + highlight + "}" + text + "{\\1c}" : text;
-          }).join(" ");
+            const space = index > 0 && !/^['’.,!?;:…]/u.test(word.text) && !/['’]$/u.test(group[index - 1]!.text) ? " " : "";
+            return space + (index === active ? "{\\1c" + highlight + "}" + text + "{\\1c}" : text);
+          }).join("");
           if (plan.subtitles.style === "static") {
             dialogue(0, "Subtitles", start, end, line());
             continue;

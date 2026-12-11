@@ -11,10 +11,11 @@ type ProcessOptions = {
   signal?: AbortSignal;
   timeoutMs?: number;
   onLine?: (line: string) => void;
+  onErrorLine?: (line: string) => void;
 };
 
 export function run(executable: string, args: string[], options: ProcessOptions = {}): Promise<string> {
-  const { onLine, timeoutMs, ...spawnOptions } = options;
+  const { onLine, onErrorLine, timeoutMs, ...spawnOptions } = options;
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
       ...spawnOptions,
@@ -33,14 +34,18 @@ export function run(executable: string, args: string[], options: ProcessOptions 
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(-16_384);
     });
-    if (onLine) createInterface({ input: child.stdout }).on("line", (line) => {
-      try {
-        onLine(line);
-      } catch (error) {
-        failure = error;
-        child.kill();
-      }
-    });
+    const watch = (input: NodeJS.ReadableStream, handler?: (line: string) => void) => {
+      if (handler) createInterface({ input }).on("line", (line) => {
+        try {
+          handler(line);
+        } catch (error) {
+          failure = error;
+          child.kill();
+        }
+      });
+    };
+    watch(child.stdout, onLine);
+    watch(child.stderr, onErrorLine);
     child.once("close", (code) => {
       clearTimeout(timeout);
       if (failure) reject(failure);
