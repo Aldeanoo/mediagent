@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertCircle, CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import type { Calendar } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +30,8 @@ export default function CalendarPage() {
   const { activeBusinessId } = useWorkspace();
   const [calendar, setCalendar] = React.useState<Calendar | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [reloadTick, setReloadTick] = React.useState(0);
   const [view, setView] = React.useState<string>("month");
   const [monthCursor, setMonthCursor] = React.useState<Date>(() => {
     const now = new Date();
@@ -39,18 +41,25 @@ export default function CalendarPage() {
   React.useEffect(() => {
     if (!activeBusinessId) {
       setCalendar(null);
+      setError(null);
       setLoading(false);
       return;
     }
     let cancelled = false;
     setLoading(true);
+    setError(null);
     void api
       .getCalendar(activeBusinessId)
       .then((cal) => {
         if (!cancelled) setCalendar(cal);
       })
-      .catch(() => {
-        if (!cancelled) setCalendar(null);
+      .catch((err) => {
+        if (!cancelled) {
+          setCalendar(null);
+          setError(
+            err instanceof Error ? err.message : "No se pudo cargar el calendario."
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -58,7 +67,7 @@ export default function CalendarPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeBusinessId]);
+  }, [activeBusinessId, reloadTick]);
 
   const entries = React.useMemo(
     () =>
@@ -121,7 +130,21 @@ export default function CalendarPage() {
         />
       </div>
 
-      {loading ? (
+      {error ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ecc0c0] bg-error-soft p-4 text-sm text-error"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setReloadTick((t) => t + 1)}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Reintentar
+          </Button>
+        </div>
+      ) : loading ? (
         <div className="h-80 rounded-xl bg-muted" />
       ) : entries.length === 0 ? (
         <Card>

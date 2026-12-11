@@ -27,11 +27,13 @@ import { Textarea } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const SUGGESTIONS = [
-  "¿Cómo va el lote semanal de la pizzería?",
-  "¿Qué reglas de subtítulos están activas?",
-  "¿Qué pieza está lista para render final?",
-];
+function getSuggestions(businessName: string): string[] {
+  return [
+    `¿Cómo van los contenidos y campañas de ${businessName}?`,
+    "¿Qué reglas editoriales están activas ahora?",
+    "¿Qué material tenemos disponible en el inventario?",
+  ];
+}
 
 interface ExtractedRefs {
   contentId?: string;
@@ -82,7 +84,12 @@ function ToolReferenceCard({
           "label" in output &&
           typeof (output as Record<string, unknown>).label === "string"
         ? String((output as Record<string, unknown>).label)
-        : null;
+        : output &&
+            typeof output === "object" &&
+            "total" in output &&
+            typeof (output as Record<string, unknown>).total === "number"
+          ? `${(output as Record<string, unknown>).total} elemento(s) encontrados`
+          : null;
 
   return (
     <div className="my-2 rounded-xl border border-border bg-canvas p-3.5 text-xs space-y-2.5">
@@ -182,7 +189,7 @@ function ChatMessageBubble({ message }: { message: UIMessage }) {
 }
 
 export default function ChatPage() {
-  const { activeBusinessId, activeBundle, isMock } = useWorkspace();
+  const { activeBusinessId, activeBundle, isMock, refreshAll, refreshLive } = useWorkspace();
   const [draft, setDraft] = React.useState("");
   const endRef = React.useRef<HTMLDivElement>(null);
 
@@ -199,6 +206,13 @@ export default function ChatPage() {
   const { messages, sendMessage, status, stop, error } = useChat({
     id: `chat-${activeBusinessId ?? "none"}`,
     transport,
+    onFinish: ({ message }) => {
+      const hasToolParts = message.parts.some((p) => isToolUIPart(p));
+      if (hasToolParts) {
+        void refreshLive();
+        void refreshAll();
+      }
+    },
   });
 
   const isStreaming = status === "submitted" || status === "streaming";
@@ -257,7 +271,7 @@ export default function ChatPage() {
                 inventario o consulta qué reglas activas aplican en tus vídeos.
               </p>
               <div className="flex flex-wrap justify-center gap-2 pt-2">
-                {SUGGESTIONS.map((prompt) => (
+                {getSuggestions(activeBundle.business.name).map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -280,9 +294,8 @@ export default function ChatPage() {
             >
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>
-                No se pudo recibir respuesta del agente ({error.message}). Comprueba que{" "}
-                <code className="font-mono">POST /v1/chat</code> esté activo o usa el modo de
-                demostración.
+                No se pudo recibir respuesta del agente: {error.message}. Comprueba que{" "}
+                <code className="font-mono">POST /v1/chat</code> y MiniMax estén disponibles.
               </span>
             </div>
           ) : null}

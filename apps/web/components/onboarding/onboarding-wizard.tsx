@@ -15,6 +15,7 @@ import {
 import type { Business } from "@mos/schemas";
 import { api, ApiClientError, type CreateBusinessInput } from "@/lib/api";
 import { isMockMode } from "@/lib/env";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { cn, PLATFORM_LABELS, slugify } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -87,9 +88,35 @@ function PendingToggle({
 export function OnboardingWizard() {
   const router = useRouter();
   const mock = isMockMode();
+  const [authReady, setAuthReady] = React.useState(() => mock);
   const [stepIndex, setStepIndex] = React.useState(0);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (mock) {
+      setAuthReady(true);
+      return;
+    }
+    const client = getSupabaseBrowserClient();
+    if (!client) {
+      setError("Supabase Auth no está configurado en .env.");
+      setAuthReady(true);
+      return;
+    }
+    let mounted = true;
+    void client.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      if (!data.session?.access_token) {
+        router.replace("/auth/login?next=/onboarding");
+        return;
+      }
+      setAuthReady(true);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [mock, router]);
 
   // Step 1: Business basics
   const [name, setName] = React.useState("");
@@ -329,6 +356,14 @@ export function OnboardingWizard() {
   };
 
   const currentStep = STEPS[stepIndex]!;
+
+  if (!authReady) {
+    return (
+      <div className="min-h-dvh bg-canvas text-ink flex items-center justify-center px-4">
+        <p className="text-sm text-ink-muted">Comprobando sesión...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-canvas text-ink flex flex-col">
