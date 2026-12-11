@@ -25,6 +25,7 @@ export interface FeedbackFormProps {
   revisionNumber: number;
   onSubmitFeedback: (payload: FeedbackFormPayload) => Promise<FeedbackFormResult>;
   disabled?: boolean;
+  onCancel?: () => void;
 }
 
 export function FeedbackForm({
@@ -32,6 +33,7 @@ export function FeedbackForm({
   revisionNumber,
   onSubmitFeedback,
   disabled,
+  onCancel,
 }: FeedbackFormProps) {
   const [feedback, setFeedback] = React.useState("");
   const [learnRule, setLearnRule] = React.useState(true);
@@ -84,11 +86,12 @@ export function FeedbackForm({
         </Label>
         <Textarea
           id={`feedback-text-${revisionId}`}
-          placeholder="Ej. Baja los subtítulos al tercio inferior para que no tapen la pala al sacar la pizza."
+          placeholder="Ej. El gancho es lento, empieza con la pizza entrando al horno."
           value={feedback}
           disabled={disabled || submitting}
           onChange={(e) => setFeedback(e.target.value)}
           maxLength={2000}
+          className="min-h-[84px]"
         />
       </div>
 
@@ -98,7 +101,7 @@ export function FeedbackForm({
         onCheckedChange={setLearnRule}
         disabled={disabled || submitting}
         label="Guardar como regla del negocio"
-        description="Guarda este criterio para que el agente pueda tenerlo en cuenta en las próximas ediciones."
+        description="Aplica este criterio automáticamente en futuras ediciones y controles QA."
       />
 
       {learnRule ? (
@@ -133,26 +136,39 @@ export function FeedbackForm({
           className="flex items-start gap-2 rounded-lg border border-[#bdd9ca] bg-ok-soft p-3 text-xs text-ok space-y-1"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-          <div>
+          <div className="space-y-0.5">
             <p className="font-medium text-ink">Corrección registrada.</p>
             {result.rule ? (
-              <p className="text-ink-muted">
-                Regla guardada: «{result.rule.text}»
-              </p>
+              <p className="text-ink-muted">Regla guardada: «{result.rule.text}»</p>
             ) : null}
             {result.job ? (
               <p className="text-ink-muted font-mono">
                 Trabajo {result.job.jobId} · {JOB_STATUS_LABELS[result.job.status]}
               </p>
-            ) : <p className="text-ink-muted">Ejecución pendiente.</p>}
+            ) : (
+              <p className="text-ink-muted">Ejecución pendiente.</p>
+            )}
           </div>
         </div>
       ) : null}
 
-      <Button type="submit" variant="secondary" disabled={disabled || submitting}>
-        <Send className="h-4 w-4" />
-        {submitting ? "Enviando cambios..." : "Pedir cambios"}
-      </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" variant="primary" size="sm" disabled={disabled || submitting}>
+          <Send className="h-3.5 w-3.5" />
+          {submitting ? "Enviando cambios…" : "Pedir cambios"}
+        </Button>
+        {onCancel ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={submitting}
+            onClick={onCancel}
+          >
+            Cancelar
+          </Button>
+        ) : null}
+      </div>
     </form>
   );
 }
