@@ -1,0 +1,51 @@
+import type { Metadata, Viewport } from "next";
+import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import "./globals.css";
+
+const headingFont = Fraunces({
+  subsets: ["latin"],
+  variable: "--font-heading",
+  display: "swap",
+  weight: ["500", "600", "700"],
+});
+
+const bodyFont = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-body",
+  display: "swap",
+  weight: ["400", "500", "600", "700"],
+});
+
+const codeFont = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-code",
+  display: "swap",
+  weight: ["400", "500"],
+});
+
+export const metadata: Metadata = {
+  title: "Marketing OS — Tu estudio de contenido guiado por agentes",
+  description:
+    "Convierte material real grabado de tu negocio en reels revisados, fotos, calendario, web e informes con un núcleo compartido entre tu repositorio, la web y Deska.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: "#FAF8F4",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  return (
+    <html
+      lang="es"
+      className={`${headingFont.variable} ${bodyFont.variable} ${codeFont.variable}`}
+    >
+      <body className="min-h-dvh bg-canvas text-ink antialiased">{children}</body>
+    </html>
+  );
+}
