@@ -3,17 +3,17 @@ export const card = {
   title: "Dal banco al forno",
   status: "in_review",
   revision: 2,
-  videoFile: "media/spike.mp4",
-  posterFile: "media/spike-01.jpg",
-  caption: "Dal banco al forno, in cinque secondi. 🍕",
-  qaSummary: "Muestra sintética. El encuadre vertical y el audio sirven para probar el reproductor.",
+  videoFile: "media/review.mp4",
+  posterFile: "media/review-poster.jpg",
+  caption: "Dal banco al forno, cinque secondi nella nostra cucina.",
+  qaSummary: "Fragmento real de 5 s en formato vertical, con dos fotogramas.",
   updatedAt: "2026-12-11T12:15:00Z",
 };
 
-export const storyboardFiles = ["media/spike-01.jpg", "media/spike-02.jpg"];
+export const storyboardFiles = ["media/review-poster.jpg", "media/review-02.jpg"];
 export const job = {
   jobId: "job_fuoco_01", type: "render_preview", status: "processing", progress: 0.62,
-  label: "Preparar previsualización",
+  label: "Codificando el vídeo de revisión.",
 };
 export const snapshot = {
   business: { id: "biz_fuoco", name: "Pizzeria Fuoco Lento", isExample: true },
@@ -26,4 +26,36 @@ export const snapshot = {
   rules: [{ id: "rul_fuoco_01", text: "Abrir con una acción visible en cocina.", source: "correction" }],
   calendar: [{ date: "2026-12-14", contentId: card.contentId, platform: "Instagram", status: "planned" }],
   updatedAt: "2026-12-11T12:15:00Z",
+};
+
+export const rules = [
+  ...snapshot.rules,
+  { id: "rul_fuoco_02", text: "Cerrar con una toma fija del logotipo.", source: "manual", active: false },
+  { id: "rul_fuoco_03", text: "Mantener el audio ambiente de la cocina.", source: "onboarding" },
+];
+
+export const website = {
+  businessId: snapshot.business.id, jobId: "job_site", createdAt: snapshot.updatedAt,
+  status: "completed", localPath: "workspace/website/dist/index.html", sizeBytes: 430_000,
+};
+
+export const scenarios = {
+  "sin-snapshot": "Sin estado del negocio",
+  cargando: "Cargando",
+  "sin-contenidos": "Negocio sin contenidos",
+  inventario: "Inventario sin miniaturas",
+  miniaturas: "Inventario con miniaturas",
+  contenido: "Lista de contenido",
+  revision: "Vídeo en revisión",
+  aprobado: "Contenido aprobado",
+  final: "Vídeo final",
+  "trabajo-fallido": "Trabajo fallido",
+  pendiente: "Decisión pendiente",
+  cola: "Cola de decisiones",
+  "no-aplicada": "Decisión no aplicada",
+  reglas: "Reglas activas y desactivadas",
+  "error-video": "Error de vídeo con fotogramas",
+  calendario: "Calendario",
+  web: "Sitio web listo",
+  "error-almacenamiento": "Fallo de almacenamiento",
 };

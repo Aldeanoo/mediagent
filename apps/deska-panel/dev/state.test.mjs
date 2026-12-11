@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import manifest from "../panel.json" with { type: "json" };
-import { createStore, enqueueDecision, enqueueWebsiteBuild, execute, activeJobs, outcomeForCard } from "../state.js";
+import { actionErrors, createStore, enqueueDecision, enqueueWebsiteBuild, execute, activeJobs, isActionAnswer, outcomeForCard, responseFits } from "../state.js";
 import { reviewState } from "../views.js";
-import { card, job, snapshot, storyboardFiles } from "./fixtures.js";
+import { card, job, rules, snapshot, storyboardFiles, website } from "./fixtures.js";
+import { toPanelTransport } from "../../../packages/core/src/panel.ts";
 
 function fixture(initial) {
   let persisted = initial;
@@ -15,6 +16,63 @@ function fixture(initial) {
   const call = (action, input = {}, now) => store.transaction(state => execute(state, action, input, now));
   return { store, storage, call };
 }
+
+test("every action accepts valid input and rejects invalid input without writing", async () => {
+  const { call, store, storage } = fixture();
+  const { setSnapshot, upsertContents, setWebsite } = JSON.parse(JSON.stringify(toPanelTransport({
+    ...snapshot, contents: [{ ...card, storyboardFiles }, snapshot.contents[1]],
+  }, website)));
+  const businessId = snapshot.business.id;
+  const reference = { contentId: card.contentId, revision: card.revision };
+  const cases = {
+    set_snapshot: [setSnapshot, { ...setSnapshot, business: { ...snapshot.business, id: "" } }],
+    upsert_content: [{ ...upsertContents[0], businessId }, { ...card, videoFile: "media/\ud800.mp4" }],
+    remove_content: [{ contentId: snapshot.contents[1].contentId, businessId }, { contentId: 1 }],
+    set_job: [{ ...job, businessId }, { ...job, progress: 1.01 }],
+    set_rules: [{ rules, businessId }, { rules: [{ ...rules[1], active: "false" }] }],
+    set_calendar: [{ entries: snapshot.calendar, businessId }, { entries: [{ ...snapshot.calendar[0], date: 1 }] }],
+    focus_content: [{ contentId: card.contentId, autoplay: false, businessId }, { contentId: card.contentId }],
+    get_panel_state: [{}, { contents: [] }],
+    get_pending_decisions: [{ businessId }, { businessId, afterDecisionId: 0 }],
+    ack_decisions: [{ businessId, decisions: [] }, { businessId, decisions: [reference] }],
+    get_website_request: [{}, { businessId }],
+    set_website: [setWebsite, { ...setWebsite, posterFile: "https://example.com/image.jpg" }],
+  };
+  assert.deepEqual(Object.keys(cases).sort(), manifest.agent.actions.map(action => action.name).sort());
+  for (const [action, [valid, invalid]] of Object.entries(cases)) {
+    const before = await storage.get();
+    const failure = (await call(action, invalid)).result;
+    assert.equal(failure.error, "invalid", action);
+    assert.match(actionErrors[failure.error], /datos no válidos/);
+    assert.deepEqual(await storage.get(), before, action);
+    assert.ok(isActionAnswer(action, failure) && responseFits(failure), action);
+    if (action === "get_pending_decisions") {
+      await store.transaction(state => enqueueDecision(state, reference, "approve"));
+    }
+    if (action === "ack_decisions") {
+      const { result } = await call("get_pending_decisions", { businessId });
+      valid.decisions.push({ ...reference, decisionId: result.decisions[0].decisionId, outcome: "applied" });
+    }
+    if (action === "get_website_request") {
+      await store.transaction(state => enqueueWebsiteBuild(state, Date.parse(website.createdAt)));
+    }
+    const { result } = await call(action, valid);
+    assert.equal(result.error, undefined, action);
+    assert.ok(isActionAnswer(action, result) && responseFits(result), action);
+  }
+  const { state } = await call("get_panel_state");
+  assert.equal(state.rules[1].active, false);
+  assert.equal(state.websiteRequest, null);
+});
+
+test("inventory thumbnails are optional and restricted to packaged media", async () => {
+  const { call } = fixture();
+  const withThumbnails = thumbnailFiles => ({ ...snapshot, inventory: { ...snapshot.inventory, thumbnailFiles } });
+  assert.equal((await call("set_snapshot", withThumbnails(["media/../private.jpg"]))).result.error, "invalid");
+  const { state } = await call("set_snapshot", withThumbnails(storyboardFiles));
+  assert.deepEqual(state.inventory.thumbnailFiles, storyboardFiles);
+  assert.equal((await call("set_snapshot", snapshot)).state.inventory.thumbnailFiles, undefined);
+});
 
 test("website requests persist and accept a local poster only for the current business", async () => {
   const { call, store, storage } = fixture();

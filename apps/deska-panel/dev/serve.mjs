@@ -14,13 +14,15 @@ const types = {
   ".mp4": "video/mp4",
   ".webm": "video/webm",
   ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
 };
 const port = Number(process.argv[2] ?? 4173);
 
-createServer((req, res) => {
+export const server = createServer((req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
-    const file = resolve(root, "." + decodeURIComponent(url.pathname === "/" ? "/dev/harness.html" : url.pathname));
+    const entry = ["/", "/dev/index.html"].includes(url.pathname) ? "/dev/harness.html" : url.pathname;
+    const file = resolve(root, "." + decodeURIComponent(entry));
     const type = types[extname(file)];
     if (!file.startsWith(root + sep) || !type) throw new Error("Unsupported path");
     const { size } = statSync(file);
@@ -41,4 +43,4 @@ createServer((req, res) => {
   } catch {
     res.writeHead(404).end();
   }
-}).listen(port, "127.0.0.1", () => console.log(`http://127.0.0.1:${port}/`));
+}).listen(port, "127.0.0.1", () => console.log(`http://127.0.0.1:${server.address().port}/`));

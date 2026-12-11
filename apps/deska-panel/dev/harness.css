@@ -1,7 +1,12 @@
-body { background: #faf6f0; }
-.harness { padding: 12px; background: #241d18; color: #fff3e4; }
-.harness summary { cursor: pointer; font-weight: 650; }
-.harness p { margin: 6px 0; }
-.fixtures { display: flex; flex-wrap: wrap; gap: 5px; }
-.fixtures button { min-height: 32px; border: 0; background: #f0dfc7; color: #33241e; border-radius: 4px; }
+﻿.harness {
+  margin: 0 auto;
+  width: min(100% - 32px, 1024px);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.harness summary { font-weight: 700; }
+.harness p { margin: 8px 0; }
+.scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 12px; }
+.scenario select { width: auto; max-width: 100%; background: var(--card); outline: 1px solid var(--control-outline); }
+.fixtures { display: flex; flex-wrap: wrap; gap: 8px; }
 .harness pre { max-height: 160px; margin-bottom: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -1,0 +1,13 @@
+﻿{
+  "name": "mos-panel-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node browser.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.58.2",
+    "axe-core": "^4.11.1"
+  }
+}
+

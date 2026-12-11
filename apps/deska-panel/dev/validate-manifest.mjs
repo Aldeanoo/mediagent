@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { checkedInManifest, manifest } from "./manifest.mjs";
+import { isActionAnswer } from "../state.js";
 
 const data = checkedInManifest();
 const plain = (value, max) => typeof value === "string" && value.trim().length > 0 &&
@@ -55,6 +56,26 @@ function validateSchema(schema, path, depth = 1) {
   if ("minimum" in schema && "maximum" in schema) assert(schema.minimum <= schema.maximum, path);
 }
 
+// Exercise the longest declared outputs, including escaping and multibyte text.
+function largestValue(schema, fill) {
+  switch (schema.type) {
+    case "object":
+      return Object.fromEntries(Object.entries(schema.properties)
+        .map(([key, child]) => [key, largestValue(child, fill)]));
+    case "array":
+      return Array.from({ length: schema.maxItems }, () => largestValue(schema.items, fill));
+    case "string":
+      return schema.enum?.reduce((longest, value) => value.length > longest.length ? value : longest, "")
+        ?? fill.repeat(schema.maxLength);
+    case "integer":
+      return schema.maximum ?? Number.MAX_SAFE_INTEGER;
+    case "number":
+      return schema.maximum ?? Number.MAX_VALUE;
+    case "boolean":
+      return false;
+  }
+}
+
 keys(data, ["schema", "id", "name", "version", "description", "author", "category",
   "permissions", "sdk", "contributes", "agent"], "panel.json");
 assert(data.schema === 1 && data.sdk === 8);
@@ -83,8 +104,15 @@ for (const action of data.agent.actions) {
   assert(plain(action.description, 300), action.name);
   assert(["read", "write"].includes(action.kind), action.name);
   validateSchema(action.input, action.name + ".input");
-  if (action.kind === "read") validateSchema(action.output, action.name + ".output");
-  else assert(!("output" in action), action.name);
+  if (action.kind === "read") {
+    validateSchema(action.output, action.name + ".output");
+    for (const fill of ["\u0001", "<", "漢"]) {
+      assert(isActionAnswer(action.name, largestValue(action.output, fill)), action.name + ": oversized output");
+    }
+  } else {
+    assert(!("output" in action), action.name);
+    assert(isActionAnswer(action.name, { ok: true, revision: "9".repeat(64) }), action.name);
+  }
 }
 assert.deepEqual(data, manifest, "Manifest drift. Run node apps/deska-panel/dev/manifest.mjs --write");
 console.log(`Validated ${names.size} Marketing OS actions against the Deska schema subset and shared contracts.`);

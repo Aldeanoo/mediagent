@@ -2,9 +2,9 @@
   "schema": 1,
   "id": "marketing-os",
   "name": "Marketing OS",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "description": "Revisa avances, contenido y calendario de tu negocio.",
-  "author": "Marketing OS team",
+  "author": "Equipo de Marketing OS",
   "category": "productivity",
   "permissions": [
     "agent",
@@ -22,11 +22,11 @@
     }
   },
   "agent": {
-    "summary": "Send workspace projections and read the decisions made by the user in the panel.",
+    "summary": "Envía el estado del negocio y consulta las decisiones guardadas en el panel.",
     "actions": [
       {
         "name": "get_pending_decisions",
-        "description": "Read up to four decisions for the active business. Use the last decisionId as afterDecisionId to continue past retryable failures.",
+        "description": "Lee hasta cuatro decisiones del negocio activo. Usa el último decisionId como afterDecisionId para continuar tras un fallo transitorio.",
         "kind": "read",
         "input": {
           "type": "object",
@@ -93,7 +93,8 @@
                   "contentId",
                   "revision",
                   "decision",
-                  "at"
+                  "at",
+                  "decisionId"
                 ]
               },
               "maxItems": 4
@@ -106,6 +107,7 @@
               "maxLength": 8,
               "enum": [
                 "failed",
+                "invalid",
                 "conflict"
               ]
             }
@@ -118,7 +120,7 @@
       },
       {
         "name": "ack_decisions",
-        "description": "Resolve decisions after checking the core. Pass the read businessId and each decisionId with applied, stale, not_found or rejected. Leave retryable decisions pending.",
+        "description": "Confirma las decisiones tras consultar el núcleo. Envía el businessId leído y cada decisionId con applied, stale, not_found o rejected. Deja en cola los fallos transitorios.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -172,7 +174,7 @@
       },
       {
         "name": "get_panel_state",
-        "description": "Read the active business, counts, projected revisions and focused card.",
+        "description": "Consulta el negocio activo, los recuentos, las revisiones visibles y la ficha abierta.",
         "kind": "read",
         "input": {
           "type": "object",
@@ -279,9 +281,10 @@
             },
             "error": {
               "type": "string",
-              "maxLength": 6,
+              "maxLength": 7,
               "enum": [
-                "failed"
+                "failed",
+                "invalid"
               ]
             }
           },
@@ -293,7 +296,7 @@
       },
       {
         "name": "set_snapshot",
-        "description": "Replace the workspace view. Send storyboardFiles separately with upsert_content.",
+        "description": "Reemplaza la vista del negocio. Envía storyboardFiles por separado con upsert_content.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -339,6 +342,14 @@
                 },
                 "totalMinutes": {
                   "type": "number"
+                },
+                "thumbnailFiles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "maxItems": 6
                 }
               },
               "required": [
@@ -454,6 +465,9 @@
                   "source": {
                     "type": "string",
                     "maxLength": 20
+                  },
+                  "active": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -512,7 +526,7 @@
       },
       {
         "name": "upsert_content",
-        "description": "Add or replace a card with optional local media. Pass businessId to guard the write.",
+        "description": "Añade o actualiza una ficha con medios locales opcionales. Envía businessId para acotar la escritura al negocio.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -578,7 +592,7 @@
       },
       {
         "name": "remove_content",
-        "description": "Remove a card from the view.",
+        "description": "Retira una ficha de la vista.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -599,7 +613,7 @@
       },
       {
         "name": "set_job",
-        "description": "Add or update a job. Terminal jobs stay visible for five minutes.",
+        "description": "Añade o actualiza un trabajo. Los trabajos cerrados siguen visibles durante cinco minutos.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -640,7 +654,7 @@
       },
       {
         "name": "set_rules",
-        "description": "Replace displayed business rules.",
+        "description": "Reemplaza las reglas que se muestran para el negocio.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -662,6 +676,9 @@
                   "source": {
                     "type": "string",
                     "maxLength": 20
+                  },
+                  "active": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -683,7 +700,7 @@
       },
       {
         "name": "set_calendar",
-        "description": "Replace displayed calendar entries.",
+        "description": "Reemplaza las entradas del calendario que se muestran.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -731,7 +748,7 @@
       },
       {
         "name": "focus_content",
-        "description": "Open a card and optionally try to play its preview.",
+        "description": "Abre una ficha e intenta reproducir su vídeo si se solicita.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -756,7 +773,7 @@
       },
       {
         "name": "get_website_request",
-        "description": "Read the pending request from Generar sitio web. Call generate_website through Marketing OS for that business and send the job status with set_website.",
+        "description": "Lee la solicitud de Generar sitio web. Llama a generate_website en Marketing OS para ese negocio y envía el estado del trabajo con set_website.",
         "kind": "read",
         "input": {
           "type": "object",
@@ -785,9 +802,10 @@
             },
             "error": {
               "type": "string",
-              "maxLength": 6,
+              "maxLength": 7,
               "enum": [
-                "failed"
+                "failed",
+                "invalid"
               ]
             }
           },
@@ -796,7 +814,7 @@
       },
       {
         "name": "set_website",
-        "description": "Show the website build status, local index.html path and optional screenshot served from media/.",
+        "description": "Muestra el estado de la generación, la ruta local de index.html y una captura opcional desde media/.",
         "kind": "write",
         "input": {
           "type": "object",

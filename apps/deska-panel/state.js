@@ -45,7 +45,7 @@ function restore(stored) {
 
 export function mediaPath(value, kind) {
   const pattern = kind === "video" ? /\.(mp4|webm)$/i : /\.(jpg|jpeg|png|webp|gif|svg)$/i;
-  if (typeof value !== "string" || value.length > 200 || !value.startsWith("media/") ||
+  if (typeof value !== "string" || !value.isWellFormed() || value.length > 200 || !value.startsWith("media/") ||
       !pattern.test(value)) return null;
   const parts = value.split("/");
   if (parts.some(part => !part || part === "." || part === ".." ||
@@ -75,6 +75,22 @@ function valid(value, schema) {
     default:
       return false;
   }
+}
+
+export function responseFits(result) {
+  const json = JSON.stringify(result);
+  const escaped = JSON.stringify(json.replace(/[<>&]/g, character =>
+    "\\u" + character.charCodeAt(0).toString(16).padStart(4, "0")));
+  const encoder = new TextEncoder();
+  return encoder.encode(json).length <= 65_536 && encoder.encode(escaped).length <= 65_536;
+}
+
+export function isActionAnswer(action, result) {
+  const output = actions.get(action)?.output;
+  return output ? valid(result, output) && responseFits(result)
+    : result?.ok === true
+      ? Object.keys(result).length === 2 && typeof result.revision === "string" && /^[0-9]{1,64}$/.test(result.revision)
+      : result?.ok === false && Object.keys(result).length === 2 && Object.hasOwn(actionErrors, result.error);
 }
 
 function usableCard(card) {
@@ -166,6 +182,13 @@ function summary(state, now) {
 
 const failure = error => ({ result: { ok: false, error } });
 
+export const actionErrors = {
+  invalid: "La acción recibió datos no válidos. Pide al agente que compruebe los campos y las rutas de medios.",
+  conflict: "La acción se refiere a otro negocio o a un estado anterior. Pide al agente que consulte el estado actual.",
+  not_found: "El contenido ya no está en el panel. Pide al agente que actualice la vista.",
+  failed: "No se pudo completar la acción. Pide al agente que vuelva a intentarlo.",
+};
+
 export function execute(state, action, input, now = Date.now()) {
   const spec = actions.get(action);
   if (!spec || !valid(input, spec.input)) return { result: failureAnswer(action, "invalid") };
@@ -178,7 +201,9 @@ export function execute(state, action, input, now = Date.now()) {
       if (!input.business.id.trim() || !input.business.name.trim() ||
           !distinctIds(input.contents, "contentId") || input.contents.some(card => !usableCard(card)) ||
           !distinctIds(input.jobs, "jobId") || !distinctIds(input.rules, "id") ||
-          Object.values(input.inventory).some(value => value < 0)) return failure("invalid");
+          [input.inventory.videos, input.inventory.photos, input.inventory.analyzed, input.inventory.totalMinutes]
+            .some(value => value < 0) ||
+          (input.inventory.thumbnailFiles ?? []).some(file => !mediaPath(file, "image"))) return failure("invalid");
       const sameBusiness = state.business?.id === input.business.id;
       if (sameBusiness && olderTimestamp(input.updatedAt, state.updatedAt)) return failure("conflict");
       const previousJobs = new Map(sameBusiness ? state.jobs.map(job => [job.jobId, job]) : []);
@@ -301,11 +326,11 @@ function acknowledge(state, businessId, decisions) {
 }
 
 export function failureAnswer(action, error = "failed") {
-  if (action === "get_panel_state") return { ...summary(newState()), error: "failed" };
+  if (action === "get_panel_state") return { ...summary(newState()), error };
   if (action === "get_pending_decisions") {
-    return { decisions: [], hasMore: false, error: error === "conflict" ? error : "failed" };
+    return { decisions: [], hasMore: false, error };
   }
-  if (action === "get_website_request") return { error: "failed" };
+  if (action === "get_website_request") return { error };
   return failure(error).result;
 }
 
