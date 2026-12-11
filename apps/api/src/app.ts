@@ -1,3 +1,5 @@
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { deviceLink } from "./link.ts";
 import { StorageInputError } from "@mos/storage";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -26,10 +28,7 @@ export interface AppOptions {
   storage?: Storage;
   webOrigin?: string;
   chat?: (context: AppContext, options: AppOptions) => Promise<Response>;
-  link?: {
-    start: (actor: Actor, businessId: string) => Promise<z.output<typeof API_ROUTES.linkStart.res>>;
-    complete: (body: z.output<typeof API_ROUTES.linkComplete.body>, request: Request) => Promise<z.output<typeof API_ROUTES.linkComplete.res>>;
-  };
+  linkVerifyUrl?: string;
 }
 
 type Env = { Variables: { actor: Actor } };
@@ -38,7 +37,7 @@ export type AppContext = Context<Env>;
 export async function readBody<S extends z.ZodType>(context: AppContext, schema: S): Promise<z.output<S>> {
   let payload: unknown;
   try { payload = await context.req.json(); }
-  catch { throw invalid("El cuerpo debe ser JSON vÃ¡lido."); }
+  catch { throw invalid("El cuerpo debe ser JSON vÃƒÂ¡lido."); }
   return schema.parse(payload);
 }
 
@@ -62,6 +61,7 @@ export function createApp(options: AppOptions) {
   const { repo } = options;
   const app = new Hono<Env>();
   const r = API_ROUTES;
+  const link = deviceLink(repo, options.linkVerifyUrl ?? options.webOrigin ?? "http://localhost:3000");
 
   app.use("/v1/*", cors({
     origin: options.webOrigin ? ["http://localhost:3000", options.webOrigin] : "http://localhost:3000",
@@ -83,12 +83,12 @@ export function createApp(options: AppOptions) {
       details: error.issues.map(({ path, message }) => ({ path, message })) } }, 400);
     const code = (error as { code?: string }).code;
     if (code === "23505") return c.json({ error: { code: "duplicate_record", message: "Ya existe un registro con esos datos." } }, 409);
-    if (code === "23503" || code === "23514") return c.json({ error: { code: "validation_error", message: "La relaciÃ³n o el valor del registro no es vÃ¡lido." } }, 400);
-    if (code === "40P01" || code === "40001") return c.json({ error: { code: "transaction_retry", message: "El registro estÃ¡ ocupado. Vuelve a intentarlo." } }, 503);
+    if (code === "23503" || code === "23514") return c.json({ error: { code: "validation_error", message: "La relaciÃƒÂ³n o el valor del registro no es vÃƒÂ¡lido." } }, 400);
+    if (code === "40P01" || code === "40001") return c.json({ error: { code: "transaction_retry", message: "El registro estÃƒÂ¡ ocupado. Vuelve a intentarlo." } }, 503);
     console.error("API error", c.req.method, c.req.routePath, error.name, code ?? "");
-    return c.json({ error: { code: "internal_error", message: "No se pudo completar la operaciÃ³n." } }, 500);
+    return c.json({ error: { code: "internal_error", message: "No se pudo completar la operaciÃƒÂ³n." } }, 500);
   });
-  app.notFound((c) => c.json({ error: { code: "not_found", message: "No se encontrÃ³ la ruta." } }, 404));
+  app.notFound((c) => c.json({ error: { code: "not_found", message: "No se encontrÃƒÂ³ la ruta." } }, 404));
 
   function route<K extends keyof typeof r>(key: K, handler: (c: AppContext) => Promise<unknown> | unknown, status: 200 | 201 | 202 = 200) {
     const spec = r[key];
@@ -264,14 +264,17 @@ export function createApp(options: AppOptions) {
 
   route("linkStart", async (c) => {
     const { businessId } = await readBody(c, r.linkStart.body);
-    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃ¡ configurado.");
-    return options.link.start(actor(c), businessId);
+    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃƒÂ¡ configurado.");
+    c.header("Cache-Control", "no-store");
+    return link.start(actor(c), businessId);
   });
   route("linkComplete", async (c) => {
     const body = await readBody(c, r.linkComplete.body);
-    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃ¡ configurado.");
+    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃƒÂ¡ configurado.");
     c.header("Cache-Control", "no-store");
-    return options.link.complete(body, c.req.raw);
+    let peer = "local";
+    if (c.env?.incoming) peer = getConnInfo(c).remote.address ?? peer;
+    return link.complete(body, peer);
   });
   route("syncPull", (c) => {
     const businessId = BusinessId.parse(c.req.query("businessId"));
