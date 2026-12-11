@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ingesta de contenido · Marketing OS</title>
+  <style>
+    :root { color-scheme: light; background: #f7f5f0; color: #24211e; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 90rem; margin-inline: auto; padding: clamp(1rem, 3vw, 3rem); }
+    h1 { margin: 0; font: 700 clamp(2rem, 4vw, 3.2rem)/1.15 Georgia, serif; }
+    h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
+    p { margin: .5rem 0 0; color: #544c43; }
+    section { margin-block-start: 2rem; }
+    .screens { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+    figure { margin: 0; }
+    a { display: block; color: #922c1a; }
+    a:focus-visible { outline: 3px solid #922c1a; outline-offset: 4px; }
+    img { display: block; width: 100%; height: auto; border: 1px solid #d9d3ca; border-radius: .65rem; }
+    figcaption { margin-top: .5rem; font-size: .9rem; color: #544c43; }
+    @media (max-width: 660px) { .screens { grid-template-columns: 1fr; } figure + figure { max-width: 22rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ingesta de contenido</h1>
+    <p>Recorrido de ejemplo de Fuoco Lento en Marketing OS. Abre cada captura para verla a tamaño completo.</p>
+    <section aria-labelledby="navegador">
+      <h2 id="navegador">Subida desde el navegador</h2>
+      <div class="screens">
+        <figure><a href="navegador-1440.png"><img src="navegador-1440.png" width="1440" height="1000" alt="Diálogo de subida con una toma en cola, en escritorio"></a><figcaption>1440 px</figcaption></figure>
+        <figure><a href="navegador-390.png"><img src="navegador-390.png" width="390" height="844" alt="Diálogo de subida con una toma en cola, en móvil"></a><figcaption>390 px</figcaption></figure>
+      </div>
+    </section>
+    <section aria-labelledby="ruta">
+      <h2 id="ruta">Vista previa de una carpeta local</h2>
+      <div class="screens">
+        <figure><a href="ruta-1440.png"><img src="ruta-1440.png" width="1440" height="1000" loading="lazy" alt="Ruta del equipo vinculado y lista de tomas con tamaño y duración, en escritorio"></a><figcaption>1440 px</figcaption></figure>
+        <figure><a href="ruta-390.png"><img src="ruta-390.png" width="390" height="844" loading="lazy" alt="Ruta del equipo vinculado y lista de tomas con tamaño y duración, en móvil"></a><figcaption>390 px</figcaption></figure>
+      </div>
+    </section>
+    <section aria-labelledby="pieza">
+      <h2 id="pieza">Creación de una pieza a partir del lote</h2>
+      <div class="screens">
+        <figure><a href="pieza-1440.png"><img src="pieza-1440.png" width="1440" height="1000" loading="lazy" alt="Formulario de nueva pieza con dos tomas seleccionadas, en escritorio"></a><figcaption>1440 px</figcaption></figure>
+        <figure><a href="pieza-390.png"><img src="pieza-390.png" width="390" height="844" loading="lazy" alt="Formulario de nueva pieza con dos tomas seleccionadas, en móvil"></a><figcaption>390 px</figcaption></figure>
+      </div>
+    </section>
+    <section aria-labelledby="lotes">
+      <h2 id="lotes">Lotes recientes en el Panel web</h2>
+      <div class="screens">
+        <figure><a href="panel-1440.png"><img src="panel-1440.png" width="1440" height="1000" loading="lazy" alt="Panel con un lote importado por ruta y otro subido desde el navegador, en escritorio"></a><figcaption>1440 px</figcaption></figure>
+        <figure><a href="panel-390.png"><img src="panel-390.png" width="390" height="844" loading="lazy" alt="Panel con un lote importado por ruta y otro subido desde el navegador, en móvil"></a><figcaption>390 px</figcaption></figure>
+      </div>
+    </section>
+    <section aria-labelledby="deska">
+      <h2 id="deska">Vista previa en el panel de Deska</h2>
+      <div class="screens">
+        <figure><a href="deska-1440.png"><img src="deska-1440.png" width="1440" height="1000" loading="lazy" alt="Vista previa de una carpeta en el banco local del panel de Deska, en escritorio"></a><figcaption>1440 px</figcaption></figure>
+        <figure><a href="deska-390.png"><img src="deska-390.png" width="390" height="844" loading="lazy" alt="Vista previa de una carpeta en el banco local del panel de Deska, en móvil"></a><figcaption>390 px</figcaption></figure>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
