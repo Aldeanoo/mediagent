@@ -173,8 +173,8 @@ export default function RulesPage() {
             </Alert>
           ) : null}
 
-          <form onSubmit={handleAddRule} className="grid gap-3 sm:grid-cols-12 items-end">
-            <div className="sm:col-span-7 flex flex-col gap-1.5">
+          <form onSubmit={handleAddRule} className="grid gap-3 lg:grid-cols-12 items-end">
+            <div className="lg:col-span-7 flex flex-col gap-1.5">
               <Label htmlFor="new-rule-text">Indicación</Label>
               <Input
                 id="new-rule-text"
@@ -187,7 +187,7 @@ export default function RulesPage() {
                 className="h-9"
               />
             </div>
-            <div className="sm:col-span-3 flex flex-col gap-1.5">
+            <div className="lg:col-span-3 flex flex-col gap-1.5">
               <Label htmlFor="new-rule-scope">Aplica a</Label>
               <Select
                 value={newScope}
@@ -208,7 +208,7 @@ export default function RulesPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="sm:col-span-2">
+            <div className="lg:col-span-2">
               <Button type="submit" className="w-full h-9" disabled={saving}>
                 <Plus aria-hidden="true" data-icon="inline-start" />
                 Añadir
@@ -220,40 +220,38 @@ export default function RulesPage() {
 
       {/* Filter tabs */}
       <Tabs value={scopeFilter} onValueChange={setScopeFilter} className="flex flex-col gap-4">
-        <div className="overflow-x-auto pb-0.5">
-          <TabsList className="h-auto flex-wrap justify-start">
-            <TabsTrigger value="all_filter" className="gap-1.5">
+        <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1">
+            <TabsTrigger value="all_filter" className="flex-none h-8 gap-1.5">
               <span>Todas</span>
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {rules.length}
               </span>
             </TabsTrigger>
-            <TabsTrigger value="onboarding" className="gap-1.5">
+            <TabsTrigger value="onboarding" className="flex-none h-8 gap-1.5">
               <span>Onboarding</span>
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {onboardingCount}
               </span>
             </TabsTrigger>
-            <TabsTrigger value="learned" className="gap-1.5">
+            <TabsTrigger value="learned" className="flex-none h-8 gap-1.5">
               <span>Aprendidas</span>
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {learnedCount}
               </span>
             </TabsTrigger>
-            <TabsTrigger value="video" className="gap-1.5">
+            <TabsTrigger value="video" className="flex-none h-8 gap-1.5">
               <span>Vídeo</span>
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {videoCount}
               </span>
             </TabsTrigger>
-            <TabsTrigger value="copy" className="gap-1.5">
+            <TabsTrigger value="copy" className="flex-none h-8 gap-1.5">
               <span>Copy</span>
               <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {copyCount}
               </span>
             </TabsTrigger>
           </TabsList>
-        </div>
 
         {/* Rules Table */}
         {filteredRules.length === 0 ? (
@@ -263,13 +261,13 @@ export default function RulesPage() {
             description="Añade una regla manual arriba o guarda una automáticamente al pedir cambios sobre una vista previa."
           />
         ) : (
-          <Card className="overflow-hidden">
+          <Card className="overflow-hidden py-0 gap-0">
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead className="pl-4">Regla y origen</TableHead>
-                  <TableHead className="hidden sm:table-cell">Ámbito</TableHead>
-                  <TableHead className="hidden md:table-cell">Fecha</TableHead>
+                  <TableHead className="hidden lg:table-cell">Ámbito</TableHead>
+                  <TableHead className="hidden xl:table-cell">Fecha</TableHead>
                   <TableHead className="pr-4 text-right">Estado</TableHead>
                 </TableRow>
               </TableHeader>
@@ -297,7 +295,7 @@ export default function RulesPage() {
                             ) : (
                               <ToneBadge tone="neutral">Manual</ToneBadge>
                             )}
-                            <span className="sm:hidden">
+                            <span className="lg:hidden">
                               <ToneBadge tone="neutral">
                                 {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
                               </ToneBadge>
@@ -325,17 +323,17 @@ export default function RulesPage() {
                           ) : null}
                         </div>
                       </TableCell>
-                      <TableCell className="hidden sm:table-cell align-top pt-4">
+                      <TableCell className="hidden lg:table-cell align-top pt-4">
                         <ToneBadge tone="neutral">
                           {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
                         </ToneBadge>
                       </TableCell>
-                      <TableCell className="hidden md:table-cell align-top pt-4 font-mono text-[11px] text-muted-foreground tabular-nums">
+                      <TableCell className="hidden xl:table-cell align-top pt-4 font-mono text-[11px] text-muted-foreground tabular-nums">
                         {formatDateShort(rule.createdAt)}
                       </TableCell>
                       <TableCell className="pr-4 align-top pt-4 text-right">
                         <div className="inline-flex items-center justify-end gap-2.5">
-                          <span className="hidden sm:inline text-xs font-medium text-muted-foreground">
+                          <span className="hidden lg:inline text-xs font-medium text-muted-foreground">
                             {rule.active ? "Activa" : "Pausada"}
                           </span>
                           <Switch

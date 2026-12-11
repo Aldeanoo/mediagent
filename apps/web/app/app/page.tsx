@@ -214,14 +214,14 @@ export default function DashboardPage() {
 
       {/* Summary metrics (uniform height & rhythm) */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="pb-2">
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
             <CardDescription className="text-xs font-medium">Campañas</CardDescription>
             <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {campaigns.length}
             </CardTitle>
           </CardHeader>
-          <CardFooter className="pt-0">
+          <CardFooter className="px-5">
             <Link
               href="/app/studio"
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline underline-offset-4"
@@ -232,8 +232,8 @@ export default function DashboardPage() {
           </CardFooter>
         </Card>
 
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="pb-2">
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
             <CardDescription className="text-xs font-medium">
               {activeJobs.length > 0 ? "Trabajos activos" : "Trabajos completados"}
             </CardDescription>
@@ -241,7 +241,7 @@ export default function DashboardPage() {
               {activeJobs.length > 0 ? activeJobs.length : completedJobsCount}
             </CardTitle>
           </CardHeader>
-          <CardFooter className="pt-0">
+          <CardFooter className="px-5">
             <span className="text-xs text-muted-foreground truncate">
               {liveMode === "realtime"
                 ? "Actualización en tiempo real"
@@ -252,14 +252,14 @@ export default function DashboardPage() {
           </CardFooter>
         </Card>
 
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="pb-2">
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
             <CardDescription className="text-xs font-medium">Reglas activas</CardDescription>
             <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {activeRules.length}
             </CardTitle>
           </CardHeader>
-          <CardFooter className="pt-0">
+          <CardFooter className="px-5">
             <Link
               href="/app/rules"
               className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline underline-offset-4"
@@ -272,14 +272,14 @@ export default function DashboardPage() {
           </CardFooter>
         </Card>
 
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="pb-2">
+        <Card className="flex flex-col justify-between gap-3 py-5">
+          <CardHeader className="px-5">
             <CardDescription className="text-xs font-medium">Avisos sin leer</CardDescription>
             <CardTitle className="font-mono text-2xl font-semibold tabular-nums text-foreground">
               {unreadNotifications.length}
             </CardTitle>
           </CardHeader>
-          <CardFooter className="pt-0">
+          <CardFooter className="px-5">
             <span className="text-xs text-muted-foreground truncate">
               {unreadNotifications[0]?.title ?? "Todo revisado"}
             </span>
@@ -324,7 +324,7 @@ export default function DashboardPage() {
                 }
               />
             ) : (
-              <Card className="overflow-hidden">
+              <Card className="overflow-hidden py-0 gap-0">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -379,7 +379,7 @@ export default function DashboardPage() {
           {notifications.length > 0 ? (
             <div className="flex flex-col gap-3">
               <SectionHeading title="Últimos avisos" count={notifications.length} />
-              <Card className="overflow-hidden">
+              <Card className="overflow-hidden py-0 gap-0">
                 <div className="flex flex-col divide-y divide-border">
                   {notifications.slice(0, 4).map((ntf) => (
                     <div
@@ -462,7 +462,7 @@ export default function DashboardPage() {
             }
           />
 
-          <Card className="overflow-hidden">
+          <Card className="overflow-hidden py-0 gap-0">
             {jobs.length === 0 ? (
               <CardContent className="p-6 text-sm text-muted-foreground">
                 No hay trabajos registrados para este negocio todavía.
@@ -524,8 +524,8 @@ export default function DashboardPage() {
             )}
           </Card>
 
-          <Card>
-            <CardHeader className="pb-2">
+          <Card className="py-5 gap-3">
+            <CardHeader className="px-5">
               <div className="flex items-center gap-2.5">
                 <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-secondary text-primary">
                   <BookMarked aria-hidden="true" className="size-4" />
@@ -538,7 +538,7 @@ export default function DashboardPage() {
                 Cada nueva pieza respeta tus criterios de onboarding y las correcciones guardadas.
               </CardDescription>
             </CardHeader>
-            <CardFooter className="pt-0">
+            <CardFooter className="px-5">
               <Button variant="outline" size="sm" asChild>
                 <Link href="/app/rules">
                   Revisar o añadir reglas

@@ -12,7 +12,7 @@ import {
 import { toast } from "sonner";
 import type { ContentItem, ContentStatus, JobStatus } from "@mos/schemas";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -109,26 +109,20 @@ export type SemanticTone =
   | "destructive"
   | "solid";
 
-const TONE_CLASSES: Record<SemanticTone, string> = {
-  neutral:
-    "border-border bg-secondary/75 text-muted-foreground",
-  primary:
-    "border-primary/25 bg-primary/10 text-primary",
-  success:
-    "border-[#5A6B3A]/25 bg-[#5A6B3A]/10 text-[#3F4E26]",
-  warning:
-    "border-[#B7791F]/30 bg-[#B7791F]/12 text-[#7C4E0E]",
-  destructive:
-    "border-destructive/25 bg-destructive/10 text-destructive",
-  solid:
-    "border-foreground/85 bg-foreground/90 text-background",
+const TONE_BADGE_VARIANTS: Record<SemanticTone, NonNullable<BadgeProps["variant"]>> = {
+  neutral: "neutral",
+  primary: "accent",
+  success: "success",
+  warning: "warning",
+  destructive: "error",
+  solid: "ink",
 };
 
 const TONE_DOT_CLASSES: Record<SemanticTone, string> = {
   neutral: "bg-muted-foreground/70",
   primary: "bg-primary",
-  success: "bg-[#5A6B3A]",
-  warning: "bg-[#B7791F]",
+  success: "bg-success",
+  warning: "bg-warning",
   destructive: "bg-destructive",
   solid: "bg-background",
 };
@@ -146,11 +140,8 @@ export function ToneBadge({
 }) {
   return (
     <Badge
-      className={cn(
-        "inline-flex items-center gap-1.5 font-sans font-medium whitespace-nowrap shrink-0",
-        TONE_CLASSES[tone],
-        className
-      )}
+      variant={TONE_BADGE_VARIANTS[tone]}
+      className={cn("font-sans shrink-0", className)}
     >
       {dot ? (
         <span
@@ -274,7 +265,7 @@ export function PageHeader({
 }) {
   return (
     <header className={cn("flex flex-col gap-4", className)}>
-      <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div className="flex flex-col gap-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-foreground leading-tight text-balance">
@@ -364,7 +355,7 @@ export function CopyableId({
             >
               <span translate="no">{value.slice(0, 10)}…</span>
               {copied ? (
-                <Check aria-hidden="true" className="size-3 text-[#5A6B3A]" />
+                <Check aria-hidden="true" className="size-3 text-success" />
               ) : (
                 <Copy aria-hidden="true" className="size-3" />
               )}
@@ -401,7 +392,7 @@ export function CopyableId({
                 className="size-7 shrink-0"
               >
                 {copied ? (
-                  <Check aria-hidden="true" className="size-3.5 text-[#5A6B3A]" />
+                  <Check aria-hidden="true" className="size-3.5 text-success" />
                 ) : (
                   <Copy aria-hidden="true" className="size-3.5" />
                 )}
@@ -547,7 +538,7 @@ export function InfoBanner({
       className={cn(
         "flex flex-col gap-3 rounded-lg border px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
         tone === "warning"
-          ? "border-[#B7791F]/30 bg-[#B7791F]/8 text-foreground"
+          ? "border-warning/35 bg-warning-soft text-foreground"
           : "border-border bg-card text-foreground",
         className
       )}
@@ -557,7 +548,7 @@ export function InfoBanner({
           aria-hidden="true"
           className={cn(
             "mt-0.5 size-4 shrink-0",
-            tone === "warning" ? "text-[#8A5610]" : "text-muted-foreground"
+            tone === "warning" ? "text-warning-foreground" : "text-muted-foreground"
           )}
         />
         <div className="flex flex-col gap-0.5 min-w-0 text-xs leading-relaxed">
@@ -585,7 +576,7 @@ export function EmptyStateCard({
   className?: string;
 }) {
   return (
-    <Card className={className}>
+    <Card className={cn("py-0", className)}>
       <CardContent className="py-12 px-6 flex flex-col items-center justify-center text-center gap-3">
         <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground">
           <Icon aria-hidden="true" className="size-5" />

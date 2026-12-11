@@ -70,7 +70,6 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { Toaster } from "@/components/ui/sonner";
 import { resetMockState } from "@/lib/mock-store";
 import { cn, formatDateShort } from "@/lib/utils";
 
@@ -643,8 +642,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </SidebarInset>
-
-      <Toaster position="bottom-right" closeButton />
     </SidebarProvider>
   );
 }

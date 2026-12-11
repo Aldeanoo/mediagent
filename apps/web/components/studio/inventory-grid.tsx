@@ -310,7 +310,7 @@ export function InventoryGrid({
               <Card
                 key={asset.id}
                 className={cn(
-                  "overflow-hidden flex flex-col",
+                  "overflow-hidden flex flex-col py-0 gap-0",
                   isUnusable && "opacity-80"
                 )}
               >

@@ -39,6 +39,10 @@ import {
 
 const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
+function capitalizeFirst(value: string): string {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+}
+
 function dateKey(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -175,7 +179,7 @@ export default function CalendarPage() {
           }
         />
       ) : view === "list" ? (
-        <Card className="overflow-hidden">
+        <Card className="overflow-hidden py-0 gap-0">
           <Table>
             <TableHeader>
               <TableRow>
@@ -189,8 +193,8 @@ export default function CalendarPage() {
             <TableBody>
               {entries.map((entry, idx) => (
                 <TableRow key={`${entry.contentId}-${entry.platform}-${idx}`}>
-                  <TableCell className="pl-4 font-medium text-foreground capitalize">
-                    {formatDayMonth(entry.date)}
+                  <TableCell className="pl-4 font-medium text-foreground">
+                    {capitalizeFirst(formatDayMonth(entry.date))}
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -222,8 +226,8 @@ export default function CalendarPage() {
           </Table>
         </Card>
       ) : (
-        <Card className="overflow-hidden">
-          <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+        <Card className="overflow-hidden py-5 gap-4">
+          <CardHeader className="px-5 flex flex-row items-center justify-between gap-2">
             <CardTitle className="font-sans text-base font-semibold">
               {monthLabel}
             </CardTitle>
@@ -271,7 +275,7 @@ export default function CalendarPage() {
             </div>
           </CardHeader>
 
-          <CardContent className="pt-0">
+          <CardContent className="px-5 pt-0">
             <div className="overflow-x-auto -mx-2 px-2">
               <div className="min-w-[580px]">
                 <div className="grid grid-cols-7 gap-1.5 mb-1.5">
@@ -338,8 +342,8 @@ export default function CalendarPage() {
                               <HoverCardContent align="start" className="w-64 p-3.5">
                                 <div className="flex flex-col gap-2">
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-foreground capitalize">
-                                      {formatDayMonth(entry.date)}
+                                    <span className="text-xs font-semibold text-foreground">
+                                      {capitalizeFirst(formatDayMonth(entry.date))}
                                     </span>
                                     <EntityStatusBadge domain="calendar" status={entry.status} />
                                   </div>

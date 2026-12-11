@@ -23,7 +23,7 @@ export default function AnalyticsPage() {
       />
       {isMock ? (
         <InfoBanner
-          title="Modo demostración"
+          title="Datos en vivo no disponibles en demostración"
           description="Modo demostración. Conecta la API para consultar datos verificados."
           action={
             <Button variant="outline" size="sm" asChild>

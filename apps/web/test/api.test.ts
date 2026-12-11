@@ -264,11 +264,14 @@ describe("API client (mock mode fixtures)", () => {
     const assets = await client.listAssets(DEMO_IDS.business);
     expect(assets.some((a) => a.location === "local")).toBe(true);
 
-    const localUrl = await client.deliverableUrl(DEMO_IDS.dlvOven1Preview);
-    expect(localUrl.location).toBe("local");
+    const v1Url = await client.deliverableUrl(DEMO_IDS.dlvOven1Preview);
+    expect(v1Url.location).toBe("remote");
 
     const remoteUrl = await client.deliverableUrl(DEMO_IDS.dlvOven2Preview);
     expect(remoteUrl.location).toBe("remote");
+
+    const localOnlyUrl = await client.deliverableUrl("dlv_01M9HVTW6QA3JR0DJY3WJ2ZZZZ");
+    expect(localOnlyUrl.location).toBe("local");
 
     const fb = await client.sendFeedback(DEMO_IDS.contentOvenReel, {
       revisionId: DEMO_IDS.revOven2,

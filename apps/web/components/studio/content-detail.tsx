@@ -58,6 +58,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   Table,
@@ -690,9 +691,9 @@ export function ContentDetail({
       {activeRevision ? (
         <div className="grid gap-6 lg:grid-cols-12 items-start">
           {/* Left: 9:16 Protagonist Player + Caption */}
-          <div className="lg:col-span-5 flex flex-col gap-4 min-w-0">
-            <Card className="overflow-hidden">
-              <div className="bg-[#161311] text-[#F7F3EC]">
+          <div className="lg:col-span-5 lg:sticky lg:top-20 flex flex-col gap-4 min-w-0">
+            <Card className="overflow-hidden py-0 gap-0">
+              <div className="bg-code text-[#F7F3EC]">
                 {activeDeliverable && media.status === "loading" ? (
                   <div className="aspect-[9/16] max-h-[560px] mx-auto flex items-center justify-center text-xs text-[#F7F3EC]/75">
                     Cargando vista previa…
@@ -792,8 +793,8 @@ export function ContentDetail({
 
             {/* Proposed caption card */}
             {content.copy.caption ? (
-              <Card>
-                <CardHeader className="pb-2">
+              <Card className="py-4 gap-2">
+                <CardHeader className="px-4">
                   <div className="flex items-center justify-between gap-2">
                     <CardDescription className="text-xs font-medium">
                       Copy propuesto
@@ -806,7 +807,7 @@ export function ContentDetail({
                     ) : null}
                   </div>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-2">
+                <CardContent className="px-4 flex flex-col gap-2">
                   <p
                     lang={activeRevision.editPlan?.subtitles?.language}
                     className="text-sm text-foreground leading-relaxed text-pretty"
@@ -826,8 +827,8 @@ export function ContentDetail({
           {/* Right: Decision block first, Secondary Inspector Tabs, Technical Sheet */}
           <div className="lg:col-span-7 flex flex-col gap-5 min-w-0">
             {/* 1. Decision Card */}
-            <Card>
-              <CardHeader className="pb-3">
+            <Card className="py-5 gap-4">
+              <CardHeader className="px-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex flex-col gap-0.5 min-w-0">
                     <CardTitle className="font-sans text-base font-semibold">
@@ -858,7 +859,7 @@ export function ContentDetail({
                 </div>
               </CardHeader>
 
-              <CardContent className="flex flex-col gap-4">
+              <CardContent className="px-5 flex flex-col gap-4">
                 {actionError ? (
                   <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
                     <AlertCircle aria-hidden="true" />
@@ -881,7 +882,7 @@ export function ContentDetail({
                   <Button
                     type="button"
                     size="sm"
-                    variant={isApprovedRevision ? "secondary" : undefined}
+                    variant={isApprovedRevision ? "secondary" : "success"}
                     disabled={actionBusy || !canApprove}
                     onClick={() => void handleApprove()}
                   >
@@ -1098,13 +1099,13 @@ export function ContentDetail({
             </Card>
 
             {/* 2. Secondary Inspector using shadcn Tabs */}
-            <Card className="overflow-hidden">
+            <Card className="overflow-hidden py-0 gap-0">
               <Tabs defaultValue="qa" className="gap-0">
-                <div className="border-b border-border bg-secondary/40 px-3 py-2 overflow-x-auto">
-                  <TabsList className="h-auto bg-transparent p-0 gap-1">
+                <div className="border-b border-border bg-secondary/40 px-3 py-2">
+                  <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full flex-wrap justify-start border-0 bg-transparent p-0 gap-1">
                     <TabsTrigger
                       value="qa"
-                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
                     >
                       <ShieldCheck aria-hidden="true" className="size-3.5" />
                       <span>Control QA</span>
@@ -1116,7 +1117,7 @@ export function ContentDetail({
                     </TabsTrigger>
                     <TabsTrigger
                       value="rules"
-                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
                     >
                       <BookMarked aria-hidden="true" className="size-3.5" />
                       <span>Reglas aplicadas</span>
@@ -1126,7 +1127,7 @@ export function ContentDetail({
                     </TabsTrigger>
                     <TabsTrigger
                       value="storyboard"
-                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
                     >
                       <Film aria-hidden="true" className="size-3.5" />
                       <span>Fotogramas</span>
@@ -1136,7 +1137,7 @@ export function ContentDetail({
                     </TabsTrigger>
                     <TabsTrigger
                       value="plan"
-                      className="h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
                     >
                       <ListVideo aria-hidden="true" className="size-3.5" />
                       <span>Plan de edición</span>
@@ -1168,7 +1169,7 @@ export function ContentDetail({
                           </span>
                         </div>
 
-                        <div className="rounded-lg border border-border overflow-hidden">
+                        <ScrollArea className="max-h-[440px] rounded-lg border border-border">
                           <Table>
                             <TableHeader>
                               <TableRow>
@@ -1232,7 +1233,7 @@ export function ContentDetail({
                               })}
                             </TableBody>
                           </Table>
-                        </div>
+                        </ScrollArea>
                       </div>
                     ) : (
                       <p className="text-xs text-muted-foreground">

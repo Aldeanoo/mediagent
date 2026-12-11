@@ -113,13 +113,14 @@ export function FeedbackForm({
       <div className="flex items-start gap-3 rounded-lg border border-border bg-secondary/40 p-3">
         <Checkbox
           id={learnRuleId}
+          aria-labelledby={`${learnRuleId}-label`}
           checked={learnRule}
           disabled={disabled || submitting}
           onCheckedChange={(checked) => setLearnRule(checked === true)}
           className="mt-0.5"
         />
         <div className="flex flex-col gap-0.5 leading-snug">
-          <Label htmlFor={learnRuleId} className="cursor-pointer font-medium">
+          <Label id={`${learnRuleId}-label`} htmlFor={learnRuleId} className="cursor-pointer font-medium">
             Guardar como regla del negocio
           </Label>
           <p className="text-xs text-muted-foreground leading-relaxed">

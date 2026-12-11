@@ -34,6 +34,11 @@ const future = () => new Date(Date.now() + 60_000).toISOString();
 const expired = "2000-01-01T00:00:00.000Z";
 const refreshAll = vi.fn();
 
+function inReviewContent() {
+  const base = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  return { ...base, status: "in_review" as const, approvedRevisionId: undefined };
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   query.delete("tab");
@@ -94,7 +99,7 @@ it("discards a late list for the old business and adds the verified upload after
 });
 
 it("follows the replacement master job returned by a retry", async () => {
-  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const content = inReviewContent();
   const revisions = fixtures.revisions.filter((revision) => revision.contentId === content.id);
   const approved = { ...content, status: "approved" as const, approvedRevisionId: DEMO_IDS.revOven2 };
   const job: Job = {
@@ -135,7 +140,7 @@ it.each([
   ["qa_failed", /control de calidad aprobado que corresponda a sus bytes/],
   ["stale_revision", /ya no es la actual/],
 ] as const)("shows an approval conflict when the server returns %s", async (code, message) => {
-  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const content = inReviewContent();
   const revisions = fixtures.revisions.filter((revision) => revision.contentId === content.id);
   vi.mocked(api.getContent).mockResolvedValue({ content, revisions });
   vi.mocked(api.deliverableUrl).mockResolvedValue({ location: "local" });
@@ -147,7 +152,7 @@ it.each([
 });
 
 it.each(["no preview", "no QA", "failed QA", "wrong bytes"] as const)("blocks approval with %s", async (state) => {
-  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const content = inReviewContent();
   const current = fixtures.revisions.find((revision) => revision.id === content.currentRevisionId)!;
   const preview = current.preview!;
   const qa = preview.qa!;
@@ -173,9 +178,9 @@ it("rejects a piece from a different business before requesting media or enablin
 });
 
 it("requests a fresh link for each master download and only hands a verified response to the browser", async () => {
-  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentBasilPhoto)!;
+  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
   const revisions = fixtures.revisions.filter((revision) => revision.contentId === content.id);
-  const media = { location: "remote" as const, url: "https://storage.example.test/master.jpg", expiresAt: future() };
+  const media = { location: "remote" as const, url: "https://storage.example.test/master.mp4", expiresAt: future() };
   vi.mocked(api.getContent).mockResolvedValue({ content, revisions });
   vi.mocked(api.deliverableUrl)
     .mockResolvedValueOnce(media)
@@ -183,15 +188,14 @@ it("requests a fresh link for each master download and only hands a verified res
     .mockResolvedValue(media);
   const fetchDownload = vi.fn()
     .mockResolvedValueOnce(new Response(null, { status: 403 }))
-    .mockResolvedValueOnce(new Response("fixture", { headers: { "Content-Type": "image/jpeg" } }));
+    .mockResolvedValueOnce(new Response("fixture", { headers: { "Content-Type": "video/mp4" } }));
   vi.stubGlobal("fetch", fetchDownload);
   const createObjectURL = vi.fn(() => "blob:fixture");
   vi.stubGlobal("URL", Object.assign(class extends URL {}, { createObjectURL, revokeObjectURL: vi.fn() }));
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
   render(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[]} rules={[]} />);
-  await screen.findByRole("img", { name: content.title });
-  const download = screen.getByRole("button", { name: "Descargar máster" });
+  const download = await screen.findByRole("button", { name: "Descargar máster" });
   fireEvent.click(download);
   expect(await screen.findByRole("alert")).toHaveTextContent("El enlace de descarga ha caducado");
   expect(fetchDownload).not.toHaveBeenCalled();
@@ -202,28 +206,29 @@ it("requests a fresh link for each master download and only hands a verified res
 
   await waitFor(() => expect(click).toHaveBeenCalledOnce());
   const link = click.mock.contexts[0] as HTMLAnchorElement;
-  expect(link.download).toBe(`${DEMO_IDS.dlvBasil1Final}.jpg`);
+  expect(link.download).toBe(`${DEMO_IDS.dlvOven2Final}.mp4`);
   expect(link.getAttribute("href")).toBe("blob:fixture");
   expect(api.deliverableUrl).toHaveBeenCalledTimes(4);
 });
 
 it("shows only the last selected campaign when two campaign requests finish out of order", async () => {
-  const [first, second] = fixtures.campaigns;
+  const first = fixtures.campaigns[0]!;
+  const second = { ...first, id: newId("campaign"), title: "Campaña de temporada", contentIds: [] };
   const item = fixtures.contents[0]!;
   const late = Promise.withResolvers<Awaited<ReturnType<typeof api.getCampaign>>>();
-  vi.mocked(api.listCampaigns).mockResolvedValue([first!, second!]);
-  vi.mocked(api.getCampaign).mockImplementation(async (id) => id === first!.id
-    ? late.promise : { campaign: second!, contents: [] });
+  vi.mocked(api.listCampaigns).mockResolvedValue([first, second]);
+  vi.mocked(api.getCampaign).mockImplementation(async (id) => id === first.id
+    ? late.promise : { campaign: second, contents: [] });
 
   render(<StudioPage />);
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(second!.title, "i") }));
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(second.title, "i") }));
   expect(await screen.findByText(/no tiene piezas/i)).toBeVisible();
-  await act(async () => { late.resolve({ campaign: first!, contents: [item] }); });
+  await act(async () => { late.resolve({ campaign: first, contents: [item] }); });
   expect(screen.queryByText(item.title)).not.toBeInTheDocument();
 });
 
 it("never uses an expired URL, recovers playback and shows pending execution after recording feedback", async () => {
-  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const content = inReviewContent();
   const revisions = fixtures.revisions.filter((revision) => revision.contentId === content.id);
   const updated = { ...content, status: "changes_requested" as const };
   vi.mocked(api.getContent)
@@ -252,7 +257,7 @@ it("never uses an expired URL, recovers playback and shows pending execution aft
 });
 
 it("prepares a new preview from the feedback saved on the current revision", async () => {
-  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const content = inReviewContent();
   const revision = fixtures.revisions.find((item) => item.id === content.currentRevisionId)!;
   const editPlan = EditPlan.parse({ title: "Reel de prueba", clips: [{ assetId: fixtures.assets[0]!.id, start: 0, end: 5 }] });
   const initial = { ...revision, editPlan };

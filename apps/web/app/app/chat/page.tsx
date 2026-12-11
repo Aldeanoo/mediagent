@@ -363,7 +363,7 @@ function BusinessChat({
       />
 
       {/* Chat workspace */}
-      <Card className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <Card className="flex-1 flex flex-col min-h-0 overflow-hidden py-0 gap-0">
         <ScrollArea className="flex-1 min-h-0">
           <div className="p-4 sm:p-6 flex flex-col gap-5">
             {messages.length === 0 ? (
@@ -449,7 +449,7 @@ function BusinessChat({
             <Textarea
               aria-label="Escribe un mensaje para el agente"
               name="chatMessage"
-              placeholder="Escribe una indicación, por ejemplo: «Prepara un reel corto con las tomas de horno»…"
+              placeholder="Escribe una indicación para el agente…"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {

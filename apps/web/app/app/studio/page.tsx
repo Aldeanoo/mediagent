@@ -305,14 +305,14 @@ function BusinessStudio({
             ) : contents.length > 0 ? (
               <div className="flex flex-col gap-6">
                 {/* Pieces table */}
-                <Card className="overflow-hidden">
+                <Card className="overflow-hidden py-0 gap-0">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead className="pl-4">Pieza</TableHead>
                         <TableHead>Estado</TableHead>
-                        <TableHead className="hidden sm:table-cell">Formato</TableHead>
-                        <TableHead className="hidden md:table-cell">Canales</TableHead>
+                        <TableHead className="hidden lg:table-cell">Formato</TableHead>
+                        <TableHead className="hidden xl:table-cell">Canales</TableHead>
                         <TableHead className="pr-4 text-right">Ficha</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -337,10 +337,10 @@ function BusinessStudio({
                             <TableCell>
                               <EntityStatusBadge domain="content" status={item.status} />
                             </TableCell>
-                            <TableCell className="hidden sm:table-cell">
+                            <TableCell className="hidden lg:table-cell">
                               <ContentKindBadge kind={item.kind} />
                             </TableCell>
-                            <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
+                            <TableCell className="hidden xl:table-cell text-xs text-muted-foreground">
                               {item.platforms
                                 .map((p) => PLATFORM_LABELS[p] ?? p)
                                 .join(" · ")}

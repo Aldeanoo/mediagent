@@ -29,6 +29,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -475,26 +476,23 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
       <PageHeader
         title="Configuración"
         description="Perfil del negocio, vinculación con tu repositorio local y dispositivos."
-        actions={
-          <div className="overflow-x-auto max-w-full">
-            <TabsList className="h-auto flex-wrap justify-start">
-              <TabsTrigger value="profile">Perfil del negocio</TabsTrigger>
-              <TabsTrigger value="repo">Conectar repositorio</TabsTrigger>
-              <TabsTrigger value="devices" className="gap-1.5">
-                <span>Dispositivos</span>
-                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                  {devices.length}
-                </span>
-              </TabsTrigger>
-              <TabsTrigger value="compute">Cómputo</TabsTrigger>
-            </TabsList>
-          </div>
-        }
       />
+
+      <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1">
+        <TabsTrigger value="profile" className="flex-none h-8">Perfil del negocio</TabsTrigger>
+        <TabsTrigger value="repo" className="flex-none h-8">Conectar repositorio</TabsTrigger>
+        <TabsTrigger value="devices" className="flex-none h-8 gap-1.5">
+          <span>Dispositivos</span>
+          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+            {devices.length}
+          </span>
+        </TabsTrigger>
+        <TabsTrigger value="compute" className="flex-none h-8">Cómputo</TabsTrigger>
+      </TabsList>
 
       {/* TAB 1: PROFILE */}
       <TabsContent value="profile" className="mt-0">
-        <form onSubmit={handleSaveProfile} className="flex flex-col gap-6">
+        <form onSubmit={handleSaveProfile} noValidate className="flex flex-col gap-6">
           {business.pending.length > 0 ? (
             <InfoBanner
               tone="warning"
@@ -598,7 +596,7 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-4 sm:grid-cols-2 items-end">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="set-ui-lang">Idioma de la interfaz</Label>
                   <Select value={uiLang} onValueChange={setUiLang}>
@@ -701,7 +699,6 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
                   <Input
                     id="set-web"
                     name="website"
-                    type="url"
                     autoComplete="url"
                     spellCheck={false}
                     value={website}
@@ -950,16 +947,14 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
       <TabsContent value="devices" className="mt-0">
         <Card className="max-w-3xl overflow-hidden">
           <CardHeader>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex flex-col gap-1">
-                <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
-                  <Laptop aria-hidden="true" className="size-4 text-primary" />
-                  Dispositivos vinculados
-                </CardTitle>
-                <CardDescription>
-                  Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo para {business.name}.
-                </CardDescription>
-              </div>
+            <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
+              <Laptop aria-hidden="true" className="size-4 text-primary" />
+              Dispositivos vinculados
+            </CardTitle>
+            <CardDescription>
+              Equipos autorizados para sincronizar archivos locales y ejecutar trabajos de vídeo para {business.name}.
+            </CardDescription>
+            <CardAction>
               <Button
                 type="button"
                 variant="outline"
@@ -970,7 +965,7 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
                 <RefreshCw aria-hidden="true" data-icon="inline-start" />
                 Actualizar
               </Button>
-            </div>
+            </CardAction>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {devicesErr ? (
