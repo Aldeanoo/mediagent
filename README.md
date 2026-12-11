@@ -1,22 +1,94 @@
 # Marketing OS
 
-Repositorio de marketing guiado por agentes: convierte material real en campañas, reels revisados, webs Astro, calendarios e informes. Se usa desde tu propio agente (MCP/CLI), una Web App o un Community Panel de Deska, con el mismo núcleo.
+Marketing OS convierte material grabado en campañas, reels revisados, fotos, calendarios, sitios Astro e informes. El equipo revisa cada vista previa, puede convertir una corrección en una regla editorial y aprueba una revisión concreta antes del máster. Puedes usarlo con tu agente por MCP y la CLI, desde la Web App o desde un Community Panel de Deska.
 
-En construcción para la Deskathon. Consulta el [contrato de integración](docs/integration.md), las [reglas para agentes](AGENTS.md) y el [registro de correcciones](docs/audit-hardening.md).
+| Interfaz | Para qué sirve |
+| --- | --- |
+| Repo, agente y CLI | El servidor MCP trabaja por stdio sobre el espacio local. La CLI enlaza el equipo con la API, sincroniza y ejecuta la cola remota. |
+| [Web App](apps/web/README.md) | Onboarding, inventario, revisión, chat, reglas, calendario, sitio web y analítica. Admite fixtures sin cuenta. |
+| [Community Panel de Deska](apps/deska-panel/README.md) | Reproduce las vistas previas empaquetadas y guarda decisiones para que el agente las tramite. |
+
+## Arquitectura
+
+```mermaid
+flowchart LR
+  Panel["Panel de Deska"] <-->|"Panel Actions"| Agent["Agente"]
+  Agent <-->|"stdio"| MCP["@mos/mcp"]
+  MCP --> Core["@mos/core"]
+  Core --> Workspace["@mos/workspace · JSON local"]
+  Web["Web App"] --> API["API Hono"]
+  Web <-->|"Sesiones y cambios"| Supabase["Supabase · Auth / Postgres / Realtime"]
+  CLI["CLI · @mos/sync"] <-->|"Sync y cola"| API
+  CLI --> Worker["@mos/worker-local"]
+  CLI --> Workspace
+  API --> Supabase
+  API --> Storage["@mos/storage · Supabase Storage privado"]
+  Core --> Media["@mos/media-engine"]
+  Worker --> Media
+  Media --> FFmpeg["FFmpeg / FFprobe · NVENC o CPU"]
+  Media --> Python["Python · faster-whisper y QA de voz"]
+  Core --> Astro["@mos/website · Astro"]
+  Worker --> Astro
+  Schema["@mos/schemas · contratos"] -.-> Core
+  Schema -.-> API
+  Schema -.-> Web
+```
+
+[Flujos, revisiones y sincronización](docs/architecture.md).
 
 ## Puesta en marcha
 
-Usa Node 24, pnpm 12 y FFmpeg con FFprobe para procesar material local. Copia `.env.example` a `.env` si vas a conectar servicios. [Configuración de API y Supabase](apps/api/README.md).
+1. Instala Node.js 24 y pnpm 12.8.1. Para medios, instala FFmpeg 9 con FFprobe, zscale y libass. Una GPU compatible acelera la codificación y la transcripción. Instala Python con las dependencias del trabajador para Whisper y los controles de voz.
+2. Desde la raíz, instala las dependencias y copia la plantilla de entorno.
+
+   ```powershell
+   pnpm install --frozen-lockfile
+   if (!(Test-Path .env)) { Copy-Item .env.example .env }
+   ```
+
+3. Para la **Web App conectada**, aplica las migraciones 001–004 en Supabase, conserva el bucket privado y rellena las variables de Auth y del servidor. Arranca estos comandos en dos terminales y abre `http://localhost:3000`. [Configuración de Supabase y enlace del worker](docs/setup.md).
+
+   ```bash
+   pnpm --filter @mos/api start
+   pnpm --filter @mos/web dev
+   ```
+
+4. Para la **Web App de demostración**, define `NEXT_PUBLIC_API_MOCK=1` en el entorno de la terminal o en el `.env` raíz y arranca solo la Web App. El aviso «Datos de demostración» identifica los fixtures. Reinicia Next tras cambiar de modo.
+5. Para **MCP**, registra el servidor de [.mcp.json](.mcp.json) con la raíz del repo como directorio de trabajo. Verifica la conexión llamando a `list_businesses`. [Configuración y herramientas](docs/mcp-tools.md).
+6. Para **Deska**, abre **Marketplace → Yours → My panels → Create a panel → Load a folder** y elige `apps/deska-panel`. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
+
+## Demo de Pizzeria Fuoco Lento
+
+El negocio es ficticio, la interfaz está en español y las tomas de cocina y los subtítulos están en italiano. El E2E real requiere el lote 0112 autorizado, que se indica con `MOS_DEMO_FOOTAGE`. Crea inventario y derivados, monta una vista previa, registra una corrección del gancho, conserva una regla aprendida y aprueba la segunda revisión antes de generar el máster.
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm -r typecheck
-pnpm -r test
-node apps/deska-panel/dev/validate-manifest.mjs
-node --test apps/deska-panel/dev/state.test.mjs
+pnpm exec tsx scripts/e2e-demo.ts final
 ```
 
-- **Agente local.** Usa `pnpm mcp` como servidor MCP por stdio desde la raíz. El agente puede crear un negocio y preparar material autorizado sin cuenta web.
-- **Web App.** Arranca `pnpm --filter @mos/api start` y `pnpm --filter @mos/web dev` en terminales separadas. Accede a `http://localhost:3000`. Las tareas de medios necesitan un equipo vinculado con el worker activo. [Vinculación y worker](apps/api/README.md#enlace-y-trabajo-local).
-- **Deska.** Carga `apps/deska-panel` como carpeta de desarrollo. Revisa las acciones y la secuencia para mostrar material local. [Guía del panel](apps/deska-panel/README.md#cargar-y-probar-el-vídeo-en-deska).
-- **Website Studio.** El equipo vinculado genera el sitio y empaqueta el proyecto para descargarlo. [Website Studio](docs/website-studio.md).
+En un espacio nuevo, `pnpm exec tsx scripts/seed-demo.ts "<ruta-absoluta-al-lote-0112>" --approve-preview` prepara el negocio y llega hasta la aprobación de la segunda vista previa. El [guion de cinco minutos](docs/demo-runbook.md) indica qué preparar antes y qué enseñar en cada interfaz.
+
+## Paquetes
+
+| Paquete | Responsabilidad |
+| --- | --- |
+| [`@mos/schemas`](packages/schemas/README.md) | Contratos Zod, IDs, estados, rutas y mensajes compartidos. |
+| [`@mos/workspace`](packages/workspace/README.md) | Persistencia local, rutas, versiones y bloqueos. |
+| [`@mos/core`](packages/core/README.md) | Inventario, revisiones, reglas, cola local y proyecciones para Deska. |
+| [`@mos/mcp`](packages/mcp/README.md) | Herramientas para agentes por stdio. |
+| [`@mos/media-engine`](packages/media-engine/README.md) | Proxies, transcripción, render, fotografía y verificación. |
+| [`@mos/storage`](packages/storage/README.md) | Claves y URLs firmadas para objetos privados. |
+| [`@mos/sync`](packages/sync/README.md) | Cliente HTTP, sincronización y resolución de conflictos. |
+| [`@mos/website`](packages/website/README.md) | Generación y previsualización de sitios Astro. |
+| [`@mos/web`](apps/web/README.md) | Interfaz Next.js para onboarding, revisión y gestión del negocio. |
+| [`@mos/api`](apps/api/README.md) | HTTP, autenticación, persistencia, chat y cola de dispositivos. |
+| [`@mos/cli`](apps/cli/README.md) | Enlace del dispositivo, sincronización y ejecución de trabajos. |
+| [`@mos/worker-local`](workers/local/README.md) | Adaptador de ejecución local y Python. |
+| [`@mos/scripts`](scripts/README.md) | Seeds y recorridos E2E. |
+
+## Estado y licencia
+
+Las instrucciones cubren API y Web App en localhost, un panel cargado como carpeta local y sitios Astro exportables. El ZIP de Website Studio se puede desplegar por separado en un alojamiento estático. Colab carece de ejecutor y Modal requiere un proveedor compatible desplegado antes de declararse disponible. El acceso a Epidemic Sound está pendiente tras un HTTP 401. El recorrido admite una opción sin música. El chat conectado requiere MiniMax y las publicaciones preparadas se confirman fuera del producto. [Auditoría](docs/audit-hardening.md) · [Diagnóstico](docs/troubleshooting.md).
+
+El repositorio carece de un archivo de licencia general. Consulta con sus responsables antes de reutilizar o redistribuir el código o los medios.
+
+[Índice de documentación](docs/README.md) · [Contribuir](docs/contributing.md)

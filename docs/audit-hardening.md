@@ -1,5 +1,7 @@
 # Correcciones de la auditoría de Marketing OS
 
+Este registro recoge la validación histórica de la integración. Para reproducir la demo actual, usa el [guion de demostración](demo-runbook.md).
+
 La rama `integration/audit` reúne AUD-01 a AUD-08 sobre `fix/audit-hardening`. La validación de integración usa datos de prueba y una compilación web en modo mock.
 
 | Ticket | Estado final | Comprobación |

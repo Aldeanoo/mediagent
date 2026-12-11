@@ -26,6 +26,7 @@ function safeSegment(value: string) {
   return value;
 }
 
+/** Build a business-scoped object key from validated path components. */
 export function objectKey(businessId: string, kind: string, id: string, file: string): string {
   return [BusinessId.parse(businessId), safeSegment(kind), safeSegment(id), safeSegment(file)].join("/");
 }
@@ -73,6 +74,7 @@ export class SupabaseStorageProvider implements StorageProvider {
   }
 }
 
+/** Apply Marketing OS object naming, upload limits, and signed URL policies to a provider. */
 export class ObjectStorage {
   constructor(private provider: StorageProvider, private request: typeof fetch = fetch) {}
 

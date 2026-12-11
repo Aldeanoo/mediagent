@@ -88,6 +88,7 @@ async function waitForJobs(w: Workspace, jobIds: string[], seconds: number): Pro
   }
 }
 
+/** Register the local Marketing OS tools on a server with no transport attached. */
 export function createServer(): McpServer {
   const server = new McpServer({ name: "marketing-os", version: "0.1.0" }, { instructions: "Marketing OS: turn a business's real footage into reviewed reels. Start with list_businesses / get_business. Long operations return a jobId: poll get_job_status or wait_for_jobs. Always respect the active business rules returned by get_business when writing an EditPlan, and list their ids in rulesApplied. After each change, call get_panel_snapshot and pass it to the Deska panel action marketing_os__set_snapshot if the panel is connected." });
   const previews = new Map<string, { distDir: string; handle: Awaited<ReturnType<typeof startWebsitePreview>> }>();

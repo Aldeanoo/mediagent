@@ -1,0 +1,75 @@
+# API HTTP
+
+Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud y respuesta están en [`API_ROUTES`](../packages/schemas/src/api.ts). El enrutado, las validaciones adicionales y los códigos HTTP están en [`app.ts`](../apps/api/src/app.ts).
+
+| Autenticación | Requisito |
+| --- | --- |
+| Pública | Sin Bearer. |
+| Código de enlace | Sin Bearer. El cuerpo lleva el código vigente de un solo uso. |
+| Usuario | `Authorization: Bearer <JWT de Supabase>`. El acceso al negocio requiere membresía donde corresponda. |
+| Dispositivo | `Authorization: Bearer <token del dispositivo>` vigente y limitado a su negocio. |
+| Ámbito | Usuario o dispositivo con acceso al negocio del recurso. |
+| Intento | Dispositivo que reclamó el trabajo y encabezado `X-Job-Attempt` con el número del intento vigente. |
+| Ámbito / intento | La subida de un ZIP de Website Studio o un entregable asociado a un intento requiere concesión activa. Las demás subidas usan el alcance del negocio. |
+| Ámbito / usuario | Los trabajos locales usan el alcance del negocio. El cómputo remoto implementado requiere cuenta de usuario. |
+
+## Rutas del contrato
+
+| Operación | Método | Ruta | Auth | Propósito |
+| --- | --- | --- | --- | --- |
+| `health` | `GET` | `/v1/health` | Pública | Comprueba que el servidor responde. |
+| `listBusinesses` | `GET` | `/v1/businesses` | Ámbito | Lista negocios accesibles. |
+| `createBusiness` | `POST` | `/v1/businesses` | Usuario | Crea un negocio, marca y preferencias. Acepta el ID del espacio local. |
+| `getBusiness` | `GET` | `/v1/businesses/:businessId` | Ámbito | Lee perfil, marca y preferencias. |
+| `updateBusiness` | `PATCH` | `/v1/businesses/:businessId` | Ámbito | Edita el perfil con versión esperada. |
+| `updateBrand` | `PATCH` | `/v1/businesses/:businessId/brand` | Ámbito | Edita la marca. |
+| `updatePreferences` | `PUT` | `/v1/businesses/:businessId/preferences` | Ámbito | Sustituye preferencias con control de versión. |
+| `buildWebsite` | `POST` | `/v1/businesses/:businessId/website/build` | Ámbito | Encola el sitio Astro. Admite `Idempotency-Key`. |
+| `latestWebsiteBuild` | `GET` | `/v1/businesses/:businessId/website/build` | Ámbito | Lee estado y resultado del último build. |
+| `analyticsReport` | `GET` | `/v1/businesses/:businessId/analytics` | Ámbito | Agrega métricas, fuentes y el estado de Umami. |
+| `confirmManualPreparation` | `POST` | `/v1/businesses/:businessId/analytics/manual-preparation` | Usuario | Registra un comprobante de publicación preparada. |
+| `websiteZipUrl` | `GET` | `/v1/businesses/:businessId/website/builds/:jobId/zip-url` | Ámbito | Firma el ZIP del build solicitado. |
+| `computeCapabilities` | `GET` | `/v1/businesses/:businessId/compute/capabilities` | Ámbito | Consulta disponibilidad y tipos por destino. |
+| `addRule` | `POST` | `/v1/businesses/:businessId/rules` | Ámbito | Añade una regla a preferencias. |
+| `setRuleActive` | `PATCH` | `/v1/businesses/:businessId/rules/:ruleId` | Ámbito | Activa o desactiva una regla. |
+| `listAssets` | `GET` | `/v1/businesses/:businessId/assets` | Ámbito | Lista el inventario. |
+| `requestUpload` | `POST` | `/v1/businesses/:businessId/uploads` | Ámbito / intento | Reserva la subida. Admite `kind` e `id` según el recurso. |
+| `completeAssetUpload` | `POST` | `/v1/businesses/:businessId/uploads/complete` | Ámbito | Verifica la subida y registra un recurso remoto. |
+| `listCampaigns` | `GET` | `/v1/businesses/:businessId/campaigns` | Ámbito | Lista campañas. |
+| `getCampaign` | `GET` | `/v1/campaigns/:campaignId` | Ámbito | Devuelve campaña y piezas. |
+| `getContent` | `GET` | `/v1/contents/:contentId` | Ámbito | Devuelve pieza e historial de revisiones. |
+| `reviseContent` | `POST` | `/v1/contents/:contentId/revise` | Usuario | Valida o prepara el plan siguiente y encola otro preview. |
+| `sendFeedback` | `POST` | `/v1/contents/:contentId/feedback` | Ámbito | Guarda feedback y, si se solicita, una regla. |
+| `approve` | `POST` | `/v1/contents/:contentId/approve` | Ámbito | Aprueba una revisión con vista previa y QA válidas. |
+| `renderFinal` | `POST` | `/v1/revisions/:revisionId/render-final` | Ámbito | Encola el máster de la revisión aprobada. |
+| `deliverableUrl` | `GET` | `/v1/deliverables/:deliverableId/url` | Ámbito | Firma un entregable o informa que está en local. |
+| `assetPosterUrl` | `GET` | `/v1/assets/:assetId/poster-url` | Ámbito | Firma el póster de inventario. |
+| `revisionImageUrl` | `GET` | `/v1/revisions/:revisionId/image-url` | Ámbito | Firma el póster o un fotograma del storyboard. |
+| `getCalendar` | `GET` | `/v1/businesses/:businessId/calendar` | Ámbito | Lee el calendario. |
+| `listJobs` | `GET` | `/v1/jobs` | Ámbito | Lista trabajos. Admite `businessId`. |
+| `getJob` | `GET` | `/v1/jobs/:jobId` | Ámbito | Consulta estado, progreso y resultado. |
+| `createJob` | `POST` | `/v1/jobs` | Ámbito / usuario | Encola un trabajo del tipo y destino admitidos. |
+| `workerClaim` | `POST` | `/v1/worker/claim` | Dispositivo | Reclama un trabajo y devuelve su concesión o `job: null`. |
+| `workerAssetSource` | `GET` | `/v1/jobs/:jobId/assets/:assetId/source` | Intento | Obtiene metadatos y URL del original remoto requerido. |
+| `jobProgress` | `POST` | `/v1/jobs/:jobId/progress` | Intento | Actualiza progreso y renueva la concesión. |
+| `jobComplete` | `POST` | `/v1/jobs/:jobId/complete` | Intento | Confirma el resultado del intento. |
+| `jobFail` | `POST` | `/v1/jobs/:jobId/fail` | Intento | Registra el fallo y decide si vuelve a la cola. |
+| `listNotifications` | `GET` | `/v1/notifications` | Ámbito | Lista notificaciones. Admite `businessId`. |
+| `markNotificationRead` | `PATCH` | `/v1/notifications/:notificationId/read` | Ámbito | Marca una notificación como leída. |
+| `listDevices` | `GET` | `/v1/businesses/:businessId/devices` | Usuario | Lista dispositivos enlazados. |
+| `revokeDevice` | `POST` | `/v1/devices/:deviceId/revoke` | Usuario | Revoca un dispositivo y vence su concesión. |
+| `linkStart` | `POST` | `/v1/link/start` | Usuario | Emite un código temporal de un solo uso. |
+| `linkComplete` | `POST` | `/v1/link/complete` | Código de enlace | Canjea el código por credenciales de dispositivo. |
+| `syncPull` | `GET` | `/v1/sync/pull` | Ámbito | Descarga cambios paginados. Admite `businessId`, `since`, `limit` y `page`. |
+| `syncPush` | `POST` | `/v1/sync/push` | Ámbito | Aplica cambios por versión y devuelve conflictos. |
+| `chat` | `POST` | `/v1/chat` | Ámbito | Devuelve un stream de mensajes de AI SDK para el negocio. |
+
+## Comportamiento de las solicitudes
+
+- `GET /v1/jobs/:jobId/compute/output` también está implementada en Hono. Devuelve una URL firmada del resultado remoto disponible. [Contrato del proveedor](requests/compute.md).
+- Las respuestas de error usan `{ error: { code, message, details? } }`. Para `409 version_conflict`, consulta `error.details.current` si la operación lo devuelve.
+- Un trabajo encolado devuelve `{ jobId, status }`. Sigue ese ID. Al pedir de nuevo un final con intentos agotados, la API puede devolver un ID nuevo.
+- `requestUpload` devuelve un ticket. Para originales de inventario, completa el PUT firmado y llama después a `completeAssetUpload`. Las lecturas de medios devuelven URL temporal o `{ location: "local" }`.
+- `chat` requiere MiniMax y recibe `businessId` y `messages` en el formato de mensajes de interfaz de AI SDK.
+
+[Arranque, enlace y secuencia de subida](../apps/api/README.md) · [Website Studio](website-studio.md).

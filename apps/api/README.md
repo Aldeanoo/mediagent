@@ -5,7 +5,7 @@ Servidor Hono en Node.js 24. Implementa `API_ROUTES` de `@mos/schemas`. El servi
 ## Arranque desde la raíz
 
 ```sh
-pnpm install --no-frozen-lockfile
+pnpm install --frozen-lockfile
 pnpm --filter @mos/api start
 pnpm --filter @mos/cli start --help
 pnpm -r typecheck
@@ -13,6 +13,10 @@ pnpm -r test
 ```
 
 Por defecto, la API escucha en `http://127.0.0.1:8787`. El origen `http://localhost:3000` tiene acceso por CORS. `GET /v1/health` es público y devuelve `{"ok":true}`. Las rutas protegidas aceptan `Authorization: Bearer <token>`.
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8787/v1/health
+```
 
 | Variable en el `.env` de la raíz | Uso |
 | --- | --- |
@@ -32,8 +36,9 @@ Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsa
 ## Migraciones y seed
 
 1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `004_audit_backend.sql` inclusive.
-2. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
-3. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.
+2. Crea el bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
+3. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
+4. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.
 
 Si dispones de un URI directo o del pooler en modo sesión, `pnpm --filter @mos/api db:migrate` también puede aplicar los archivos. El arranque del servidor con Supabase solo requiere las credenciales de su API. [Conexión a Postgres en Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
@@ -62,11 +67,11 @@ El render usa el `editPlan` de la revisión. Para la vista previa, crea un traba
 
 La consulta `GET /v1/businesses/:businessId/website/build` devuelve estado y metadatos. Para descargar un ZIP completado, firma al hacer clic mediante `GET /v1/businesses/:businessId/website/builds/:jobId/zip-url`. Una incidencia en almacenamiento durante la firma deja disponible el estado de la compilación.
 
-Una corrección se guarda en la revisión actual y, con `learnRule`, en las preferencias. Preparar el plan de una nueva revisión corresponde al agente editorial. La ruta de feedback devuelve la regla guardada cuando corresponda.
+Una corrección se guarda en la revisión actual y, con `learnRule`, en las preferencias. La ruta de feedback devuelve la regla guardada cuando corresponda. Usa la operación de revisión para validar un plan suministrado o solicitar otro al planificador de MiniMax.
 
 ## Sincronización y archivos
 
-`@mos/sync` inyecta un `WorkspaceAdapter` que implementa `collectChanges`, `acknowledge` y `applyRemoteChanges`. El paquete de workspace puede exportar `createSyncAdapter({ workspaceDir })`, o se puede pasar un módulo local con `--adapter` o `MOS_WORKSPACE_ADAPTER`. Los cambios pendientes se guardan en `~/.marketing-os/sync/`. La CLI comunica los conflictos con código de salida 2 y conserva las ediciones pendientes.
+`@mos/sync` inyecta un `WorkspaceAdapter` que implementa `collectChanges`, `acknowledge` y `applyRemoteChanges`. La CLI incluye el adaptador predeterminado. Puedes pasar un módulo local con `--adapter` o `MOS_WORKSPACE_ADAPTER`. Los cambios pendientes se guardan en `~/.marketing-os/sync/`. La CLI comunica los conflictos con código de salida 2 y conserva las ediciones pendientes.
 
 - `GET /v1/sync/pull?businessId=…&since=…&limit=250` devuelve cambios y el cursor del servidor. Omite `since` para la primera descarga. Si llega `nextPage`, repite la consulta con los mismos filtros y `page=<nextPage>`. Guarda el cursor tras aplicar todas las páginas.
 - `POST /v1/sync/push` compara `expectedVersion` por registro y devuelve `applied` y `conflicts`. Usa `null` al crear registros. Las reglas viven en preferencias y su versión esperada es la versión de ese documento. La API administra el estado de los trabajos activos.
@@ -97,3 +102,5 @@ El recurso aparece en inventario y se descarga como metadatos al sincronizar. El
 `POST /v1/chat` recibe `businessId` y `messages` en formato UI de AI SDK y devuelve un stream de UI Messages. Autentica la cuenta o el dispositivo y restringe las herramientas al negocio elegido. Puede consultar archivos, contenidos y trabajos, guardar la corrección solicitada, aprobar la revisión actual y pedir un render final.
 
 Las pruebas usan memoria, Postgres embebido y respuestas locales de prueba del proveedor de chat. Ejecutar contra las cuentas de la nube requiere sus credenciales.
+
+La [referencia HTTP](../../docs/api.md) enumera la API pública. `pnpm --filter @mos/api typecheck` y `pnpm --filter @mos/api test` comprueban tipos y operaciones del servidor.

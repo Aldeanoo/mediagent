@@ -182,6 +182,7 @@ export async function requestChanges(
   });
 }
 
+/** Approve the current revision after verifying the reviewed preview and its QA. */
 export async function approveRevision(ws: Workspace, contentId: string, revisionId: string): Promise<ContentItem> {
   return withReviewLock(ws, contentId, async () => {
     const content = await ws.content(contentId);
@@ -195,6 +196,7 @@ export async function approveRevision(ws: Workspace, contentId: string, revision
   });
 }
 
+/** Queue a master render for the approved revision using its pinned inputs. */
 export async function queueFinalRender(ws: Workspace, contentId: string): Promise<Job> {
   return withReviewLock(ws, contentId, async () => {
     const c = await ws.content(contentId);

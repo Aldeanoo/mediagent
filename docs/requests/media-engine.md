@@ -1,5 +1,7 @@
 # Solicitudes de integración del motor multimedia
 
+Historial de integración. El lockfile se integra desde la raíz y el trabajador actual está descrito en su [README](../../workers/local/README.md).
+
 ## Contratos
 
 - Añadir a la verificación un `RenderKind` o las dimensiones esperadas del entregable. El contrato actual pasa solo la ruta, el plan y el contexto. El motor local deriva la calidad de `preview.mp4` o `final.mp4`. Con otro nombre, acepta las dimensiones de cualquiera de las dos calidades según el plan.

@@ -19,3 +19,17 @@
 `auto` se resuelve como recorte centrado. `RenderContext.musicPath` acepta la ruta absoluta de la pista ya seleccionada, incluidas las pistas descargadas de Epidemic. Una pista local también puede usar una ruta relativa al espacio de trabajo. La tarjeta de cierre conserva sus proporciones durante `closingCard.durationSec`. Los PNG y los vídeos con alfa se alinean abajo sobre el último fotograma del montaje. Si el vídeo de la tarjeta es corto, se congela su último fotograma. Los subtítulos se dibujan con libass y dejan de aparecer desde el primer fotograma de cierre.
 
 Las rutas de medios deben ser absolutas. FFmpeg 9 con zscale y libass y FFprobe deben estar en PATH. `MOS_FFMPEG`, `MOS_FFPROBE` y `MOS_PYTHON` permiten indicar otros ejecutables. Usar rutas absolutas para estos ajustes evita diferencias de directorio al invocar Python. Los tiempos y la prueba con material real están en [BENCHMARKS.md](BENCHMARKS.md).
+
+## Ejemplo y comprobaciones
+
+El punto de entrada público también exporta `makePanelVideo` para generar la copia de revisión, `hashFile` para verificar bytes y `assertRenderFile`, `bindRenderInputs` y `digestRenderData` para fijar insumos.
+
+```ts
+import { resolve } from "node:path";
+import { probe } from "@mos/media-engine";
+
+const asset = await probe(resolve("toma-autorizada.mov"));
+console.log(asset.sha256);
+```
+
+Ejecuta `pnpm --filter @mos/media-engine typecheck` y `pnpm --filter @mos/media-engine test` con FFmpeg y FFprobe disponibles. Las pruebas generan sus propios fixtures. La prueba con metraje real requiere activación explícita.
