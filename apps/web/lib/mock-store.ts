@@ -1,0 +1,497 @@
+import {
+  Brand,
+  Business,
+  Calendar,
+  Campaign,
+  ContentItem,
+  CreateBusinessBody,
+  CreateJobBody,
+  FeedbackBody,
+  Job,
+  JobHandle,
+  LinkStartResponse,
+  MediaAsset,
+  Notification,
+  Preferences,
+  Revision,
+  SignedUrl,
+  StyleRule,
+  UploadRequestBody,
+  UploadTicket,
+  newId,
+  type BusinessBundle,
+  type Device,
+} from "@mos/schemas";
+import type { z } from "zod";
+import { createInitialMockState, type MockState } from "./mock-data.ts";
+
+const STORAGE_KEY = "mos_web_mock_state_v1";
+
+let memoryState: MockState | null = null;
+
+function readState(): MockState {
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        memoryState = JSON.parse(raw) as MockState;
+        return memoryState;
+      }
+    } catch {
+      // Ignore corrupt localStorage and re-seed cleanly.
+    }
+  }
+  if (!memoryState) {
+    memoryState = createInitialMockState();
+    persistState(memoryState);
+  }
+  return memoryState;
+}
+
+function persistState(state: MockState): void {
+  memoryState = state;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Storage quota or private browsing; keep in-memory state.
+    }
+  }
+}
+
+export function resetMockState(): MockState {
+  const fresh = createInitialMockState();
+  persistState(fresh);
+  return fresh;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function randomCode8(): string {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let out = "";
+  for (let i = 0; i < 8; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return out;
+}
+
+export const mockStore = {
+  listBusinesses(): Business[] {
+    return readState().businesses.map((b) => Business.parse(b.business));
+  },
+
+  getBusiness(businessId: string): BusinessBundle {
+    const found = readState().businesses.find((b) => b.business.id === businessId);
+    if (!found) {
+      throw new Error(`Negocio no encontrado en datos de demostración: ${businessId}`);
+    }
+    return {
+      business: Business.parse(found.business),
+      brand: Brand.parse(found.brand),
+      preferences: Preferences.parse(found.preferences),
+    };
+  },
+
+  createBusiness(rawBody: unknown): BusinessBundle {
+    const parsed = CreateBusinessBody.parse(rawBody);
+    const state = readState();
+    const id = newId("business");
+    const ts = nowIso();
+    const business = Business.parse({
+      ...parsed.business,
+      id,
+      version: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    const brand = Brand.parse({
+      ...(parsed.brand ?? {}),
+      businessId: id,
+      version: 1,
+    });
+    const preferences = Preferences.parse({
+      ...(parsed.preferences ?? {}),
+      businessId: id,
+      version: 1,
+    });
+
+    const bundle: BusinessBundle = { business, brand, preferences };
+    state.businesses = [bundle, ...state.businesses];
+    state.calendars = [
+      Calendar.parse({ businessId: id, entries: [], version: 1 }),
+      ...state.calendars,
+    ];
+    state.notifications = [
+      Notification.parse({
+        id: newId("notification"),
+        businessId: id,
+        title: `Espacio creado para ${business.name}`,
+        body: "Ya puedes conectar tu repositorio local o subir material al inventario.",
+        link: "/app/settings",
+        read: false,
+        createdAt: ts,
+      }),
+      ...state.notifications,
+    ];
+    persistState(state);
+    return bundle;
+  },
+
+  updateBusiness(businessId: string, patch: Partial<Business>): Business {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const updated = Business.parse({
+      ...bundle.business,
+      ...patch,
+      id: bundle.business.id,
+      version: bundle.business.version + 1,
+      updatedAt: nowIso(),
+    });
+    bundle.business = updated;
+    persistState(state);
+    return updated;
+  },
+
+  updatePreferences(businessId: string, rawPrefs: unknown): Preferences {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const parsed = Preferences.parse(rawPrefs);
+    const updated = Preferences.parse({
+      ...parsed,
+      businessId,
+      version: bundle.preferences.version + 1,
+    });
+    bundle.preferences = updated;
+    persistState(state);
+    return updated;
+  },
+
+  addRule(
+    businessId: string,
+    input: { text: string; scope?: StyleRule["scope"]; active?: boolean }
+  ): StyleRule {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const rule = StyleRule.parse({
+      id: newId("rule"),
+      text: input.text.trim(),
+      scope: input.scope ?? "all",
+      source: { kind: "manual" },
+      active: input.active ?? true,
+      createdAt: nowIso(),
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: [rule, ...bundle.preferences.rules],
+      version: bundle.preferences.version + 1,
+    });
+    persistState(state);
+    return rule;
+  },
+
+  listAssets(businessId: string): MediaAsset[] {
+    return readState()
+      .assets.filter((a) => a.businessId === businessId)
+      .map((a) => MediaAsset.parse(a));
+  },
+
+  requestUpload(businessId: string, rawBody: unknown): z.infer<typeof UploadTicket> {
+    const body = UploadRequestBody.parse(rawBody);
+    const expires = new Date(Date.now() + 15 * 60_000).toISOString();
+    return UploadTicket.parse({
+      r2Key: `${businessId}/uploads/${Date.now()}-${body.fileName}`,
+      uploadUrl: `https://demo-r2.marketing-os.invalid/upload/${encodeURIComponent(body.fileName)}`,
+      expiresAt: expires,
+    });
+  },
+
+  listCampaigns(businessId: string): Campaign[] {
+    return readState()
+      .campaigns.filter((c) => c.businessId === businessId)
+      .map((c) => Campaign.parse(c));
+  },
+
+  getCampaign(campaignId: string): { campaign: Campaign; contents: ContentItem[] } {
+    const state = readState();
+    const campaign = state.campaigns.find((c) => c.id === campaignId);
+    if (!campaign) throw new Error(`Campaña no encontrada: ${campaignId}`);
+    const contents = state.contents
+      .filter((item) => item.campaignId === campaignId)
+      .map((item) => ContentItem.parse(item));
+    return { campaign: Campaign.parse(campaign), contents };
+  },
+
+  getContent(contentId: string): { content: ContentItem; revisions: Revision[] } {
+    const state = readState();
+    const content = state.contents.find((c) => c.id === contentId);
+    if (!content) throw new Error(`Contenido no encontrado: ${contentId}`);
+    const revisions = state.revisions
+      .filter((r) => r.contentId === contentId)
+      .sort((a, b) => a.number - b.number)
+      .map((r) => Revision.parse(r));
+    return { content: ContentItem.parse(content), revisions };
+  },
+
+  sendFeedback(
+    contentId: string,
+    rawBody: unknown
+  ): { job?: JobHandle; rule?: StyleRule } {
+    const body = FeedbackBody.parse(rawBody);
+    const state = readState();
+    const content = state.contents.find((c) => c.id === contentId);
+    if (!content) throw new Error(`Contenido no encontrado: ${contentId}`);
+    const revision = state.revisions.find((r) => r.id === body.revisionId);
+    if (!revision) throw new Error(`Revisión no encontrada: ${body.revisionId}`);
+
+    const ts = nowIso();
+    let learnedRule: StyleRule | undefined;
+
+    if (body.learnRule) {
+      const ruleText = (body.ruleText?.trim() || body.feedback.trim()).slice(0, 300);
+      learnedRule = StyleRule.parse({
+        id: newId("rule"),
+        text: ruleText.length >= 3 ? ruleText : `Regla: ${ruleText}`,
+        scope: content.kind === "photo" ? "photo" : "video",
+        source: {
+          kind: "correction",
+          contentId: content.id,
+          revisionId: revision.id,
+          feedback: body.feedback.trim(),
+        },
+        active: true,
+        createdAt: ts,
+      });
+      const bundle = state.businesses.find((b) => b.business.id === content.businessId);
+      if (bundle) {
+        bundle.preferences = Preferences.parse({
+          ...bundle.preferences,
+          rules: [learnedRule, ...bundle.preferences.rules],
+          version: bundle.preferences.version + 1,
+        });
+      }
+      revision.learnedRuleIds = [...revision.learnedRuleIds, learnedRule.id];
+    }
+
+    revision.feedback = body.feedback.trim();
+    content.status = "changes_requested";
+    content.version += 1;
+    content.updatedAt = ts;
+
+    const job = Job.parse({
+      id: newId("job"),
+      businessId: content.businessId,
+      type: "render_preview",
+      status: "queued",
+      progress: 0.15,
+      progressLabel: `Preparando revisión v${revision.number + 1} con tus cambios`,
+      compute: "local",
+      idempotencyKey: `render_preview:${content.businessId}:${content.id}:v${revision.number + 1}:${Date.now()}`,
+      attempts: 0,
+      maxAttempts: 3,
+      input: {
+        contentId: content.id,
+        fromRevisionId: revision.id,
+        feedback: body.feedback.trim(),
+      },
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    state.jobs = [job, ...state.jobs];
+
+    state.notifications = [
+      Notification.parse({
+        id: newId("notification"),
+        businessId: content.businessId,
+        jobId: job.id,
+        title: learnedRule
+          ? "Cambios enviados y regla guardada"
+          : "Cambios enviados al agente",
+        body: `Se encoló la revisión v${revision.number + 1} para «${content.title}».`,
+        link: `/app/studio/${content.id}`,
+        read: false,
+        createdAt: ts,
+      }),
+      ...state.notifications,
+    ];
+
+    persistState(state);
+    return {
+      job: JobHandle.parse({ jobId: job.id, status: job.status }),
+      rule: learnedRule,
+    };
+  },
+
+  approve(contentId: string, revisionId: string): ContentItem {
+    const state = readState();
+    const content = state.contents.find((c) => c.id === contentId);
+    if (!content) throw new Error(`Contenido no encontrado: ${contentId}`);
+    const ts = nowIso();
+    content.status = "approved";
+    content.approvedRevisionId = revisionId;
+    content.version += 1;
+    content.updatedAt = ts;
+
+    state.notifications = [
+      Notification.parse({
+        id: newId("notification"),
+        businessId: content.businessId,
+        title: `Versión aprobada: ${content.title}`,
+        body: "Ya puedes lanzar el render final en alta resolución desde Content Studio.",
+        link: `/app/studio/${content.id}`,
+        read: false,
+        createdAt: ts,
+      }),
+      ...state.notifications,
+    ];
+
+    persistState(state);
+    return ContentItem.parse(content);
+  },
+
+  renderFinal(revisionId: string): JobHandle {
+    const state = readState();
+    const revision = state.revisions.find((r) => r.id === revisionId);
+    if (!revision) throw new Error(`Revisión no encontrada: ${revisionId}`);
+    const content = state.contents.find((c) => c.id === revision.contentId);
+    if (!content) throw new Error(`Contenido no encontrado: ${revision.contentId}`);
+
+    const ts = nowIso();
+    const job = Job.parse({
+      id: newId("job"),
+      businessId: content.businessId,
+      type: "render_final",
+      status: "processing",
+      progress: 0.42,
+      progressLabel: "Renderizando máster 4K desde originales (NVENC)",
+      compute: "local",
+      idempotencyKey: `render_final:${content.businessId}:${revision.id}:${Date.now()}`,
+      attempts: 1,
+      maxAttempts: 3,
+      input: { contentId: content.id, revisionId: revision.id },
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    state.jobs = [job, ...state.jobs];
+
+    content.status = "rendering";
+    content.version += 1;
+    content.updatedAt = ts;
+
+    state.notifications = [
+      Notification.parse({
+        id: newId("notification"),
+        businessId: content.businessId,
+        jobId: job.id,
+        title: "Render final en marcha",
+        body: `Generando versión final de «${content.title}» a partir de los originales.`,
+        link: `/app/studio/${content.id}`,
+        read: false,
+        createdAt: ts,
+      }),
+      ...state.notifications,
+    ];
+
+    persistState(state);
+    return JobHandle.parse({ jobId: job.id, status: job.status });
+  },
+
+  deliverableUrl(deliverableId: string): z.infer<typeof SignedUrl> {
+    const state = readState();
+    const url = state.deliverablePlayableUrls[deliverableId];
+    if (!url) {
+      return SignedUrl.parse({
+        location: "local",
+        deviceId: state.devices[0]?.id,
+      });
+    }
+    const absoluteUrl =
+      url.startsWith("http://") || url.startsWith("https://")
+        ? url
+        : typeof window !== "undefined"
+          ? `${window.location.origin}${url}`
+          : `http://localhost:3000${url}`;
+
+    return SignedUrl.parse({
+      location: "remote",
+      url: absoluteUrl,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+  },
+
+  getCalendar(businessId: string): Calendar {
+    const state = readState();
+    const found = state.calendars.find((c) => c.businessId === businessId);
+    return Calendar.parse(found ?? { businessId, entries: [], version: 1 });
+  },
+
+  listJobs(businessId?: string): Job[] {
+    const jobs = readState().jobs;
+    const filtered = businessId ? jobs.filter((j) => j.businessId === businessId) : jobs;
+    return filtered.map((j) => Job.parse(j));
+  },
+
+  getJob(jobId: string): Job {
+    const job = readState().jobs.find((j) => j.id === jobId);
+    if (!job) throw new Error(`Trabajo no encontrado: ${jobId}`);
+    return Job.parse(job);
+  },
+
+  createJob(rawBody: unknown): JobHandle {
+    const body = CreateJobBody.parse(rawBody);
+    const state = readState();
+    const ts = nowIso();
+    const job = Job.parse({
+      id: newId("job"),
+      businessId: body.businessId,
+      type: body.type,
+      status: "queued",
+      progress: 0,
+      progressLabel: "En cola de ejecución",
+      compute: body.compute,
+      idempotencyKey: body.idempotencyKey,
+      attempts: 0,
+      maxAttempts: 3,
+      input: body.input,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    state.jobs = [job, ...state.jobs];
+    persistState(state);
+    return JobHandle.parse({ jobId: job.id, status: job.status });
+  },
+
+  listNotifications(businessId?: string): Notification[] {
+    const list = readState().notifications;
+    const filtered = businessId ? list.filter((n) => n.businessId === businessId) : list;
+    return filtered.map((n) => Notification.parse(n));
+  },
+
+  markNotificationRead(notificationId: string): void {
+    const state = readState();
+    const found = state.notifications.find((n) => n.id === notificationId);
+    if (found) {
+      found.read = true;
+      persistState(state);
+    }
+  },
+
+  linkStart(businessId: string): z.infer<typeof LinkStartResponse> {
+    const code = randomCode8();
+    const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+    return LinkStartResponse.parse({
+      code,
+      expiresAt,
+      verifyUrl: `http://localhost:3000/app/settings?code=${code}&businessId=${businessId}`,
+    });
+  },
+
+  listDevices(businessId: string): Device[] {
+    return readState().devices.filter((d) => d.businessIds.includes(businessId));
+  },
+};
