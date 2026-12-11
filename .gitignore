@@ -1,0 +1,21 @@
+# secrets
+.env
+.env.*
+!.env.example
+# deps / builds
+node_modules/
+dist/
+.next/
+.astro/
+.turbo/
+*.tsbuildinfo
+__pycache__/
+.venv/
+# generated media inside workspaces (originals are never copied in)
+workspaces/*/proxies/
+workspaces/*/contact-sheets/
+workspaces/*/campaigns/**/*.mp4
+workspaces/*/campaigns/**/*.mov
+workspaces/*/exports/
+apps/deska-panel/media/
+.claude/settings.local.json

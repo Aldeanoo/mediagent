@@ -1,0 +1,59 @@
+import { z } from "zod";
+
+/**
+ * Compact state the agent pushes into the Deska Community Panel via Panel Actions.
+ * The panel has the `agent` permission ⇒ NO network: everything it shows arrives here,
+ * and videos are files the agent copied into the panel package folder (media/<file>.mp4).
+ *
+ * Deska action schema limits (keep in sync with apps/deska-panel/panel.json):
+ * strings need maxLength ≤ 4000, arrays maxItems ≤ 100, objects ≤ 32 props, nesting ≤ 4,
+ * no oneOf/$ref/pattern. That's why these shapes are flat.
+ */
+export const PanelContentCard = z.object({
+  contentId: z.string().max(40),
+  title: z.string().max(120),
+  status: z.string().max(30),
+  revision: z.number().int(),
+  /** relative to the panel package root, e.g. "media/cnt_xxx-r2.mp4" */
+  videoFile: z.string().max(200).optional(),
+  posterFile: z.string().max(200).optional(),
+  storyboardFiles: z.array(z.string().max(200)).max(10).default([]),
+  caption: z.string().max(2000).optional(),
+  qaSummary: z.string().max(500).optional(),
+  updatedAt: z.string().max(40),
+});
+export type PanelContentCard = z.infer<typeof PanelContentCard>;
+
+export const PanelJob = z.object({
+  jobId: z.string().max(40),
+  type: z.string().max(30),
+  status: z.string().max(30),
+  progress: z.number().min(0).max(1),
+  label: z.string().max(200).optional(),
+});
+export type PanelJob = z.infer<typeof PanelJob>;
+
+export const PanelSnapshot = z.object({
+  business: z.object({ id: z.string().max(40), name: z.string().max(80), isExample: z.boolean() }),
+  inventory: z.object({ videos: z.number().int(), photos: z.number().int(), analyzed: z.number().int(), totalMinutes: z.number() }),
+  contents: z.array(PanelContentCard).max(50),
+  jobs: z.array(PanelJob).max(30),
+  rules: z.array(z.object({ id: z.string().max(40), text: z.string().max(300), source: z.string().max(20) })).max(50),
+  calendar: z.array(z.object({ date: z.string().max(40), contentId: z.string().max(40), platform: z.string().max(20), status: z.string().max(20) })).max(60),
+  updatedAt: z.string().max(40),
+});
+export type PanelSnapshot = z.infer<typeof PanelSnapshot>;
+
+/**
+ * User decisions taken INSIDE the panel (approve / request changes) are queued in
+ * deska.storage under "pendingDecisions" and read by the agent with the
+ * `get_pending_decisions` read action, then executed through the core MCP tools.
+ */
+export const PanelDecision = z.object({
+  contentId: z.string().max(40),
+  revision: z.number().int(),
+  decision: z.enum(["approve", "request_changes"]),
+  feedback: z.string().max(2000).optional(),
+  at: z.string().max(40),
+});
+export type PanelDecision = z.infer<typeof PanelDecision>;

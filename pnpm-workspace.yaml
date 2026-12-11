@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "workers/*"
+allowBuilds:
+  esbuild: true
+  sharp: true
+  "@parcel/watcher": true
+  unrs-resolver: true
+  "@tailwindcss/oxide": true

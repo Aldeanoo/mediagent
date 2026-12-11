@@ -1,0 +1,94 @@
+import { z } from "zod";
+import { BusinessId, DeviceId, IsoDate, JobId, NotificationId } from "./ids.ts";
+
+export const JobType = z.enum([
+  "import", // register files from an authorized folder (hash + probe)
+  "proxy", // tone-mapped low-res proxies + posters
+  "contact_sheet", // frames grid for agent vision
+  "transcribe", // faster-whisper word timestamps
+  "render_preview", // EditPlan -> 720p preview + storyboard
+  "render_final", // approved revision -> final master
+  "photo_enhance",
+  "qa",
+  "build_website",
+  "report",
+]);
+export type JobType = z.infer<typeof JobType>;
+
+export const JobStatus = z.enum(["queued", "analyzing", "processing", "review", "approved", "completed", "failed", "cancelled"]);
+export type JobStatus = z.infer<typeof JobStatus>;
+
+/** Allowed transitions. Anything else is a bug and must be rejected. */
+export const JOB_TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
+  queued: ["analyzing", "processing", "cancelled", "failed"],
+  analyzing: ["processing", "review", "completed", "failed", "cancelled"],
+  processing: ["review", "completed", "failed", "cancelled", "queued" /* lease expired → requeue */],
+  review: ["approved", "processing" /* changes requested */, "cancelled"],
+  approved: ["processing", "completed"],
+  completed: [],
+  failed: ["queued" /* retry */],
+  cancelled: [],
+};
+
+export function canTransition(from: JobStatus, to: JobStatus): boolean {
+  return JOB_TRANSITIONS[from].includes(to);
+}
+
+export const ComputeTarget = z.enum(["local", "modal", "colab"]);
+export type ComputeTarget = z.infer<typeof ComputeTarget>;
+
+export const JobError = z.object({ code: z.string(), message: z.string(), retryable: z.boolean().default(false) });
+
+export const Job = z.object({
+  id: JobId,
+  businessId: BusinessId,
+  type: JobType,
+  status: JobStatus,
+  /** 0..1 */
+  progress: z.number().min(0).max(1).default(0),
+  progressLabel: z.string().optional(),
+  compute: ComputeTarget.default("local"),
+  /** same key ⇒ same job; prevents double renders/publications */
+  idempotencyKey: z.string(),
+  attempts: z.number().int().nonnegative().default(0),
+  maxAttempts: z.number().int().positive().default(3),
+  /** type-specific input; validated by the handler with its own schema */
+  input: z.record(z.string(), z.unknown()),
+  result: z.record(z.string(), z.unknown()).optional(),
+  error: JobError.optional(),
+  claimedBy: z.string().optional(),
+  leaseUntil: IsoDate.optional(),
+  /** e.g. Modal call id, to recover remote results */
+  externalRef: z.string().optional(),
+  createdAt: IsoDate,
+  updatedAt: IsoDate,
+  finishedAt: IsoDate.optional(),
+});
+export type Job = z.infer<typeof Job>;
+
+/** What every long-running tool/API call returns immediately. */
+export const JobHandle = z.object({ jobId: JobId, status: JobStatus });
+export type JobHandle = z.infer<typeof JobHandle>;
+
+export const Notification = z.object({
+  id: NotificationId,
+  businessId: BusinessId,
+  jobId: JobId.optional(),
+  title: z.string(),
+  body: z.string(),
+  link: z.string().optional(),
+  read: z.boolean().default(false),
+  createdAt: IsoDate,
+});
+export type Notification = z.infer<typeof Notification>;
+
+export const Device = z.object({
+  id: DeviceId,
+  name: z.string(),
+  /** linked business scope */
+  businessIds: z.array(BusinessId),
+  workerOnline: z.boolean().default(false),
+  lastSeenAt: IsoDate.optional(),
+  revokedAt: IsoDate.optional(),
+});
+export type Device = z.infer<typeof Device>;
