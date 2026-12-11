@@ -64,12 +64,12 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 ## Ciclo
 
 1. `render_preview` (crea la revisión n+1 con insumos fijados y devuelve un `jobId`), `wait_for_jobs` y después `get_content`. Revisa el QA y el storyboard con la skill `quality-control` antes de enseñarlo.
-2. Enséñalo: usa `get_panel_snapshot` con `focusContentId`, envía `setSnapshot` a `marketing_os__set_snapshot`, cada ficha de `upsertContents` a `marketing_os__upsert_content` y llama a `marketing_os__focus_content` con `autoplay: true`. Explica en dos o tres líneas qué decisiones tomaste y qué reglas aplicaste.
-3. Si el usuario corrige, usa `request_changes` con el ID de la revisión actual y el feedback. Redacta una regla **general y reutilizable** en `ruleText` cuando sea una preferencia persistente (`learnRule: true`); para un ajuste puntual usa `learnRule: false`. Relee las reglas con `get_business`, añade el nuevo ID a `rulesApplied` y vuelve al paso 1.
-4. Las decisiones del panel se leen con `marketing_os__get_pending_decisions`, se resuelven con las herramientas del núcleo (transmitiendo `learnRule`) y se confirman con `marketing_os__ack_decisions`.
-5. Tras la aprobación explícita, llama a `approve_revision` (sobre la revisión actual con QA superado) y después `render_final` desde los originales. Comprueba el QA del final y actualiza el panel con la entrega verificada.
+2. Usa `get_panel_snapshot` con `focusContentId`. Envía `setSnapshot` a `marketing_os__set_snapshot`, cada ficha de `upsertContents` a `marketing_os__upsert_content` y luego llama a `marketing_os__focus_content` con `autoplay: true`. El panel puede conservar una copia de reproducción más ligera. El original de cada entrega queda en su carpeta de revisión. Explica las decisiones y las reglas aplicadas.
+3. Si el usuario corrige, llama a `request_changes` con el ID de la revisión actual y copia el feedback. Usa `learnRule: true` y una formulación reutilizable en `ruleText` para preferencias persistentes. Para un cambio puntual usa `learnRule: false`. Relee las reglas con `get_business`, aplica el cambio al montaje y añade el ID de la regla devuelta a `rulesApplied` en la nueva revisión.
+4. Lee las decisiones del panel con `marketing_os__get_pending_decisions`. Resuelve su número de versión al ID devuelto por `get_content`, transmite el valor de `learnRule` y confirma las decisiones aplicadas con `marketing_os__ack_decisions`.
+5. Tras la aprobación explícita, usa `approve_revision` para la revisión actual con QA superado y después `render_final` desde los originales. Comprueba el QA del final y actualiza el panel con la entrega verificada.
 
-La revisión fija los ajustes, transcripciones, hashes de originales y archivos de música/cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para tareas fallidas recuperables, `retry_job` conserva su ID.
+La revisión fija los ajustes, las transcripciones, los hashes de los originales y los archivos de música y cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para una tarea fallida recuperable, `retry_job` conserva su ID. Si una aprobación antigua carece de insumos fijados y de final verificado, confirma con el propietario que desea volver a revisar, usa `reopen_legacy_revision` y genera una nueva preview para su aprobación.
 
 ## Honestidad
 
