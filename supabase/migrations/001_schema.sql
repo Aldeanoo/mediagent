@@ -140,4 +140,3 @@ end;
 $$;
 
 alter publication supabase_realtime add table public.jobs, public.contents, public.revisions, public.notifications;
-

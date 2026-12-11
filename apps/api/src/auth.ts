@@ -43,4 +43,3 @@ export async function authenticate(repo: Repo, verifyUser: VerifyUser, authoriza
 
 export const scoped = (tx: Transaction, actor: Actor) =>
   actor.kind === "device" ? Promise.resolve([actor.businessId]) : tx.businessIds(actor.userId);
-

@@ -75,4 +75,3 @@ export function apiOrigin(value: string) {
   }
   return url.origin;
 }
-

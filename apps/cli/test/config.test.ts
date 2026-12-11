@@ -7,4 +7,3 @@ test("allows local HTTP and prevents credentials going to insecure or credential
   expect(() => apiOrigin("http://marketing.example")).toThrow();
   expect(() => apiOrigin("https://user:pass@marketing.example")).toThrow();
 });
-

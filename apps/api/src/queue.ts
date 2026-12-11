@@ -48,4 +48,3 @@ export async function finishJob(
 
 export const addSeconds = (stamp: string, seconds: number): string =>
   new Date(Date.parse(stamp) + seconds * 1000).toISOString();
-

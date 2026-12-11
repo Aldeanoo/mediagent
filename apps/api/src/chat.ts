@@ -112,4 +112,3 @@ export function minimaxChat(config: { apiKey?: string; baseURL?: string; model?:
     });
   };
 }
-

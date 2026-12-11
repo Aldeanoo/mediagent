@@ -307,4 +307,3 @@ export function createApp(options: AppOptions) {
   route("chat", (c) => options.chat ? options.chat(c, options) : unavailable("minimax_unavailable", "Configura MINIMAX_API_KEY para habilitar el chat."));
   return app;
 }
-

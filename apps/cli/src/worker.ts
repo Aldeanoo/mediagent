@@ -130,4 +130,3 @@ export async function workerLoop(client: Client, options: {
     process.off("SIGTERM", halt);
   }
 }
-

@@ -66,4 +66,3 @@ export function createApiClient(options: ApiOptions) {
     return parsed.data as z.output<Routes[K]["res"]>;
   };
 }
-

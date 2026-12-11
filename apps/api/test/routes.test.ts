@@ -1,3 +1,5 @@
+import { once } from "node:events";
+import { serve } from "@hono/node-server";
 import {
   API_ROUTES, ApiError, BusinessBundle, Campaign, ContentItem, Deliverable, Job, JobHandle, LinkCompleteResponse,
   LinkStartResponse, Notification, Revision, SyncPushResponse, newId, type Business,
@@ -47,8 +49,37 @@ function harness() {
   return { repo, app, request, business, code, link, jump: (ms: number) => { now += ms; } };
 }
 
+test("serves device linking through the Node adapter", async () => {
+  const { app, business } = harness();
+  const row = await business();
+  const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing test listener");
+    const base = "http://127.0.0.1:" + address.port;
+    const ticket = await fetch(base + api.linkStart.path, {
+      method: "POST", headers: { Authorization: "Bearer " + user, "Content-Type": "application/json" },
+      body: JSON.stringify({ businessId: row.id }),
+    });
+    const { code } = LinkStartResponse.parse(await ticket.json());
+    const response = await fetch(base + api.linkComplete.path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, deviceName: "Node" }),
+    });
+    expect(response.status).toBe(200);
+    const { deviceToken } = LinkCompleteResponse.parse(await response.json());
+    const businesses = await fetch(base + api.listBusinesses.path, { headers: { Authorization: "Bearer " + deviceToken } });
+    expect(api.listBusinesses.res.parse(await businesses.json())).toEqual([row]);
+  } finally {
+    await new Promise<void>((done, fail) => server.close((error) => error ? fail(error) : done()));
+  }
+});
+
 test("validates request bodies and parameters, applies CORS and rejects anonymous requests", async () => {
   const { app, request, business } = harness();
+  for (const { method, path } of Object.values(api)) {
+    expect(app.routes.some((entry) => entry.method === method && entry.path === path)).toBe(true);
+  }
   expect(await (await request("GET", api.health.path, undefined, "")).json()).toEqual({ ok: true });
   const denied = await request("GET", api.listBusinesses.path, undefined, "");
   expect(denied.status).toBe(401);
@@ -233,4 +264,3 @@ test("moves real render metadata through review, learned rule, approval and fina
   const profile = BusinessBundle.parse(await (await request("GET", "/v1/businesses/" + b.id)).json());
   expect(profile.preferences.rules).toEqual([rule]);
 });
-

@@ -41,4 +41,3 @@ export async function loadAdapter(modulePath: string | undefined, options: { wor
   }
   return adapter;
 }
-

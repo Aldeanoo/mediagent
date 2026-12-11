@@ -32,4 +32,3 @@ const app = createApp({
   linkVerifyUrl: process.env.MOS_LINK_VERIFY_URL || undefined,
 });
 serve({ fetch: app.fetch, port, hostname }, (info) => console.log(`Marketing OS API en http://${hostname}:${info.port}`));
-

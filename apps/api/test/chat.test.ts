@@ -59,4 +59,3 @@ test("streams UI messages and sends tool results back to MiniMax", async () => {
     vi.unstubAllGlobals();
   }
 });
-

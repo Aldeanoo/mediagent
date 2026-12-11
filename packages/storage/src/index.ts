@@ -76,4 +76,3 @@ export function storageFromEnv(env: NodeJS.ProcessEnv) {
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return undefined;
   return new R2Storage({ accountId, accessKeyId, secretAccessKey, bucket });
 }
-

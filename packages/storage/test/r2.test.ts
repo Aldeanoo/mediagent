@@ -17,4 +17,3 @@ test("signs required PUT headers and refuses cross-business deliverables", async
   await expect(storage.deliverableUrl(newId("business"), file, ticket.r2Key)).rejects.toThrow();
   await expect(storage.upload(business, "asset", file, { fileName: "../final.mp4", sizeBytes: 1, mime: "video/mp4" })).rejects.toThrow();
 });
-

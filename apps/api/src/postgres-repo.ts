@@ -187,4 +187,3 @@ export class PostgresRepo implements Repo {
 
   close(): Promise<void> { return this.pool.end(); }
 }
-

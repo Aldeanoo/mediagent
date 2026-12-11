@@ -87,4 +87,3 @@ $$;
 
 revoke all on function public.claim_job(text[], text, integer, text[], text) from public, anon, authenticated;
 grant execute on function public.claim_job(text[], text, integer, text[], text) to service_role;
-

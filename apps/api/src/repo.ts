@@ -59,4 +59,3 @@ export interface Transaction {
 export interface Repo {
   run<T>(operation: (tx: Transaction) => Promise<T>, options?: { pull?: boolean }): Promise<T>;
 }
-

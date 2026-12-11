@@ -13,4 +13,3 @@ export const invalid = (message: string) => new ApiFailure(400, "validation_erro
 export const missing = () => new ApiFailure(404, "not_found", "No se encontró el recurso.");
 export const conflict = (current: unknown) =>
   new ApiFailure(409, "version_conflict", "El recurso cambió desde la última lectura.", { current });
-

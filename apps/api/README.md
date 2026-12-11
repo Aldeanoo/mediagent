@@ -1,6 +1,6 @@
 # API de Marketing OS
 
-Servidor Hono en Node.js 24. Implementa las 29 entradas de `API_ROUTES` de `@mos/schemas`. Los datos se guardan en Postgres de Supabase cuando se configura la conexión. La web y la CLI usan las mismas rutas.
+Servidor Hono en Node.js 24. Implementa las 30 entradas de `API_ROUTES` de `@mos/schemas`. Los datos se guardan en Postgres de Supabase cuando se configura la conexión. La web y la CLI usan las mismas rutas.
 
 ## Arranque desde la raíz
 
@@ -80,4 +80,3 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 `POST /v1/chat` recibe `businessId` y `messages` en formato UI de AI SDK y devuelve un stream de UI Messages. Autentica la cuenta o el dispositivo y restringe las herramientas al negocio elegido. Puede consultar archivos, contenidos y trabajos, guardar la corrección solicitada, aprobar la revisión actual y pedir un render final.
 
 Las pruebas usan memoria, Postgres embebido y respuestas locales de prueba del proveedor de chat. Ejecutar contra las cuentas de la nube requiere sus credenciales.
-

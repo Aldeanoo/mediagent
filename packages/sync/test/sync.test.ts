@@ -52,4 +52,3 @@ test("retries persisted changes after restart and shields conflicting local data
     await rm(directory, { recursive: true, force: true });
   }
 });
-

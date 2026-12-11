@@ -13,4 +13,3 @@
 Exportar `createSyncAdapter({ workspaceDir? })` desde `@mos/workspace` o desde un módulo indicado en `MOS_WORKSPACE_ADAPTER`. `@mos/sync` exporta la interfaz `WorkspaceAdapter`. El adaptador debe conservar la última base remota por entidad y evitar que el pull sobrescriba ediciones locales pendientes. Conserva los originales y carpetas autorizadas a nivel local. Un negocio ya existente conserva su ID llamando a `createBusiness` con `business.id` antes de enlazar el dispositivo. Para el trabajo con medios, la CLI usa `Workspace.open` y los métodos actuales `asset`, `sources`, `transcript` y `revisionDir`.
 
 Regenerar el lockfile raíz tras integrar las ramas con `pnpm install --no-frozen-lockfile`. La propiedad del lockfile se mantiene en el orquestador.
-

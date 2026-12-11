@@ -129,4 +129,3 @@ export async function pullChanges(tx: Transaction, actor: Actor, businessId: str
   }
   return { cursor, changes };
 }
-

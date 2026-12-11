@@ -9,4 +9,3 @@ export function loadEnv(): void {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 }
-

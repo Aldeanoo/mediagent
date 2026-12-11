@@ -58,4 +58,3 @@ export function deviceLink(repo: Repo, verifyUrl: string) {
     },
   };
 }
-

@@ -37,4 +37,3 @@ if (!connectionString) {
     await client.end();
   }
 }
-

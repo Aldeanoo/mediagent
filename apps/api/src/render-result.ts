@@ -40,7 +40,10 @@ export async function publishRender(
   }
   await compareAndPut(tx, "revision", revision, {
     ...revision.data, [kind]: deliverable,
-    posterPath: posterPath ?? revision.data.posterPath, storyboardPaths: storyboardPaths ?? revision.data.storyboardPaths,
+    ...(kind === "preview" ? {
+      posterPath: posterPath ?? revision.data.posterPath,
+      storyboardPaths: storyboardPaths ?? revision.data.storyboardPaths,
+    } : {}),
   });
   await compareAndPut(tx, "content", content, {
     ...content.data, status: kind === "preview" ? "in_review" : "final_ready", updatedAt: await tx.now(),

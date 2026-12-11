@@ -40,4 +40,3 @@ async function writeCheck(directory: string) {
     }
   }
 }
-

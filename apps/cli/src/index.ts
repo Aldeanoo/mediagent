@@ -110,4 +110,3 @@ try {
   console.error(error instanceof Error ? error.message : "No se pudo ejecutar el comando.");
   process.exitCode = 1;
 }
-

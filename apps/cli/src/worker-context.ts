@@ -62,7 +62,8 @@ async function localWorkspace(job: Job, workspaceDir?: string) {
   const Workspace = mod?.Workspace as { open?: (ref: string, root: string) => Promise<LocalWorkspace> } | undefined;
   if (typeof Workspace?.open !== "function") throw new JobSetupError("workspace_missing", "Falta @mos/workspace en este equipo.");
   try {
-    return await Workspace.open(job.businessId, resolve(workspaceDir ?? process.env.MOS_WORKSPACES_DIR ?? join(root, "workspaces")));
+    const directory = workspaceDir ? resolve(workspaceDir) : resolve(root, process.env.MOS_WORKSPACES_DIR || "workspaces");
+    return await Workspace.open(job.businessId, directory);
   } catch {
     throw new JobSetupError("workspace_missing", "El negocio todavía no tiene un espacio local. Sincronízalo en este equipo.");
   }

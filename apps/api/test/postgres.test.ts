@@ -97,4 +97,3 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     await db.close();
   }
 }, 30_000);
-

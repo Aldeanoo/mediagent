@@ -172,4 +172,3 @@ export async function renderFinal(tx: Transaction, actor: Actor, revisionId: str
   });
   return { jobId: job.id, status: job.status };
 }
-
