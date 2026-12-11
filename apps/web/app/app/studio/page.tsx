@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowRight, Clapperboard, FolderOpen, RefreshCw } from "lucide-react";
-import type { Campaign, ContentItem, MediaAsset } from "@mos/schemas";
+import type { BusinessBundle, Campaign, ContentItem, MediaAsset } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ContentDetail } from "@/components/studio/content-detail";
 import { InventoryGrid } from "@/components/studio/inventory-grid";
@@ -17,104 +17,127 @@ import { api } from "@/lib/api";
 import { cn, PLATFORM_LABELS } from "@/lib/utils";
 
 function StudioInner() {
-  const searchParams = useSearchParams();
-  const initialCampaign = searchParams.get("campaign");
-  const initialTab = searchParams.get("tab") === "inventory" ? "inventory" : "campaigns";
+  const params = useSearchParams();
+  const { activeBusinessId, activeBundle, loading } = useWorkspace();
+  if (!activeBundle || activeBusinessId !== activeBundle.business.id) {
+    return <Card><CardContent className="py-10 text-center text-sm text-ink-muted">
+      {loading ? "Cargando el negocio…" : "Selecciona o crea un negocio para abrir Content Studio."}
+    </CardContent></Card>;
+  }
 
-  const { activeBusinessId, activeBundle, jobs, refreshAll, refreshLive } = useWorkspace();
+  return <BusinessStudio key={activeBusinessId} bundle={activeBundle}
+    initialCampaign={params.get("campaign")} initialTab={params.get("tab") === "inventory" ? "inventory" : "campaigns"} />;
+}
 
-  const [tab, setTab] = React.useState<string>(initialTab);
+function BusinessStudio({ bundle, initialCampaign, initialTab }: {
+  bundle: BusinessBundle;
+  initialCampaign: string | null;
+  initialTab: string;
+}) {
+  const businessId = bundle.business.id;
+  const { jobs, refreshAll } = useWorkspace();
+  const [tab, setTab] = React.useState(initialTab);
+  const [inventoryOpened, setInventoryOpened] = React.useState(initialTab === "inventory");
   const [assets, setAssets] = React.useState<MediaAsset[]>([]);
   const [campaigns, setCampaigns] = React.useState<Campaign[]>([]);
-  const [selectedCampaignId, setSelectedCampaignId] = React.useState<string | null>(
-    initialCampaign
-  );
+  const [selectedCampaignId, setSelectedCampaignId] = React.useState<string | null>(null);
   const [contents, setContents] = React.useState<ContentItem[]>([]);
   const [selectedContentId, setSelectedContentId] = React.useState<string | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [studioError, setStudioError] = React.useState<string | null>(null);
+  const [assetsLoading, setAssetsLoading] = React.useState(true);
+  const [campaignsLoading, setCampaignsLoading] = React.useState(true);
+  const [contentsLoading, setContentsLoading] = React.useState(false);
+  const [assetError, setAssetError] = React.useState<string | null>(null);
+  const [campaignError, setCampaignError] = React.useState<string | null>(null);
+  const [contentError, setContentError] = React.useState<string | null>(null);
+  const [revision, refreshCampaignContents] = React.useReducer((count: number) => count + 1, 0);
+  const assetsRequest = React.useRef(0);
+  const campaignsRequest = React.useRef(0);
 
-  const loadStudio = React.useCallback(async (silent = false) => {
-    if (!activeBusinessId) {
-      setAssets([]);
-      setCampaigns([]);
-      setContents([]);
-      setSelectedContentId(null);
-      setStudioError(null);
-      setLoading(false);
-      return;
-    }
-    if (!silent) setLoading(true);
-    setStudioError(null);
+  const loadAssets = React.useCallback(async () => {
+    const request = ++assetsRequest.current;
+    setAssetsLoading(true);
+    setAssetError(null);
     try {
-      const [assetList, campList] = await Promise.all([
-        api.listAssets(activeBusinessId),
-        api.listCampaigns(activeBusinessId),
-      ]);
-      setAssets(assetList);
-      setCampaigns(campList);
-
-      const chosenCamp =
-        (selectedCampaignId && campList.some((c) => c.id === selectedCampaignId)
-          ? selectedCampaignId
-          : null) ??
-        (initialCampaign && campList.some((c) => c.id === initialCampaign)
-          ? initialCampaign
-          : null) ??
-        campList[0]?.id ??
-        null;
-
-      setSelectedCampaignId(chosenCamp);
-      if (chosenCamp) {
-        const detail = await api.getCampaign(chosenCamp);
-        setContents(detail.contents);
-        setSelectedContentId((prev) =>
-          prev && detail.contents.some((c) => c.id === prev)
-            ? prev
-            : detail.contents[0]?.id ?? null
-        );
-      } else {
-        setContents([]);
-        setSelectedContentId(null);
+      const items = await api.listAssets(businessId);
+      if (request === assetsRequest.current) {
+        setAssets(items.filter((asset) => asset.businessId === businessId));
       }
     } catch (err) {
-      setStudioError(
-        err instanceof Error ? err.message : "No se pudieron cargar los datos de Content Studio."
-      );
+      if (request === assetsRequest.current) {
+        setAssetError(err instanceof Error ? err.message : "No se pudo cargar el inventario.");
+      }
     } finally {
-      if (!silent) setLoading(false);
+      if (request === assetsRequest.current) setAssetsLoading(false);
     }
-  }, [activeBusinessId, initialCampaign, selectedCampaignId]);
+  }, [businessId]);
+
+  const loadCampaigns = React.useCallback(async () => {
+    const request = ++campaignsRequest.current;
+    setCampaignsLoading(true);
+    setCampaignError(null);
+    try {
+      const items = (await api.listCampaigns(businessId)).filter((campaign) => campaign.businessId === businessId);
+      if (request !== campaignsRequest.current) return;
+      setCampaigns(items);
+      setSelectedCampaignId((current) =>
+        items.find((campaign) => campaign.id === current)?.id ??
+        items.find((campaign) => campaign.id === initialCampaign)?.id ??
+        items[0]?.id ?? null
+      );
+    } catch (err) {
+      if (request === campaignsRequest.current) {
+        setCampaignError(err instanceof Error ? err.message : "No se pudieron cargar las campañas.");
+      }
+    } finally {
+      if (request === campaignsRequest.current) setCampaignsLoading(false);
+    }
+  }, [businessId, initialCampaign]);
 
   React.useEffect(() => {
-    void loadStudio();
-  }, [activeBusinessId]);
+    void loadAssets();
+    void loadCampaigns();
+    return () => {
+      assetsRequest.current++;
+      campaignsRequest.current++;
+    };
+  }, [loadAssets, loadCampaigns]);
 
-  const handleSelectCampaign = async (campaignId: string) => {
+  React.useEffect(() => {
+    if (!selectedCampaignId) return;
+    let active = true;
+    setContentsLoading(true);
+    setContentError(null);
+    void api.getCampaign(selectedCampaignId).then((detail) => {
+      if (!active) return;
+      if (detail.campaign.businessId !== businessId || detail.campaign.id !== selectedCampaignId) {
+        throw new Error("La API devolvió datos de otra campaña.");
+      }
+      const items = detail.contents.filter((item) => item.businessId === businessId && item.campaignId === selectedCampaignId);
+      setContents(items);
+      setSelectedContentId((current) => items.find((item) => item.id === current)?.id ?? items[0]?.id ?? null);
+    }).catch((err) => {
+      if (active) setContentError(err instanceof Error ? err.message : "No se pudo cargar la campaña seleccionada.");
+    }).finally(() => {
+      if (active) setContentsLoading(false);
+    });
+    return () => { active = false; };
+  }, [businessId, revision, selectedCampaignId]);
+
+  const handleSelectCampaign = (campaignId: string) => {
+    if (selectedCampaignId === campaignId) return;
+    setContents([]);
+    setSelectedContentId(null);
+    setContentError(null);
+    setContentsLoading(true);
     setSelectedCampaignId(campaignId);
-    setStudioError(null);
-    try {
-      const detail = await api.getCampaign(campaignId);
-      setContents(detail.contents);
-      setSelectedContentId(detail.contents[0]?.id ?? null);
-    } catch (err) {
-      setContents([]);
-      setSelectedContentId(null);
-      setStudioError(
-        err instanceof Error ? err.message : "No se pudo cargar la campaña seleccionada."
-      );
-    }
   };
 
-  if (!activeBusinessId || !activeBundle) {
-    return (
-      <Card>
-        <CardContent className="py-10 text-center text-sm text-ink-muted">
-          Selecciona o crea un negocio para abrir Content Studio.
-        </CardContent>
-      </Card>
-    );
-  }
+  const handleAssetUploaded = (asset: MediaAsset) => {
+    if (asset.businessId !== businessId) return;
+    assetsRequest.current++;
+    setAssetsLoading(false);
+    setAssets((current) => [asset, ...current.filter((item) => item.id !== asset.id)]);
+  };
 
   return (
     <div className="space-y-6">
@@ -128,7 +151,10 @@ function StudioInner() {
 
         <SegmentedTabs
           value={tab}
-          onValueChange={setTab}
+          onValueChange={(next) => {
+            setTab(next);
+            if (next === "inventory") setInventoryOpened(true);
+          }}
           className="shrink-0"
           items={[
             { value: "campaigns", label: "Campañas y revisiones", count: contents.length },
@@ -137,30 +163,20 @@ function StudioInner() {
         />
       </div>
 
-      {studioError ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ecc0c0] bg-error-soft p-4 text-sm text-error"
-        >
-          <div className="flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{studioError}</span>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => void loadStudio()}>
-            <RefreshCw className="h-3.5 w-3.5" />
-            Reintentar
-          </Button>
+      {inventoryOpened ? (
+        <div hidden={tab !== "inventory"} className="space-y-4">
+          {assetError ? <StudioError message={assetError} retry={() => void loadAssets()} /> : null}
+          {assetsLoading ? <p role="status" className="text-sm text-ink-muted">Actualizando inventario…</p> : null}
+          <InventoryGrid businessId={businessId} assets={assets} onAssetUploaded={handleAssetUploaded}
+            onRefresh={() => void loadAssets()} listReady={!assetError && !assetsLoading} />
         </div>
       ) : null}
-
-      {loading ? (
-        <div className="h-72 rounded-xl bg-muted" />
-      ) : tab === "inventory" ? (
-        <InventoryGrid businessId={activeBusinessId} assets={assets} />
-      ) : (
+      {tab === "campaigns" ? (
         <div className="space-y-6">
           {/* Campaign strip */}
-          {campaigns.length === 0 ? (
+          {campaignError ? <StudioError message={campaignError} retry={() => void loadCampaigns()} /> : null}
+          {campaignsLoading ? <p role="status" className="text-sm text-ink-muted">Cargando campañas…</p> : null}
+          {!campaignsLoading && !campaignError && campaigns.length === 0 ? (
             <Card>
               <CardContent className="py-10 text-center space-y-2">
                 <FolderOpen className="h-8 w-8 mx-auto text-ink-subtle" />
@@ -169,7 +185,7 @@ function StudioInner() {
                 </p>
               </CardContent>
             </Card>
-          ) : (
+          ) : campaigns.length > 0 ? (
             <>
               <div className="flex flex-wrap gap-2.5">
                 {campaigns.map((camp) => {
@@ -199,7 +215,11 @@ function StudioInner() {
               </div>
 
               {/* Content items selector */}
-              {contents.length === 0 ? (
+              {contentError ? <StudioError message={contentError} retry={refreshCampaignContents} /> : null}
+              {contentsLoading && contents.length === 0 ? (
+                <p role="status" className="text-sm text-ink-muted">Cargando piezas…</p>
+              ) : null}
+              {contents.length === 0 && !contentsLoading && !contentError ? (
                 <Card>
                   <CardContent className="py-10 text-center space-y-2">
                     <Clapperboard className="h-8 w-8 mx-auto text-ink-subtle" />
@@ -208,7 +228,7 @@ function StudioInner() {
                     </p>
                   </CardContent>
                 </Card>
-              ) : (
+              ) : contents.length > 0 ? (
                 <div className="space-y-6">
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {contents.map((item) => {
@@ -263,22 +283,31 @@ function StudioInner() {
                       <ContentDetail
                         key={selectedContentId}
                         contentId={selectedContentId}
-                        rules={activeBundle.preferences.rules}
+                        businessId={businessId}
+                        rules={bundle.preferences.rules}
                         jobs={jobs}
                         onDataChanged={() => {
-                          void loadStudio(true);
+                          refreshCampaignContents();
                           void refreshAll();
-                          void refreshLive();
                         }}
                       />
                     </div>
                   ) : null}
                 </div>
-              )}
+              ) : null}
             </>
-          )}
+          ) : null}
         </div>
-      )}
+      ) : null}
+    </div>
+  );
+}
+
+function StudioError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ecc0c0] bg-error-soft p-4 text-sm text-error">
+      <span className="flex items-start gap-2"><AlertCircle className="h-4 w-4 shrink-0" />{message}</span>
+      <Button variant="outline" size="sm" onClick={retry}><RefreshCw className="h-3.5 w-3.5" />Reintentar</Button>
     </div>
   );
 }

@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/card";
 import { SegmentedTabs, SelectField, Switch } from "@/components/ui/controls";
 import { Input, Label } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, ApiClientError } from "@/lib/api";
 import { formatDateShort, RULE_SCOPE_LABELS } from "@/lib/utils";
 
 const SCOPE_OPTIONS = [
@@ -69,11 +69,13 @@ export default function RulesPage() {
         text: trimmed,
         scope: newScope,
         active: true,
+        expectedVersion: activeBundle.preferences.version,
       });
       setNewText("");
       await refreshAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudo guardar la regla.");
+      if (err instanceof ApiClientError && err.isVersionConflict) await refreshAll();
     } finally {
       setSaving(false);
     }
@@ -83,12 +85,13 @@ export default function RulesPage() {
     setError(null);
     setTogglingId(rule.id);
     try {
-      await api.setRuleActive(activeBusinessId, rule.id, nextActive);
+      await api.setRuleActive(activeBusinessId, rule.id, nextActive, activeBundle.preferences.version);
       await refreshAll();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "No se pudo actualizar el estado de la regla."
       );
+      if (err instanceof ApiClientError && err.isVersionConflict) await refreshAll();
     } finally {
       setTogglingId(null);
     }

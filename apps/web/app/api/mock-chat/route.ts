@@ -54,8 +54,11 @@ export async function POST(req: Request) {
     body = {};
   }
 
+  if (body?.businessId !== DEMO_IDS.business || !Array.isArray(body.messages)) {
+    return Response.json({ error: "El chat de ejemplo corresponde a Pizzeria Fuoco Lento." }, { status: 400 });
+  }
   const userPrompt = extractLastUserText(body).toLowerCase();
-  const businessId = body.businessId ?? DEMO_IDS.business;
+  const businessId = body.businessId;
 
   const stream = createUIMessageStream({
     execute: async ({ writer }) => {
@@ -123,7 +126,7 @@ export async function POST(req: Request) {
         ? "He revisado las 4 reglas activas de Pizzeria Fuoco Lento. La última se aprendió automáticamente de tu corrección en v1: los subtítulos karaoke en italiano siempre se colocan en el tercio inferior para dejar libre la pala del horno. Puedes activar o pausar cualquiera en Reglas del negocio."
         : userPrompt.includes("render") || userPrompt.includes("final")
           ? "La revisión v2 de «90 secondi a 480 gradi» ya está lista para aprobar con todos los controles QA en verde. En cuanto la apruebes podrás lanzar el render final desde los originales en 4K. Además, el reel «Impasto 72 ore» ya está aprobado y listo para su render final."
-          : "He consultado el lote semanal de Pizzeria Fuoco Lento (en modo de demostración). Tienes la revisión v2 de «90 secondi a 480 gradi» esperando tu aprobación, «Impasto 72 ore» listo para render final y la foto «Margherita DOP» ya terminada. Abre las tarjetas de arriba para ir directo a cada pieza o trabajo.";
+          : "En la captura de ejemplo de Pizzeria Fuoco Lento verás la revisión v2 de «90 secondi a 480 gradi» esperando tu aprobación, «Impasto 72 ore» listo para render final y la foto «Margherita DOP» ya terminada. Abre las tarjetas de arriba para ir directo a cada pieza o trabajo.";
 
       writer.write({ type: "text-start", id: textId });
       for (const chunk of reply.match(/.{1,24}/g) ?? [reply]) {

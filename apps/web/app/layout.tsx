@@ -24,6 +24,7 @@ const codeFont = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  referrer: "no-referrer",
   title: "Marketing OS — Tu estudio de contenido guiado por agentes",
   description:
     "Convierte material real grabado de tu negocio en reels revisados, fotos, calendario, web e informes con un núcleo compartido entre tu repositorio, la web y Deska.",

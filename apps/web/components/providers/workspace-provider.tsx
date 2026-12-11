@@ -10,6 +10,23 @@ import { useLiveUpdates, type LiveConnectionMode } from "@/hooks/use-live-update
 
 const ACTIVE_BUSINESS_KEY = "mos_active_business_id";
 
+function readStoredBusiness() {
+  try {
+    return window.localStorage.getItem(ACTIVE_BUSINESS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeBusiness(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(ACTIVE_BUSINESS_KEY, id);
+    else window.localStorage.removeItem(ACTIVE_BUSINESS_KEY);
+  } catch {
+    // The active selection still works in memory.
+  }
+}
+
 export interface WorkspaceContextValue {
   businesses: Business[];
   activeBusinessId: string | null;
@@ -52,70 +69,101 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const mock = isMockMode();
 
-  const clearWorkspaceData = React.useCallback(() => {
-    setBusinesses([]);
-    setActiveBusinessId(null);
+  const selected = React.useRef<string | null>(null);
+  const selectionVersion = React.useRef(0);
+  const detailRequest = React.useRef(0);
+  const liveRequest = React.useRef(0);
+  const listRequest = React.useRef(0);
+  const userId = React.useRef<string | null>(null);
+  const [sessionUserId, setSessionUserId] = React.useState<string | null>(null);
+
+  const setSelection = React.useCallback((id: string | null) => {
+    if (selected.current === id) return;
+    selected.current = id;
+    selectionVersion.current++;
+    setActiveBusinessId(id);
     setActiveBundle(null);
     setJobs([]);
     setNotifications([]);
   }, []);
 
+  const clearWorkspaceData = React.useCallback(() => {
+    listRequest.current++;
+    setSelection(null);
+    setBusinesses([]);
+    setLoading(false);
+    setError(null);
+  }, [setSelection]);
+
+  const reportLoadError = React.useCallback((err: unknown) => {
+    if (err instanceof ApiClientError && err.isUnauthorized && !mock) {
+      clearWorkspaceData();
+      setAuthenticated(false);
+    } else {
+      setError(err instanceof Error ? err.message : "No se pudo cargar el espacio de trabajo.");
+    }
+  }, [clearWorkspaceData, mock]);
+
+  const refreshLive = React.useCallback(async () => {
+    const businessId = selected.current;
+    if (!businessId) return;
+    const selection = selectionVersion.current;
+    const request = ++liveRequest.current;
+    try {
+      const [jobList, notificationList] = await Promise.all([
+        api.listJobs(businessId),
+        api.listNotifications(businessId),
+      ]);
+      if (selection !== selectionVersion.current || request !== liveRequest.current) return;
+      setJobs(jobList.filter((job) => job.businessId === businessId));
+      setNotifications(notificationList.filter((notification) => notification.businessId === businessId));
+    } catch (err) {
+      if (selection === selectionVersion.current && request === liveRequest.current &&
+          err instanceof ApiClientError && err.isUnauthorized) reportLoadError(err);
+    }
+  }, [reportLoadError]);
+
   const loadBusinessDetails = React.useCallback(async (businessId: string) => {
-    const [bundle, jobList, notificationList] = await Promise.all([
-      api.getBusiness(businessId),
-      api.listJobs(businessId),
-      api.listNotifications(businessId),
-    ]);
-    setActiveBundle(bundle);
-    setJobs(jobList);
-    setNotifications(notificationList);
-  }, []);
+    const selection = selectionVersion.current;
+    const request = ++detailRequest.current;
+    const isCurrent = () => selection === selectionVersion.current && request === detailRequest.current;
+    void refreshLive();
+    try {
+      const bundle = await api.getBusiness(businessId);
+      if (!isCurrent()) return;
+      if (bundle.business.id !== businessId || bundle.brand.businessId !== businessId ||
+          bundle.preferences.businessId !== businessId) {
+        throw new Error("La API devolvió datos de otro negocio.");
+      }
+      setActiveBundle(bundle);
+    } catch (err) {
+      if (isCurrent()) reportLoadError(err);
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
+  }, [refreshLive, reportLoadError]);
 
   const refreshAll = React.useCallback(async () => {
-    setLoading(true);
+    const request = ++listRequest.current;
+    const selection = selectionVersion.current;
+    const isCurrent = () => request === listRequest.current && selection === selectionVersion.current;
     setError(null);
     try {
       const list = await api.listBusinesses();
+      if (!isCurrent()) return;
       setBusinesses(list);
-
-      let chosenId: string | null = null;
-      if (typeof window !== "undefined") {
-        const stored = window.localStorage.getItem(ACTIVE_BUSINESS_KEY);
-        if (stored && list.some((b) => b.id === stored)) {
-          chosenId = stored;
-        }
-      }
-      if (!chosenId) {
-        chosenId = list[0]?.id ?? null;
-      }
-
-      setActiveBusinessId(chosenId);
-      if (chosenId) {
-        await loadBusinessDetails(chosenId);
-      } else {
-        setActiveBundle(null);
-        setJobs([]);
-        setNotifications([]);
-      }
+      const preferred = selected.current ?? readStoredBusiness();
+      const chosenId = list.find((business) => business.id === preferred)?.id ?? list[0]?.id ?? null;
+      setSelection(chosenId);
+      if (chosenId) await loadBusinessDetails(chosenId);
+      else setLoading(false);
     } catch (err) {
-      if (err instanceof ApiClientError) {
-        if (err.isUnauthorized && !mock) {
-          setAuthenticated(false);
-          clearWorkspaceData();
-          const next = pathname && pathname.startsWith("/app") ? `?next=${encodeURIComponent(pathname)}` : "";
-          router.replace(`/auth/login${next}`);
-          return;
-        }
-        setError(err.message);
-      } else if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError("Error inesperado al cargar los negocios.");
+      if (isCurrent()) {
+        reportLoadError(err);
+        setLoading(false);
       }
-    } finally {
-      setLoading(false);
     }
-  }, [clearWorkspaceData, loadBusinessDetails, mock, pathname, router]);
+  }, [loadBusinessDetails, reportLoadError, setSelection]);
 
   React.useEffect(() => {
     if (mock) {
@@ -138,28 +186,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
     let mounted = true;
 
-    void client.auth.getSession().then(({ data, error: sessionErr }) => {
-      if (!mounted) return;
-      if (sessionErr) {
-        setError("No se pudo comprobar tu sesión de Supabase Auth.");
-        setAuthenticated(false);
-        setAuthChecked(true);
-        setLoading(false);
-        return;
-      }
-      const session = data.session;
-      const isSignedIn = Boolean(session?.access_token);
-      setAuthenticated(isSignedIn);
-      setUserEmail(session?.user?.email ?? null);
-      setAuthChecked(true);
-      if (!isSignedIn) {
-        clearWorkspaceData();
-        setLoading(false);
-      }
-    });
-
     const { data: sub } = client.auth.onAuthStateChange((_evt, session) => {
       if (!mounted) return;
+      const nextUserId = session?.user.id ?? null;
+      if (userId.current !== nextUserId) {
+        clearWorkspaceData();
+        userId.current = nextUserId;
+        setSessionUserId(nextUserId);
+        setLoading(Boolean(nextUserId));
+      }
       const isSignedIn = Boolean(session?.access_token);
       setAuthenticated(isSignedIn);
       setUserEmail(session?.user?.email ?? null);
@@ -177,45 +212,26 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, [clearWorkspaceData, mock]);
 
   React.useEffect(() => {
-    if (!authChecked) return;
-    if (!authenticated && !mock) {
-      const next = pathname && pathname.startsWith("/app") ? `?next=${encodeURIComponent(pathname)}` : "";
-      router.replace(`/auth/login${next}`);
-      return;
-    }
-    void refreshAll();
-  }, [authChecked, authenticated, mock, pathname, refreshAll, router]);
+    if (!authChecked || authenticated || mock) return;
+    const next = pathname.startsWith("/app") ? `?next=${encodeURIComponent(pathname)}` : "";
+    router.replace(`/auth/login${next}`);
+  }, [authChecked, authenticated, mock, pathname, router]);
 
-  const refreshLive = React.useCallback(async () => {
-    if (!activeBusinessId || (!authenticated && !mock)) return;
-    try {
-      const [jobList, notificationList] = await Promise.all([
-        api.listJobs(activeBusinessId),
-        api.listNotifications(activeBusinessId),
-      ]);
-      setJobs(jobList);
-      setNotifications(notificationList);
-    } catch {
-      // Keep previous live data visible during transient polling errors.
-    }
-  }, [activeBusinessId, authenticated, mock]);
-
-  const selectBusiness = React.useCallback(
-    (businessId: string) => {
-      setActiveBusinessId(businessId);
-      if (typeof window !== "undefined") {
-        window.localStorage.setItem(ACTIVE_BUSINESS_KEY, businessId);
-      }
+  React.useEffect(() => {
+    if (authChecked && (authenticated || mock)) {
       setLoading(true);
-      setError(null);
-      void loadBusinessDetails(businessId)
-        .catch((err) => {
-          setError(err instanceof Error ? err.message : "No se pudo cargar el negocio.");
-        })
-        .finally(() => setLoading(false));
-    },
-    [loadBusinessDetails]
-  );
+      void refreshAll();
+    }
+  }, [authChecked, authenticated, mock, refreshAll, sessionUserId]);
+
+  const selectBusiness = React.useCallback((businessId: string) => {
+    if (selected.current === businessId) return;
+    setSelection(businessId);
+    storeBusiness(businessId);
+    setLoading(true);
+    setError(null);
+    void loadBusinessDetails(businessId);
+  }, [loadBusinessDetails, setSelection]);
 
   const liveMode = useLiveUpdates(
     authenticated || mock ? activeBusinessId : null,
@@ -225,15 +241,18 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const markNotificationRead = React.useCallback(async (notificationId: string) => {
+    const selection = selectionVersion.current;
     setNotifications((prev) =>
       prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n))
     );
     try {
       const updated = await api.markNotificationRead(notificationId);
+      if (selection !== selectionVersion.current) return;
       setNotifications((prev) =>
         prev.map((n) => (n.id === updated.id ? updated : n))
       );
     } catch {
+      if (selection !== selectionVersion.current) return;
       setNotifications((prev) =>
         prev.map((n) => (n.id === notificationId ? { ...n, read: false } : n))
       );
@@ -241,17 +260,15 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = React.useCallback(async () => {
-    const client = getSupabaseBrowserClient();
+    const client = mock ? null : getSupabaseBrowserClient();
     if (client) {
       await client.auth.signOut();
     }
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(ACTIVE_BUSINESS_KEY);
-    }
+    storeBusiness(null);
     setUserEmail(null);
     setAuthenticated(false);
     clearWorkspaceData();
-  }, [clearWorkspaceData]);
+  }, [clearWorkspaceData, mock]);
 
   const unreadCount = React.useMemo(
     () => notifications.filter((n) => !n.read).length,

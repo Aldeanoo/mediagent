@@ -34,10 +34,12 @@ export function useLiveUpdates(
     }
 
     const supabase = getSupabaseBrowserClient();
+    let active = true;
+    let connected = false;
     let fallbackTimer: ReturnType<typeof setInterval> | null = null;
 
     const startPolling = () => {
-      if (fallbackTimer) return;
+      if (!active || connected || fallbackTimer) return;
       setMode("polling");
       fallbackTimer = setInterval(() => {
         refreshRef.current();
@@ -61,7 +63,7 @@ export function useLiveUpdates(
           table: "jobs",
           filter: `business_id=eq.${businessId}`,
         },
-        () => refreshRef.current()
+        () => { if (active) refreshRef.current(); }
       )
       .on(
         "postgres_changes",
@@ -71,7 +73,7 @@ export function useLiveUpdates(
           table: "contents",
           filter: `business_id=eq.${businessId}`,
         },
-        () => refreshRef.current()
+        () => { if (active) refreshRef.current(); }
       )
       .on(
         "postgres_changes",
@@ -81,31 +83,28 @@ export function useLiveUpdates(
           table: "notifications",
           filter: `business_id=eq.${businessId}`,
         },
-        () => refreshRef.current()
+        () => { if (active) refreshRef.current(); }
       )
       .subscribe((status) => {
+        if (!active) return;
         if (status === "SUBSCRIBED") {
+          connected = true;
           setMode("realtime");
+          refreshRef.current();
           if (fallbackTimer) {
             clearInterval(fallbackTimer);
             fallbackTimer = null;
           }
-        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        } else {
+          connected = false;
           startPolling();
         }
       });
 
-    // Keep a gentle safety poll even when Realtime is warming up.
-    const safetyTimeout = setTimeout(() => {
-      setMode((current) => {
-        if (current !== "realtime") {
-          startPolling();
-        }
-        return current;
-      });
-    }, 5_000);
+    const safetyTimeout = setTimeout(startPolling, 5_000);
 
     return () => {
+      active = false;
       clearTimeout(safetyTimeout);
       if (fallbackTimer) clearInterval(fallbackTimer);
       void supabase.removeChannel(channel);

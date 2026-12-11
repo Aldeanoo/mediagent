@@ -2,10 +2,10 @@ import {
   API_ROUTES,
   ApiError,
   LinkStartResponse,
+  MediaAsset,
   SignedUrl,
   UploadTicket,
   type AnalyticsReport,
-  type AddRuleBody,
   type Brand,
   type BuildWebsiteBody,
   type Business,
@@ -22,19 +22,18 @@ import {
   type JobHandle,
   type LatestWebsiteBuild,
   type ManualPreparationReceipt,
-  type MediaAsset,
   type Notification,
   type Preferences,
   type Revision,
   type ReviseContentBody,
   type ReviseContentResult,
   type StyleRule,
-  type UpdateBrandBody,
   type UpdateBusinessBody,
   type UploadRequestBody,
 } from "@mos/schemas";
-import type { z } from "zod";
+import { z } from "zod";
 import { getApiBaseUrl, isMockMode } from "./env.ts";
+import { HttpUrl } from "./signed-media.ts";
 import { mockStore } from "./mock-store.ts";
 import { getBrowserAccessToken } from "./supabase/client.ts";
 
@@ -64,14 +63,43 @@ export class ApiClientError extends Error {
   }
 }
 
-export type RouteKey = keyof typeof API_ROUTES;
+// The shared routes supplied by AUD-01 take precedence once integrated.
+const routes = Object.assign({
+  completeAssetUpload: {
+    method: "POST",
+    path: "/v1/businesses/:businessId/uploads/complete",
+    body: z.object({ objectKey: z.string().min(1).max(512) }).strict(),
+    res: MediaAsset,
+  },
+  websiteZipUrl: {
+    method: "GET",
+    path: "/v1/businesses/:businessId/website/builds/:jobId/zip-url",
+    res: SignedUrl,
+  },
+}, API_ROUTES);
+const remoteMediaSchema = SignedUrl.refine(
+  (media) => media.location === "local" || HttpUrl.safeParse(media.url).success
+);
+
+function requireVersion(expected: number | undefined, current: number) {
+  if (expected !== undefined && expected !== current) {
+    throw new ApiClientError(409, "version_conflict", "Los datos cambiaron. Carga la versión actual.");
+  }
+}
+
+const expectedVersion = z.number().int().nonnegative();
+const versionedBrandPatch = API_ROUTES.updateBrand.body.extend({ expectedVersion });
+const versionedAddRule = API_ROUTES.addRule.body.extend({ expectedVersion: expectedVersion.optional() });
+const versionedRuleToggle = API_ROUTES.setRuleActive.body.extend({ expectedVersion: expectedVersion.optional() });
+
+export type RouteKey = keyof typeof routes;
 
 export function buildRoutePath(
   routeKey: RouteKey,
   params?: Record<string, string>,
   query?: Record<string, string | undefined>
 ): string {
-  let path: string = API_ROUTES[routeKey].path;
+  let path: string = routes[routeKey].path;
   if (params) {
     for (const [key, value] of Object.entries(params)) {
       path = path.replace(`:${key}`, encodeURIComponent(value));
@@ -99,8 +127,8 @@ export interface ApiClientOptions {
 
 export type CreateBusinessInput = z.input<typeof CreateBusinessBody>;
 export type UpdateBusinessInput = z.input<typeof UpdateBusinessBody>;
-export type UpdateBrandInput = z.input<typeof UpdateBrandBody>;
-export type AddRuleInput = z.input<typeof AddRuleBody>;
+export type UpdateBrandInput = z.input<typeof versionedBrandPatch>;
+export type AddRuleInput = z.input<typeof versionedAddRule>;
 export type FeedbackInput = z.input<typeof FeedbackBody>;
 export type UploadRequestInput = z.input<typeof UploadRequestBody>;
 export type CreateJobInput = z.input<typeof CreateJobBody>;
@@ -121,12 +149,16 @@ export function createApiClient(options: ApiClientOptions = {}) {
       idempotencyKey?: string;
     } = {}
   ): Promise<T> {
-    const route = API_ROUTES[routeKey];
+    const route = routes[routeKey];
     const url = `${resolveBaseUrl()}${buildRoutePath(routeKey, opts.params, opts.query)}`;
 
     let payload = opts.body;
     if (opts.bodySchema && payload !== undefined) {
-      payload = opts.bodySchema.parse(payload);
+      const validation = opts.bodySchema.safeParse(payload);
+      if (!validation.success) {
+        throw new ApiClientError(400, "invalid_input", "Revisa los datos introducidos antes de continuar.");
+      }
+      payload = validation.data;
     }
 
     const headers: Record<string, string> = {
@@ -150,6 +182,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     try {
       response = await resolveFetch()(url, {
         method: route.method,
+        cache: "no-store",
         headers,
         body: payload !== undefined ? JSON.stringify(payload) : undefined,
       });
@@ -168,9 +201,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       try {
         json = JSON.parse(rawText);
       } catch {
-        if (!response.ok) {
-          throw new ApiClientError(response.status, "http_error", rawText);
-        }
+        // A proxy may return HTML instead of the API error contract.
       }
     }
 
@@ -193,7 +224,11 @@ export function createApiClient(options: ApiClientOptions = {}) {
     }
 
     if (opts.resSchema) {
-      return opts.resSchema.parse(json);
+      const validation = opts.resSchema.safeParse(json);
+      if (!validation.success) {
+        throw new ApiClientError(502, "invalid_response", "La API devolvió una respuesta inesperada.");
+      }
+      return validation.data;
     }
     return json as T;
   }
@@ -210,6 +245,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     async getAuthHeaders(): Promise<Record<string, string>> {
+      if (resolveMockMode()) return {};
       const token = options.getAccessToken
         ? await options.getAccessToken()
         : await getBrowserAccessToken();
@@ -247,7 +283,17 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (resolveMockMode()) return null;
       return request("latestWebsiteBuild", {
         params: { businessId },
-        resSchema: API_ROUTES.latestWebsiteBuild.res,
+        resSchema: API_ROUTES.latestWebsiteBuild.res.refine((build) =>
+          build?.zip?.location !== "remote" || HttpUrl.safeParse(build.zip.url).success
+        ),
+      });
+    },
+
+    async websiteZipUrl(businessId: string, jobId: string): Promise<SignedUrlResult> {
+      if (resolveMockMode()) return { location: "local" };
+      return request("websiteZipUrl", {
+        params: { businessId, jobId },
+        resSchema: remoteMediaSchema,
       });
     },
 
@@ -278,7 +324,10 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     async updateBusiness(businessId: string, body: UpdateBusinessInput): Promise<Business> {
-      if (resolveMockMode()) return mockStore.updateBusiness(businessId, body);
+      if (resolveMockMode()) {
+        requireVersion(body.expectedVersion, mockStore.getBusiness(businessId).business.version);
+        return mockStore.updateBusiness(businessId, body);
+      }
       return request("updateBusiness", {
         params: { businessId },
         body,
@@ -288,11 +337,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     async updateBrand(businessId: string, body: UpdateBrandInput): Promise<Brand> {
-      if (resolveMockMode()) return mockStore.updateBrand(businessId, body);
+      if (resolveMockMode()) {
+        requireVersion(body.expectedVersion, mockStore.getBusiness(businessId).brand.version);
+        return mockStore.updateBrand(businessId, body);
+      }
       return request("updateBrand", {
         params: { businessId },
         body,
-        bodySchema: API_ROUTES.updateBrand.body,
+        bodySchema: versionedBrandPatch,
         resSchema: API_ROUTES.updateBrand.res,
       });
     },
@@ -308,21 +360,27 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
 
     async addRule(businessId: string, body: AddRuleInput): Promise<StyleRule> {
-      if (resolveMockMode()) return mockStore.addRule(businessId, body);
+      if (resolveMockMode()) {
+        requireVersion(body.expectedVersion, mockStore.getBusiness(businessId).preferences.version);
+        return mockStore.addRule(businessId, body);
+      }
       return request("addRule", {
         params: { businessId },
         body,
-        bodySchema: API_ROUTES.addRule.body,
+        bodySchema: versionedAddRule,
         resSchema: API_ROUTES.addRule.res,
       });
     },
 
-    async setRuleActive(businessId: string, ruleId: string, active: boolean): Promise<StyleRule> {
-      if (resolveMockMode()) return mockStore.setRuleActive(businessId, ruleId, active);
+    async setRuleActive(businessId: string, ruleId: string, active: boolean, version?: number): Promise<StyleRule> {
+      if (resolveMockMode()) {
+        requireVersion(version, mockStore.getBusiness(businessId).preferences.version);
+        return mockStore.setRuleActive(businessId, ruleId, active);
+      }
       return request("setRuleActive", {
         params: { businessId, ruleId },
-        body: { active },
-        bodySchema: API_ROUTES.setRuleActive.body,
+        body: { active, expectedVersion: version },
+        bodySchema: versionedRuleToggle,
         resSchema: API_ROUTES.setRuleActive.res,
       });
     },
@@ -341,8 +399,22 @@ export function createApiClient(options: ApiClientOptions = {}) {
         params: { businessId },
         body,
         bodySchema: API_ROUTES.requestUpload.body,
-        resSchema: API_ROUTES.requestUpload.res,
+        resSchema: UploadTicket.extend({ uploadUrl: HttpUrl }),
       });
+    },
+
+    async completeAssetUpload(businessId: string, objectKey: string): Promise<MediaAsset> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API real para subir material.");
+      const asset = await request("completeAssetUpload", {
+        params: { businessId },
+        body: { objectKey },
+        bodySchema: routes.completeAssetUpload.body,
+        resSchema: routes.completeAssetUpload.res,
+      });
+      if (asset.businessId !== businessId || asset.objectKey !== objectKey) {
+        throw new ApiClientError(502, "invalid_response", "La API no confirmó el registro del archivo subido.");
+      }
+      return asset;
     },
 
     async listCampaigns(businessId: string): Promise<Campaign[]> {
@@ -413,7 +485,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (resolveMockMode()) return mockStore.deliverableUrl(deliverableId);
       return request("deliverableUrl", {
         params: { deliverableId },
-        resSchema: API_ROUTES.deliverableUrl.res,
+        resSchema: remoteMediaSchema,
       });
     },
 
@@ -421,7 +493,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (resolveMockMode()) return mockStore.assetPosterUrl(assetId);
       return request("assetPosterUrl", {
         params: { assetId },
-        resSchema: API_ROUTES.assetPosterUrl.res,
+        resSchema: remoteMediaSchema,
       });
     },
 
@@ -430,7 +502,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("revisionImageUrl", {
         params: { revisionId },
         query: { file },
-        resSchema: API_ROUTES.revisionImageUrl.res,
+        resSchema: remoteMediaSchema,
       });
     },
 

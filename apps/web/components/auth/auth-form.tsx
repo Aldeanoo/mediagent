@@ -13,7 +13,7 @@ import { formatAuthError } from "@/lib/supabase/auth-errors";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 function getSafeNextPath(raw: string | null, fallback: string): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return fallback;
+  if (!raw || !/^\/(?:app|onboarding)(?:[/?#]|$)/.test(raw) || /[\\\u0000-\u0020\u007f]/.test(raw)) return fallback;
   return raw;
 }
 
@@ -33,9 +33,11 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
 
   const mock = isMockMode();
   const supabaseReady = isSupabaseConfigured();
+  const recovery = mode === "login" ? searchParams.get("recovery") : null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (mock || submitting) return;
     setError(null);
     setNotice(null);
 
@@ -73,7 +75,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
           setError(formatAuthError(signInError.message));
           return;
         }
-        router.push(nextPath);
+        router.replace(nextPath);
         router.refresh();
       } else {
         const { data, error: signUpError } = await client.auth.signUp({
@@ -141,7 +143,9 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
             </div>
           ) : null}
 
-          <Card>
+          {mock ? null : recovery === "request" || recovery === "update" ? (
+            <PasswordRecovery key={recovery} updatePassword={recovery === "update"} />
+          ) : <Card>
             <CardHeader>
               <CardTitle className="text-2xl">
                 {mode === "login" ? "Entra a tu estudio" : "Crea tu cuenta"}
@@ -234,7 +238,7 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                   type="submit"
                   variant="primary"
                   className="w-full"
-                  disabled={submitting}
+                  disabled={submitting || !supabaseReady}
                 >
                   {submitting
                     ? mode === "login"
@@ -246,6 +250,11 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                 </Button>
               </form>
 
+              {mode === "login" && supabaseReady ? (
+                <Link href="/auth/login?recovery=request" className="text-sm font-medium text-accent">
+                  ¿Olvidaste tu contraseña?
+                </Link>
+              ) : null}
               <p className="text-center text-sm text-ink-muted pt-2">
                 {mode === "login" ? (
                   <>
@@ -270,10 +279,126 @@ function AuthFormInner({ mode }: { mode: "login" | "register" }) {
                 )}
               </p>
             </CardContent>
-          </Card>
+          </Card>}
         </div>
       </main>
     </div>
+  );
+}
+
+function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
+  const requestUrl = "/auth/login?recovery=request";
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [confirmation, setConfirmation] = React.useState("");
+  const [recoveryUser, setRecoveryUser] = React.useState<string | null | undefined>(undefined);
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!updatePassword) return;
+    const client = getSupabaseBrowserClient();
+    if (!client) {
+      setRecoveryUser(null);
+      return;
+    }
+
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" && session) setRecoveryUser(session.user.id);
+      if (event === "INITIAL_SESSION") setRecoveryUser((current) => current ?? null);
+      if (event === "SIGNED_OUT") setRecoveryUser(null);
+    });
+    return () => subscription.unsubscribe();
+  }, [updatePassword]);
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    setError("");
+    setNotice("");
+    const client = getSupabaseBrowserClient();
+    if (!client) {
+      setError("Supabase Auth todavía no está configurado.");
+      return;
+    }
+    if (updatePassword && (password.length < 6 || password !== confirmation)) {
+      setError("Introduce una contraseña de al menos seis caracteres y repítela igual.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (!updatePassword) {
+        const { error: requestError } = await client.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: new URL("/auth/login?recovery=update", window.location.origin).href,
+        });
+        if (requestError) throw requestError;
+        setNotice("Si existe una cuenta con ese correo, recibirás un enlace. Ábrelo en este navegador.");
+        return;
+      }
+
+      const { data, error: sessionError } = await client.auth.getSession();
+      if (sessionError || !recoveryUser || data.session?.user.id !== recoveryUser) {
+        setRecoveryUser(null);
+        return;
+      }
+      const { error: updateError } = await client.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      setPassword("");
+      setConfirmation("");
+      setRecoveryUser(null);
+      setNotice("Contraseña actualizada. Ya puedes entrar al estudio.");
+    } catch (err) {
+      setError(err instanceof Error ? formatAuthError(err.message) : "No se pudo completar la recuperación.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{updatePassword ? "Elige una contraseña nueva" : "Recupera tu contraseña"}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
+        {notice ? <p role="status" className="text-sm text-ok">{notice}</p> : null}
+        {updatePassword && notice ? (
+          <Link href="/app" className="text-sm font-medium text-accent">Entrar al estudio</Link>
+        ) : updatePassword && !recoveryUser ? (
+          recoveryUser === undefined ? <p role="status">Comprobando enlace…</p> : (
+            <p role="alert" className="text-sm text-error">
+              El enlace ya no está disponible en este navegador.{" "}
+              <Link href={requestUrl} className="font-medium underline">Solicitar otro enlace</Link>
+            </p>
+          )
+        ) : (
+          <form onSubmit={submit} className="space-y-3">
+            {updatePassword ? (
+              <>
+                <Label htmlFor="recovery-password">Contraseña nueva</Label>
+                <Input id="recovery-password" type="password" autoComplete="new-password" value={password}
+                  required onChange={(e) => setPassword(e.target.value)} />
+                <Label htmlFor="recovery-confirm">Repite la contraseña nueva</Label>
+                <Input id="recovery-confirm" type="password" autoComplete="new-password" value={confirmation}
+                  required onChange={(e) => setConfirmation(e.target.value)} />
+              </>
+            ) : (
+              <>
+                <Label htmlFor="recovery-email">Correo electrónico</Label>
+                <Input id="recovery-email" type="email" autoComplete="email" value={email}
+                  required onChange={(e) => setEmail(e.target.value)} />
+              </>
+            )}
+            <Button type="submit" disabled={busy}>
+              {busy ? "Un momento…" : updatePassword ? "Actualizar contraseña" : "Enviar enlace"}
+            </Button>
+          </form>
+        )}
+        <Link href="/auth/login" className="block text-sm font-medium text-accent">Volver a iniciar sesión</Link>
+      </CardContent>
+    </Card>
   );
 }
 
