@@ -44,9 +44,21 @@ export const makeContactSheet: MediaEngine["makeContactSheet"] = async (asset, o
       left: index % columns * tileWidth,
       top: Math.floor(index / columns) * tileHeight,
     }));
+    let previousTime = 0;
     for (const tile of tiles) {
       const lastFrame = duration - 1 / (asset.probe.fps ?? 30);
-      await run(ffmpeg, frameArgs(input, Math.max(0, Math.min(tile.time, lastFrame)), tile.input, filters));
+      tile.time = Math.max(0, Math.min(tile.time, lastFrame));
+      for (let backoff = 0.1; ; backoff *= 2) {
+        try {
+          await run(ffmpeg, frameArgs(input, tile.time, tile.input, filters));
+          break;
+        } catch (error) {
+          // A variable-rate file can end before the last timestamp implied by its nominal FPS.
+          if (tile.time === previousTime || !/Output file is empty|nothing was encoded/i.test((error as Error).message)) throw error;
+          tile.time = Math.max(previousTime, tile.time - backoff);
+        }
+      }
+      previousTime = tile.time;
     }
     const labels = tiles.map(({ time, left, top }) =>
       '<rect x="' + (left + 6) + '" y="' + (top + tileHeight - 27) + '" width="103" height="21" rx="3" fill="#141414" fill-opacity="0.88"/>' +
@@ -57,7 +69,7 @@ export const makeContactSheet: MediaEngine["makeContactSheet"] = async (asset, o
       create: { width, height, channels: 3, background: "#151515" },
     }).composite([...tiles.map(({ input, left, top }) => ({ input, left, top })), { input: overlay }])
       .jpeg({ quality: 89 }).toFile(draft));
-    return { path: outPath, timestamps };
+    return { path: outPath, timestamps: tiles.map(({ time }) => time) };
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
