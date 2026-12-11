@@ -148,6 +148,7 @@ test("scoped reads, acknowledgements and delayed updates cannot touch another bu
   await store.transaction(state => enqueueDecision(state, card, "approve"));
   const ack = { businessId, decisions: [resolve(first, "applied")] };
   assert.equal((await call("ack_decisions", ack)).result.error, "conflict");
+  assert.equal((await call("ack_decisions", { decisions: [{ contentId: card.contentId, revision: card.revision }] })).result.error, "conflict");
   const second = (await call("get_pending_decisions")).result;
   assert.equal(second.businessId, other.business.id);
   assert.equal(second.decisions[0].decision, "approve");

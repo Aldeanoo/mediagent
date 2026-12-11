@@ -11,6 +11,10 @@ Panel comunitario de revisión, con HTML, CSS y módulos JavaScript. Deska sirve
 5. Para comprobar el flujo normal, desde una tarea de Deska pide al agente que ejecute `panels_connected`, envíe `set_snapshot` con `snapshot` de `dev/fixtures.js`, envíe `upsert_content` con `card` y `storyboardFiles` de ese mismo archivo, y llame a `focus_content` con `{ "contentId": "cnt_fuoco_01", "autoplay": false }`. El vídeo debe reproducirse en la ficha. Para comprobar el respaldo, repite el upsert con `videoFile: "media/ausente.mp4"`. Los fotogramas deben quedar disponibles junto al aviso de error.
 6. Para comprobar copias nuevas, copia `media/spike.mp4` como `media/spike-copia.mp4` con la carpeta ya cargada. Repite el upsert apuntando al nombre nuevo y abre la ficha. Si aún no aparece, guarda un cambio en el HTML y comprueba después de la recarga. Conserva la misma carpeta para mantener el estado de desarrollo.
 
+### Recarga y consulta
+
+Despu?s de guardar el manifiesto, abre la misma carpeta en **Build a panel**, revisa **What to fix** y vuelve a consultar con `panels_connected`. Comprueba que `get_pending_decisions` acepte `afterDecisionId` y que `ack_decisions` acepte `businessId` y `outcome`. Si sigue anunciado el contrato anterior, recarga la carpeta desde Deska y vuelve a consultar. Mant?n su ruta y almacenamiento para conservar la cola. El listado conjunto tiene un l?mite de 8 KB y puede omitir acciones (`withheld`). Las lecturas pueden activar una pausa de aprobaci?n.
+
 **Try an action** ejecuta las mismas validaciones que una tarea. Para datos anidados como el snapshot usa una tarea, porque el formulario de Deska admite solo campos sencillos. Si las herramientas directas tardan en aparecer, usa `panel_action` con el identificador que devuelva `panels_connected`. En instalaciones de `marketing-os`, los nombres directos tienen el prefijo `marketing_os__`. [Pruebas con carpetas](https://www.deska.dev/docs/panel-debugging) · [Acciones MCP](https://www.deska.dev/docs/panel-mcp)
 
 ## Límites y rotación
@@ -36,9 +40,9 @@ Los esquemas JSON completos están en [panel.json](panel.json) y se generan a pa
 | `set_rules` | `{ rules: PanelSnapshot.rules }` | Escritura |
 | `set_calendar` | `{ entries: PanelSnapshot.calendar }` | Escritura |
 | `focus_content` | `{ contentId, autoplay: boolean }` | Escritura |
-| `get_panel_state` | `{}` | `{ counts, contents: Ref[], focusedContent?: Ref, error?: "failed" }` |
-| `get_pending_decisions` | `{}` | `{ decisions: (PanelDecision & { learnRule?: boolean })[], hasMore: boolean, error?: "failed" }` |
-| `ack_decisions` | `{ decisions: Ref[] }` (hasta 100 pares) | Escritura |
+| `get_panel_state` | `{}` | `{ businessId?, counts, contents: Ref[], focusedContent?: Ref, unassignedDecisions?: number, error?: "failed" }` |
+| `get_pending_decisions` | `{ businessId?, afterDecisionId? }` | `{ businessId?, decisions: (PanelDecision & { decisionId: number })[], hasMore, error? }` |
+| `ack_decisions` | `{ businessId, decisions: (Ref & { decisionId, outcome })[] }` o `{ decisions: Ref[] }` (hasta 100) | Escritura |
 | `get_website_request` | `{}` | `{ request?: { businessId, requestedAt }, error?: "failed" }` |
 | `set_website` | `{ businessId, jobId, createdAt, status, localPath?, sizeBytes?, posterFile?, error? }` | Escritura |
 
@@ -46,7 +50,18 @@ Una escritura responde `{ ok, revision?, error? }`. El valor de `revision` de la
 
 Deska exige un objeto raíz para las lecturas y un máximo de cuatro niveles en cada esquema. Por eso el snapshot se envía sin `storyboardFiles`. A continuación, se envían las tarjetas con fotogramas mediante `upsert_content`. Las fichas aceptan rutas relativas a `media/`, y el reproductor usa `controls` y `playsinline`. Si Chromium rechaza `autoplay`, sigue disponible el botón nativo de reproducción.
 
-Las decisiones salen por orden de llegada en lotes de hasta cuatro para respetar el tope de 65 536 caracteres de una lectura. Verifica la revisión y aplica cada decisión con el núcleo antes de confirmarla. Envía el par `contentId` + `revision` de cada éxito a `ack_decisions`. Después, usa `upsert_content` con el estado obtenido del núcleo. Al marcar «Guardar como regla», la decisión lleva `learnRule: true`, que el agente debe transmitir al núcleo con el feedback. La cola persiste al cambiar de pestaña, recargar o recibir otro snapshot. Hay una decisión pendiente por ficha y revisión, hasta 100 en total. Los trabajos completados, fallidos y cancelados dejan de aparecer en Inicio después de cinco minutos. El panel intenta avisar una vez tras guardar una decisión, respetando la ventana de diez segundos de `notify`.
+### Procesar decisiones
+
+1. Lee `get_pending_decisions` con `{}`. Usa su `businessId` en las llamadas al n?cleo y consulta `get_content` para resolver el n?mero de revisi?n al ID de n?cleo. Comprueba si la operaci?n sigue vigente o ya se aplic?. Para solicitar cambios transmite el feedback y `learnRule` (usa `false` si falta en una decisi?n antigua).
+2. Confirma los resultados definitivos con `ack_decisions`. Env?a el `businessId` del lote y cada `{ contentId, revision, decisionId, outcome }`. Usa `applied` tras confirmar la operaci?n en el n?cleo, `stale` si la revisi?n cambi? o cerr?, `not_found` si el n?cleo confirma que el contenido ya no existe y `rejected` para un rechazo definitivo que permita enviar otra decisi?n. Reenviar el mismo ACK es idempotente.
+3. Deja los fallos transitorios en cola. Si `hasMore` es verdadero, vuelve a leer con `{ businessId, afterDecisionId }` usando el `decisionId` de la ?ltima decisi?n **le?da**, aunque siga pendiente. Inicia otra pasada sin cursor para reintentarlos. Si el negocio activo cambi? y recibes `conflict`, vuelve a leer cuando su negocio est? activo.
+4. Actualiza la ficha con `upsert_content` y `businessId`, o ret?rala de la vista si el n?cleo confirm? su ausencia. Los dem?s cambios parciales (trabajos, reglas, calendario y foco) tambi?n aceptan `businessId` para evitar actualizaciones demoradas de otro negocio.
+
+Los lotes contienen hasta cuatro decisiones para respetar el tope de 65 536 caracteres. La cola persiste al recargar o cambiar de negocio y admite 100 decisiones por negocio. Omitir una ficha del snapshot conserva su decisi?n pendiente. Si aparece una revisi?n superior o se cierra la revisi?n, el panel retira su decisi?n pendiente. Una decisi?n ?No aplicada? permite otro intento con un ID nuevo. El ACK anterior con `{ decisions: Ref[] }` confirma primeros intentos del negocio activo.
+
+Las decisiones antiguas cuya revisi?n figura en el ?ltimo estado guardado se asignan a ese negocio. Las ambiguas quedan conservadas en almacenamiento y su recuento aparece en `get_panel_state`. Las escrituras se serializan dentro de cada marco. Para escrituras simult?neas de dos marcos, el SDK conserva la ?ltima. [Almacenamiento del SDK](https://www.deska.dev/docs/panel-sdk#deskastorage)
+
+Los trabajos terminales dejan de aparecer en Inicio despu?s de cinco minutos. Los avisos de decisiones respetan la ventana de diez segundos de `notify`.
 
 En **Sitio web**, pulsa **Generar sitio web** para dejar la solicitud guardada. El agente la lee con `get_website_request` y llama a `generate_website` con ese negocio. A continuación envía la proyección `setWebsite` devuelta por `get_panel_snapshot` a la acción `set_website`. El panel puede mostrar la cola, la compilación, el fallo o el resultado con una captura y la ruta local de `dist/index.html`. La captura ocupa hasta 250 KB del presupuesto de medios y corresponde al último build enviado. Se genera con Chrome o Edge. Si Chromium está en otra ruta, configura `MOS_WEBSITE_BROWSER` con su ejecutable.
 
@@ -58,7 +73,7 @@ node apps/deska-panel/dev/generate-media.mjs
 node apps/deska-panel/dev/serve.mjs
 ```
 
-Abre `http://127.0.0.1:4173/dev/harness.html`. **Cargar ejemplo** emite un snapshot de la pizzería ficticia **Pizzeria Fuoco Lento** y añade su storyboard. **Abrir vídeo** y **Vídeo ausente** prueban la reproducción y el respaldo. Para probar la cola, pide cambios en la ficha marcando «Guardar como regla», pulsa **Leer decisiones**, recarga, lee otra vez y pulsa **Confirmar decisiones**. Los botones restantes prueban las demás acciones y la desconexión del agente. El SDK de esta página es simulado y su persistencia pertenece al navegador.
+Abre `http://127.0.0.1:4173/dev/harness.html`. **Cargar ejemplo** envía el estado de la pizzería ficticia **Pizzeria Fuoco Lento** y añade su storyboard. **Abrir vídeo** y **Vídeo ausente** prueban el reproductor y su respaldo. Para probar la cola, pide cambios marcando «Guardar como regla», pulsa **Leer decisiones**, recarga y abre la ficha. Prueba **Cambiar al negocio B** para consultar una cola independiente. Vuelve con **Cargar ejemplo** y usa **Confirmar decisión**, **Rechazar decisión** o **Marcar decisión desfasada** para comprobar cómo cambia la ficha. El SDK de esta página es simulado y su persistencia pertenece al navegador.
 
 `node apps/deska-panel/dev/export-harness.mjs` prepara la entrada del banco de pruebas para Deska Artifacts. Esa entrada incluye la muestra sintética como un blob de vídeo para cumplir el comprobador de publicación de artefactos. La versión que se carga como panel usa el MP4 de `media/`.
 

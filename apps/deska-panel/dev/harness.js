@@ -7,6 +7,9 @@ const output = document.querySelector("#result");
 const fixtures = document.querySelector("#fixtures");
 let callNumber = 0;
 let connected = true;
+const alternate = {
+  ...snapshot, business: { ...snapshot.business, id: "biz_other_test", name: "Negocio de prueba B" },
+};
 
 function emit(event, payload) {
   listeners.get(event)?.forEach(listener => listener(payload));
@@ -94,9 +97,16 @@ exampleButton("Actualizar reglas", () => call("set_rules", { rules: snapshot.rul
 exampleButton("Actualizar calendario", () => call("set_calendar", { entries: snapshot.calendar }));
 exampleButton("Leer estado", () => call("get_panel_state"));
 exampleButton("Leer decisiones", () => call("get_pending_decisions"));
-exampleButton("Confirmar decisiones", () => call("ack_decisions", {
-  decisions: [{ contentId: card.contentId, revision: card.revision }],
-}));
+async function resolveFirstDecision(outcome) {
+  const { businessId, decisions: [first] } = await call("get_pending_decisions");
+  if (!first) return;
+  const { contentId, revision, decisionId } = first;
+  await call("ack_decisions", { businessId, decisions: [{ contentId, revision, decisionId, outcome }] });
+}
+exampleButton("Confirmar decisión", () => resolveFirstDecision("applied"));
+exampleButton("Rechazar decisión", () => resolveFirstDecision("rejected"));
+exampleButton("Marcar decisión desfasada", () => resolveFirstDecision("stale"));
+exampleButton("Cambiar al negocio B", () => call("set_snapshot", alternate));
 exampleButton("Retirar ficha", () => call("remove_content", { contentId: card.contentId }));
 exampleButton("Entrada inválida", () => call("upsert_content", { ...card, videoFile: "media/../privado.mp4" }));
 exampleButton("Conectar / desconectar agente", () => {

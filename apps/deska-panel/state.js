@@ -134,7 +134,7 @@ const olderCard = (incoming, current) => incoming.revision < current.revision ||
 function snapshotCard(incoming, current) {
   if (!current) return incoming;
   if (olderCard(incoming, current)) return current;
-  if (matchesRevision(incoming, current) && incoming.videoFile === current.videoFile &&
+  if (matchesRevision(incoming, current) && incoming.updatedAt === current.updatedAt && incoming.videoFile === current.videoFile &&
       incoming.posterFile === current.posterFile && current.storyboardFiles) {
     return { ...incoming, storyboardFiles: current.storyboardFiles };
   }
@@ -278,7 +278,11 @@ function acknowledge(state, businessId, decisions) {
     const key = scoped ? entry.decisionId : JSON.stringify([entry.contentId, entry.revision]);
     const ref = refs.get(key);
     if (!ref) continue;
-    if (!matchesRevision(ref, entry) || (!scoped && entry.requiresScopedAck)) return failure("conflict");
+    const ambiguous = !scoped && (
+      entry.requiresScopedAck || [state.pendingDecisions, state.decisionOutcomes].some(entries =>
+        entries.some(other => other.businessId !== entry.businessId && matchesRevision(other, entry)))
+    );
+    if (!matchesRevision(ref, entry) || ambiguous) return failure("conflict");
     resolved.add(entry.decisionId);
     outcomes.push({ businessId: entry.businessId, contentId: entry.contentId, revision: entry.revision,
       outcome: ref.outcome ?? "applied" });
@@ -286,7 +290,8 @@ function acknowledge(state, businessId, decisions) {
   if (!resolved.size) return { result: { ok: true, revision: String(state.serial) } };
   return { next: {
     ...state,
-    pendingDecisions: state.pendingDecisions.filter(entry => !resolved.has(entry.decisionId)),
+    pendingDecisions: state.pendingDecisions.filter(entry =>
+      entry.businessId !== state.business?.id || !resolved.has(entry.decisionId)),
     decisionOutcomes: [
       ...state.decisionOutcomes.filter(entry => !outcomes.some(outcome =>
         entry.businessId === outcome.businessId && matchesRevision(entry, outcome))),
