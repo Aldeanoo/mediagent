@@ -8,6 +8,9 @@ import { Workspace } from "@mos/workspace";
 import { expect, test, vi } from "vitest";
 import { runJob } from "../src/index.ts";
 
+// Windows ships bsdtar with ZIP support. Git Bash can put GNU tar first on PATH.
+const windowsTar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe") : undefined;
+
 async function fixture(root: string) {
   const ws = await Workspace.create({
     business: {
@@ -42,7 +45,10 @@ test("archives a reproducible editable Astro project, uploads its exact bytes an
     expect(bytes.subarray(0, 4).toString("hex")).toBe("504b0304");
     expect(result.zipSizeBytes).toBe(bytes.length);
     expect(uploadWebsite).toHaveBeenCalledExactlyOnceWith(archive, bytes.length);
-    const entries = execFileSync("tar", ["-tf", archive], { encoding: "utf8" }).trim().split(/\r?\n/);
+    const listing = windowsTar
+      ? execFileSync(windowsTar, ["-tf", archive], { encoding: "utf8" })
+      : execFileSync("unzip", ["-Z1", archive], { encoding: "utf8" });
+    const entries = listing.trim().split(/\r?\n/);
     expect(entries).toEqual(entries.slice().sort());
     expect(entries).toEqual(expect.arrayContaining([
       "dist/index.html", "dist/media/og-image.jpg", "src/data/site.json", "public/media/og-image.jpg",
@@ -56,7 +62,8 @@ test("archives a reproducible editable Astro project, uploads its exact bytes an
 
     const extracted = join(root, "exported");
     await mkdir(extracted);
-    execFileSync("tar", ["-xf", archive, "-C", extracted]);
+    if (windowsTar) execFileSync(windowsTar, ["-xf", archive, "-C", extracted]);
+    else execFileSync("unzip", ["-q", archive, "-d", extracted]);
     const originalHtml = await readFile(join(extracted, "dist", "index.html"), "utf8");
     expect(originalHtml).toContain("Pizza Marinara");
     expect(originalHtml).toContain('lang="es"');

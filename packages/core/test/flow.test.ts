@@ -250,6 +250,23 @@ describe("local review loop", () => {
     expect(await ws.revision(content.id, revision.id)).toEqual(revision);
   });
 
+  it("can approve a fresh demo reel with pinned inputs while preserving its historical approval", async () => {
+    setEngine(fakeEngine());
+    const { ws, content, plan } = await fixture();
+    const { revision: legacy } = await ws.createRevision(content.id, {});
+    await ws.updateContent(content.id, (item) => ({ ...item, approvedRevisionId: legacy.id, status: "approved" }));
+    const historical = await ws.content(content.id);
+
+    const demo = await ws.createContent({ campaignId: content.campaignId, kind: "reel", title: content.title });
+    const { revision, job } = await proposeRevision(ws, demo.id, plan);
+    await kickRunner(ws);
+    expect(await ws.job(job.id)).toMatchObject({ status: "completed" });
+    expect((await ws.revision(demo.id, revision.id)).renderInputs).toBeDefined();
+    expect(await approveRevision(ws, demo.id, revision.id)).toMatchObject({ approvedRevisionId: revision.id });
+    expect(await ws.content(content.id)).toEqual(historical);
+    expect(await ws.revision(content.id, legacy.id)).toEqual(legacy);
+  });
+
   it("preserves transcript variants, calendar entries and reports across reimports and revisions", async () => {
     setEngine(fakeEngine());
     const { ws, asset, content, original, plan } = await fixture();

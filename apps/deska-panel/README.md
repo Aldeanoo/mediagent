@@ -25,7 +25,7 @@ El núcleo aplica el presupuesto de la demo de **20 MB** para el paquete y de **
 
 ## Demo con los vídeos del lote 0112
 
-Ejecuta `pnpm exec tsx scripts/e2e-demo.ts` desde la raíz. La demo hace su propia corrección y aprobación de ejemplo en el negocio ficticio. Para mostrar cada etapa en vivo, parte de un workspace recién inicializado y ejecuta el comando con `preview`, luego `correction` y por último `final`. Cada etapa usa los derivados y las revisiones que ya existen. Usa `MOS_PANEL_DIR` si la carpeta cargada en Deska pertenece a otro checkout. Cada etapa deja su transporte `demo-panel-*.json` en `workspaces/fuoco-lento/reports/`. Envía `setSnapshot` a `set_snapshot`, cada elemento de `upsertContents` a `upsert_content` y luego llama a `focus_content` con el ID del reel. Una vez aprobado, el comando reutiliza y vuelve a mostrar el final.
+Ejecuta `pnpm exec tsx scripts/e2e-demo.ts` desde la raíz para recorrer la corrección, la aprobación y el render final en el negocio ficticio. Los argumentos `preview`, `correction` y `approve` detienen el recorrido en la etapa indicada. Cada ejecución reutiliza los derivados del inventario y crea un reel con vistas previas nuevas e insumos fijados. Los transportes `demo-panel-*.json` quedan en `workspaces/fuoco-lento/reports/`. Envía `setSnapshot` a `set_snapshot`, cada elemento de `upsertContents` a `upsert_content` y luego llama a `focus_content` con el ID del reel.
 
 ## Contrato de acciones
 

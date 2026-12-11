@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { Deliverable, EditPlan, LinkCompleteResponse, MAX_UPLOAD_BYTES, newId, websiteArchive } from "@mos/schemas";
 import { Workspace, readJson } from "@mos/workspace";
 import { createApiClient } from "../packages/sync/src/index.ts";
+import { verifyInventoryUpload } from "./e2e-remote-upload.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const envFile = resolve(process.env.MOS_E2E_ENV_FILE ?? join(root, ".env"));
@@ -209,6 +210,9 @@ try {
   assert.equal(video.length, deliverable.sizeBytes);
   assert.equal(sha256(video), deliverable.sha256);
   assert.equal(Buffer.from(video.subarray(4, 8)).toString(), "ftyp", "La descarga no es un MP4.");
+
+  await verifyInventoryUpload(call, business.id, video);
+
   const poster = await download(await call("revisionImageUrl", { params: { revisionId: revision.id } }));
   assert.equal(Buffer.from(poster.subarray(0, 3)).toString("hex"), "ffd8ff", "La descarga no es un JPEG.");
   const notifications = await call("listNotifications", { query: { businessId: business.id } });
@@ -217,7 +221,8 @@ try {
   const stored = await bucket.list(deliverable.objectKey.split("/").slice(0, -1).join("/"));
   assert(!stored.error, "Error al verificar los objetos del render en el bucket.");
   const objects = stored.data.map(({ name }: { name: string }) => name).sort();
-  assert.deepEqual(objects, ["poster.jpg", "preview.mp4"]);
+  const prefix = job.id + "-" + job.attempts + "-";
+  assert.deepEqual(objects, [prefix + "poster.jpg", prefix + "preview.mp4"]);
 
   const runWorker = async (jobId: string, type: "render_final" | "build_website") => {
     const start = performance.now();
@@ -267,7 +272,7 @@ try {
     body: { themeVariant: "artisan", locale: "es" } });
   const websiteRun = await runWorker(websiteQueue.jobId, "build_website");
   const latest = await call("latestWebsiteBuild", { params: { businessId: business.id } });
-  assert(latest?.result && latest.zip);
+  assert(latest?.result);
   assert.equal(latest.jobId, websiteRun.job.id);
   assert.equal(latest.status, "completed");
   assert(latest.result.pages.includes("/"));
@@ -275,20 +280,28 @@ try {
   assert(index.includes(business.name));
   const archive = ws.p(latest.result.projectDir, websiteArchive(websiteRun.job.attempts));
   assert.equal((await stat(archive)).size, latest.result.zipSizeBytes);
+  const zipUrl = await call("websiteZipUrl", { params: { businessId: business.id, jobId: latest.jobId } });
+  assert.equal(zipUrl.location, latest.result.zipLocation);
   if (latest.result.zipSizeBytes <= MAX_UPLOAD_BYTES) {
-    const zip = await download(latest.zip);
+    const zip = await download(zipUrl);
     assert.equal(zip.length, latest.result.zipSizeBytes);
     assert.equal(Buffer.from(zip.subarray(0, 4)).toString("hex"), "504b0304");
     assert.equal(sha256(zip), sha256(await readFile(archive)));
   } else {
-    assert.deepEqual(latest.zip, { location: "local" });
+    assert.deepEqual(zipUrl, { location: "local" });
   }
-  const entries = await exec("tar", ["-tf", archive]);
-  assert(entries.stdout.split(/\r?\n/).includes("index.html"));
+  const listing = process.platform === "win32"
+    ? await exec(join(process.env.SystemRoot ?? "C:/Windows", "System32", "tar.exe"), ["-tf", archive])
+    : await exec("unzip", ["-Z1", archive]);
+  const entries = new Set(listing.stdout.trim().split(/\r?\n/));
+  for (const required of [
+    "dist/index.html", "src/data/site.json", "public/media/og-image.jpg",
+    "package.json", "astro.config.mjs", "pnpm-lock.yaml", "pnpm-workspace.yaml", "README.md",
+  ]) assert(entries.has(required), "Falta en el ZIP: " + required);
   console.log(JSON.stringify({
     type: "build_website", businessId: business.id, jobId: latest.jobId, status: latest.status, attempts: websiteRun.job.attempts,
     pages: latest.result.pages, distBytes: latest.result.sizeBytes, zipBytes: latest.result.zipSizeBytes,
-    location: latest.zip.location, workerSeconds: websiteRun.seconds, builtAt: latest.result.builtAt,
+    location: zipUrl.location, workerSeconds: websiteRun.seconds, builtAt: latest.result.builtAt,
   }, null, 2));
 
   const mirrorDir = join(scratch, "mirror");
