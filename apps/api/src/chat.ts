@@ -4,7 +4,7 @@ import { convertToModelMessages, createUIMessageStreamResponse, safeValidateUIMe
 import { z } from "zod";
 import { readBody, type AppContext, type AppOptions } from "./app.ts";
 import { ApiFailure, invalid, missing } from "./errors.ts";
-import { approve, bundle, feedback, getRow, renderFinal } from "./operations.ts";
+import { bundle, feedback, getRow, renderFinal } from "./operations.ts";
 import { reviseContent } from "./revise.ts";
 
 const ChatBody = z.object({
@@ -116,12 +116,19 @@ export function minimaxChat(config: { apiKey?: string; baseURL?: string; model?:
         },
       }),
       approve: tool({
-        description: "Aprueba la revisión actual cuando el usuario pide aprobarla.",
+        description: "Abre la revisión actual para que el usuario la apruebe en Content Studio. La herramienta por sí sola no concede la aprobación.",
         inputSchema: z.object({ contentId: ContentId, revisionId: RevisionId }),
         execute: ({ contentId, revisionId }) => repo.run(async (tx) => {
           const content = await getRow(tx, actor, "content", contentId);
           assertBusiness(content.businessId);
-          return approve(tx, actor, contentId, revisionId);
+          const revision = await tx.get("revision", revisionId);
+          if (!revision || revision.businessId !== businessId || revision.data.contentId !== contentId || content.data.currentRevisionId !== revisionId) {
+            throw missing();
+          }
+          if (content.data.status !== "in_review" || !revision.data.preview?.qa?.passed) {
+            throw new ApiFailure(409, "review_not_ready", "La revisión todavía no tiene una vista previa con QA aprobada.");
+          }
+          return { contentId, revisionId, status: "awaiting_confirmation", summary: "Revisa la vista previa y confirma en Content Studio." };
         }),
       }),
       render_final: tool({

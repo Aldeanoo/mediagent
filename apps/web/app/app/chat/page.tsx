@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
+import { ContentId, RevisionId } from "@mos/schemas";
 import {
   DefaultChatTransport,
   getToolOrDynamicToolName,
@@ -72,8 +73,14 @@ function ToolReferenceCard({
 
   const isDone = state === "output-available";
   const isErr = state === "output-error";
+  const result = output && typeof output === "object" ? output as Record<string, unknown> : undefined;
+  const approvalContent = ContentId.safeParse(result?.contentId);
+  const approvalRevision = RevisionId.safeParse(result?.revisionId);
+  const approvalLink = toolName === "approve" && result?.status === "awaiting_confirmation" && approvalContent.success && approvalRevision.success
+    ? `/app/studio/${approvalContent.data}?rev=${approvalRevision.data}` : undefined;
+  const pending = Boolean(approvalLink) || result?.pending === true;
 
-  const summary =
+  const summary = typeof result?.message === "string" && pending ? result.message :
     output &&
     typeof output === "object" &&
     "summary" in output &&
@@ -98,8 +105,8 @@ function ToolReferenceCard({
           <Wrench className="h-3.5 w-3.5 text-accent" />
           <code className="font-mono">{toolName}</code>
         </span>
-        <Badge variant={isErr ? "error" : isDone ? "ok" : "warn"}>
-          {isErr ? "Error" : isDone ? "Completado" : "Ejecutando"}
+        <Badge variant={isErr ? "error" : pending ? "warn" : isDone ? "ok" : "warn"}>
+          {isErr ? "Error" : pending ? "Pendiente" : isDone ? "Completado" : "Ejecutando"}
         </Badge>
       </div>
 
@@ -109,11 +116,11 @@ function ToolReferenceCard({
         <div className="flex flex-wrap items-center gap-2 pt-1">
           {refs.contentId ? (
             <Link
-              href={`/app/studio/${refs.contentId}`}
+              href={approvalLink ?? `/app/studio/${refs.contentId}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-panel px-2.5 py-1.5 font-medium text-ink hover:border-accent hover:text-accent transition-colors"
             >
               <Clapperboard className="h-3.5 w-3.5 text-accent" />
-              Abrir pieza ({refs.contentId.slice(0, 12)}…)
+              {approvalLink ? "Revisar y aprobar" : `Abrir pieza (${refs.contentId.slice(0, 12)}…)`}
               <ArrowUpRight className="h-3 w-3" />
             </Link>
           ) : null}

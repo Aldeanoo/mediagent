@@ -207,6 +207,30 @@ export function ContentDetail({
     [jobs, contentId, activeRevision]
   );
 
+  const previewJob = relatedJobs.filter((job) => job.type === "render_preview" && job.input.revisionId === activeRevision?.id)
+    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
+
+  const retryPreview = async () => {
+    if (!content || !activeRevision || !previewJob) return;
+    setActionBusy(true);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const handle = await api.createJob({
+        businessId: content.businessId, compute: "local", type: "render_preview",
+        input: { revisionId: activeRevision.id }, idempotencyKey: previewJob.idempotencyKey,
+      });
+      if (handle.status === "failed") throw new Error("El trabajo sigue en estado fallido.");
+      setActionMessage("El trabajo de vista previa se ha vuelto a solicitar.");
+      await loadContent(true);
+      onDataChanged?.();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "No se pudo reintentar la vista previa.");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
   const handleApprove = async () => {
     if (!content || !activeRevision) return;
     setActionBusy(true);
@@ -545,6 +569,11 @@ export function ContentDetail({
                       </div>
                     ))}
                   </div>
+                ) : null}
+                {!api.isMock && content.currentRevisionId === activeRevision.id && content.status === "rendering" && previewJob?.status === "failed" ? (
+                  <Button type="button" variant="outline" disabled={actionBusy} onClick={() => void retryPreview()}>
+                    Reintentar vista previa
+                  </Button>
                 ) : null}
 
                 {/* Previous feedback recorded on this revision */}

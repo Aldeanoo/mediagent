@@ -1,12 +1,13 @@
-import { API_ROUTES, BusinessBundle, EditPlan, MediaAsset, Revision, newId } from "@mos/schemas";
+import { API_ROUTES, BusinessBundle, Deliverable, EditPlan, MediaAsset, Revision, newId } from "@mos/schemas";
 import { expect, test, vi } from "vitest";
-import { createApp } from "../src/app.ts";
+import { createApp, type AppOptions } from "../src/app.ts";
+import { minimaxChat } from "../src/chat.ts";
 import { MemoryRepo } from "../src/memory-repo.ts";
 import type { RevisionPlanner } from "../src/revise.ts";
 
-async function fixture(planner?: RevisionPlanner) {
+async function fixture(planner?: RevisionPlanner, chat?: AppOptions["chat"]) {
   const repo = new MemoryRepo();
-  const app = createApp({ repo, revisionPlanner: planner, verifyUser: async (token) => token });
+  const app = createApp({ repo, revisionPlanner: planner, chat, verifyUser: async (token) => token });
   const request = (path: string, body?: unknown, token = "owner") => app.request(path, {
     method: body === undefined ? "GET" : "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -32,7 +33,7 @@ async function fixture(planner?: RevisionPlanner) {
     await tx.put("revision", revisionId, businessId, Revision.parse({ id: revisionId, contentId, number: 1, editPlan: plan, createdAt: now }), null);
   });
   const path = `/v1/contents/${contentId}`;
-  return { request, path, plan, repo, revisionId };
+  return { request, path, plan, repo, revisionId, businessId, contentId };
 }
 
 test("turns feedback into an immutable next revision with one preview job", async () => {
@@ -71,4 +72,35 @@ test("keeps saved feedback when planning is unavailable or invalid and accepts a
   const manual = { revisionId, editPlan: { ...plan, clips: plan.clips.map((clip) => ({ ...clip, start: 1 })) } };
   expect((await request(`${path}/revise`, manual, "other-user")).status).toBe(404);
   expect((await request(`${path}/revise`, manual)).status).toBe(202);
+});
+
+test("prepares the requested approval in chat without approving on behalf of the reviewer", async () => {
+  const { request, path, repo, businessId, contentId, revisionId } = await fixture(undefined, minimaxChat({ apiKey: "fixture" }));
+  const now = new Date().toISOString();
+  await repo.run(async (tx) => {
+    const row = (await tx.get("revision", revisionId))!;
+    const preview = Deliverable.parse({ id: newId("deliverable"), revisionId, kind: "preview", width: 720, height: 1280,
+      sizeBytes: 120, sha256: "b".repeat(64), createdAt: now, qa: { passed: true, checks: [], at: now } });
+    await tx.put("revision", row.id, businessId, { ...row.data, preview }, row.version);
+  });
+  let step = 0;
+  vi.stubGlobal("fetch", async () => {
+    const choices = ++step === 1 ? [
+      { delta: { tool_calls: [{ index: 0, id: "approval", type: "function", function: { name: "approve", arguments: JSON.stringify({ contentId, revisionId }) } }] } },
+      { delta: {}, finish_reason: "tool_calls" },
+    ] : [{ delta: { content: "Confirma la revisión desde su ficha." }, finish_reason: "stop" }];
+    const events = choices.map((choice) => `data: ${JSON.stringify({ id: "fixture", choices: [{ index: 0, ...choice }] })}\n\n`);
+    return new Response(events.join("") + "data: [DONE]\n\n", { headers: { "Content-Type": "text/event-stream" } });
+  });
+  try {
+    const chat = await request("/v1/chat", { businessId, messages: [
+      { role: "user", id: "approve-message", parts: [{ type: "text", text: "Quiero aprobar la revisión." }] },
+    ] });
+    expect(await chat.text()).toContain("awaiting_confirmation");
+    const latest = API_ROUTES.getContent.res.parse(await (await request(path)).json());
+    expect(latest.content.status).toBe("in_review");
+    expect(latest.content.approvedRevisionId).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
