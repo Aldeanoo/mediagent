@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Job, MediaAsset, newId } from "@mos/schemas";
@@ -18,29 +19,12 @@ function stubJob() {
   });
 }
 
-test("reports a missing worker handler to the API", async () => {
-  const job = stubJob();
-  const calls: string[] = [];
+test("does not claim work without a worker handler", async () => {
   modules.workspaceModule.mockResolvedValue(undefined);
-  const api = createApiClient({
-    baseUrl: "https://api.example.test",
-    fetch: async (url, init) => {
-      const path = new URL(String(url)).pathname;
-      calls.push(path);
-      if (path === "/v1/worker/claim") return Response.json({ job });
-      expect(new Headers(init?.headers).get("X-Job-Attempt")).toBe("1");
-      const { error } = JSON.parse(String(init?.body));
-      expect(error).toMatchObject({ code: "handler_missing", retryable: false });
-      return Response.json({ ...job, status: "failed", error });
-    },
-  });
-  const diagnostic = vi.spyOn(console, "error").mockImplementation(() => undefined);
-  try {
-    await workerLoop(api, { deviceId: newId("device"), once: true });
-    expect(calls).toEqual(["/v1/worker/claim", "/v1/jobs/" + job.id + "/fail"]);
-  } finally {
-    diagnostic.mockRestore();
-  }
+  const fetch = vi.fn();
+  const api = createApiClient({ baseUrl: "https://api.example.test", fetch });
+  await expect(workerLoop(api, { deviceId: newId("device"), once: true })).rejects.toThrow("@mos/worker-local");
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test("resolves originals only under a locally authorized source", async () => {
@@ -66,7 +50,8 @@ test("resolves originals only under a locally authorized source", async () => {
         }),
       },
     });
-    const { deps } = await prepareLocalJob(createApiClient({ baseUrl: "https://api.example.test" }), job, {
+    const client = createApiClient({ baseUrl: "https://api.example.test", fetch: async () => new Response(null, { status: 404 }) });
+    const { deps } = await prepareLocalJob(client, job, {
       signal: new AbortController().signal, onProgress() {},
     });
     expect((await deps.getAsset(String(job.input.assetId))).originalPath).toBe(originalPath);
@@ -75,5 +60,41 @@ test("resolves originals only under a locally authorized source", async () => {
     await expect(deps.getAsset(String(job.input.assetId))).rejects.toMatchObject({ code: "source_not_authorized" });
   } finally {
     await rm(scratch, { recursive: true, force: true });
+  }
+});
+
+test("downloads verified bytes inside the attempt and cleans up its remote source copies", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mos-remote-source-test-"));
+  const job = stubJob();
+  const assetId = String(job.input.assetId);
+  const bytes = "remote media";
+  const asset = MediaAsset.parse({
+    id: assetId, businessId: job.businessId, sha256: createHash("sha256").update(bytes).digest("hex"),
+    fileName: "clip.mov", sizeBytes: bytes.length, kind: "video", probe: {}, importedAt: job.createdAt, location: "remote-only",
+  });
+  const download = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(bytes));
+  modules.workspaceModule.mockResolvedValue({ Workspace: { open: async () => ({
+    dir, sources: async () => [], asset: async () => asset,
+  }) } });
+  const client = createApiClient({ baseUrl: "https://api.example.test", fetch: async (url, init) => {
+    expect(new URL(String(url)).pathname).toBe("/v1/jobs/" + job.id + "/assets/" + assetId + "/source");
+    expect(new Headers(init?.headers).get("X-Job-Attempt")).toBe("1");
+    return Response.json({ asset, source: { location: "remote", url: "https://storage.example.test/file", expiresAt: job.createdAt } });
+  } });
+  const options = { signal: new AbortController().signal, onProgress() {} };
+  try {
+    const { deps } = await prepareLocalJob(client, job, options);
+    const resolved = await deps.getAsset(assetId);
+    expect(resolved.originalPath).toBe(join(dir, "jobs", job.id, "1", "sources", assetId + ".mov"));
+    expect(await readFile(resolved.originalPath!, "utf8")).toBe(bytes);
+    await deps.cleanupSources?.();
+    await expect(readFile(resolved.originalPath!)).rejects.toMatchObject({ code: "ENOENT" });
+    download.mockResolvedValueOnce(new Response("wrong bytes!"));
+    const next = await prepareLocalJob(client, job, options);
+    await expect(next.deps.getAsset(assetId)).rejects.toMatchObject({ code: "invalid_remote_source" });
+    await next.deps.cleanupSources?.();
+  } finally {
+    download.mockRestore();
+    await rm(dir, { recursive: true, force: true });
   }
 });

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
-import { BusinessId, LinkCompleteBody } from "@mos/schemas";
+import { BusinessId, LinkCompleteBody, SyncChange } from "@mos/schemas";
 import { createApiClient, SyncClient } from "@mos/sync";
 import { Command } from "commander";
+import { z } from "zod";
 import { apiOrigin, configDir, loadCredentials, loadEnv, loadSettings, root, saveCredentials, saveSettings } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { loadAdapter } from "./modules.ts";
@@ -64,7 +65,11 @@ program.command("link").alias("login").description("Enlaza el equipo con el cód
 
 program.command("sync").description("Envía cambios pendientes y descarga cambios del negocio.")
   .option("--adapter <file>", "Módulo del adaptador de sincronización")
-  .action(async (options: { adapter?: string }) => {
+  .option("--resolve <choice>", "Conserva el registro local o remoto de un conflicto (local|remote)")
+  .option("--entity <type>", "Tipo del registro en conflicto")
+  .option("--id <id>", "Identificador del registro en conflicto")
+  .option("--remote-version <number>", "Versión remota que se revisó")
+  .action(async (options: { adapter?: string; resolve?: string; entity?: string; id?: string; remoteVersion?: string }) => {
     const { credentials, apiUrl, call } = await session();
     const stored = await loadSettings();
     const settings = stored?.apiUrl === apiUrl ? stored : undefined;
@@ -80,6 +85,14 @@ program.command("sync").description("Envía cambios pendientes y descarga cambio
       baseUrl: apiUrl, token: credentials.deviceToken, businessId, adapter,
       queueFile, workspaceAuthoritative: !modulePath,
     });
+    if (options.resolve || options.entity || options.id || options.remoteVersion) {
+      const target = z.object({
+        choice: z.enum(["local", "remote"]), entity: SyncChange.shape.entity,
+        id: z.string().min(1), version: z.coerce.number().int().positive(),
+      }).safeParse({ choice: options.resolve, entity: options.entity, id: options.id, version: options.remoteVersion });
+      if (!target.success) throw new Error("Para resolver un conflicto indica --resolve local|remote, --entity, --id y --remote-version.");
+      await sync.resolve(target.data);
+    }
     const result = await sync.sync();
     const conflicts = [...result.push.conflicts, ...result.pull.conflicts];
     let sent = result.push.applied.length;
@@ -92,7 +105,10 @@ program.command("sync").description("Envía cambios pendientes y descarga cambio
     }
     console.log(`Enviados ${sent}. Recibidos ${received}. Conflictos ${conflicts.length}.`);
     if (conflicts.length) {
-      console.table(conflicts.map(({ entity, id }) => ({ entity, id })));
+      const unique = new Map(conflicts.map((item) => [item.entity + ":" + item.id, item]));
+      console.table([...unique.values()].map(({ entity, id, current }) => ({
+        entidad: entity, id, versionRemota: z.object({ version: z.number() }).safeParse(current).data?.version,
+      })));
       process.exitCode = 2;
     }
   });

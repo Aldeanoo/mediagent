@@ -2,7 +2,7 @@ import pg, { type PoolClient } from "pg";
 import { Device, Job } from "@mos/schemas";
 import { addSeconds } from "./queue.ts";
 import {
-  entities, type Claim, type Entity, type EntityData, type LinkedDevice, type PendingLink,
+  entities, type Claim, type Entity, type EntityData, type LinkedDevice, type ListPage, type PendingLink,
   type Repo, type Row, type Transaction,
 } from "./repo.ts";
 
@@ -10,6 +10,7 @@ export const tables = {
   business: "businesses", brand: "businesses", preferences: "businesses",
   asset: "assets", campaign: "campaigns", content: "contents", revision: "revisions",
   deliverable: "deliverables", job: "jobs", calendar: "calendar", notification: "notifications",
+  asset_upload: "asset_uploads",
 } satisfies Record<Entity, string>;
 
 export function columns(entity: Entity) {
@@ -95,15 +96,16 @@ class PostgresTransaction implements Transaction {
     return decode(entity, rows[0]);
   }
 
-  async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string) {
+  async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage) {
     if (!businessIds.length) return [];
     const { component, scope, version, stamp } = columns(entity);
     const { rows } = await this.client.query<DbRow>(
       `select ${selection(entity)} from public.${tables[entity]} where ${scope} = any($1::text[])
         and ($2::timestamptz is null or ${stamp} > $2)
         and ($3::timestamptz is null or ${stamp} <= $3)
+        and ($4::text is null or id > $4)
         ${component ? `and ${version} > 0` : ""}
-        order by ${stamp}, id`, [businessIds, since ?? null, until ?? null]);
+        order by ${page ? "id" : `${stamp}, id`} limit $5`, [businessIds, since ?? null, until ?? null, page?.after ?? null, page?.limit ?? null]);
     return rows.map((row) => decode(entity, row)!);
   }
 
@@ -158,6 +160,14 @@ class PostgresTransaction implements Transaction {
       `select id, name, business_id as "businessId", token_hash as "tokenHash"
        from public.devices where token_hash = $1 and revoked_at is null`, [hash]);
     return rows[0];
+  }
+
+  async activeDevice(id: string, businessId: string) {
+    const result = await this.client.query(
+      "select 1 from public.devices where id = $1 and business_id = $2 and revoked_at is null for update",
+      [id, businessId],
+    );
+    return !!result.rowCount;
   }
 
   async devices(businessId: string) {

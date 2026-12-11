@@ -17,6 +17,7 @@ type Snapshot = { entity: Entity; id: string; data: LocalChange["data"]; file: s
 const Bases = z.record(z.string(), z.object({ version: z.number().int(), digest: z.string() }));
 const assetList = z.array(MediaAsset);
 const key = (item: Pick<LocalChange, "entity" | "id">) => item.entity + ":" + item.id;
+const isWorkspaceEntity = (entity: LocalChange["entity"]): entity is Entity => Object.hasOwn(schemas, entity);
 
 const relativePath = (path?: string) =>
   path && !posix.isAbsolute(path) && !win32.isAbsolute(path) && !path.split(/[\\/]/).includes("..") ? path : undefined;
@@ -31,7 +32,7 @@ function payload(entity: Entity, input: unknown): LocalChange["data"] {
   switch (entity) {
     case "asset": {
       const { originalPath, ...asset } = MediaAsset.parse(input);
-      return { ...asset, derived: {}, objectKey: undefined, location: "local" };
+      return { ...asset, derived: {}, location: asset.objectKey ? "remote-only" : "local" };
     }
     case "brand": {
       const brand = Brand.parse(input);
@@ -116,7 +117,10 @@ async function writeSnapshot(ws: Workspace, entity: Entity, data: unknown, curre
           if (previous.originalPath && previous.sha256 !== remote.sha256) return false;
           if (!current || digest(entity, previous) !== digest(entity, current.data)) return false;
         }
-        const asset = { ...remote, originalPath: previous?.originalPath, derived: previous?.derived ?? {} };
+        const sameSource = previous?.sha256 === remote.sha256;
+        const originalPath = sameSource ? previous?.originalPath : undefined;
+        const asset = { ...remote, originalPath, derived: sameSource ? previous?.derived ?? {} : {},
+          location: originalPath && remote.objectKey ? "synced" : remote.location };
         await writeJson(file, assetList.parse([...assets.filter(({ id }) => id !== remote.id), asset]));
         return true;
       });
@@ -205,6 +209,41 @@ export function createSyncAdapter({ workspaceDir, stateFile }: { workspaceDir?: 
       }
       await writeJson(statePath(ws), known);
     },
+    async resolveConflict(id, change, choice) {
+      const { entity, version } = change;
+      if (!isWorkspaceEntity(entity) || entity === "job") throw new Error("El registro se resuelve en su entidad de origen.");
+      const ws = await open(id);
+      const [local, known] = await Promise.all([snapshots(ws), bases(ws)]);
+      const ref = key(change);
+      const current = local.get(ref);
+      if (!current || (known[ref] && known[ref].version > version)) throw new Error("El estado local cambió. Vuelve a sincronizar.");
+      const incoming = payload(entity, change.data);
+      if (choice === "local") {
+        if (entity === "asset") {
+          const remote = MediaAsset.parse(incoming);
+          const original = MediaAsset.parse(current.data);
+          if (remote.objectKey && remote.sha256 !== original.sha256) {
+            throw new Error("El original remoto pertenece a otro archivo. Conserva ambos con identificadores distintos.");
+          }
+          if (remote.objectKey && !await writeSnapshot(ws, entity, { ...original, objectKey: remote.objectKey, fileName: remote.fileName,
+            sizeBytes: remote.sizeBytes, kind: remote.kind, probe: remote.probe, location: remote.location }, current)) {
+            throw new Error("El recurso local cambió durante la resolución.");
+          }
+        }
+        if (entity === "revision") {
+          const localRevision = Revision.parse(current.data);
+          const remoteRevision = Revision.parse(incoming);
+          const immutable = ({ editPlan, contentId, number, createdAt }: Revision) => ({ editPlan, contentId, number, createdAt });
+          if (digest(entity, { ...remoteRevision, ...immutable(localRevision) }) !== digest(entity, remoteRevision)) {
+            throw new Error("El plan local requiere una revisión nueva para conservar el historial.");
+          }
+        }
+      } else if (!await writeSnapshot(ws, entity, incoming, current, change.data)) {
+        throw new Error("El registro local cambió o el archivo remoto sustituiría un original.");
+      }
+      known[ref] = { version, digest: digest(entity, incoming) };
+      await writeJson(statePath(ws), known);
+    },
     async applyRemoteChanges(id, changes) {
       const find = (entity: RemoteChange["entity"]) => changes.find((change) => change.entity === entity);
       const businessChange = find("business");
@@ -225,7 +264,7 @@ export function createSyncAdapter({ workspaceDir, stateFile }: { workspaceDir?: 
       const conflicts = [];
       for (const item of changes) {
         // Rules and deliverables are carried in their parent snapshots.
-        if (item.entity === "rule" || item.entity === "deliverable") continue;
+        if (!isWorkspaceEntity(item.entity)) continue;
         const { entity, version } = item;
         const ref = key(item);
         const base = known[ref];

@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { Job, JobType, type MediaEngine } from "@mos/schemas";
+import { Job, LocalWorkerJobType, type MediaEngine } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
 import { z } from "zod";
 import { workspaceModule } from "./modules.ts";
@@ -12,18 +12,10 @@ type Outcome = { status?: "review" | "completed"; result?: Record<string, unknow
 type RunJob = (job: Job, deps: WorkerDeps & { engine?: MediaEngine }) => Promise<Outcome | Record<string, unknown> | void>;
 const leaseSeconds = 120;
 
-async function executeClaim(client: Client, job: Job, handler: RunJob | undefined, options: {
+async function executeClaim(client: Client, job: Job, handler: RunJob, options: {
   workspaceDir?: string; signal: AbortSignal;
 }) {
   const claim = { params: { jobId: job.id }, headers: { "X-Job-Attempt": String(job.attempts) } };
-  if (!handler) {
-    await client("jobFail", { ...claim, body: { error: {
-      code: "handler_missing", message: "Falta la función runJob de @mos/worker-local.", retryable: false,
-    } } });
-    console.error(job.id, "Falta la función runJob de @mos/worker-local.");
-    return;
-  }
-
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, options.signal]);
   let updated = Date.now();
@@ -45,6 +37,7 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
 
   let outcome: unknown;
   let failure: { code: string; message: string; retryable: boolean } | undefined;
+  let cleanupSources: WorkerDeps["cleanupSources"];
   try {
     const prepared = await prepareLocalJob(client, job, {
       workspaceDir: options.workspaceDir, signal,
@@ -53,6 +46,7 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
         if (message) label = message.slice(0, 300);
       },
     });
+    cleanupSources = prepared.deps.cleanupSources;
     if (job.type === "render_preview" || job.type === "render_final") {
       const core = await workspaceModule("@mos/core", "packages/core");
       const getEngine = core?.getEngine as (() => Promise<MediaEngine>) | undefined;
@@ -87,6 +81,8 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
     } else {
       failure = { code: "handler_failed", message: "El ejecutor local informó de un error.", retryable: true };
     }
+  } finally {
+    await cleanupSources?.().catch(() => console.error(job.id, "No se pudieron eliminar las copias temporales de los originales."));
   }
   const active = !signal.aborted;
   controller.abort();
@@ -110,10 +106,18 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
   const status = structured ? output.status : job.type === "render_preview" ? "review" : "completed";
   const result = structured ? output.result : outcome;
   try {
-    const saved = await client("jobComplete", { ...claim, body: { status, result } });
-    console.log(saved.id, saved.status);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const saved = await client("jobComplete", { ...claim, body: { status, result }, signal: options.signal });
+        console.log(saved.id, saved.status);
+        break;
+      } catch (error) {
+        if (attempt === 3 || !(error instanceof ApiClientError) || (error.status !== 0 && error.status < 500)) throw error;
+        await delay(attempt * 500, undefined, { signal: options.signal });
+      }
+    }
   } catch (error) {
-    if (!(error instanceof ApiClientError) || !["validation_error", "qa_failed", "stale_revision"].includes(error.code)) throw error;
+    if (!(error instanceof ApiClientError) || !["validation_error", "qa_failed", "stale_revision", "final_exists"].includes(error.code)) throw error;
     await client("jobFail", { ...claim, body: { error: { code: error.code, message: error.message, retryable: false } } });
     console.error(job.id, error.code, error.message);
   }
@@ -122,10 +126,10 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
 export async function workerLoop(client: Client, options: {
   deviceId: string; workspaceDir?: string; types?: string[]; once?: boolean;
 }) {
-  const types = options.types?.map((type) => JobType.parse(type)) ?? JobType.options;
+  const types = options.types?.map((type) => LocalWorkerJobType.parse(type)) ?? LocalWorkerJobType.options;
   const mod = await workspaceModule("@mos/worker-local", "workers/local");
   const handler = typeof mod?.runJob === "function" ? mod.runJob as RunJob : undefined;
-  if (!handler) console.error("Falta @mos/worker-local o su exportación runJob. Los trabajos reclamados se marcarán con handler_missing.");
+  if (!handler) throw new Error("Falta @mos/worker-local o su exportación runJob.");
   const stop = new AbortController();
   const halt = () => stop.abort();
   process.on("SIGINT", halt);

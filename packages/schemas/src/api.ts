@@ -39,6 +39,7 @@ export type ReviseContentResult = z.infer<typeof ReviseContentResult>;
 
 export const UploadRequestBody = z.object({ fileName: z.string(), sizeBytes: z.number().int().positive().max(4 * 1024 ** 3), mime: z.string() });
 export const UploadTicket = z.object({ objectKey: z.string(), uploadUrl: z.string().url(), expiresAt: IsoDate });
+export const CompleteAssetUploadBody = z.object({ objectKey: z.string().min(1).max(512) }).strict();
 
 export const SignedUrl = z.discriminatedUnion("location", [
   z.object({ location: z.literal("remote"), url: z.string().url(), expiresAt: IsoDate }),
@@ -125,7 +126,11 @@ export const SyncPushResponse = z.object({
   applied: z.array(z.object({ entity: z.string(), id: z.string(), version: z.number().int() })),
   conflicts: z.array(z.object({ entity: z.string(), id: z.string(), current: z.unknown() })),
 });
-export const SyncPullResponse = z.object({ cursor: IsoDate, changes: z.array(SyncChange.omit({ expectedVersion: true }).extend({ version: z.number().int() })) });
+export const SyncPullResponse = z.object({
+  cursor: IsoDate,
+  changes: z.array(SyncChange.omit({ expectedVersion: true }).extend({ version: z.number().int() })),
+  nextPage: z.string().optional(),
+});
 
 export const CreateJobBody = z.object({ businessId: BusinessId, type: JobType, input: z.record(z.string(), z.unknown()), idempotencyKey: z.string(), compute: z.enum(["local", "modal"]).default("local") });
 export const WorkerClaimBody = z.object({ deviceId: DeviceId.optional(), types: z.array(JobType), leaseSeconds: z.number().int().min(30).max(3600).default(300) });
@@ -170,10 +175,12 @@ export const API_ROUTES = {
   analyticsReport: { method: "GET", path: "/v1/businesses/:businessId/analytics", res: AnalyticsReport },
   confirmManualPreparation: { method: "POST", path: "/v1/businesses/:businessId/analytics/manual-preparation",
     body: ConfirmManualPreparationBody, res: ManualPreparationReceipt },
+  websiteZipUrl: { method: "GET", path: "/v1/businesses/:businessId/website/builds/:jobId/zip-url", res: SignedUrl },
   addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", body: AddRuleBody, res: StyleRule },
   setRuleActive: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId", body: z.object({ active: z.boolean() }), res: StyleRule },
   listAssets: { method: "GET", path: "/v1/businesses/:businessId/assets", res: z.array(MediaAsset) },
   requestUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads", body: UploadRequestBody, res: UploadTicket },
+  completeAssetUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads/complete", body: CompleteAssetUploadBody, res: MediaAsset },
   listCampaigns: { method: "GET", path: "/v1/businesses/:businessId/campaigns", res: z.array(Campaign) },
   getCampaign: { method: "GET", path: "/v1/campaigns/:campaignId", res: z.object({ campaign: Campaign, contents: z.array(ContentItem) }) },
   getContent: { method: "GET", path: "/v1/contents/:contentId", res: z.object({ content: ContentItem, revisions: z.array(Revision) }) },
@@ -190,6 +197,7 @@ export const API_ROUTES = {
   getJob: { method: "GET", path: "/v1/jobs/:jobId", res: Job },
   createJob: { method: "POST", path: "/v1/jobs", body: CreateJobBody, res: JobHandle },
   workerClaim: { method: "POST", path: "/v1/worker/claim", body: WorkerClaimBody, res: z.object({ job: Job.nullable() }) },
+  workerAssetSource: { method: "GET", path: "/v1/jobs/:jobId/assets/:assetId/source", res: z.object({ asset: MediaAsset, source: SignedUrl }) },
   jobProgress: { method: "POST", path: "/v1/jobs/:jobId/progress", body: JobProgressBody, res: Job },
   jobComplete: { method: "POST", path: "/v1/jobs/:jobId/complete", res: Job },
   jobFail: { method: "POST", path: "/v1/jobs/:jobId/fail", res: Job },

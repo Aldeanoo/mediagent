@@ -1,6 +1,6 @@
 import {
   AddRuleBody, Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, StyleRule, UpdateBrandBody, UpdateBusinessBody, newId,
-  type BusinessBundle,
+  type BusinessBundle, type Deliverable,
 } from "@mos/schemas";
 import { z } from "zod";
 import { type Actor, hash, scoped } from "./auth.ts";
@@ -147,14 +147,27 @@ export async function feedback(tx: Transaction, actor: Actor, contentId: string,
   return { rule };
 }
 
+export function hasPassedQa(file: Deliverable) {
+  const { qa } = file;
+  return qa?.passed === true && (!qa.fileSha256 || qa.fileSha256 === file.sha256)
+    && qa.checks.every((check) => check.passed || check.severity !== "blocker");
+}
+
+function assertReviewable(revision: Revision) {
+  const { preview } = revision;
+  if (!preview || preview.revisionId !== revision.id || preview.kind !== "preview"
+    || !(preview.sizeBytes > 0) || (!preview.path && !preview.objectKey)) {
+    throw new ApiFailure(409, "preview_required", "Genera la vista previa antes de aprobar la revisión.");
+  }
+  if (!hasPassedQa(preview)) throw new ApiFailure(409, "qa_failed", "La vista previa requiere controles de calidad aprobados.");
+}
+
 export async function approve(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
   const { content, revision } = await currentReview(tx, actor, contentId, revisionId);
+  assertReviewable(revision.data);
   if (content.data.approvedRevisionId === revision.id && content.data.status !== "in_review") return content.data;
   if (content.data.status !== "in_review") {
     throw new ApiFailure(409, "not_in_review", "El contenido no está pendiente de revisión.");
-  }
-  if (revision.data.preview?.qa?.passed === false) {
-    throw new ApiFailure(409, "qa_failed", "La vista previa tiene controles de calidad pendientes.");
   }
   const previewJobs = (await tx.list("job", [content.businessId])).filter(({ data }) =>
     data.type === "render_preview" && data.status === "review" && data.result?.revisionId === revision.id);
@@ -169,16 +182,30 @@ export async function approve(tx: Transaction, actor: Actor, contentId: string, 
   }));
 }
 
-export async function renderFinal(tx: Transaction, actor: Actor, revisionId: string) {
-  const revision = await getRow(tx, actor, "revision", revisionId);
-  const content = await getRow(tx, actor, "content", revision.data.contentId, true);
+export async function renderFinal(tx: Transaction, actor: Actor, revisionId: string, input: Record<string, unknown> = {}) {
+  const known = await getRow(tx, actor, "revision", revisionId);
+  const { content, revision } = await currentReview(tx, actor, known.data.contentId, revisionId);
   if (content.data.approvedRevisionId !== revisionId || !["approved", "final_ready"].includes(content.data.status)) {
     throw new ApiFailure(409, "revision_not_approved", "Aprueba la revisión antes de solicitar el render final.");
   }
-  const job = await enqueue(tx, {
+  assertReviewable(revision.data);
+  if (!revision.data.editPlan) throw invalid("La revisión no tiene un plan de edición válido.");
+  if (revision.data.final) {
+    const finalId = revision.data.final.id;
+    const completed = (await tx.list("job", [content.businessId])).find(({ data }) =>
+      data.type === "render_final" && data.status === "completed" && data.result?.deliverableId === finalId);
+    if (!completed) throw new ApiFailure(409, "final_exists", "La revisión ya tiene un entregable final.");
+    return { jobId: completed.id, status: completed.data.status };
+  }
+  const render = {
     type: "render_final", businessId: content.businessId,
-    input: { contentId: content.id, revisionId, plan: revision.data.editPlan },
+    input: { ...input, contentId: content.id, revisionId, plan: revision.data.editPlan },
     compute: "local", idempotencyKey: "render_final:" + content.businessId + ":" + hash(revisionId),
-  });
+  } as const;
+  let job = await enqueue(tx, render);
+  while (job.status === "failed" && (!job.error?.retryable || job.attempts >= job.maxAttempts)) {
+    // All requests retrying this terminal job converge on the same successor.
+    job = await enqueue(tx, { ...render, idempotencyKey: render.idempotencyKey + ":" + job.id });
+  }
   return { jobId: job.id, status: job.status };
 }

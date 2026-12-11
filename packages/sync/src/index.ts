@@ -14,6 +14,7 @@ type PushResponse = z.output<typeof SyncPushResponse>;
 export type RemoteChange = PullResponse["changes"][number];
 export type SyncConflict = PushResponse["conflicts"][number];
 export type AppliedChange = PushResponse["applied"][number];
+export type SyncResolution = "local" | "remote";
 
 export interface WorkspaceAdapter {
   /** Return changed snapshots with the last acknowledged server version, or null for a new record. */
@@ -22,6 +23,7 @@ export interface WorkspaceAdapter {
   acknowledge(businessId: string, applied: readonly (AppliedChange & { sent: LocalChange })[]): Promise<void>;
   /** Apply snapshots idempotently and return records protected by a local edit. */
   applyRemoteChanges(businessId: string, changes: readonly RemoteChange[]): Promise<readonly SyncConflict[]>;
+  resolveConflict?(businessId: string, change: RemoteChange, choice: SyncResolution): Promise<void>;
 }
 
 const QueueFile = z.object({
@@ -120,8 +122,24 @@ export class SyncClient {
     return result;
   }
 
+  private async readRemote(since?: string): Promise<PullResponse> {
+    const query = { businessId: this.businessId, since, limit: "250" };
+    let response = await this.call("syncPull", { query });
+    const { cursor, changes } = response;
+    const seen = new Set<string>();
+    while (response.nextPage) {
+      const page = response.nextPage;
+      if (seen.has(page)) throw new Error("La API repitió un cursor de página.");
+      seen.add(page);
+      response = await this.call("syncPull", { query: { ...query, page } });
+      if (response.cursor !== cursor) throw new Error("La API cambió el intervalo durante la sincronización.");
+      changes.push(...response.changes);
+    }
+    return { cursor, changes };
+  }
+
   private async pullQueue(queue: Queue, since?: string) {
-    const response = await this.call("syncPull", { query: { businessId: this.businessId, since: since ?? queue.cursor } });
+    const response = await this.readRemote(since ?? queue.cursor);
     const pending = new Set(queue.pending.map(reference));
     const applicable = response.changes.filter((change) => !pending.has(reference(change)));
     const conflicts: SyncConflict[] = response.changes.filter((change) => pending.has(reference(change))).map((change) => ({
@@ -143,10 +161,25 @@ export class SyncClient {
     return this.withQueue((queue) => this.pullQueue(queue, since));
   }
 
+  resolve(target: { entity: LocalChange["entity"]; id: string; version: number; choice: SyncResolution }) {
+    return this.withQueue(async (queue) => {
+      if (!this.options.adapter.resolveConflict) throw new Error("Este adaptador no admite la resolución explícita.");
+      const { changes } = await this.readRemote();
+      const remote = changes.find((change) => reference(change) === reference(target));
+      if (!remote || remote.version !== target.version) {
+        throw new Error("La versión remota cambió. Vuelve a sincronizar para revisar el conflicto.");
+      }
+      await this.options.adapter.resolveConflict(this.businessId, remote, target.choice);
+      queue.pending = queue.pending.filter((change) => reference(change) !== reference(target));
+      await this.save(queue);
+    });
+  }
+
   sync() {
     return this.withQueue(async (queue) => {
       const initial = this.options.workspaceAuthoritative && !queue.cursor && !queue.pending.length
         ? await this.pullQueue(queue) : undefined;
+      if (initial?.conflicts.length) return { push: { applied: [], conflicts: [] } as PushResponse, pull: initial };
       const changes = await this.options.adapter.collectChanges(this.businessId);
       if (this.options.workspaceAuthoritative) queue.pending = [];
       const push = await this.pushQueue(queue, changes);
