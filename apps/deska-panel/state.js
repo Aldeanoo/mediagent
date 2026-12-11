@@ -89,7 +89,7 @@ export function isActionAnswer(action, result) {
   const output = actions.get(action)?.output;
   return output ? valid(result, output) && responseFits(result)
     : result?.ok === true
-      ? Object.keys(result).length === 2 && /^[0-9]{1,64}$/.test(result.revision)
+      ? Object.keys(result).length === 2 && typeof result.revision === "string" && /^[0-9]{1,64}$/.test(result.revision)
       : result?.ok === false && Object.keys(result).length === 2 && Object.hasOwn(actionErrors, result.error);
 }
 
