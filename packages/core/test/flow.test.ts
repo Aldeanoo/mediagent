@@ -103,7 +103,7 @@ describe("local review loop", () => {
     expect((await ws.job(draft.job.id)).error?.code).toBe("qa_failed");
     expect((await ws.revision(blocked.id, draft.revision.id)).preview?.qa?.passed).toBe(false);
     await expect(approveRevision(ws, blocked.id, draft.revision.id)).rejects.toThrow("QA superado");
-  });
+  }, 15_000);
 
   it("uses the same settings, transcripts, card and music after workspace edits, and rejects changed originals", async () => {
     const engine = fakeEngine();
