@@ -1,28 +1,28 @@
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { deviceLink } from "./link.ts";
-import { StorageInputError, objectKey } from "@mos/storage";
+import { StorageInputError, StorageUnavailable, MAX_UPLOAD_BYTES } from "@mos/storage";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import {
-  API_ROUTES, AssetId, Brand, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, Device, DeviceId, NotificationId, RuleId,
-  IsoDate, JobError, JobId, RevisionId, newId, type SignedUrl, type UploadRequestBody, type UploadTicket,
+  API_ROUTES, AssetId, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, DeviceId,
+  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, type Deliverable, type SignedUrl, type UploadRequestBody, type UploadTicket,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BusinessPatch, CreateBusinessInput, RuleBody, addRule, approve, bundle, compareAndPut, createBusiness, feedback, getRow,
-  patchBusiness, renderFinal, requireScope, updatePreferences,
+import { BrandPatch, CreateBusinessInput, RuleBody, addRule, approve, bundle, compareAndPut, createBusiness, feedback, getRow,
+  patchBrand, patchBusiness, renderFinal, requireScope, setRuleActive, updatePreferences,
 } from "./operations.ts";
 import { assertLease, enqueue, finishJob } from "./queue.ts";
 import { publishRender } from "./render-result.ts";
 import { pullChanges, pushChanges } from "./sync-routes.ts";
-import type { Repo } from "./repo.ts";
+import type { Repo, Transaction } from "./repo.ts";
 
 interface Storage {
   upload(businessId: string, kind: string, id: string, input: z.output<typeof UploadRequestBody>): Promise<z.output<typeof UploadTicket>>;
   deliverableUrl(businessId: string, id: string, objectKey?: string): Promise<z.output<typeof SignedUrl>>;
-  signedGet(key: string): Promise<z.output<typeof SignedUrl>>;
+  signedUrl(businessId: string, kind: string, id: string, file: string): Promise<z.output<typeof SignedUrl>>;
 }
 
 export interface AppOptions {
@@ -44,8 +44,14 @@ export async function readBody<S extends z.ZodType>(context: AppContext, schema:
   return schema.parse(payload);
 }
 
+async function readPatch<S extends z.ZodType<Record<string, unknown>>>(context: AppContext, schema: S): Promise<z.output<S>> {
+  const raw = await readBody(context, objectData);
+  const parsed = schema.parse(raw);
+  return Object.fromEntries(Object.entries(parsed).filter(([field]) => Object.hasOwn(raw, field))) as z.output<S>;
+}
+
 const ids = { businessId: BusinessId, campaignId: CampaignId, contentId: ContentId, revisionId: RevisionId,
-  jobId: JobId, deliverableId: DeliverableId, assetId: AssetId, notificationId: NotificationId, deviceId: DeviceId, ruleId: RuleId };
+  jobId: JobId, deliverableId: DeliverableId, assetId: AssetId, ruleId: RuleId, notificationId: NotificationId, deviceId: DeviceId };
 const id = (c: AppContext, key: keyof typeof ids) => ids[key].parse(c.req.param(key));
 const actor = (c: AppContext) => c.get("actor");
 const unavailable = (code: string, message: string) => { throw new ApiFailure(503, code, message); };
@@ -59,6 +65,25 @@ function worker(c: AppContext) {
 const attempt = (c: AppContext) => z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).parse(c.req.header("X-Job-Attempt"));
 const objectData = z.record(z.string(), z.unknown());
 const completeBody = z.object({ status: z.enum(["completed", "review"]).default("completed"), result: objectData.optional() });
+const imageFile = z.string().regex(/^(?:poster|storyboard-(?:0[1-9]|10))$/);
+
+async function findDeliverable(tx: Transaction, who: Actor, deliverableId: string) {
+  const row = await tx.get("deliverable", deliverableId);
+  if (row) {
+    await requireScope(tx, who, row.businessId);
+    return { businessId: row.businessId, file: row.data };
+  }
+  for (const revision of await tx.list("revision", await scoped(tx, who))) {
+    const file = [revision.data.preview, revision.data.final].find((item) => item?.id === deliverableId);
+    if (file) return { businessId: revision.businessId, file };
+  }
+  throw missing();
+}
+
+function staysLocal(file: Deliverable) {
+  return file.sizeBytes > MAX_UPLOAD_BYTES || (file.kind === "final" &&
+    (Math.min(file.width, file.height) >= 2160 || Math.max(file.width, file.height) >= 3840));
+}
 
 export function createApp(options: AppOptions) {
   const { repo } = options;
@@ -85,6 +110,7 @@ export function createApp(options: AppOptions) {
 
   app.onError((error, c) => {
     if (error instanceof StorageInputError) return c.json({ error: { code: "validation_error", message: error.message } }, 400);
+    if (error instanceof StorageUnavailable) return c.json({ error: { code: "storage_unavailable", message: error.message } }, 503);
     if (error instanceof ApiFailure) return c.json({ error: { code: error.code, message: error.message, details: error.details } }, error.status);
     if (error instanceof z.ZodError) return c.json({ error: { code: "validation_error", message: "Comprueba los datos enviados.",
       details: error.issues.map(({ path, message }) => ({ path, message })) } }, 400);
@@ -92,6 +118,9 @@ export function createApp(options: AppOptions) {
     if (code === "23505") return c.json({ error: { code: "duplicate_record", message: "Ya existe un registro con esos datos." } }, 409);
     if (code === "23503" || code === "23514") return c.json({ error: { code: "validation_error", message: "La relación o el valor del registro no es válido." } }, 400);
     if (code === "40P01" || code === "40001") return c.json({ error: { code: "transaction_retry", message: "El registro está ocupado. Vuelve a intentarlo." } }, 503);
+    if (code?.startsWith("PGRST") || code === "supabase_unavailable" || code === "42P01") {
+      return c.json({ error: { code: "database_unavailable", message: "Comprueba la conexión y las migraciones de Supabase." } }, 503);
+    }
     console.error("API error", c.req.method, c.req.routePath, error.name, code ?? "");
     return c.json({ error: { code: "internal_error", message: "No se pudo completar la operación." } }, 500);
   });
@@ -117,8 +146,12 @@ export function createApp(options: AppOptions) {
   }, 201);
   route("getBusiness", (c) => repo.run((tx) => bundle(tx, actor(c), id(c, "businessId"))));
   route("updateBusiness", async (c) => {
-    const body = await readBody(c, BusinessPatch);
+    const body = await readPatch(c, r.updateBusiness.body);
     return repo.run((tx) => patchBusiness(tx, actor(c), id(c, "businessId"), body));
+  });
+  route("updateBrand", async (c) => {
+    const body = await readPatch(c, BrandPatch);
+    return repo.run((tx) => patchBrand(tx, actor(c), id(c, "businessId"), body));
   });
   route("updatePreferences", async (c) => {
     const schema = r.updatePreferences.body.extend({ expectedVersion: z.number().int().nonnegative().optional() });
@@ -129,32 +162,9 @@ export function createApp(options: AppOptions) {
     const body = await readBody(c, RuleBody);
     return repo.run((tx) => addRule(tx, actor(c), id(c, "businessId"), body));
   }, 201);
-
-  route("updateBrand", async (c) => {
-    const body = await readBody(c, r.updateBrand.body);
-    return repo.run(async (tx) => {
-      const businessId = id(c, "businessId");
-      await requireScope(tx, actor(c), businessId);
-      const row = await tx.get("brand", businessId, true);
-      if (!row) {
-        const created = Brand.parse({ ...body, businessId });
-        if (!(await tx.put("brand", businessId, businessId, created, null))) throw new ApiFailure(409, "version_conflict", "La marca cambió. Recarga.");
-        return created;
-      }
-      return compareAndPut(tx, "brand", row, Brand.parse({ ...row.data, ...body, businessId }));
-    });
-  });
   route("setRuleActive", async (c) => {
-    const { active } = await readBody(c, r.setRuleActive.body);
-    return repo.run(async (tx) => {
-      const row = await getRow(tx, actor(c), "preferences", id(c, "businessId"), true);
-      const ruleId = id(c, "ruleId");
-      const rule = row.data.rules.find((item) => item.id === ruleId);
-      if (!rule) throw missing();
-      const updated = { ...rule, active };
-      await compareAndPut(tx, "preferences", row, { ...row.data, rules: row.data.rules.map((item) => item.id === ruleId ? updated : item) });
-      return updated;
-    });
+    const { active, expectedVersion } = await readBody(c, r.setRuleActive.body.extend({ expectedVersion: z.number().int().nonnegative().optional() }));
+    return repo.run((tx) => setRuleActive(tx, actor(c), id(c, "businessId"), id(c, "ruleId"), active, expectedVersion));
   });
 
   route("listAssets", (c) => repo.run(async (tx) => {
@@ -165,11 +175,25 @@ export function createApp(options: AppOptions) {
   route("requestUpload", async (c) => {
     const businessId = id(c, "businessId");
     const body = await readBody(c, r.requestUpload.body);
-    const kind = z.enum(["asset", "deliverable"]).default("asset").parse(c.req.query("kind"));
+    if (body.sizeBytes > MAX_UPLOAD_BYTES) throw invalid("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
+    const kind = z.enum(["asset", "deliverable", "asset-poster", "revision-image"]).default("asset").parse(c.req.query("kind"));
     const objectId = kind === "asset"
       ? AssetId.optional().parse(c.req.query("id")) ?? newId("asset")
-      : DeliverableId.parse(c.req.query("id"));
-    await repo.run((tx) => requireScope(tx, actor(c), businessId));
+      : (kind === "asset-poster" ? AssetId : kind === "revision-image" ? RevisionId : DeliverableId).parse(c.req.query("id"));
+    await repo.run(async (tx) => {
+      await requireScope(tx, actor(c), businessId);
+      if (kind === "deliverable") {
+        const record = await findDeliverable(tx, actor(c), objectId);
+        if (record.businessId !== businessId) throw missing();
+        if (staysLocal(record.file)) throw invalid("Los finales en 4K y los archivos mayores de 50 MB se quedan en el espacio de trabajo local.");
+      }
+      if (kind === "asset-poster" || kind === "revision-image") {
+        const row = await getRow(tx, actor(c), kind === "asset-poster" ? "asset" : "revision", objectId);
+        if (row.businessId !== businessId) throw missing();
+        const valid = kind === "asset-poster" ? body.fileName === "poster.jpg" : /^(?:poster|storyboard-(?:0[1-9]|10))\.jpg$/.test(body.fileName);
+        if (!valid || body.mime !== "image/jpeg") throw invalid("La imagen debe ser JPEG y usar el nombre de archivo de su vista previa.");
+      }
+    });
     if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para solicitar una subida.");
     return options.storage.upload(businessId, kind, objectId, body);
   });
@@ -211,36 +235,19 @@ export function createApp(options: AppOptions) {
   route("renderFinal", (c) => repo.run((tx) => renderFinal(tx, actor(c), id(c, "revisionId"))), 202);
   route("deliverableUrl", async (c) => {
     const deliverableId = id(c, "deliverableId");
-    const record = await repo.run(async (tx) => {
-      const row = await tx.get("deliverable", deliverableId);
-      if (row) {
-        await requireScope(tx, actor(c), row.businessId);
-        return { businessId: row.businessId, file: row.data };
-      }
-      // Older workspace revisions store deliverables inline.
-      for (const revision of await tx.list("revision", await scoped(tx, actor(c)))) {
-        const file = [revision.data.preview, revision.data.final].find((item) => item?.id === deliverableId);
-        if (file) return { businessId: revision.businessId, file };
-      }
-      throw missing();
-    });
-    if (!record.file.objectKey || record.file.location === "local") return { location: "local" };
+    const record = await repo.run((tx) => findDeliverable(tx, actor(c), deliverableId));
+    if (!record.file.objectKey || record.file.location === "local" || staysLocal(record.file)) return { location: "local" };
     if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para abrir el entregable.");
     return options.storage.deliverableUrl(record.businessId, deliverableId, record.file.objectKey);
   });
-  // Posters live next to the synced object: <businessId>/<kind>/<id>/poster.jpg. Local-only items answer { location: "local" }.
   route("assetPosterUrl", async (c) => {
-    const asset = await repo.run(async (tx) => (await getRow(tx, actor(c), "asset", id(c, "assetId"))).data);
-    if (!asset.objectKey || asset.location === "local") return { location: "local" };
-    if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para ver el póster.");
-    return options.storage.signedGet(objectKey(asset.businessId, "asset", asset.id, "poster.jpg"));
+    const row = await repo.run((tx) => getRow(tx, actor(c), "asset", id(c, "assetId")));
+    return options.storage?.signedUrl(row.businessId, "asset-poster", row.id, "poster.jpg") ?? { location: "local" };
   });
   route("revisionImageUrl", async (c) => {
-    const { businessId, data: revision } = await repo.run((tx) => getRow(tx, actor(c), "revision", id(c, "revisionId")));
-    const file = revision.final ?? revision.preview;
-    if (!file?.objectKey || file.location === "local") return { location: "local" };
-    if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para ver la imagen.");
-    return options.storage.signedGet(objectKey(businessId, "deliverable", file.id, "poster.jpg"));
+    const file = imageFile.parse(c.req.query("file") ?? "poster") + ".jpg";
+    const row = await repo.run((tx) => getRow(tx, actor(c), "revision", id(c, "revisionId")));
+    return options.storage?.signedUrl(row.businessId, "revision-image", row.id, file) ?? { location: "local" };
   });
   route("getCalendar", (c) => repo.run(async (tx) => {
     const businessId = id(c, "businessId");
@@ -324,28 +331,24 @@ export function createApp(options: AppOptions) {
     if (filter) await requireScope(tx, actor(c), filter);
     return (await tx.list("notification", filter ? [filter] : await scoped(tx, actor(c)))).reverse().map(({ data }) => data);
   }));
-
   route("markNotificationRead", (c) => repo.run(async (tx) => {
     const row = await getRow(tx, actor(c), "notification", id(c, "notificationId"), true);
-    if (row.data.read) return row.data;
-    return compareAndPut(tx, "notification", row, { ...row.data, read: true });
+    return row.data.read ? row.data : compareAndPut(tx, "notification", row, { ...row.data, read: true });
   }));
   route("listDevices", (c) => repo.run(async (tx) => {
     const businessId = id(c, "businessId");
-    await requireScope(tx, actor(c), businessId);
-    return (await tx.listDevices([businessId])).map(({ businessId: owner, ...device }) =>
-      Device.parse({ ...device, businessIds: [owner], workerOnline: false }));
+    const identity = actor(c);
+    if (identity.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
+    await requireScope(tx, identity, businessId);
+    return tx.devices(businessId);
   }));
   route("revokeDevice", (c) => repo.run(async (tx) => {
     const identity = actor(c);
     if (identity.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
-    const deviceId = id(c, "deviceId");
-    const owned = await tx.listDevices(await scoped(tx, identity));
-    if (!owned.some((device) => device.id === deviceId)) throw missing();
-    const revoked = await tx.revokeDevice(deviceId, await tx.now());
-    if (!revoked) throw missing();
-    const { businessId: owner, ...device } = revoked;
-    return Device.parse({ ...device, businessIds: [owner], workerOnline: false });
+    const device = await tx.deviceById(id(c, "deviceId"));
+    if (!device) throw missing();
+    await requireScope(tx, identity, device.businessId);
+    return tx.revokeDevice(device.id);
   }));
 
   route("linkStart", async (c) => {

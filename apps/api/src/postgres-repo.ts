@@ -1,18 +1,18 @@
 import pg, { type PoolClient } from "pg";
-import { Job } from "@mos/schemas";
+import { Device, Job } from "@mos/schemas";
 import { addSeconds } from "./queue.ts";
 import {
   entities, type Claim, type Entity, type EntityData, type LinkedDevice, type PendingLink,
   type Repo, type Row, type Transaction,
 } from "./repo.ts";
 
-const tables = {
+export const tables = {
   business: "businesses", brand: "businesses", preferences: "businesses",
   asset: "assets", campaign: "campaigns", content: "contents", revision: "revisions",
   deliverable: "deliverables", job: "jobs", calendar: "calendar", notification: "notifications",
 } satisfies Record<Entity, string>;
 
-function columns(entity: Entity) {
+export function columns(entity: Entity) {
   const component = entity === "brand" || entity === "preferences";
   return {
     component,
@@ -44,6 +44,23 @@ function decode<E extends Entity>(entity: E, row: DbRow | undefined): Row<E> | u
     id: row.id, businessId: row.business_id, version: row.version, updatedAt: row.updated_at,
     data: entities[entity].parse(row.data) as EntityData<E>,
   };
+}
+
+export interface DeviceRow {
+  id: string;
+  name: string;
+  business_id: string;
+  revoked_at: Date | string | null;
+  last_seen_at: Date | string | null;
+}
+
+export function decodeDevice(row: DeviceRow) {
+  const date = (value: string | Date | null) => value ? new Date(value).toISOString() : undefined;
+  const lastSeenAt = date(row.last_seen_at);
+  return Device.parse({
+    id: row.id, name: row.name, businessIds: [row.business_id], lastSeenAt, revokedAt: date(row.revoked_at),
+    workerOnline: !row.revoked_at && !!lastSeenAt && Date.parse(lastSeenAt) > Date.now() - 180_000,
+  });
 }
 
 class PostgresTransaction implements Transaction {
@@ -122,11 +139,13 @@ class PostgresTransaction implements Transaction {
 
   async claimJob(claim: Claim): Promise<Job | null> {
     const { rows } = await this.client.query<{ data: unknown }>(
-      "select data from public.claim_job($1,$2,$3,$4)", [claim.types, claim.worker, claim.leaseSeconds, claim.businessIds]);
+      "select data from public.mos_claim_device($1,$2,$3,$4)", [claim.types, claim.worker, claim.leaseSeconds, claim.businessIds[0]]);
     return rows[0] ? Job.parse(rows[0].data) : null;
   }
 
   async heartbeat(row: Row<"job">, progress: number, label: string | undefined, now: string) {
+    await this.client.query(`update public.devices set last_seen_at = clock_timestamp() where id = $1 and revoked_at is null
+      and (last_seen_at is null or last_seen_at < clock_timestamp() - interval '30 seconds')`, [row.data.claimedBy]);
     const { rows } = await this.client.query<{ lease_seconds: number }>("select lease_seconds from public.jobs where id = $1", [row.id]);
     return this.put("job", row.id, row.businessId, {
       ...row.data, progress, progressLabel: label ?? row.data.progressLabel, updatedAt: now,
@@ -141,22 +160,22 @@ class PostgresTransaction implements Transaction {
     return rows[0];
   }
 
-  async listDevices(businessIds: string[]) {
-    const { rows } = await this.client.query<{ id: string; businessId: string; name: string; revokedAt: Date | null; updatedAt: Date }>(
-      `select id, business_id as "businessId", name, revoked_at as "revokedAt", updated_at as "updatedAt"
-       from public.devices where business_id = any($1) order by updated_at desc`, [businessIds]);
-    return rows.map(({ revokedAt, updatedAt, ...d }) => ({
-      ...d, lastSeenAt: updatedAt.toISOString(), ...(revokedAt ? { revokedAt: revokedAt.toISOString() } : {}),
-    }));
+  async devices(businessId: string) {
+    const { rows } = await this.client.query<DeviceRow>("select * from public.devices where business_id = $1 order by id", [businessId]);
+    return rows.map(decodeDevice);
   }
 
-  async revokeDevice(id: string, _now: string) {
-    const { rows } = await this.client.query<{ id: string; businessId: string; name: string; revokedAt: Date }>(
-      `update public.devices set revoked_at = coalesce(revoked_at, clock_timestamp()), version = version + 1,
-         updated_at = clock_timestamp()
-       where id = $1 returning id, business_id as "businessId", name, revoked_at as "revokedAt"`, [id]);
+  async deviceById(id: string) {
+    const { rows } = await this.client.query<DeviceRow>("select * from public.devices where id = $1", [id]);
     const row = rows[0];
-    return row && { ...row, revokedAt: row.revokedAt.toISOString() };
+    return row && { ...decodeDevice(row), businessId: row.business_id };
+  }
+
+  async revokeDevice(id: string) {
+    const device = await this.deviceById(id);
+    if (!device) return;
+    const { rows } = await this.client.query<DeviceRow>("select * from public.mos_revoke_device($1,$2)", [id, device.businessId]);
+    return rows[0] && decodeDevice(rows[0]);
   }
 
   async addLink(link: PendingLink) {

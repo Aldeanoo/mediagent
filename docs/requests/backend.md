@@ -2,10 +2,10 @@
 
 ## Contratos de `@mos/schemas`
 
-- Declarar los cuerpos y parámetros que faltan en `API_ROUTES`. El backend acepta `business.id` opcional al registrar un espacio local, `expectedVersion` en PATCH de negocio y adición de reglas, y `expectedVersion` opcional en PUT de preferencias. Conserva la lectura de `Preferences.version` como versión esperada para los clientes actuales.
+- El backend acepta `business.id` al registrar un espacio local, `expectedVersion` opcional al editar marca, añadir o activar reglas y actualizar preferencias. Promover estos campos a los contratos compartidos. El PUT de preferencias conserva `Preferences.version` como versión esperada de los clientes actuales.
 - Declarar el iterador de sincronización con `businessId` obligatorio y `since` opcional en pull. Documentar la versión de preferencias como base para `rule` y la versión de transporte en `SyncChange` para tipos que no llevan versión propia. Cuando falla una escritura individual, la forma actual es `error.details.current`.
 - Declarar la reserva de worker. Progreso, fallo y finalización requieren `X-Job-Attempt` para validar el intento. El cuerpo de fallo es `{ error: JobError }`; el cuerpo de finalización es `{ status?: "review" | "completed", result?: Record<string, unknown> }`. Los renders incorporan `result.deliverable` y pueden incluir `posterPath` y `storyboardPaths`.
-- Tipar `kind` e `id` opcionales en la solicitud de subida y exponer los encabezados firmados junto al ticket cuando se amplíe el contrato. La implementación actual usa tamaño y MIME exactos, y `If-None-Match: *`.
+- Tipar `kind` e `id` opcionales en la solicitud de subida. Migrar el campo histórico `r2Key` a un nombre neutral como `storageKey` en una revisión coordinada del contrato. La API sigue devolviendo la clave de Supabase Storage bajo el nombre vigente.
 - Añadir cuerpos genéricos para salud y chat. Salud devuelve `{ ok: true }`; chat recibe `{ businessId, messages }` con UI Messages de AI SDK.
 
 ## Integración con workspace

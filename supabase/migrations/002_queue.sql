@@ -1,13 +1,20 @@
+do $migration$
+begin
+  if to_regclass('public.jobs_claim') is not null then return; end if;
+
 alter table public.jobs
   add column status text generated always as (data->>'status') stored not null,
   add column type text generated always as (data->>'type') stored not null,
-  add column lease_seconds integer not null default 300 check (lease_seconds between 30 and 3600),
   add column idempotency_key text generated always as (data->>'idempotencyKey') stored not null,
   add unique (business_id, idempotency_key),
   add check (status in ('queued','analyzing','processing','review','approved','completed','failed','cancelled'));
 create index jobs_claim on public.jobs(type, updated_at, id) where status in ('queued','processing','failed');
+end;
+$migration$;
 
-create function public.mos_notify_job() returns trigger
+alter table public.jobs add column if not exists lease_seconds integer not null default 300 check (lease_seconds between 30 and 3600);
+
+create or replace function public.mos_notify_job() returns trigger
 language plpgsql set search_path = '' as $$
 declare state text := new.data->>'status';
 declare title text;
@@ -26,9 +33,10 @@ begin
 end;
 $$;
 
+drop trigger if exists notify_job on public.jobs;
 create trigger notify_job after insert or update on public.jobs for each row execute function public.mos_notify_job();
 
-create function public.claim_job(
+create or replace function public.claim_job(
   types text[], worker text, lease_seconds integer, business_ids text[] default null, compute_target text default 'local'
 ) returns setof public.jobs
 language plpgsql set search_path = '' as $$

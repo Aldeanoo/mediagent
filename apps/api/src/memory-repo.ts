@@ -1,4 +1,4 @@
-import { Job, Notification, newId } from "@mos/schemas";
+import { Device, Job, Notification, newId } from "@mos/schemas";
 import { addSeconds, transition } from "./queue.ts";
 import { type AnyRow, type Claim, type Entity, type EntityData, type LinkedDevice, type PendingLink,
   type Repo, type Row, type Transaction } from "./repo.ts";
@@ -7,7 +7,7 @@ interface State {
   rows: Map<string, AnyRow>;
   organizations: Map<string, Set<string>>;
   links: Map<string, PendingLink>;
-  devices: Map<string, LinkedDevice & { revokedAt?: string }>;
+  devices: Map<string, LinkedDevice & { revokedAt?: string; lastSeenAt?: string }>;
   leaseSeconds: Map<string, number>;
 }
 
@@ -81,6 +81,8 @@ class MemoryTransaction implements Transaction {
 
   async claimJob(claim: Claim): Promise<Job | null> {
     const now = await this.now();
+    const device = [...this.state.devices.values()].find(({ id }) => id === claim.worker);
+    if (device && !device.revokedAt) device.lastSeenAt = now;
     const jobs = (await this.list("job", claim.businessIds)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     for (let row of jobs) {
       let job = row.data;
@@ -111,6 +113,8 @@ class MemoryTransaction implements Transaction {
   }
 
   async heartbeat(row: Row<"job">, progress: number, label: string | undefined, now: string) {
+    const device = [...this.state.devices.values()].find(({ id }) => id === row.data.claimedBy);
+    if (device && !device.revokedAt) device.lastSeenAt = now;
     return this.put("job", row.id, row.businessId, {
       ...row.data, progress, progressLabel: label ?? row.data.progressLabel, updatedAt: now,
       leaseUntil: addSeconds(now, this.state.leaseSeconds.get(row.id) ?? 300),
@@ -122,16 +126,27 @@ class MemoryTransaction implements Transaction {
     return device?.revokedAt ? undefined : device;
   }
 
-  async listDevices(businessIds: string[]) {
-    return [...this.state.devices.values()].filter((d) => businessIds.includes(d.businessId))
-      .map(({ id, businessId, name, revokedAt }) => ({ id, businessId, name, ...(revokedAt ? { revokedAt } : {}) }));
+  private deviceSchema(device: LinkedDevice & { revokedAt?: string; lastSeenAt?: string }) {
+    return Device.parse({
+      ...device, businessIds: [device.businessId],
+      workerOnline: !device.revokedAt && !!device.lastSeenAt && Date.parse(device.lastSeenAt) > this.clock() - 180_000,
+    });
   }
 
-  async revokeDevice(id: string, now: string) {
-    const device = [...this.state.devices.values()].find((d) => d.id === id);
-    if (!device) return;
-    device.revokedAt ??= now;
-    return { id: device.id, businessId: device.businessId, name: device.name, revokedAt: device.revokedAt };
+  async devices(businessId: string) {
+    return [...this.state.devices.values()].filter((item) => item.businessId === businessId).map((item) => this.deviceSchema(item));
+  }
+
+  async deviceById(id: string) {
+    const item = [...this.state.devices.values()].find((device) => device.id === id);
+    return item && { ...this.deviceSchema(item), businessId: item.businessId };
+  }
+
+  async revokeDevice(id: string) {
+    const item = [...this.state.devices.values()].find((device) => device.id === id);
+    if (!item) return;
+    item.revokedAt ??= await this.now();
+    return this.deviceSchema(item);
   }
 
   async addLink(link: PendingLink) {

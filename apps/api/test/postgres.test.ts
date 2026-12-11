@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { Job, newId } from "@mos/schemas";
+import { createClient } from "@supabase/supabase-js";
 import { expect, test, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { PostgresRepo } from "../src/postgres-repo.ts";
+import { SupabaseRepo } from "../src/supabase-repo.ts";
 
 const state = vi.hoisted(() => ({ db: undefined as PGlite | undefined }));
 vi.mock("pg", () => ({
@@ -37,8 +39,10 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
       create publication supabase_realtime;
       insert into auth.users values ('00000000-0000-4000-8000-000000000001'), ('00000000-0000-4000-8000-000000000002');
     `);
-    for (const file of ["001_schema.sql", "002_queue.sql", "../seed.sql"]) {
-      await db.exec(await readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8"));
+    for (const file of ["001_schema.sql", "002_queue.sql", "003_supabase_rpc.sql"]) {
+      const sql = await readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8");
+      await db.exec(sql);
+      await db.exec(sql);
     }
     await db.exec("set mos.seed_user_id = '00000000-0000-4000-8000-000000000001'");
     await db.exec(await readFile(new URL("../../../supabase/seed.sql", import.meta.url), "utf8"));
@@ -73,6 +77,7 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     expect((await db.query("select id from public.jobs")).rows).toEqual([{ id }]);
     await expect(db.query("select token_hash from public.devices")).rejects.toThrow("permission denied");
     await expect(claim([businessId])).rejects.toThrow("permission denied");
+    await expect(db.query("select public.mos_commit_ops('[]')")).rejects.toThrow("permission denied");
 
     await db.exec("reset role");
     const app = createApp({
@@ -93,6 +98,69 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     expect(rule.status).toBe(201);
     const delta = await app.request("/v1/sync/pull?businessId=" + businessId + "&since=" + encodeURIComponent(initial.cursor), { headers });
     expect(await delta.json()).toMatchObject({ changes: [{ entity: "preferences", version: 2 }] });
+
+    // Exercise the HTTP repository against the SQL RPCs with a local PostgREST response fixture.
+    const calls: string[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const resource = url.pathname.split("/").at(-1)!;
+      calls.push(resource);
+      try {
+        if (resource === "mos_clock") {
+          const args = JSON.parse(String(init?.body));
+          const result = await db.query("select public.mos_clock($1) as stamp", [args.p_pull]);
+          return Response.json((result.rows[0] as { stamp: Date }).stamp);
+        }
+        if (resource === "mos_commit_ops") {
+          const { p_ops } = JSON.parse(String(init?.body));
+          await db.query("select public.mos_commit_ops($1::jsonb)", [JSON.stringify(p_ops)]);
+          return new Response(null, { status: 204 });
+        }
+        if (resource === "members") {
+          const user = url.searchParams.get("user_id")?.slice(3);
+          const result = await db.query("select organization_id from public.members where user_id = $1", [user]);
+          return Response.json(result.rows);
+        }
+        if (resource === "businesses") {
+          const id = url.searchParams.get("id")?.slice(3);
+          if (id) {
+            const result = await db.query("select * from public.businesses where id = $1", [id]);
+            return Response.json(result.rows);
+          }
+          const keys = url.searchParams.get("organization_id")?.slice(4, -1).split(",") ?? [];
+          const result = await db.query("select * from public.businesses where organization_id = any($1)", [keys]);
+          return Response.json(result.rows);
+        }
+        return Response.json({ code: "unsupported_fixture" }, { status: 500 });
+      } catch (error) {
+        const cause = error as { code?: string; message: string };
+        return Response.json({ code: cause.code, message: cause.message }, { status: 400 });
+      }
+    };
+    const cloud = createApp({
+      repo: new SupabaseRepo(createClient("https://supabase.example.test", "test-key", {
+        auth: { persistSession: false, autoRefreshToken: false }, global: { fetch },
+      })),
+      verifyUser: async () => "00000000-0000-4000-8000-000000000002",
+    });
+    const inserted = await cloud.request("/v1/businesses", {
+      method: "POST", headers, body: JSON.stringify({ business: { slug: "cloud-business", name: "Brand cloud" } }),
+    });
+    expect(inserted.status).toBe(201);
+    const { business: cloudBusiness } = await inserted.json() as { business: { id: string } };
+    const patchCloud = (name: string) => cloud.request("/v1/businesses/" + cloudBusiness.id, {
+      method: "PATCH", headers, body: JSON.stringify({ name, expectedVersion: 1 }),
+    });
+    const [one, two] = await Promise.all([patchCloud("Version A"), patchCloud("Version B")]);
+    expect([one.status, two.status].sort()).toEqual([200, 409]);
+    expect(calls).toContain("mos_commit_ops");
+
+    const linkHash = "a".repeat(64);
+    const device = newId("device");
+    await db.query("insert into public.link_codes(id,business_id,expires_at) values ($1,$2,clock_timestamp() + interval '10 minutes')", [linkHash, cloudBusiness.id]);
+    const redeem = () => db.query("select public.mos_redeem_link($1,$2,$3,$4) as business", [linkHash, device, "Local", "b".repeat(64)]);
+    expect((await redeem()).rows).toEqual([{ business: cloudBusiness.id }]);
+    expect((await redeem()).rows).toEqual([{ business: null }]);
   } finally {
     await db.close();
   }

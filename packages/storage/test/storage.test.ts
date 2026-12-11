@@ -1,35 +1,27 @@
 import { newId } from "@mos/schemas";
-import { expect, test } from "vitest";
-import { SupabaseStorage } from "../src/index.ts";
+import { expect, test, vi } from "vitest";
+import { ObjectStorage, MAX_UPLOAD_BYTES, type StorageProvider } from "../src/index.ts";
 
-const calls: { url: string; init: RequestInit }[] = [];
-const fakeFetch = (async (url: string, init: RequestInit) => {
-  calls.push({ url, init });
-  const path = new URL(url).pathname.replace("/storage/v1", "");
-  const body = path.startsWith("/object/upload/sign/")
-    ? { url: `${path}?token=up` }
-    : { signedURL: `${path}?token=down` };
-  return new Response(JSON.stringify(body), { status: 200 });
-}) as unknown as typeof fetch;
-
-const storage = new SupabaseStorage({ url: "https://example.supabase.co", serviceRoleKey: "fake", bucket: "private", fetch: fakeFetch });
-
-test("signs uploads and downloads in the private bucket and refuses cross-business deliverables", async () => {
+test("rejects oversized uploads and signs only existing scoped objects", async () => {
+  const expiry = "2026-12-11T00:02:00Z";
+  const provider: StorageProvider = {
+    presignPut: vi.fn(async () => ({ url: "https://storage.example/upload", expiresAt: expiry })),
+    presignGet: vi.fn(async () => ({ url: "https://storage.example/object", expiresAt: expiry })),
+    head: vi.fn(async (key) => key.endsWith("/missing.mp4") ? null : { sizeBytes: 120 }),
+    delete: vi.fn(async () => undefined),
+  };
+  const storage = new ObjectStorage(provider);
   const business = newId("business");
   const file = newId("deliverable");
-  const ticket = await storage.upload(business, "deliverable", file, { fileName: "final.mp4", sizeBytes: 120, mime: "video/mp4" });
+  const input = { fileName: "final.mp4", sizeBytes: 120, mime: "video/mp4" };
+  const ticket = await storage.upload(business, "deliverable", file, input);
   expect(ticket.objectKey).toBe(`${business}/deliverable/${file}/final.mp4`);
-  expect(ticket.uploadUrl).toBe(`https://example.supabase.co/storage/v1/object/upload/sign/private/${ticket.objectKey}?token=up`);
-  const headers = calls[0]!.init.headers as Record<string, string>;
-  expect(headers.authorization).toBe("Bearer fake");
-  expect(headers["x-upsert"]).toBeUndefined();
-
+  expect(provider.presignPut).toHaveBeenCalledWith(ticket.objectKey);
   expect(await storage.deliverableUrl(business, file)).toEqual({ location: "local" });
-  const result = await storage.deliverableUrl(business, file, ticket.objectKey);
-  expect(result.location === "remote" && result.url).toContain("/object/sign/private/");
-  expect(JSON.parse(String(calls[1]!.init.body))).toEqual({ expiresIn: 120 });
-
+  expect(await storage.deliverableUrl(business, file, ticket.objectKey.replace("final", "missing"))).toEqual({ location: "local" });
+  expect(await storage.deliverableUrl(business, file, ticket.objectKey)).toMatchObject({ location: "remote" });
+  expect(provider.presignGet).toHaveBeenCalledWith(ticket.objectKey, 120);
   await expect(storage.deliverableUrl(newId("business"), file, ticket.objectKey)).rejects.toThrow();
-  await expect(storage.upload(business, "asset", file, { fileName: "../final.mp4", sizeBytes: 1, mime: "video/mp4" })).rejects.toThrow();
-  await expect(storage.upload(business, "asset", file, { fileName: "big.mp4", sizeBytes: 60 * 1024 ** 2, mime: "video/mp4" })).rejects.toThrow();
+  await expect(storage.upload(business, "asset", file, { ...input, sizeBytes: MAX_UPLOAD_BYTES + 1 })).rejects.toThrow("50 MB");
+  await expect(storage.upload(business, "asset", file, { ...input, fileName: "../final.mp4" })).rejects.toThrow();
 });

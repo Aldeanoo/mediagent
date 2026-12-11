@@ -1,19 +1,23 @@
-import { BusinessId, SignedUrl, UploadRequestBody, UploadTicket } from "@mos/schemas";
+import { BusinessId, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-/** Supabase free plan caps a single object at 50 MB; finals above that stay local. */
 export const MAX_UPLOAD_BYTES = 50 * 1024 ** 2;
-const uploadSeconds = 2 * 60 * 60; // Supabase signed upload URLs are valid for 2 h.
 const downloadSeconds = 120;
 
-export interface SupabaseStorageConfig {
+interface SignedObject {
   url: string;
-  serviceRoleKey: string;
-  bucket: string;
-  fetch?: typeof fetch;
+  expiresAt: string;
+}
+
+export interface StorageProvider {
+  presignPut(key: string): Promise<SignedObject>;
+  presignGet(key: string, seconds: number): Promise<SignedObject>;
+  head(key: string): Promise<{ sizeBytes: number } | null>;
+  delete(key: string): Promise<void>;
 }
 
 export class StorageInputError extends Error {}
-export class StorageUpstreamError extends Error {}
+export class StorageUnavailable extends Error {}
 
 function safeSegment(value: string) {
   if (!value || value === "." || value === ".." || /[/\\\u0000-\u001f\u007f]/u.test(value) || Buffer.byteLength(value) > 255) {
@@ -26,74 +30,77 @@ export function objectKey(businessId: string, kind: string, id: string, file: st
   return [BusinessId.parse(businessId), safeSegment(kind), safeSegment(id), safeSegment(file)].join("/");
 }
 
-const encodeKey = (key: string) => key.split("/").map(encodeURIComponent).join("/");
+const expiration = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+const unavailable = () => new StorageUnavailable("El almacenamiento remoto no está disponible.");
 
-/** Private bucket in Supabase Storage. Only the API (service role) signs; clients use short-lived URLs. */
-export class SupabaseStorage {
-  private base: string;
-  private doFetch: typeof fetch;
+export class SupabaseStorageProvider implements StorageProvider {
+  private bucket: ReturnType<SupabaseClient["storage"]["from"]>;
 
-  constructor(private config: SupabaseStorageConfig) {
-    this.base = `${config.url.replace(/\/+$/u, "")}/storage/v1`;
-    this.doFetch = config.fetch ?? fetch;
+  constructor(client: SupabaseClient, bucket = "marketing-os") {
+    this.bucket = client.storage.from(bucket);
   }
 
-  private async post<T>(path: string, body: unknown): Promise<T> {
-    const res = await this.doFetch(`${this.base}${path}`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${this.config.serviceRoleKey}`,
-        apikey: this.config.serviceRoleKey,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body ?? {}),
-    });
-    if (!res.ok) throw new StorageUpstreamError(`Supabase Storage respondió ${res.status}.`);
-    return (await res.json()) as T;
+  async presignPut(key: string) {
+    const expiresAt = expiration(7200);
+    const result = await this.bucket.createSignedUploadUrl(key, { upsert: false });
+    if (result.error) throw unavailable();
+    return { url: result.data.signedUrl, expiresAt };
   }
+
+  async presignGet(key: string, seconds: number) {
+    const expiresAt = expiration(seconds);
+    const result = await this.bucket.createSignedUrl(key, seconds);
+    if (result.error) throw unavailable();
+    return { url: result.data.signedUrl, expiresAt };
+  }
+
+  async head(key: string) {
+    const result = await this.bucket.info(key);
+    if (result.error) {
+      // Storage can return a REST 400 wrapper with a 404 in the storage payload.
+      const error = result.error as { status?: number | string; statusCode?: number | string; message: string };
+      if (Number(error.statusCode ?? error.status) === 404 || /^object not found$/i.test(error.message)) return null;
+      throw unavailable();
+    }
+    const sizeBytes = result.data.size;
+    if (typeof sizeBytes !== "number") throw unavailable();
+    return { sizeBytes };
+  }
+
+  async delete(key: string) {
+    const result = await this.bucket.remove([key]);
+    if (result.error) throw unavailable();
+  }
+}
+
+export class ObjectStorage {
+  constructor(private provider: StorageProvider) {}
 
   async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string }) {
     const { fileName, sizeBytes, mime } = UploadRequestBody.parse(input);
-    if (sizeBytes > MAX_UPLOAD_BYTES || !/^[\w.+-]+\/[\w.+-]+$/u.test(mime)) {
-      throw new StorageInputError("El tamaño o tipo de archivo no es válido (máximo 50 MB).");
+    if (sizeBytes > MAX_UPLOAD_BYTES) {
+      throw new StorageInputError("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
     }
+    if (!/^[\w.+-]+\/[\w.+-]+$/u.test(mime)) throw new StorageInputError("El tipo de archivo no es válido.");
     const key = objectKey(businessId, kind, id, fileName);
-    const started = Date.now();
-    // No x-upsert header: an existing object is never overwritten (same guarantee as If-None-Match: *).
-    const { url } = await this.post<{ url: string }>(`/object/upload/sign/${this.config.bucket}/${encodeKey(key)}`, {});
-    return UploadTicket.parse({
-      objectKey: key,
-      uploadUrl: `${this.base}${url}`,
-      expiresAt: new Date(started + uploadSeconds * 1000).toISOString(),
-    });
+    const signed = await this.provider.presignPut(key);
+    return UploadTicket.parse({ objectKey: key, uploadUrl: signed.url, expiresAt: signed.expiresAt });
+  }
+
+  async signedUrl(businessId: string, kind: string, id: string, file: string) {
+    const key = objectKey(businessId, kind, id, file);
+    const object = await this.provider.head(key);
+    if (!object || object.sizeBytes > MAX_UPLOAD_BYTES) return SignedUrl.parse({ location: "local" });
+    return SignedUrl.parse({ location: "remote", ...await this.provider.presignGet(key, downloadSeconds) });
   }
 
   async deliverableUrl(businessId: string, id: string, key?: string) {
     if (!key) return SignedUrl.parse({ location: "local" });
+    const kind = "deliverable";
     const file = key.split("/").at(-1) ?? "";
-    if (key !== objectKey(businessId, "deliverable", id, file)) {
+    if (key !== objectKey(businessId, kind, id, file)) {
       throw new StorageInputError("La clave del entregable no coincide con su negocio.");
     }
-    return this.signedGet(key);
+    return this.signedUrl(businessId, kind, id, file);
   }
-
-  async signedGet(key: string, seconds = downloadSeconds) {
-    const started = Date.now();
-    const { signedURL } = await this.post<{ signedURL: string }>(
-      `/object/sign/${this.config.bucket}/${encodeKey(key)}`,
-      { expiresIn: seconds },
-    );
-    return SignedUrl.parse({
-      location: "remote",
-      url: `${this.base}${signedURL}`,
-      expiresAt: new Date(started + seconds * 1000).toISOString(),
-    });
-  }
-}
-
-export function storageFromEnv(env: NodeJS.ProcessEnv) {
-  const { SUPABASE_URL: url, SUPABASE_SERVICE_ROLE_KEY: serviceRoleKey } = env;
-  const bucket = env.SUPABASE_STORAGE_BUCKET || "marketing-os";
-  if (!url || !serviceRoleKey) return undefined;
-  return new SupabaseStorage({ url, serviceRoleKey, bucket });
 }
