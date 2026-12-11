@@ -8,7 +8,11 @@ import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState } from "../lib/mock-data.ts";
 
 const { router } = vi.hoisted(() => ({ router: { replace: vi.fn() } }));
-vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => "/app/settings" }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/app/settings",
+  useSearchParams: () => new URLSearchParams(),
+}));
 vi.mock("@/lib/env", () => ({
   isMockMode: () => true,
   getApiBaseUrl: () => "http://127.0.0.1:8787",
