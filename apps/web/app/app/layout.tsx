@@ -1,10 +1,9 @@
-import type { Viewport } from "next";
+import { Geist } from "next/font/google";
+import { WorkspaceThemeProvider } from "@/components/workspace/theme-provider";
 import { WorkspaceProvider } from "@/components/providers/workspace-provider";
 import { AppShell } from "@/components/app-shell";
 
-export const viewport: Viewport = {
-  themeColor: "#FFFFFF",
-};
+const displayFont = Geist({ subsets: ["latin"], variable: "--font-workspace-display", display: "swap" });
 
 export default function AppSectionLayout({
   children,
@@ -12,11 +11,9 @@ export default function AppSectionLayout({
   children: React.ReactNode;
 }) {
   return (
-    // `.theme-workspace` switches the design tokens to the white workspace theme
-    // (see globals.css). `contents` keeps the wrapper out of the layout.
-    <div className="theme-workspace contents">
+    <div className={`theme-workspace contents ${displayFont.variable}`}>
       <WorkspaceProvider>
-        <AppShell>{children}</AppShell>
+        <WorkspaceThemeProvider><AppShell>{children}</AppShell></WorkspaceThemeProvider>
       </WorkspaceProvider>
     </div>
   );
