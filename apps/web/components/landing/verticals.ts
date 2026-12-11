@@ -8,7 +8,6 @@ export const verticals = [
     shots: ["Pizza entrando al horno", "Masa estirada en el banco", "Cierre de Fuoco Lento"],
     rules: ["Abre con la pizza entrando al horno en los primeros tres segundos si existe ese plano.", "Mantén completas las frases del pizzaiolo."],
     chat: "Empieza con la pizza entrando al horno.",
-    capture: true,
   },
   {
     slug: "restaurantes", name: "Restaurante", plural: "Restaurantes",

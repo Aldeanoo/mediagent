@@ -21,7 +21,8 @@ async function getVertical(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props) {
   const entry = await getVertical(params);
-  return publicMetadata(`/para/${entry.slug}`, `Reels para ${entry.plural.toLowerCase()} | Marketing OS`, entry.intro);
+  const path = `/para/${entry.slug}`;
+  return publicMetadata(path, `Reels para ${entry.plural.toLowerCase()} | Marketing OS`, entry.intro, `${path}/opengraph-image`);
 }
 
 export default async function Page({ params }: Props) {

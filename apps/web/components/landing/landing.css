@@ -1361,7 +1361,7 @@
   font-size: clamp(42px, 5.2vw, 80px);
   letter-spacing: -.055em;
 }
-.lp-vertical-hero h1 em { display: inline; }
+.lp-vertical-hero h1 em { display: block; }
 .lp-vertical-copy > p { margin-block: 20px 24px; max-width: 44ch; color: var(--lp-muted); font-size: clamp(16px, 1.5vw, 19px); }
 .lp-vertical-copy .lp-actions { justify-content: flex-start; }
 .lp-vertical-feature { min-width: 0; }
@@ -1426,7 +1426,7 @@
 @media (max-width: 520px) {
   .lp-nav .lp-nav-example { display: none; }
   .lp-business-menu summary, .lp-nav .lp-nav-flow { padding-inline: 11px; }
-  .lp-preview-timeline li { padding: 8px; }
+  .lp-preview-timeline li { padding: 7px; font-size: 12px; hyphens: auto; }
 }
 
 .lp-legal { max-width: 780px; padding-block: clamp(42px, 8vw, 105px); }
