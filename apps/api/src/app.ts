@@ -37,7 +37,7 @@ export type AppContext = Context<Env>;
 export async function readBody<S extends z.ZodType>(context: AppContext, schema: S): Promise<z.output<S>> {
   let payload: unknown;
   try { payload = await context.req.json(); }
-  catch { throw invalid("El cuerpo debe ser JSON vÃƒÂ¡lido."); }
+  catch { throw invalid("El cuerpo debe ser JSON válido."); }
   return schema.parse(payload);
 }
 
@@ -83,12 +83,12 @@ export function createApp(options: AppOptions) {
       details: error.issues.map(({ path, message }) => ({ path, message })) } }, 400);
     const code = (error as { code?: string }).code;
     if (code === "23505") return c.json({ error: { code: "duplicate_record", message: "Ya existe un registro con esos datos." } }, 409);
-    if (code === "23503" || code === "23514") return c.json({ error: { code: "validation_error", message: "La relaciÃƒÂ³n o el valor del registro no es vÃƒÂ¡lido." } }, 400);
-    if (code === "40P01" || code === "40001") return c.json({ error: { code: "transaction_retry", message: "El registro estÃƒÂ¡ ocupado. Vuelve a intentarlo." } }, 503);
+    if (code === "23503" || code === "23514") return c.json({ error: { code: "validation_error", message: "La relación o el valor del registro no es válido." } }, 400);
+    if (code === "40P01" || code === "40001") return c.json({ error: { code: "transaction_retry", message: "El registro está ocupado. Vuelve a intentarlo." } }, 503);
     console.error("API error", c.req.method, c.req.routePath, error.name, code ?? "");
-    return c.json({ error: { code: "internal_error", message: "No se pudo completar la operaciÃƒÂ³n." } }, 500);
+    return c.json({ error: { code: "internal_error", message: "No se pudo completar la operación." } }, 500);
   });
-  app.notFound((c) => c.json({ error: { code: "not_found", message: "No se encontrÃƒÂ³ la ruta." } }, 404));
+  app.notFound((c) => c.json({ error: { code: "not_found", message: "No se encontró la ruta." } }, 404));
 
   function route<K extends keyof typeof r>(key: K, handler: (c: AppContext) => Promise<unknown> | unknown, status: 200 | 201 | 202 = 200) {
     const spec = r[key];
@@ -102,7 +102,7 @@ export function createApp(options: AppOptions) {
     });
   }
 
-  route("health", () => ({ status: "ok" }));
+  route("health", () => ({ ok: true }));
   route("listBusinesses", (c) => repo.run(async (tx) => (await tx.list("business", await scoped(tx, actor(c)))).map((row) => row.data)));
   route("createBusiness", async (c) => {
     const body = await readBody(c, r.createBusiness.body);
@@ -264,16 +264,14 @@ export function createApp(options: AppOptions) {
 
   route("linkStart", async (c) => {
     const { businessId } = await readBody(c, r.linkStart.body);
-    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃƒÂ¡ configurado.");
     c.header("Cache-Control", "no-store");
     return link.start(actor(c), businessId);
   });
   route("linkComplete", async (c) => {
     const body = await readBody(c, r.linkComplete.body);
-    if (!options.link) return unavailable("link_unavailable", "El enlace de dispositivos no estÃƒÂ¡ configurado.");
     c.header("Cache-Control", "no-store");
     let peer = "local";
-    if (c.env?.incoming) peer = getConnInfo(c).remote.address ?? peer;
+    if (c.env && "incoming" in c.env) peer = getConnInfo(c).remote.address ?? peer;
     return link.complete(body, peer);
   });
   route("syncPull", (c) => {
