@@ -20,6 +20,7 @@ import { pullChanges, pushChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
 import { reviseContent, type RevisionPlanner } from "./revise.ts";
+import { ComputeJobBody, createCompute, type Compute } from "./compute.ts";
 
 interface Storage {
   upload(businessId: string, kind: string, id: string, input: z.output<typeof UploadRequestBody>): Promise<z.output<typeof UploadTicket>>;
@@ -36,6 +37,7 @@ export interface AppOptions {
   chat?: (context: AppContext, options: AppOptions) => Promise<Response>;
   linkVerifyUrl?: string;
   revisionPlanner?: RevisionPlanner;
+  compute?: Compute;
 }
 
 type Env = { Variables: { actor: Actor } };
@@ -90,6 +92,7 @@ function staysLocal(file: Deliverable) {
 
 export function createApp(options: AppOptions) {
   const { repo } = options;
+  const compute = options.compute ?? createCompute(repo);
   const app = new Hono<Env>();
   const r = API_ROUTES;
   const link = deviceLink(repo, options.linkVerifyUrl ?? new URL("/app/settings", options.webOrigin ?? "http://localhost:3000").href);
@@ -321,14 +324,27 @@ export function createApp(options: AppOptions) {
     return (await tx.get("calendar", businessId))?.data ?? Calendar.parse({ businessId });
   }));
 
+  app.get("/v1/businesses/:businessId/compute/capabilities", async (c) => {
+    const result = await compute.capabilities(actor(c), id(c, "businessId"));
+    return c.json(result, 200, { "Cache-Control": "no-store" });
+  });
+  app.get("/v1/jobs/:jobId/compute/output", async (c) => {
+    const result = await compute.output(actor(c), id(c, "jobId"));
+    return c.json(result, 200, { "Cache-Control": "no-store" });
+  });
+
   route("listJobs", (c) => repo.run(async (tx) => {
     const filter = BusinessId.optional().parse(c.req.query("businessId"));
     if (filter) await requireScope(tx, actor(c), filter);
-    return (await tx.list("job", filter ? [filter] : await scoped(tx, actor(c)))).reverse().map(({ data }) => data);
+    const rows = await tx.list("job", filter ? [filter] : await scoped(tx, actor(c)));
+    const jobs = [];
+    for (const row of rows.reverse()) jobs.push(await compute.status(tx, row));
+    return jobs;
   }));
-  route("getJob", (c) => repo.run(async (tx) => (await getRow(tx, actor(c), "job", id(c, "jobId"))).data));
+  route("getJob", (c) => repo.run(async (tx) => compute.status(tx, await getRow(tx, actor(c), "job", id(c, "jobId")))));
   route("createJob", async (c) => {
-    const body = await readBody(c, r.createJob.body);
+    const body = await readBody(c, ComputeJobBody);
+    if (body.compute !== "local") return compute.create(actor(c), body);
     return repo.run(async (tx) => {
       await requireScope(tx, actor(c), body.businessId);
       if (body.type === "build_website") {
@@ -349,7 +365,7 @@ export function createApp(options: AppOptions) {
         }
         body.input = { revisionId: revision.id, contentId: content.id, plan: revision.data.editPlan };
       }
-      const job = await enqueue(tx, body);
+      const job = await enqueue(tx, { ...body, compute: "local" });
       return { jobId: job.id, status: job.status };
     });
   }, 202);

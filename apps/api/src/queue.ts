@@ -12,9 +12,13 @@ export function transition(job: Job, status: JobStatus): Job {
 
 export async function enqueue(tx: Transaction, input: z.output<typeof CreateJobBody>): Promise<Job> {
   const now = await tx.now();
-  return tx.createJob(Job.parse({
+  const job = await tx.createJob(Job.parse({
     ...input, id: newId("job"), status: "queued", createdAt: now, updatedAt: now,
   }));
+  if (job.compute !== input.compute) {
+    throw new ApiFailure(409, "job_key_conflict", "La clave de idempotencia ya se usó para otro destino de cómputo.");
+  }
+  return job;
 }
 
 export async function assertLease(tx: Transaction, job: Job, worker: string, attempt: number): Promise<string> {
