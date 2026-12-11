@@ -4,5 +4,6 @@ export default {
   compressHTML: true,
   build: {
     assets: "_assets",
+    inlineStylesheets: "always",
   },
 };

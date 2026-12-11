@@ -28,14 +28,16 @@ const isMulti = gallery.items.length >= 3;
             ? item.placeholderLabel
             : item.kind === "reel"
               ? site.copy.galleryReelBadge
-              : site.copy.galleryPhotoBadge;
+              : item.kind === "frame"
+                ? site.copy.galleryFrameBadge
+                : site.copy.galleryPhotoBadge;
           return (
             <article class="gallery-item">
               <div
                 class:list={[
                   "gallery-item__media",
                   {
-                    "gallery-item__media--reel": item.kind === "reel" && !isWide,
+                    "gallery-item__media--reel": (item.kind === "reel" || item.kind === "frame") && !isWide,
                     "gallery-item__media--wide": isWide,
                   },
                 ]}

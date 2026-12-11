@@ -1,4 +1,5 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
@@ -24,7 +25,7 @@ afterEach(async () => {
 });
 
 describe("generateSite & previewSite", () => {
-  it("builds a complete static Astro site with approved media, 50MB video guard, SEO, and serves it locally", async () => {
+  it("builds and serves a static site with the approved reel, storyboard and web video size guard", async () => {
     const root = await makeTempDir("mos-web-ws-");
     const outDir = await makeTempDir("mos-web-out-");
 
@@ -59,7 +60,7 @@ describe("generateSite & previewSite", () => {
       root,
     );
 
-    // Create an approved content item with a real poster JPEG and a small MP4 stub + oversized video test
+    // Use a genuine silent H.265 test clip to verify the H.264 conversion.
     const cmp = await ws.createCampaign({ title: "Otoño", objective: "Cenas" });
     const cnt = await ws.createContent({
       campaignId: cmp.id,
@@ -76,13 +77,16 @@ describe("generateSite & previewSite", () => {
       .jpeg({ quality: 85 })
       .toFile(posterAbs);
     const videoAbs = join(revDir, "final.mp4");
-    const fakeMp4Bytes = Buffer.alloc(1024, 0x20);
-    await writeFile(videoAbs, fakeMp4Bytes);
+    execFileSync(process.env.MOS_FFMPEG ?? "ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=180x320:r=24:d=2",
+      "-c:v", "libx265", "-threads", "2", "-x265-params", "log-level=error:pools=2", videoAbs,
+    ]);
 
     const relBase = `campaigns/${cmp.id}/contents/${cnt.id}/revisions/1`;
     await ws.updateRevision(cnt.id, revision.id, (r) => ({
       ...r,
       posterPath: `${relBase}/poster.jpg`,
+      storyboardPaths: [`${relBase}/poster.jpg`],
       final: {
         id: newId("deliverable"),
         revisionId: revision.id,
@@ -90,10 +94,10 @@ describe("generateSite & previewSite", () => {
         path: `${relBase}/final.mp4`,
         location: "local",
         mime: "video/mp4",
-        width: 720,
-        height: 1280,
-        durationSec: 18,
-        sizeBytes: fakeMp4Bytes.length,
+        width: 180,
+        height: 320,
+        durationSec: 2,
+        sizeBytes: 1,
         sha256: "b".repeat(64),
         createdAt: new Date().toISOString(),
       },
@@ -111,11 +115,13 @@ describe("generateSite & previewSite", () => {
       outDir,
       options: { maxVideoSizeBytes: 512, skipBuild: true },
     });
-    expect(capped.warnings.some((w) => w.includes("exceeds"))).toBe(true);
+    expect(capped.warnings.some((w) => w.includes("512 bytes"))).toBe(true);
     expect(capped.site.hero.media?.videoSrc).toBeUndefined();
-    expect(capped.site.hero.media?.posterSrc).toMatch(/^\/media\//);
+    expect(capped.site.hero.media?.imageSrc).toMatch(/^media\//);
 
-    // Full Astro build with normal 50 MB video cap
+    // Full build with the approved revision pinned even after a newer draft exists.
+    const newer = await ws.createRevision(cnt.id, {});
+    await ws.updateContent(cnt.id, (content) => ({ ...content, currentRevisionId: newer.revision.id }));
     const built = await generateSite({
       workspaceDir: root,
       businessSlug: "trattoria-test",
@@ -126,7 +132,18 @@ describe("generateSite & previewSite", () => {
     expect(built.pages).toContain("/");
     expect(built.sizeBytes).toBeGreaterThan(2000);
     expect(built.site.gallery.usingPlaceholders).toBe(false);
-    expect(built.site.hero.media?.videoSrc).toMatch(/^\/media\/.*\.mp4$/);
+    expect(built.site.gallery.placeholderNotice).toBeUndefined();
+    expect(built.site.gallery.items).toMatchObject([{ kind: "frame", imageSrc: expect.stringMatching(/^media\//) }]);
+    const video = built.site.hero.media!;
+    expect(video.videoSrc).toMatch(/^media\/.*\.mp4$/);
+    expect(video.posterSrc).toMatch(/^media\/.*\.jpg$/);
+    const webVideo = join(built.distDir, video.videoSrc!);
+    const { size } = await stat(webVideo);
+    expect(size).toBeLessThanOrEqual(8_000_000);
+    const codec = execFileSync(process.env.MOS_FFPROBE ?? "ffprobe", [
+      "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", webVideo,
+    ], { encoding: "utf8" });
+    expect(codec.trim()).toBe("h264");
 
     const html = await readFile(join(built.distDir, "index.html"), "utf8");
     expect(html).toContain("Trattoria Sole");
@@ -143,10 +160,10 @@ describe("generateSite & previewSite", () => {
       expect(homeRes.status).toBe(200);
       expect(homeRes.headers.get("content-type")).toContain("text/html");
 
-      const videoUrl = `${server.url}${built.site.hero.media!.videoSrc}`;
+      const videoUrl = `${server.url}/${video.videoSrc}`;
       const rangeRes = await fetch(videoUrl, { headers: { Range: "bytes=0-127" } });
       expect(rangeRes.status).toBe(206);
-      expect(rangeRes.headers.get("content-range")).toBe("bytes 0-127/1024");
+      expect(rangeRes.headers.get("content-range")).toBe(`bytes 0-127/${size}`);
 
       const notFoundRes = await fetch(`${server.url}/non-existent-page`);
       expect(notFoundRes.status).toBe(404);
@@ -208,7 +225,7 @@ describe("generateSite & previewSite", () => {
 
     expect(built.site.gallery.usingPlaceholders).toBe(true);
     expect(built.site.gallery.items.length).toBe(2);
-    expect(built.warnings.some((w) => w.includes("No approved contents"))).toBe(true);
+    expect(built.warnings.some((w) => w.includes("No hay material aprobado"))).toBe(true);
 
     const html = await readFile(join(built.distDir, "index.html"), "utf8");
     expect(html).toContain("Datos de ejemplo");
