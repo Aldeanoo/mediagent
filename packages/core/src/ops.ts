@@ -11,7 +11,7 @@ import {
   type Revision,
   type StyleRule,
 } from "@mos/schemas";
-import { Workspace, WorkspaceError, nowIso } from "@mos/workspace";
+import { Workspace, WorkspaceError, nowIso, withLock } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
 
 export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".heic", ".heif", ".jpg", ".jpeg", ".png", ".webp"]);
@@ -94,7 +94,12 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
 
 export async function recordAnalysis(ws: Workspace, assetId: string, analysis: Omit<MediaAnalysis, "at" | "by"> & { by?: "agent" | "api" }): Promise<MediaAsset> {
   const parsed = MediaAnalysis.parse({ ...analysis, by: analysis.by ?? "agent", at: nowIso() });
-  return ws.updateAsset(assetId, (a) => ({ ...a, analysis: parsed }));
+  return ws.updateAsset(assetId, (a) => {
+    if (parsed.moments.some(({ start, end }) => start < 0 || end <= start || end > (a.probe.durationSec ?? Infinity) + 0.001)) {
+      throw new WorkspaceError("invalid", "Los momentos deben tener duración positiva y quedar dentro de la toma.");
+    }
+    return { ...a, analysis: parsed };
+  });
 }
 
 export interface InventorySummary {
@@ -132,17 +137,22 @@ export async function inventorySummary(ws: Workspace): Promise<InventorySummary>
  * and queue its preview render. Returns the revision and job.
  */
 export async function proposeRevision(ws: Workspace, contentId: string, planInput: unknown): Promise<{ revision: Revision; job: Job }> {
+  return withLock(`review:${contentId}`, () => createPreview(ws, contentId, EditPlan.parse(planInput)));
+}
+
+async function createPreview(ws: Workspace, contentId: string, plan: EditPlan) {
   const content = await ws.content(contentId);
-  if (content.status === "approved" || content.status === "final_ready") {
-    throw new WorkspaceError("invalid", `content ${contentId} is already approved; create a new content to change it`);
+  if (content.approvedRevisionId || content.status === "rendering") {
+    throw new WorkspaceError("invalid", "El contenido ya tiene una revisión aprobada o en render.");
   }
-  const plan = EditPlan.parse(planInput);
   const assets = new Set((await ws.assets()).map((a) => a.id));
   const missing = plan.clips.filter((c) => !assets.has(c.assetId)).map((c) => c.assetId);
   if (missing.length) throw new WorkspaceError("invalid", `unknown assets in plan: ${[...new Set(missing)].join(", ")}`);
   const rules = await ws.activeRules("video");
   const unknownRules = plan.rulesApplied.filter((r) => !rules.some((x) => x.id === r));
   if (unknownRules.length) throw new WorkspaceError("invalid", `rulesApplied references inactive/unknown rules: ${unknownRules.join(", ")}`);
+  const missingRules = rules.filter(({ id }) => !plan.rulesApplied.includes(id));
+  if (missingRules.length) throw new WorkspaceError("invalid", `Faltan reglas activas en rulesApplied: ${missingRules.map(({ id }) => id).join(", ")}`);
   const { revision } = await ws.createRevision(contentId, { editPlan: plan });
   await ws.setContentStatus(contentId, "rendering");
   const { job } = await ws.createJob({ type: "render_preview", input: { contentId, revisionId: revision.id }, idempotencyKey: `render_preview:${revision.id}` });
@@ -154,24 +164,37 @@ export async function requestChanges(
   ws: Workspace,
   input: { contentId: string; revisionId: string; feedback: string; learnRule?: boolean; ruleText?: string; ruleScope?: StyleRule["scope"] },
 ): Promise<{ content: ContentItem; rule?: StyleRule }> {
-  const rev = await ws.revision(input.contentId, input.revisionId);
-  let rule: StyleRule | undefined;
-  if (input.learnRule !== false) {
-    rule = await ws.addRule({
-      text: input.ruleText ?? input.feedback,
-      scope: input.ruleScope ?? "video",
-      source: { kind: "correction", contentId: input.contentId, revisionId: rev.id, feedback: input.feedback },
-    });
-  }
-  await ws.updateRevision(input.contentId, rev.id, (r) => ({ ...r, feedback: input.feedback, learnedRuleIds: rule ? [...r.learnedRuleIds, rule.id] : r.learnedRuleIds }));
-  const content = await ws.setContentStatus(input.contentId, "changes_requested");
-  return { content, rule };
+  const { contentId, revisionId, feedback } = input;
+  return withLock(`review:${contentId}`, async () => {
+    const [content, rev, prefs] = await Promise.all([ws.content(contentId), ws.revision(contentId, revisionId), ws.preferences()]);
+    if (content.currentRevisionId !== rev.id || !["in_review", "changes_requested"].includes(content.status)) {
+      throw new WorkspaceError("invalid", "Solo se puede corregir la revisión actual en revisión.");
+    }
+    const text = input.ruleText ?? feedback;
+    const scope = input.ruleScope ?? "video";
+    let rule: StyleRule | undefined;
+    if (input.learnRule !== false) {
+      rule = prefs.rules.find((r) => r.text === text && r.scope === scope && r.source.kind === "correction" && r.source.revisionId === rev.id && r.source.feedback === feedback)
+        ?? await ws.addRule({ text, scope, source: { kind: "correction", contentId, revisionId: rev.id, feedback } });
+    }
+    if (rev.feedback !== feedback || (rule && !rev.learnedRuleIds.includes(rule.id))) {
+      const ruleIds = rule ? [...new Set([...rev.learnedRuleIds, rule.id])] : rev.learnedRuleIds;
+      await ws.updateRevision(contentId, rev.id, (r) => ({ ...r, feedback, learnedRuleIds: ruleIds }));
+    }
+    return { content: content.status === "changes_requested" ? content : await ws.setContentStatus(contentId, "changes_requested"), rule };
+  });
 }
 
 export async function approveRevision(ws: Workspace, contentId: string, revisionId: string): Promise<ContentItem> {
-  const rev = await ws.revision(contentId, revisionId);
-  if (!rev.preview) throw new WorkspaceError("invalid", `revision ${rev.number} has no rendered preview yet`);
-  return ws.updateContent(contentId, (c) => ({ ...c, approvedRevisionId: rev.id, status: "approved" }));
+  return withLock(`review:${contentId}`, async () => {
+    const content = await ws.content(contentId);
+    if (content.approvedRevisionId === revisionId) return content;
+    const rev = await ws.revision(contentId, revisionId);
+    if (content.currentRevisionId !== rev.id || content.status !== "in_review" || !rev.preview?.qa?.passed) {
+      throw new WorkspaceError("invalid", "Solo se puede aprobar la revisión actual con QA superado.");
+    }
+    return ws.updateContent(contentId, (c) => ({ ...c, approvedRevisionId: rev.id, status: "approved" }), content.version);
+  });
 }
 
 export async function queueFinalRender(ws: Workspace, contentId: string): Promise<Job> {

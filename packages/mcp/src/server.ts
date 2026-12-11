@@ -30,8 +30,8 @@ process.env.MOS_PANEL_DIR ??= join(REPO_ROOT, "apps", "deska-panel");
 
 type ToolResult = { content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
-const ok = (data: unknown, note?: string): ToolResult => ({
-  content: [{ type: "text", text: (note ? note + "\n" : "") + JSON.stringify(data, null, 2) }],
+const ok = (data: unknown, note?: string, compact = false): ToolResult => ({
+  content: [{ type: "text", text: (note ? note + "\n" : "") + JSON.stringify(data, null, compact ? undefined : 2) }],
   structuredContent: (typeof data === "object" && data !== null && !Array.isArray(data) ? data : { result: data }) as Record<string, unknown>,
 });
 const fail = (e: unknown): ToolResult => {
@@ -199,7 +199,7 @@ export function createServer(): McpServer {
   server.registerTool(
     "record_media_analysis",
     { description: "Store your semantic analysis of an asset (what is visible, tags, people, quality, notable moments in seconds, suggested uses).", inputSchema: { ...businessArg, assetId: z.string(), analysis: MediaAnalysis.omit({ at: true, by: true }) } },
-    safe(async ({ business, assetId, analysis }) => ok(await recordAnalysis(await ws(business), assetId, analysis as never))),
+    safe(async ({ business, assetId, analysis }) => ok(await recordAnalysis(await ws(business), assetId, analysis))),
   );
 
   server.registerTool(
@@ -324,7 +324,7 @@ export function createServer(): McpServer {
   server.registerTool(
     "get_panel_snapshot",
     { description: "Build the Deska panel state and copy preview videos/storyboards into the panel package (media/). Then: call marketing_os__set_snapshot with `setSnapshot`, call marketing_os__upsert_content once per item of `upsertContents` (adds storyboards), and marketing_os__focus_content {contentId, autoplay:true} to play a video.", inputSchema: { ...businessArg, focusContentId: z.string().optional() } },
-    safe(async ({ business, focusContentId }) => ok(toPanelTransport(await buildPanelSnapshot(await ws(business), { focusContentId })))),
+    safe(async ({ business, focusContentId }) => ok(toPanelTransport(await buildPanelSnapshot(await ws(business), { focusContentId })), undefined, true)),
   );
 
   return server;

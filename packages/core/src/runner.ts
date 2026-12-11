@@ -11,8 +11,8 @@ const abs = (ws: Workspace, p: string) => (isAbsolute(p) ? p : join(ws.dir, p));
 type Handler = (ws: Workspace, job: Job, progress: (p: number, label?: string) => void) => Promise<Record<string, unknown>>;
 
 async function renderCtx(ws: Workspace, outDir: string, progress: (p: number, l?: string) => void): Promise<RenderContext> {
-  const [prefs, brand] = await Promise.all([ws.preferences(), ws.brand()]);
-  const closing = prefs.editing.closingCard.assetPath ?? (brand.logoPath ? undefined : undefined);
+  const prefs = await ws.preferences();
+  const closing = prefs.editing.closingCard.assetPath;
   return {
     workspaceDir: ws.dir,
     getAsset: (id) => ws.asset(id),
@@ -55,6 +55,10 @@ async function doRender(ws: Workspace, job: Job, kind: RenderKind, progress: (p:
     ...r,
     ...(kind === "preview" ? { preview: deliverable, posterPath: rel(ws, result.posterPath), storyboardPaths: result.storyboardPaths.slice(0, 10).map((p) => rel(ws, p)) } : { final: deliverable }),
   }));
+  if (!qa.passed) {
+    const blockers = qa.checks.filter((c) => c.severity === "blocker" && !c.passed);
+    throw Object.assign(new Error(`QA bloqueado: ${blockers.map((c) => c.name).join(", ")}`), { code: "qa_failed" });
+  }
   await ws.setContentStatus(contentId, kind === "preview" ? "in_review" : "final_ready");
   return { deliverableId: deliverable.id, path: deliverable.path, qaPassed: qa.passed, renderSeconds: deliverable.renderSeconds, encoder: deliverable.encoder };
 }
@@ -130,21 +134,28 @@ export async function runOne(ws: Workspace, job: Job): Promise<Job> {
     return ws.updateJob(job.id, { status: "failed", error: { code: "no_handler", message: `no local handler for ${job.type}`, retryable: false } });
   }
   await ws.updateJob(job.id, { status: "processing", attempts: job.attempts + 1, claimedBy: `local:${process.pid}`, progress: 0 });
+  const started = performance.now();
   let last = 0;
+  let latest = 0;
+  let pending = Promise.resolve();
   const progress = (p: number, label?: string) => {
     const now = Date.now();
-    if (now - last < 1000 && p < 1) return; // throttle disk writes
+    const value = Math.max(0, Math.min(1, p));
+    if (value < latest || (now - last < 1000 && value < 1)) return;
     last = now;
-    void ws.updateJob(job.id, { progress: Math.max(0, Math.min(1, p)), progressLabel: label }).catch(() => undefined);
+    latest = value;
+    pending = pending.then(() => ws.updateJob(job.id, { progress: value, progressLabel: label })).then(() => undefined, () => undefined);
   };
   try {
     const result = await handler(ws, job, progress);
-    return await ws.updateJob(job.id, { status: "completed", progress: 1, result });
+    await pending;
+    return await ws.updateJob(job.id, { status: "completed", progress: 1, result: { ...result, processingSeconds: (performance.now() - started) / 1000 } });
   } catch (e) {
+    await pending;
     const err = e as Error & { code?: string };
     if (job.type === "render_preview" || job.type === "render_final") {
       await ws.setContentStatus(String(job.input.contentId), job.type === "render_preview" ? "draft" : "approved").catch(() => undefined);
     }
-    return ws.updateJob(job.id, { status: "failed", error: { code: err.code ?? "failed", message: err.message.slice(0, 2000), retryable: err.code !== "invalid_plan" } });
+    return ws.updateJob(job.id, { status: "failed", error: { code: err.code ?? "failed", message: err.message.slice(0, 2000), retryable: !["invalid_plan", "qa_failed"].includes(err.code ?? "") } });
   }
 }

@@ -1,10 +1,10 @@
-import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, writeFile, mkdir, truncate, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { MediaEngine } from "@mos/schemas";
+import { newId, type MediaEngine, type PanelSnapshot } from "@mos/schemas";
 import { Workspace } from "@mos/workspace";
-import { setEngine, importFiles, proposeRevision, kickRunner, requestChanges, approveRevision, queueFinalRender, buildPanelSnapshot } from "../src/index.ts";
+import { setEngine, importFiles, proposeRevision, kickRunner, requestChanges, approveRevision, queueFinalRender, buildPanelSnapshot, toPanelTransport } from "../src/index.ts";
 
 const sha = (s: string) => s.padEnd(64, "0").slice(0, 64);
 function fakeEngine(): MediaEngine {
@@ -46,11 +46,16 @@ describe("local review loop", () => {
     expect((await ws.job(r1.job.id)).status).toBe("completed");
     expect((await ws.content(content.id)).status).toBe("in_review");
 
-    const { rule } = await requestChanges(ws, { contentId: content.id, revisionId: r1.revision.id, feedback: "El pizzaiolo debe aparecer hablando al principio" });
+    const correction = { contentId: content.id, revisionId: r1.revision.id, feedback: "El pizzaiolo debe aparecer hablando al principio" };
+    const { rule } = await requestChanges(ws, correction);
     expect(rule?.source.kind).toBe("correction");
+    expect((await requestChanges(ws, correction)).rule?.id).toBe(rule?.id);
+    await expect(proposeRevision(ws, content.id, { title: "El horno v2", clips: [{ assetId, start: 0, end: 6 }] })).rejects.toThrow("rulesApplied");
     const r2 = await proposeRevision(ws, content.id, { title: "El horno v2", clips: [{ assetId, start: 0, end: 6 }], rulesApplied: [rule!.id] });
     await kickRunner(ws);
     expect(r2.revision.number).toBe(2);
+    await expect(approveRevision(ws, content.id, r1.revision.id)).rejects.toThrow("revisión actual");
+    await expect(requestChanges(ws, correction)).rejects.toThrow("revisión actual");
 
     await approveRevision(ws, content.id, r2.revision.id);
     const fj = await queueFinalRender(ws, content.id);
@@ -58,8 +63,53 @@ describe("local review loop", () => {
     expect((await ws.job(fj.id)).status).toBe("completed");
     expect((await ws.content(content.id)).status).toBe("final_ready");
 
+    const mediaDir = join(root, "panel", "media");
+    await mkdir(mediaDir, { recursive: true });
+    const old = newId("content");
+    const newer = newId("content");
+    for (const id of [old, newer]) {
+      const path = join(mediaDir, `${id}-r1.mp4`);
+      await writeFile(path, "old video");
+      await truncate(path, 11_000_000);
+      await writeFile(join(mediaDir, `${id}-r1-poster.jpg`), "old poster");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
     const snap = await buildPanelSnapshot(ws);
     expect(snap.contents[0]!.videoFile).toMatch(/^media\/cnt_.*-r2-final\.mp4$/);
     expect(snap.rules).toHaveLength(1);
+    expect((await readdir(mediaDir)).filter((name) => name.startsWith(old))).toEqual([]);
+    expect((await readdir(mediaDir)).filter((name) => name.startsWith(newer))).toHaveLength(2);
+
+    setEngine({ ...fakeEngine(), verify: async () => ({
+      passed: false, checks: [{ name: "duration", passed: false, severity: "blocker" }], at: new Date().toISOString(),
+    }) });
+    const blocked = await ws.createContent({ campaignId: cmp.id, kind: "reel", title: "QA bloqueado" });
+    const draft = await proposeRevision(ws, blocked.id, { title: "QA bloqueado", clips: [{ assetId, start: 0, end: 6 }], rulesApplied: [rule!.id] });
+    await kickRunner(ws);
+    expect((await ws.job(draft.job.id)).error?.code).toBe("qa_failed");
+    expect((await ws.revision(blocked.id, draft.revision.id)).preview?.qa?.passed).toBe(false);
+    await expect(approveRevision(ws, blocked.id, draft.revision.id)).rejects.toThrow("QA superado");
+  });
+
+  it("bounds the encoded response even when large arrays contain non-ASCII text", () => {
+    const now = new Date().toISOString();
+    const focus = newId("content");
+    const snapshot: PanelSnapshot = {
+      business: { id: newId("business"), name: "Test", isExample: true },
+      inventory: { videos: 0, photos: 0, analyzed: 0, totalMinutes: 0 },
+      contents: Array.from({ length: 50 }, (_, index) => ({
+        contentId: index ? newId("content") : focus, title: "Test", revision: 1, status: "in_review",
+        caption: "🍕".repeat(1000), storyboardFiles: ["media/storyboard.jpg"], updatedAt: now,
+      })),
+      jobs: [],
+      calendar: [],
+      rules: Array.from({ length: 50 }, () => ({ id: newId("rule"), text: "🍕".repeat(150), source: "correction" })),
+      updatedAt: now,
+    };
+    const transport = toPanelTransport(snapshot);
+    const envelope = { content: [{ type: "text", text: JSON.stringify(transport) }], structuredContent: transport };
+    expect(Buffer.byteLength(JSON.stringify(envelope))).toBeLessThanOrEqual(64_000);
+    expect(transport.upsertContents.length + 2).toBeLessThanOrEqual(16);
+    expect(transport.setSnapshot.contents[0]?.contentId).toBe(focus);
   });
 });
