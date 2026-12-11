@@ -9,7 +9,6 @@
   "scripts": { "typecheck": "tsc --noEmit", "test": "vitest run" },
   "dependencies": {
     "@mos/schemas": "workspace:*",
-    "@aws-sdk/client-s3": "^3.900.0",
-    "@aws-sdk/s3-request-presigner": "^3.900.0"
+    "@supabase/supabase-js": "^2.120.0"
   }
 }

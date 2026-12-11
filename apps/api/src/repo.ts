@@ -1,5 +1,5 @@
 import {
-  Brand, Business, Calendar, Campaign, ContentItem, Deliverable, Job, MediaAsset,
+  Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, Job, MediaAsset,
   Notification, Preferences, Revision, type JobType,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -52,6 +52,9 @@ export interface Transaction {
   claimJob(claim: Claim): Promise<Job | null>;
   heartbeat(job: Row<"job">, progress: number, label: string | undefined, now: string): Promise<Row<"job"> | undefined>;
   device(hash: string): Promise<LinkedDevice | undefined>;
+  devices(businessId: string): Promise<Device[]>;
+  deviceById(id: string): Promise<(Device & { businessId: string }) | undefined>;
+  revokeDevice(id: string): Promise<Device | undefined>;
   addLink(link: PendingLink): Promise<boolean>;
   redeemLink(hash: string, now: string, device: Omit<LinkedDevice, "businessId">): Promise<LinkedDevice | undefined>;
 }

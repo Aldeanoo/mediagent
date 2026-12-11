@@ -1,19 +1,23 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { BusinessId, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
-export const MAX_UPLOAD_BYTES = 4 * 1024 ** 3;
-const uploadSeconds = 600;
+export const MAX_UPLOAD_BYTES = 50 * 1024 ** 2;
 const downloadSeconds = 120;
 
-interface R2Config {
-  accountId: string;
-  accessKeyId: string;
-  secretAccessKey: string;
-  bucket: string;
+interface SignedObject {
+  url: string;
+  expiresAt: string;
+}
+
+export interface StorageProvider {
+  presignPut(key: string): Promise<SignedObject>;
+  presignGet(key: string, seconds: number): Promise<SignedObject>;
+  head(key: string): Promise<{ sizeBytes: number } | null>;
+  delete(key: string): Promise<void>;
 }
 
 export class StorageInputError extends Error {}
+export class StorageUnavailable extends Error {}
 
 function safeSegment(value: string) {
   if (!value || value === "." || value === ".." || /[/\\\u0000-\u001f\u007f]/u.test(value) || Buffer.byteLength(value) > 255) {
@@ -26,53 +30,77 @@ export function objectKey(businessId: string, kind: string, id: string, file: st
   return [BusinessId.parse(businessId), safeSegment(kind), safeSegment(id), safeSegment(file)].join("/");
 }
 
-export class R2Storage {
-  private client: S3Client;
+const expiration = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+const unavailable = () => new StorageUnavailable("El almacenamiento remoto no está disponible.");
 
-  constructor(private config: R2Config) {
-    this.client = new S3Client({
-      endpoint: `https://${config.accountId}.r2.cloudflarestorage.com`,
-      region: "auto",
-      forcePathStyle: true,
-      credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-    });
+export class SupabaseStorageProvider implements StorageProvider {
+  private bucket: ReturnType<SupabaseClient["storage"]["from"]>;
+
+  constructor(client: SupabaseClient, bucket = "marketing-os") {
+    this.bucket = client.storage.from(bucket);
   }
 
-  async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string }) {
-    const { fileName, sizeBytes, mime } = UploadRequestBody.parse(input);
-    if (sizeBytes > MAX_UPLOAD_BYTES || !/^[\w.+-]+\/[\w.+-]+$/u.test(mime)) {
-      throw new StorageInputError("El tamaño o tipo de archivo no es válido.");
-    }
-    const r2Key = objectKey(businessId, kind, id, fileName);
-    const started = Date.now();
-    const uploadUrl = await getSignedUrl(this.client, new PutObjectCommand({
-      Bucket: this.config.bucket, Key: r2Key, ContentType: mime, ContentLength: sizeBytes, IfNoneMatch: "*",
-    }), {
-      expiresIn: uploadSeconds,
-      signableHeaders: new Set(["content-type", "content-length", "if-none-match"]),
-    });
-    return UploadTicket.parse({ r2Key, uploadUrl, expiresAt: new Date(started + uploadSeconds * 1000).toISOString() });
+  async presignPut(key: string) {
+    const expiresAt = expiration(7200);
+    const result = await this.bucket.createSignedUploadUrl(key, { upsert: false });
+    if (result.error) throw unavailable();
+    return { url: result.data.signedUrl, expiresAt };
   }
 
-  async deliverableUrl(businessId: string, id: string, r2Key?: string) {
-    if (!r2Key) return SignedUrl.parse({ location: "local" });
-    const kind = "deliverable";
-    const file = r2Key.split("/").at(-1) ?? "";
-    if (r2Key !== objectKey(businessId, kind, id, file)) {
-      throw new StorageInputError("La clave del entregable no coincide con su negocio.");
+  async presignGet(key: string, seconds: number) {
+    const expiresAt = expiration(seconds);
+    const result = await this.bucket.createSignedUrl(key, seconds);
+    if (result.error) throw unavailable();
+    return { url: result.data.signedUrl, expiresAt };
+  }
+
+  async head(key: string) {
+    const result = await this.bucket.info(key);
+    if (result.error) {
+      // Storage can return a REST 400 wrapper with a 404 in the storage payload.
+      const error = result.error as { status?: number | string; statusCode?: number | string; message: string };
+      if (Number(error.statusCode ?? error.status) === 404 || /^object not found$/i.test(error.message)) return null;
+      throw unavailable();
     }
-    const started = Date.now();
-    const url = await getSignedUrl(this.client, new GetObjectCommand({ Bucket: this.config.bucket, Key: r2Key }), {
-      expiresIn: downloadSeconds,
-    });
-    return SignedUrl.parse({ location: "remote", url, expiresAt: new Date(started + downloadSeconds * 1000).toISOString() });
+    const sizeBytes = result.data.size;
+    if (typeof sizeBytes !== "number") throw unavailable();
+    return { sizeBytes };
+  }
+
+  async delete(key: string) {
+    const result = await this.bucket.remove([key]);
+    if (result.error) throw unavailable();
   }
 }
 
-export function storageFromEnv(env: NodeJS.ProcessEnv) {
-  const { R2_ACCOUNT_ID: accountId, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey, R2_BUCKET: bucket } = env;
-  if (!accountId || !accessKeyId || !secretAccessKey || !bucket) return undefined;
-  return new R2Storage({ accountId, accessKeyId, secretAccessKey, bucket });
+export class ObjectStorage {
+  constructor(private provider: StorageProvider) {}
+
+  async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string }) {
+    const { fileName, sizeBytes, mime } = UploadRequestBody.parse(input);
+    if (sizeBytes > MAX_UPLOAD_BYTES) {
+      throw new StorageInputError("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
+    }
+    if (!/^[\w.+-]+\/[\w.+-]+$/u.test(mime)) throw new StorageInputError("El tipo de archivo no es válido.");
+    const r2Key = objectKey(businessId, kind, id, fileName);
+    const signed = await this.provider.presignPut(r2Key);
+    return UploadTicket.parse({ r2Key, uploadUrl: signed.url, expiresAt: signed.expiresAt });
+  }
+
+  async signedUrl(businessId: string, kind: string, id: string, file: string) {
+    const key = objectKey(businessId, kind, id, file);
+    const object = await this.provider.head(key);
+    if (!object || object.sizeBytes > MAX_UPLOAD_BYTES) return SignedUrl.parse({ location: "local" });
+    return SignedUrl.parse({ location: "remote", ...await this.provider.presignGet(key, downloadSeconds) });
+  }
+
+  async deliverableUrl(businessId: string, id: string, key?: string) {
+    if (!key) return SignedUrl.parse({ location: "local" });
+    const kind = "deliverable";
+    const file = key.split("/").at(-1) ?? "";
+    if (key !== objectKey(businessId, kind, id, file)) {
+      throw new StorageInputError("La clave del entregable no coincide con su negocio.");
+    }
+    return this.signedUrl(businessId, kind, id, file);
+  }
 }

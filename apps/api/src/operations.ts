@@ -1,5 +1,5 @@
 import {
-  Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, StyleRule, newId,
+  AddRuleBody, Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, StyleRule, UpdateBrandBody, UpdateBusinessBody, newId,
   type BusinessBundle,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -9,11 +9,8 @@ import { enqueue, transition } from "./queue.ts";
 import type { Entity, EntityData, Row, Transaction } from "./repo.ts";
 
 export const expectedVersion = z.number().int().nonnegative();
-export const BusinessPatch = Business.omit({
-  id: true, organizationId: true, createdAt: true, updatedAt: true, version: true,
-}).partial().extend({ expectedVersion }).strict();
-export const RuleBody = StyleRule.pick({ text: true, scope: true, active: true, check: true })
-  .extend({ expectedVersion: expectedVersion.optional() });
+export const BrandPatch = UpdateBrandBody.extend({ expectedVersion: expectedVersion.optional() });
+export const RuleBody = AddRuleBody.extend({ expectedVersion: expectedVersion.optional(), check: StyleRule.shape.check });
 export const CreateBusinessInput = CreateBusinessBody.extend({
   business: CreateBusinessBody.shape.business.extend({ id: BusinessId.optional() }),
 });
@@ -75,16 +72,29 @@ export async function createBusiness(tx: Transaction, actor: Actor, body: z.outp
   return { business, brand, preferences };
 }
 
-export async function patchBusiness(tx: Transaction, actor: Actor, id: string, body: z.output<typeof BusinessPatch>) {
+export async function patchBusiness(tx: Transaction, actor: Actor, id: string, body: UpdateBusinessBody) {
   const row = await getRow(tx, actor, "business", id, true);
-  const { expectedVersion: expected, ...patch } = body;
-  if (patch.slug && patch.slug !== row.data.slug && (await tx.list("business", await scoped(tx, actor))).some((other) =>
-    other.data.organizationId === row.data.organizationId && other.data.slug === patch.slug)) {
-    throw new ApiFailure(409, "slug_conflict", "Ya existe ese identificador de negocio.");
-  }
+  const { expectedVersion: expected, organizationId, ...patch } = body;
+  if (organizationId !== undefined && organizationId !== row.data.organizationId) throw invalid("La organización del negocio no puede cambiar.");
   return compareAndPut(tx, "business", row, Business.parse({ ...row.data, ...patch, updatedAt: await tx.now() }), expected);
 }
 
+export async function patchBrand(tx: Transaction, actor: Actor, id: string, body: z.output<typeof BrandPatch>) {
+  const row = await getRow(tx, actor, "brand", id, true);
+  const { expectedVersion: expected, ...patch } = body;
+  return compareAndPut(tx, "brand", row, Brand.parse({ ...row.data, ...patch }), expected);
+}
+
+export async function setRuleActive(tx: Transaction, actor: Actor, id: string, ruleId: string, active: boolean, expected?: number) {
+  const row = await getRow(tx, actor, "preferences", id, true);
+  const current = row.data.rules.find((rule) => rule.id === ruleId);
+  if (!current) throw missing();
+  const updated = { ...current, active };
+  await compareAndPut(tx, "preferences", row, {
+    ...row.data, rules: row.data.rules.map((rule) => rule.id === ruleId ? updated : rule),
+  }, expected);
+  return updated;
+}
 export async function updatePreferences(tx: Transaction, actor: Actor, id: string, body: Preferences, expected = body.version) {
   const row = await getRow(tx, actor, "preferences", id, true);
   if (body.businessId !== id) throw invalid("El identificador del negocio no coincide.");

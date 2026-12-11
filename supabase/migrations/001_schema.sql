@@ -1,4 +1,4 @@
-create function public.mos_touch() returns trigger
+create or replace function public.mos_touch() returns trigger
 language plpgsql set search_path = '' as $$
 begin
   if tg_table_name = 'businesses' then
@@ -8,6 +8,10 @@ begin
   return new;
 end;
 $$;
+
+do $migration$
+begin
+  if to_regclass('public.businesses') is not null then return; end if;
 
 create table public.organizations (
   id text primary key check (id ~ '^org_[0-9A-HJKMNP-TV-Z]{26}$'),
@@ -140,3 +144,5 @@ end;
 $$;
 
 alter publication supabase_realtime add table public.jobs, public.contents, public.revisions, public.notifications;
+end;
+$migration$;

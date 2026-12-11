@@ -5,7 +5,7 @@ import { loadEnv, root } from "./env.ts";
 loadEnv();
 const connectionString = process.env.SUPABASE_DB_URL;
 if (!connectionString) {
-  console.error("Define SUPABASE_DB_URL en el .env de la raíz con la conexión directa o el pooler en modo sesión de Supabase. Luego ejecuta pnpm --filter @mos/api db:migrate.");
+  console.error("Aplica los archivos de supabase/migrations en orden desde el SQL Editor de Supabase. Para aplicarlos desde la CLI, define SUPABASE_DB_URL y vuelve a ejecutar pnpm --filter @mos/api db:migrate.");
   process.exitCode = 1;
 } else {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });

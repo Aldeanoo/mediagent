@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
-import { storageFromEnv } from "@mos/storage";
+import { ObjectStorage, SupabaseStorageProvider } from "@mos/storage";
+import { createClient } from "@supabase/supabase-js";
 import { serve } from "@hono/node-server";
 import { minimaxChat } from "./chat.ts";
 import { createApp } from "./app.ts";
@@ -7,17 +8,26 @@ import { hash, supabaseVerifier } from "./auth.ts";
 import { loadEnv } from "./env.ts";
 import { MemoryRepo } from "./memory-repo.ts";
 import { PostgresRepo } from "./postgres-repo.ts";
+import { SupabaseRepo } from "./supabase-repo.ts";
 
 loadEnv();
 const connection = process.env.SUPABASE_DB_URL;
-const repo = connection ? new PostgresRepo(connection) : new MemoryRepo();
+const supabaseUrl = process.env.SUPABASE_URL;
+const serviceRole = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const supabase = supabaseUrl && serviceRole ? createClient(supabaseUrl, serviceRole, {
+  auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+}) : undefined;
+const repo = supabase ? new SupabaseRepo(supabase) : connection ? new PostgresRepo(connection) : new MemoryRepo();
 const port = Number(process.env.PORT || 8787);
 const hostname = process.env.MOS_API_HOST || "127.0.0.1";
 const devToken = process.env.MOS_DEV_TOKEN;
-if (devToken && (connection || !["127.0.0.1", "::1"].includes(hostname) || devToken.length < 32)) {
+if (devToken && (supabase || connection || !["127.0.0.1", "::1"].includes(hostname) || devToken.length < 32)) {
   throw new Error("MOS_DEV_TOKEN requiere modo en memoria, servidor en loopback y un token de al menos 32 caracteres.");
 }
-if (!connection) console.warn("Modo en memoria. Los datos se pierden al reiniciar. Configura SUPABASE_DB_URL para persistirlos.");
+if (!supabase && !connection) console.warn("Modo en memoria. Configura SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY para persistir los datos.");
+const storageProvider = process.env.STORAGE_PROVIDER || "supabase";
+if (storageProvider !== "supabase") throw new Error("STORAGE_PROVIDER debe ser supabase.");
+const storage = supabase ? new ObjectStorage(new SupabaseStorageProvider(supabase, process.env.SUPABASE_STORAGE_BUCKET || "marketing-os")) : undefined;
 const verifySupabase = supabaseVerifier(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
 const verifyUser = devToken
   ? async (token: string) => timingSafeEqual(Buffer.from(hash(token)), Buffer.from(hash(devToken)))
@@ -27,7 +37,7 @@ const verifyUser = devToken
 const app = createApp({
   repo, verifyUser,
   chat: minimaxChat({ apiKey: process.env.MINIMAX_API_KEY, baseURL: process.env.MINIMAX_BASE_URL, model: process.env.MINIMAX_MODEL }),
-  storage: storageFromEnv(process.env),
+  storage,
   webOrigin: process.env.MOS_WEB_ORIGIN || undefined,
   linkVerifyUrl: process.env.MOS_LINK_VERIFY_URL || undefined,
 });

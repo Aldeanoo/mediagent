@@ -1,6 +1,6 @@
 # API de Marketing OS
 
-Servidor Hono en Node.js 24. Implementa las 30 entradas de `API_ROUTES` de `@mos/schemas`. Los datos se guardan en Postgres de Supabase cuando se configura la conexión. La web y la CLI usan las mismas rutas.
+Servidor Hono en Node.js 24. Implementa las 37 entradas de `API_ROUTES` de `@mos/schemas`. El servidor usa Supabase para persistir datos, verificar sesiones y firmar archivos. La web y la CLI usan las mismas rutas.
 
 ## Arranque desde la raíz
 
@@ -16,10 +16,10 @@ Por defecto, la API escucha en `http://127.0.0.1:8787`. El origen `http://localh
 
 | Variable en el `.env` de la raíz | Uso |
 | --- | --- |
-| `SUPABASE_DB_URL` | Conexión Postgres de Supabase. Si falta, la API usa memoria y pierde los datos al reiniciar. |
+| `SUPABASE_DB_URL` | URI opcional para ejecutar el comando de migración por Postgres. |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Verificación de tokens de usuario mediante Supabase Auth. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Reservada para otras integraciones. Esta API escribe mediante la conexión Postgres. |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Acceso del servidor al bucket privado. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Credencial exclusiva del servidor para PostgREST y el bucket privado. |
+| `STORAGE_PROVIDER`, `SUPABASE_STORAGE_BUCKET` | Valores predeterminados `supabase` y `marketing-os`. El bucket privado tiene un límite de 50 MB por archivo. |
 | `MINIMAX_API_KEY` | Habilita el chat. La ruta devuelve `503 minimax_unavailable` si falta. |
 | `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto `https://api.minimax.io/v1` y `MiniMax-M3.1-Flash`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
@@ -30,20 +30,15 @@ Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsa
 
 ## Migraciones y seed
 
-1. En el proyecto de Supabase, abre **Connect** y copia el URI de la conexión directa o del **Session pooler** si necesitas IPv4. Configura TLS con `sslmode=verify-full` y la CA del proyecto cuando corresponda. Usa una cuenta con permisos para crear las tablas, las funciones y las entradas de la publicación de Realtime. [Conexión a Postgres en Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
-2. Guarda el URI como `SUPABASE_DB_URL` en la raíz y ejecuta `pnpm --filter @mos/api db:migrate`. Cada migración se aplica en una transacción y queda registrada en `mos_internal.migrations`.
-3. Para cargar el negocio ficticio, abre el SQL Editor con la cuenta administrativa y ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. El negocio comparte ID con el espacio de trabajo de Fuoco Lento. Las reglas se sincronizan desde su onboarding.
-4. Arranca o reinicia la API con `pnpm --filter @mos/api start`.
+1. En el **SQL Editor** de Supabase, ejecuta `001_schema.sql`, `002_queue.sql` y `003_supabase_rpc.sql` de `supabase/migrations`, en ese orden. Los scripts admiten volver a ejecutarse.
+2. Para cargar el negocio ficticio, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. El negocio comparte ID con el espacio de trabajo de Fuoco Lento. Las reglas se sincronizan desde su onboarding.
+3. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.
+
+Si dispones de un URI directo o del pooler en modo sesión, `pnpm --filter @mos/api db:migrate` también puede aplicar los archivos. El arranque del servidor con Supabase solo requiere las credenciales de su API. [Conexión a Postgres en Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
 Las lecturas directas de Supabase y Realtime dependen de la membresía de la organización. Las escrituras pasan por la API. Realtime publica `jobs`, `contents`, `revisions` y `notifications`; cada fila incluye `id`, `business_id`, `data`, `version` y `updated_at`. Los hashes de dispositivo y códigos no se conceden al rol web.
 
-Para revocar un dispositivo desde SQL, actualiza su fila por ID.
-
-```sql
-update public.devices
-set revoked_at = clock_timestamp(), version = version + 1
-where id = 'ID_DEL_DISPOSITIVO';
-```
+La web puede enumerar los dispositivos de un negocio en `GET /v1/businesses/:businessId/devices` y revocarlos mediante `POST /v1/devices/:deviceId/revoke`.
 
 ## Enlace y trabajo local
 
@@ -73,7 +68,8 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 - `GET /v1/sync/pull?businessId=…&since=…` devuelve cambios y el cursor del servidor. Omite `since` para la primera descarga.
 - `POST /v1/sync/push` compara `expectedVersion` por registro y devuelve `applied` y `conflicts`. Usa `null` al crear registros. Las reglas viven en preferencias y su versión esperada es la versión de ese documento. La API administra el estado de los trabajos activos.
 - `PATCH /v1/businesses/:businessId` recibe `expectedVersion`. En el PUT de preferencias, `version` actúa como versión esperada si el cliente omite `expectedVersion`. Un conflicto individual devuelve HTTP 409 y `error.details.current`. Al registrar un negocio local en la web, `POST /v1/businesses` admite `business.id` para conservar su ID.
-- `POST /v1/businesses/:businessId/uploads` firma un PUT de diez minutos para el tamaño exacto solicitado, con máximo de 4 GiB. Envía los mismos `Content-Type` y `Content-Length` y el encabezado `If-None-Match: *`. Para un entregable usa `?kind=deliverable&id=dlv_…`. Tras completar la subida, sincroniza `r2Key` y `location: "synced"` en el registro. Las URLs de lectura expiran en dos minutos. Para subidas desde navegador, configura CORS del bucket para permitir PUT y los encabezados que el navegador envía. [URLs prefirmadas de R2](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
+- `POST /v1/businesses/:businessId/uploads` devuelve una URL de subida válida durante dos horas. El bucket privado limita cada archivo a 50 MB y el plan gratuito dispone de 1 GB total. Para un entregable registrado usa `?kind=deliverable&id=dlv_…`. Una vez subido, sincroniza `location: "synced"` y la clave del objeto en el campo `r2Key` del contrato actual. Las lecturas expiran en dos minutos. Los finales en 4K y los archivos mayores de 50 MB quedan en local. [Subidas firmadas de Supabase](https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl)
+- Las imágenes usan `?kind=asset-poster&id=ast_…` con `poster.jpg`, o `?kind=revision-image&id=rev_…` con `poster.jpg` o `storyboard-01.jpg` a `storyboard-10.jpg`. Las rutas de lectura comprueban si el objeto existe y devuelven `{location:"local"}` cuando solo está en el equipo.
 
 ## Chat
 
