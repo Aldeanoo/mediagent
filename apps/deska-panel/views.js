@@ -1,4 +1,4 @@
-import { activeJobs, canReview, matchesRevision, mediaPath } from "./state.js";
+import { activeJobs, canReview, hasPendingDecision, mediaPath, outcomeForCard } from "./state.js";
 
 const labels = new Map(Object.entries({
   draft: "Borrador", rendering: "Renderizando", in_review: "En revisión", review: "En revisión",
@@ -14,7 +14,13 @@ const label = value => labels.get(value) ?? value.replaceAll("_", " ");
 const decimal = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 const dateOnly = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeZone: "UTC" });
-const pendingText = "Pendiente: pídele a tu agente que lo procese";
+const reviewNotices = {
+  pending: ["Pendiente", "Decisión guardada. Pídele a tu agente que la procese."],
+  applied: ["Aplicada", "El agente confirmó la decisión. Falta actualizar la ficha desde Marketing OS."],
+  stale: ["Desfasada", "La versión ya no admite esta decisión. Pídele a tu agente que actualice la ficha."],
+  not_found: ["No disponible", "El agente no encontró este contenido. Pídele que actualice la ficha."],
+  rejected: ["No aplicada", "El agente rechazó esta decisión. Puedes enviar una nueva cuando corresponda."],
+};
 
 export const tabs = [
   ["home", "Inicio"], ["content", "Contenido"], ["calendar", "Calendario"],
@@ -88,10 +94,14 @@ export function homeView(state, showSpike, resolveAsset) {
   return view;
 }
 
-function reviewStatus(state, card) {
-  if (state.pendingDecisions.some(entry => matchesRevision(entry, card))) return ["Pendiente", "pending"];
-  if (state.processing.some(entry => matchesRevision(entry, card))) return ["Procesando", "pending"];
-  return [label(card.status), card.status === "in_review" ? "review" : ""];
+export function reviewState(state, card) {
+  if (!canReview(card)) return undefined;
+  return hasPendingDecision(state, card) ? "pending" : outcomeForCard(state, card);
+}
+
+function reviewStatus(card, review) {
+  if (review) return [reviewNotices[review][0], ["pending", "applied"].includes(review) ? "pending" : ""];
+  return [label(card.status), canReview(card) ? "review" : ""];
 }
 
 export function contentList(state, select) {
@@ -102,7 +112,7 @@ export function contentList(state, select) {
     const control = button("", () => select(card.contentId), "card");
     control.append(el("span", { class: "line" }, el("strong", {}, card.title || card.contentId),
       el("span", { class: "arrow", "aria-hidden": "true" }, "›")),
-      el("span", { class: "card-meta" }, badge(...reviewStatus(state, card)), "Versión " + card.revision));
+      el("span", { class: "card-meta" }, badge(...reviewStatus(card, reviewState(state, card))), "Versión " + card.revision));
     return el("li", {}, control);
   }));
   return el("section", { class: "stack" }, title, list);
@@ -116,38 +126,54 @@ function media(card, resolveAsset = path => new URL(path, import.meta.url).href)
   const src = asset(card.videoFile, "video");
   const poster = asset(card.posterFile, "image");
   const strip = el("div", { class: "storyboard", "aria-label": "Storyboard" });
+  const message = muted("El agente aún no ha enviado una previsualización.");
+  message.setAttribute("role", "status");
+  message.hidden = Boolean(src);
+  const container = el("section", { class: "stack media", "aria-label": "Previsualización" }, message, strip);
+  function showPlaybackError() {
+    message.textContent = strip.children.length
+      ? "No se pudo reproducir el vídeo. Puedes revisar los fotogramas disponibles."
+      : "No se pudo reproducir el vídeo. Pide a tu agente que vuelva a copiar la previsualización.";
+    message.hidden = false;
+  }
   const imagePaths = card.storyboardFiles?.length ? card.storyboardFiles : poster ? [card.posterFile] : [];
   imagePaths.forEach((frame, index) => {
     const path = asset(frame, "image");
     if (!path) return;
     const image = el("img", { alt: `Fotograma ${index + 1}`, loading: "lazy", src: path });
-    image.addEventListener("error", () => image.remove(), { once: true });
+    image.addEventListener("error", () => {
+      image.remove();
+      if (src && !message.hidden) showPlaybackError();
+    }, { once: true });
     strip.append(image);
   });
-  const message = muted("El agente aún no ha enviado una previsualización.");
-  message.setAttribute("role", "status");
-  message.hidden = Boolean(src);
-  const container = el("section", { class: "stack media", "aria-label": "Previsualización" }, message, strip);
   if (src) {
     const video = el("video", {
       controls: "", playsinline: "", preload: "metadata", "aria-label": "Previsualización de vídeo",
       ...(poster && { poster }),
     });
+    const retry = button("Reintentar vídeo", () => {
+      retry.hidden = true;
+      message.hidden = true;
+      video.hidden = false;
+      video.load();
+    }, "secondary");
+    retry.hidden = true;
     video.addEventListener("error", () => {
-      message.textContent = imagePaths.length
-        ? "No se pudo reproducir el vídeo. Puedes revisar los fotogramas disponibles."
-        : "No se pudo reproducir el vídeo. Pide a tu agente que vuelva a copiar la previsualización.";
-      message.hidden = false;
+      showPlaybackError();
       video.hidden = true;
-    }, { once: true });
+      retry.hidden = false;
+    });
     video.src = src;
     container.prepend(video);
+    container.append(retry);
   }
   return container;
 }
 
 export function contentDetail(state, card, back, submit, resolveAsset) {
-  const [status, kind] = reviewStatus(state, card);
+  const review = reviewState(state, card);
+  const [status, kind] = reviewStatus(card, review);
   const view = el("article", { class: "stack" },
     button("‹ Todo el contenido", back, "back"),
     el("div", { class: "stack detail-heading" },
@@ -159,11 +185,8 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
   if (card.qaSummary) view.append(el("section", { class: "stack note" },
     el("h3", {}, "Control de calidad"), el("p", { class: "copy" }, card.qaSummary)));
   const decision = el("section", { class: "stack", "aria-label": "Revisión" });
-  if (status === "Pendiente" && kind === "pending") {
-    decision.append(el("p", { class: "notice", role: "status" }, pendingText));
-  } else if (status === "Procesando" && kind === "pending") {
-    decision.append(el("p", { class: "notice", role: "status" }, "Procesando la decisión."));
-  } else if (canReview(card)) {
+  if (review) decision.append(el("p", { class: "notice", role: "status" }, reviewNotices[review][1]));
+  if (canReview(card) && (!review || review === "rejected")) {
     const feedback = el("textarea", { maxlength: "2000", rows: "3" });
     const checkbox = el("input", { type: "checkbox" });
     const changeBox = el("form", { class: "stack note", hidden: "" },
@@ -189,11 +212,7 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
       }
       controls.forEach(control => { control.disabled = true; });
       const saved = await submit(card, choice, feedback.value, checkbox.checked);
-      if (!saved) {
-        error.textContent = "No se pudo guardar la decisión. Comprueba la versión e inténtalo de nuevo.";
-        error.hidden = false;
-        controls.forEach(control => { control.disabled = false; });
-      }
+      if (!saved) controls.forEach(control => { control.disabled = false; });
     }
     changeBox.append(save);
     changeBox.addEventListener("submit", event => {

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "marketing-os",
   "name": "Marketing OS",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Revisa avances, contenido y calendario de tu negocio.",
   "author": "Marketing OS team",
   "category": "productivity",
@@ -25,8 +25,275 @@
     "summary": "Send workspace projections and read the decisions made by the user in the panel.",
     "actions": [
       {
+        "name": "get_pending_decisions",
+        "description": "Read up to four decisions for the active business. Use the last decisionId as afterDecisionId to continue past retryable failures.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "afterDecisionId": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": []
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "decisions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "request_changes"
+                    ],
+                    "maxLength": 15
+                  },
+                  "feedback": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "learnRule": {
+                    "type": "boolean"
+                  },
+                  "at": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "decisionId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "contentId",
+                  "revision",
+                  "decision",
+                  "at"
+                ]
+              },
+              "maxItems": 4
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 8,
+              "enum": [
+                "failed",
+                "conflict"
+              ]
+            }
+          },
+          "required": [
+            "decisions",
+            "hasMore"
+          ]
+        }
+      },
+      {
+        "name": "ack_decisions",
+        "description": "Resolve decisions after checking the core. Pass the read businessId and each decisionId with applied, stale, not_found or rejected. Leave retryable decisions pending.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "decisions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "decisionId": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "maxLength": 9,
+                    "enum": [
+                      "applied",
+                      "stale",
+                      "not_found",
+                      "rejected"
+                    ]
+                  }
+                },
+                "required": [
+                  "contentId",
+                  "revision"
+                ]
+              },
+              "maxItems": 100
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "decisions"
+          ]
+        }
+      },
+      {
+        "name": "get_panel_state",
+        "description": "Read the active business, counts, projected revisions and focused card.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "counts": {
+              "type": "object",
+              "properties": {
+                "videos": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "photos": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "analyzed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "contents": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "jobs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "rules": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "calendar": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pendingDecisions": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "videos",
+                "photos",
+                "analyzed",
+                "contents",
+                "jobs",
+                "rules",
+                "calendar",
+                "pendingDecisions"
+              ]
+            },
+            "contents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "contentId",
+                  "revision"
+                ]
+              },
+              "maxItems": 50
+            },
+            "focusedContent": {
+              "type": "object",
+              "properties": {
+                "contentId": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "contentId",
+                "revision"
+              ]
+            },
+            "unassignedDecisions": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 6,
+              "enum": [
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "counts",
+            "contents"
+          ]
+        }
+      },
+      {
         "name": "set_snapshot",
-        "description": "Replace the workspace view. Omit storyboardFiles from contents and attach frames separately with upsert_content.",
+        "description": "Replace the workspace view. Send storyboardFiles separately with upsert_content.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -245,7 +512,7 @@
       },
       {
         "name": "upsert_content",
-        "description": "Add or replace a content card, including local preview paths and optional storyboardFiles.",
+        "description": "Add or replace a card with optional local media. Pass businessId to guard the write.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -294,6 +561,10 @@
             "updatedAt": {
               "type": "string",
               "maxLength": 40
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
             }
           },
           "required": [
@@ -307,12 +578,16 @@
       },
       {
         "name": "remove_content",
-        "description": "Remove a card by its content ID.",
+        "description": "Remove a card from the view.",
         "kind": "write",
         "input": {
           "type": "object",
           "properties": {
             "contentId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "businessId": {
               "type": "string",
               "maxLength": 40
             }
@@ -324,7 +599,7 @@
       },
       {
         "name": "set_job",
-        "description": "Add or update a job. Completed and failed jobs remain visible for five minutes.",
+        "description": "Add or update a job. Terminal jobs stay visible for five minutes.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -349,6 +624,10 @@
             "label": {
               "type": "string",
               "maxLength": 200
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
             }
           },
           "required": [
@@ -361,7 +640,7 @@
       },
       {
         "name": "set_rules",
-        "description": "Replace all displayed business rules.",
+        "description": "Replace displayed business rules.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -391,6 +670,10 @@
                   "source"
                 ]
               }
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
             }
           },
           "required": [
@@ -400,7 +683,7 @@
       },
       {
         "name": "set_calendar",
-        "description": "Replace all displayed calendar entries.",
+        "description": "Replace displayed calendar entries.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -435,6 +718,10 @@
                   "status"
                 ]
               }
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
             }
           },
           "required": [
@@ -444,7 +731,7 @@
       },
       {
         "name": "focus_content",
-        "description": "Open a card in Contenido. If autoplay is true, try to play its preview when the panel is visible.",
+        "description": "Open a card and optionally try to play its preview.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -455,231 +742,15 @@
             },
             "autoplay": {
               "type": "boolean"
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
             }
           },
           "required": [
             "contentId",
             "autoplay"
-          ]
-        }
-      },
-      {
-        "name": "get_panel_state",
-        "description": "Read counts and content revisions in the workspace view, plus the focused card if any.",
-        "kind": "read",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": []
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "counts": {
-              "type": "object",
-              "properties": {
-                "videos": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "photos": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "analyzed": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "contents": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "jobs": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "rules": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "calendar": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "pendingDecisions": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "videos",
-                "photos",
-                "analyzed",
-                "contents",
-                "jobs",
-                "rules",
-                "calendar",
-                "pendingDecisions"
-              ]
-            },
-            "contents": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "contentId": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "revision": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "contentId",
-                  "revision"
-                ]
-              },
-              "maxItems": 50
-            },
-            "focusedContent": {
-              "type": "object",
-              "properties": {
-                "contentId": {
-                  "type": "string",
-                  "maxLength": 40
-                },
-                "revision": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                }
-              },
-              "required": [
-                "contentId",
-                "revision"
-              ]
-            },
-            "error": {
-              "type": "string",
-              "maxLength": 6,
-              "enum": [
-                "failed"
-              ]
-            }
-          },
-          "required": [
-            "counts",
-            "contents"
-          ]
-        }
-      },
-      {
-        "name": "get_pending_decisions",
-        "description": "Read the oldest four pending user decisions. Apply them through the workspace tools, acknowledge successes, then read the next batch if hasMore is true.",
-        "kind": "read",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": []
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "decisions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "contentId": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "revision": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  "decision": {
-                    "type": "string",
-                    "enum": [
-                      "approve",
-                      "request_changes"
-                    ],
-                    "maxLength": 15
-                  },
-                  "feedback": {
-                    "type": "string",
-                    "maxLength": 2000
-                  },
-                  "learnRule": {
-                    "type": "boolean"
-                  },
-                  "at": {
-                    "type": "string",
-                    "maxLength": 40
-                  }
-                },
-                "required": [
-                  "contentId",
-                  "revision",
-                  "decision",
-                  "at"
-                ]
-              },
-              "maxItems": 4
-            },
-            "hasMore": {
-              "type": "boolean"
-            },
-            "error": {
-              "type": "string",
-              "maxLength": 6,
-              "enum": [
-                "failed"
-              ]
-            }
-          },
-          "required": [
-            "decisions",
-            "hasMore"
-          ]
-        }
-      },
-      {
-        "name": "ack_decisions",
-        "description": "Acknowledge applied decisions by content ID and revision. A matching current card displays Procesando until the agent updates it.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "decisions": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "contentId": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "revision": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  }
-                },
-                "required": [
-                  "contentId",
-                  "revision"
-                ]
-              },
-              "maxItems": 100
-            }
-          },
-          "required": [
-            "decisions"
           ]
         }
       },
