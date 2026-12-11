@@ -1,4 +1,8 @@
-import type { AnalyticsItem, CollectionStatus, Platform } from "../contract.ts";
+import type {
+  AnalyticsCollectionStatus as CollectionStatus,
+  AnalyticsIngestItem as AnalyticsItem,
+  AnalyticsPlatform as Platform,
+} from "@mos/schemas";
 import { readFacebook } from "./facebook.ts";
 import { readInstagram } from "./instagram.ts";
 import { embeddedJson, hasMetrics, label, records, visible } from "./reading.ts";

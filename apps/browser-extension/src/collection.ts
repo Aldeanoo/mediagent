@@ -1,5 +1,5 @@
 import { ApiError, config, ingest } from "./api.ts";
-import type { AnalyticsItem, Platform } from "./contract.ts";
+import type { AnalyticsIngestItem as AnalyticsItem, AnalyticsPlatform as Platform } from "@mos/schemas";
 import { addPost } from "./extractors/reading.ts";
 import type { PageRequest } from "./extractors/types.ts";
 import { initialPage, isExpectedPage, isPrivatePage, profileUrlFor } from "./extractors/urls.ts";

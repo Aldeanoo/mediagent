@@ -1,11 +1,10 @@
-import { Platform } from "../contract.ts";
-import { platformNames, statusNames } from "../state.ts";
+import { platformNames, platforms, statusNames } from "../state.ts";
 import type { CommandResponse, SyncResponse } from "../state.ts";
 import { connectionLabel, element, friendlyDate, get, observeState, runCommand, send } from "./common.ts";
 
 const sync = get<HTMLButtonElement>("sync");
 const feedback = get("feedback");
-const rows = new Map(Platform.options.map((platform) => {
+const rows = new Map(platforms.map((platform) => {
   const row = element("li");
   const status = element("span", "network-status");
   const copy = element("div", "network-copy");

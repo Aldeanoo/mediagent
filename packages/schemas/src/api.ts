@@ -1,4 +1,4 @@
-import { AnalyticsIngestBatch, AnalyticsIngestResponse, ExtensionConfig } from "./analytics-ingest.ts";
+import { AnalyticsIngestBatch, AnalyticsIngestResponse, ExtensionConfig, ExtensionPairRequest, ExtensionPairResponse } from "./analytics-ingest.ts";
 import { z } from "zod";
 import {
   AnalyticsFileImportBody,
@@ -253,7 +253,7 @@ export const API_ROUTES = {
   ingestAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/ingest", body: AnalyticsIngestBatch, res: AnalyticsIngestResponse },
   refreshPublicAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/public-sync", res: z.object({ jobId: JobId.optional(), message: z.string() }) },
   extensionConfig: { method: "GET", path: "/v1/extension/config", res: ExtensionConfig },
-  extensionPair: { method: "POST", path: "/v1/extension/pair", body: z.object({ code: z.string().trim().length(8) }), res: z.object({ token: z.string(), apiBaseUrl: z.url() }) },
+  extensionPair: { method: "POST", path: "/v1/extension/pair", body: ExtensionPairRequest, res: ExtensionPairResponse },
   extensionLinkStart: { method: "POST", path: "/v1/businesses/:businessId/extension/link", res: LinkStartResponse },
   importAnalyticsFiles: { method: "POST", path: "/v1/businesses/:businessId/analytics/import", body: AnalyticsFileImportBody, res: AnalyticsFileImportResult },
   importAnalyticsCsv: { method: "POST", path: "/v1/businesses/:businessId/analytics/import-csv", body: ImportCsvBody, res: ImportCsvResponse },

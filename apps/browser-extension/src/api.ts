@@ -1,8 +1,12 @@
 import type { ZodType } from "zod";
 import {
-  AnalyticsIngestBatch, ExtensionConfig, IngestResponse, PairRequest, PairResponse,
-} from "./contract.ts";
-import type { AnalyticsItem } from "./contract.ts";
+  AnalyticsIngestBatch,
+  AnalyticsIngestResponse,
+  ExtensionConfig,
+  ExtensionPairRequest,
+  ExtensionPairResponse,
+  type AnalyticsIngestItem,
+} from "@mos/schemas/analytics-ingest";
 import type { Connection } from "./state.ts";
 
 export class ApiError extends Error {}
@@ -53,7 +57,11 @@ async function request<T>(base: string, route: string, schema: ZodType<T>, optio
 }
 
 export async function pair(apiBaseUrl: string, code: string): Promise<Connection> {
-  const result = await request(apiBaseUrl, "/v1/extension/pair", PairResponse, { body: PairRequest.parse({ code }) });
+  const parsed = ExtensionPairRequest.safeParse({ code });
+  if (!parsed.success) {
+    throw new ApiError("La API rechazó el código de emparejamiento. Genera un código nuevo en Marketing OS.");
+  }
+  const result = await request(apiBaseUrl, "/v1/extension/pair", ExtensionPairResponse, { body: parsed.data });
   return { token: result.token, apiBaseUrl: localApiBase(result.apiBaseUrl), pairedAt: Date.now() };
 }
 
@@ -61,7 +69,7 @@ export function config(connection: Connection): Promise<ExtensionConfig> {
   return request(connection.apiBaseUrl, "/v1/extension/config", ExtensionConfig, { token: connection.token });
 }
 
-export function ingest(connection: Connection, businessId: string, collectedAt: string, items: AnalyticsItem[]) {
+export function ingest(connection: Connection, businessId: string, collectedAt: string, items: AnalyticsIngestItem[]) {
   const batch = AnalyticsIngestBatch.parse({ source: "extension", collectedAt, items });
-  return request(connection.apiBaseUrl, `/v1/businesses/${encodeURIComponent(businessId)}/analytics/ingest`, IngestResponse, { token: connection.token, body: batch });
+  return request(connection.apiBaseUrl, `/v1/businesses/${encodeURIComponent(businessId)}/analytics/ingest`, AnalyticsIngestResponse, { token: connection.token, body: batch });
 }

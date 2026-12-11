@@ -10,7 +10,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 import selfsigned from "selfsigned";
-import { AnalyticsIngestBatch, ExtensionConfig, PairRequest } from "../../src/contract.ts";
+import { AnalyticsIngestBatch, ExtensionConfig, ExtensionPairRequest, newId } from "@mos/schemas";
 import type { LocalState, NetworkResult } from "../../src/state.ts";
 
 const api = "http://127.0.0.1:8787";
@@ -18,8 +18,11 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const temp = join(root, ".tmp");
 const screenshots = join(root, ".screenshots");
 const webOrigins = new Set(["http://localhost:3000", "http://127.0.0.1:3000"]);
-const fakeCode = "FIXTURE-CODE";
+const fakeCode = "ABCD1234";
+const invalidCode = "ZZZZ9999";
 const fakeToken = "fixture-extension-token";
+const fixtureBusinessId = newId("business");
+const otherBusinessId = newId("business");
 const channelId = "UCabcdefghijklmnopqrstuv";
 
 const fixtures = new Map([
@@ -35,14 +38,14 @@ const configuration = ExtensionConfig.parse({
   apiVersion: 1,
   schedule: { dailyAtLocal: "07:30" },
   businesses: [
-    { businessId: "biz_fixture", name: "Negocio de muestra", profiles: [
+    { businessId: fixtureBusinessId, name: "Negocio de muestra", profiles: [
       { platform: "youtube", profileUrl: "https://www.youtube.com/@sample-studio", handle: "@sample-studio", isOwn: true, enabled: true },
       { platform: "tiktok", profileUrl: "https://www.tiktok.com/@challenge_fixture", handle: "@challenge_fixture", isOwn: false, enabled: true },
       { platform: "tiktok", profileUrl: "https://www.tiktok.com/@blocked_fixture", handle: "@blocked_fixture", isOwn: true, enabled: true },
       { platform: "instagram", profileUrl: "https://www.instagram.com/sample_studio/", handle: "@sample_studio", isOwn: false, enabled: true },
       { platform: "facebook", profileUrl: "https://www.facebook.com/sample_studio", handle: "@sample_studio", isOwn: true, enabled: true },
     ] },
-    { businessId: "biz_other_fixture", name: "Otro negocio de muestra", profiles: [
+    { businessId: otherBusinessId, name: "Otro negocio de muestra", profiles: [
       { platform: "facebook", profileUrl: "https://www.facebook.com/other_fixture", handle: "@other_fixture", isOwn: true, enabled: true },
     ] },
   ],
@@ -65,6 +68,12 @@ async function listenLoopback(server: Server, port: number) {
     server.listen(port, "127.0.0.1", resolve);
   });
   return () => new Promise<void>((resolve, reject) => {
+    if ("closeIdleConnections" in server && typeof server.closeIdleConnections === "function") {
+      server.closeIdleConnections();
+    }
+    if ("closeAllConnections" in server && typeof server.closeAllConnections === "function") {
+      server.closeAllConnections();
+    }
     server.close((error) => error ? reject(error) : resolve());
     for (const socket of sockets) socket.destroy();
   });
@@ -75,7 +84,7 @@ async function startMock() {
   let configReads = 0;
   const server = createServer((request, response) => {
     const json = (code: number, data: object) => {
-      response.writeHead(code, { "Content-Type": "application/json" });
+      response.writeHead(code, { "Content-Type": "application/json", Connection: "close" });
       response.end(JSON.stringify(data));
     };
     void (async () => {
@@ -86,7 +95,7 @@ async function startMock() {
         return;
       }
       if (method === "POST" && url === "/v1/extension/pair") {
-        const { code } = PairRequest.parse(await body(request));
+        const { code } = ExtensionPairRequest.parse(await body(request));
         if (code !== fakeCode) return json(401, { error: "invalid_code" });
         return json(200, { token: fakeToken, apiBaseUrl: api });
       }
@@ -99,7 +108,7 @@ async function startMock() {
       if (method === "POST" && route?.[1]) {
         const batch = AnalyticsIngestBatch.parse(await body(request));
         ingested.push({ businessId: route[1], batch });
-        return json(200, { accepted: batch.items.length, snapshotIds: batch.items.map((_, index) => `snapshot_fixture_${index}`), warnings: [] });
+        return json(200, { accepted: batch.items.length, snapshotIds: batch.items.map(() => newId("snapshot")), warnings: [] });
       }
       return json(404, { error: "unknown_route" });
     })().catch(() => json(400, { error: "invalid_request" }));
@@ -122,17 +131,20 @@ async function startFixtureServer(onRequest: (url: string, known: boolean) => Pr
   const server = createHttpsServer({ key: cert.private, cert: cert.cert, handshakeTimeout: 5_000 }, (request, response) => {
     void (async () => {
       if (request.url === "/favicon.ico") {
-        response.writeHead(204).end();
+        response.writeHead(204, { Connection: "close" }).end();
         return;
       }
       const url = `https://${request.headers.host}${request.url}`;
       const fixture = fixtures.get(url);
-      await onRequest(url, Boolean(fixture));
+      await Promise.race([
+        onRequest(url, Boolean(fixture)).catch(() => undefined),
+        new Promise<void>((resolve) => setTimeout(resolve, 2_000)),
+      ]);
       if (!fixture) {
-        response.writeHead(404).end();
+        response.writeHead(404, { Connection: "close" }).end();
         return;
       }
-      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8", Connection: "close" });
       response.end(await readFile(new URL(`../fixtures/${fixture}.html`, import.meta.url)));
     })().catch(() => response.writeHead(500).end());
   });
@@ -217,7 +229,7 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     await expect(external(web, extensionId, { type: "mos.sync_now" })).resolves.toEqual({ started: false, reason: "unpaired" });
     await expect(external(web, extensionId, { type: "mos.unpair" })).resolves.toMatchObject({ started: false, reason: "invalid_request" });
 
-    await options.getByLabel("Código de emparejamiento").fill("FIXTURE-INVALID");
+    await options.getByLabel("Código de emparejamiento").fill(invalidCode);
     await options.getByRole("button", { name: "Emparejar", exact: true }).click();
     await expect(options.getByRole("status").filter({ hasText: "La API rechazó el código" })).toBeVisible();
     await options.getByLabel("Código de emparejamiento").fill(fakeCode);
@@ -271,7 +283,7 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
         },
       });
     });
-    await expect(external(web, extensionId, { type: "mos.sync_now", businessId: "biz_fixture" })).resolves.toEqual({ started: true });
+    await expect(external(web, extensionId, { type: "mos.sync_now", businessId: fixtureBusinessId })).resolves.toEqual({ started: true });
     await expect(external(web, extensionId, { type: "mos.sync_now" })).resolves.toEqual({ started: false, reason: "busy" });
     await expect(popup.getByRole("button", { name: /Actualizando/ })).toBeDisabled();
     await expect.poll(() => apiServer.ingested.length, { timeout: 65_000 }).toBe(1);
@@ -281,7 +293,7 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     await expect(options.getByText(/4 perfiles recibidos/)).toBeVisible();
     expect(apiServer.configReads()).toBe(2);
     expect(apiServer.ingested[0]).toMatchObject({
-      businessId: "biz_fixture",
+      businessId: fixtureBusinessId,
       batch: {
         source: "extension",
         items: [
@@ -340,8 +352,20 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
         preferences: { ...state.preferences, enabled: { facebook: false, instagram: false, tiktok: false, youtube: false } },
       });
     });
-    await test.step("Close Chromium before simulating a browser restart", async () => context?.close());
-    context = await test.step("Reopen Chromium with the same profile disk state", launchBrowser);
+    await test.step("Close Chromium before simulating a browser restart", async () => {
+      const closing = context;
+      context = undefined;
+      await closing?.close();
+    });
+    context = await test.step("Reopen Chromium with the same profile disk state", async () => {
+      try {
+        return await launchBrowser();
+      } catch {
+        // On Windows, Chromium can hold the profile directory briefly after CDP close.
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return launchBrowser();
+      }
+    });
     const restartedOptions = await context.newPage();
     await restartedOptions.goto(`chrome-extension://${extensionId}/options.html`);
     await expect(restartedOptions.getByText("Al abrir el navegador · 0 perfiles recibidos")).toBeVisible({ timeout: 12_000 });
@@ -349,7 +373,7 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
 
     await restartedOptions.getByRole("button", { name: "Desemparejar", exact: true }).click();
     await expect(restartedOptions.getByText("Sin emparejar", { exact: true })).toBeVisible();
-    const restartedWorker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
+    const restartedWorker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker", { timeout: 10_000 });
     const cleanup = await restartedWorker.evaluate(async () => ({
       paired: Boolean((await chrome.storage.local.get("connection")).connection),
       alarm: Boolean(await chrome.alarms.get("mos.daily")),
@@ -359,11 +383,13 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
   } finally {
     await test.step("Close the fixture servers and Chromium profile", async () => {
       try {
-        await Promise.all([mock?.close(), pages?.close(), context?.close()]);
+        await context?.close().catch(() => undefined);
+        context = undefined;
+        await Promise.allSettled([mock?.close(), pages?.close()]);
       } finally {
         const directory = relative(temp, userDataDir);
         if (directory.startsWith("profile-") && !directory.includes(sep)) {
-          await rm(userDataDir, { recursive: true, force: true, maxRetries: 3 });
+          await rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
         }
       }
     });

@@ -1,4 +1,4 @@
-import type { Post } from "../contract.ts";
+import type { AnalyticsIngestPost as Post } from "@mos/schemas";
 import {
   addPost, addPrivatePage, at, firstCount, firstText, isoDate, label, meta, postFromDom, postMetrics,
   profileFromDom, publicPostMetrics, readAccount, readLinks, recentPostPages, record, records, setProfile, visible,

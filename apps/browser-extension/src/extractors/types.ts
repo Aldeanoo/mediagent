@@ -1,4 +1,9 @@
-import type { AccountInsights, AnalyticsItem, Platform, Post } from "../contract.ts";
+import type {
+  AnalyticsAccountInsights as AccountInsights,
+  AnalyticsIngestItem as AnalyticsItem,
+  AnalyticsIngestPost as Post,
+  AnalyticsPlatform as Platform,
+} from "@mos/schemas";
 
 export type ProfileIdentity = Pick<AnalyticsItem, "platform" | "profileUrl" | "handle" | "isOwn">;
 export type PageKind = "profile" | "listing" | "post" | "account" | "content" | "insight";

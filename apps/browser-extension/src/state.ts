@@ -1,9 +1,13 @@
-import { z } from "zod";
-import { CollectionStatus, DailyTime, Platform } from "./contract.ts";
+import type {
+  AnalyticsCollectionStatus as CollectionStatus,
+  AnalyticsPlatform as Platform,
+} from "@mos/schemas/analytics-ingest";
 import type { PageKind } from "./extractors/types.ts";
 
 export const DEFAULT_API = "http://127.0.0.1:8787";
 export const DEFAULT_TIME = "09:00";
+
+export const platforms: readonly Platform[] = ["instagram", "tiktok", "youtube", "facebook"];
 
 export const platformNames: Record<Platform, string> = {
   instagram: "Instagram",
@@ -85,15 +89,13 @@ export function readState(): Promise<LocalState> {
   return chrome.storage.local.get<LocalState>(["connection", "preferences", "configuredTime", "history", "cursor", "dailySlot", "completedDay"]);
 }
 
-export const InternalRequest = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("mos.ui_state") }),
-  z.object({ type: z.literal("mos.sync_now") }),
-  z.object({ type: z.literal("mos.pair"), apiBaseUrl: z.string(), code: z.string().min(1) }),
-  z.object({ type: z.literal("mos.unpair") }),
-  z.object({ type: z.literal("mos.toggle"), platform: Platform, enabled: z.boolean() }),
-  z.object({ type: z.literal("mos.schedule"), dailyOverride: DailyTime.nullable() }),
-]);
-export type InternalRequest = z.infer<typeof InternalRequest>;
+export type InternalRequest =
+  | { type: "mos.ui_state" }
+  | { type: "mos.sync_now" }
+  | { type: "mos.pair"; apiBaseUrl: string; code: string }
+  | { type: "mos.unpair" }
+  | { type: "mos.toggle"; platform: Platform; enabled: boolean }
+  | { type: "mos.schedule"; dailyOverride: string | null };
 
 export type SyncResponse = { started: boolean; reason?: string };
 export type CommandResponse = { ok: boolean; reason?: string };

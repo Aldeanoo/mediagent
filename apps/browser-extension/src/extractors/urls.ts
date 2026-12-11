@@ -1,4 +1,4 @@
-import type { Platform } from "../contract.ts";
+import type { AnalyticsPlatform as Platform } from "@mos/schemas";
 import type { PageKind, PageRequest, PostLocator } from "./types.ts";
 
 const publicHosts: Record<Platform, string[]> = {

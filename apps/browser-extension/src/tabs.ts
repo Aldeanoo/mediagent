@@ -1,4 +1,4 @@
-import type { CollectionStatus } from "./contract.ts";
+import type { AnalyticsCollectionStatus as CollectionStatus } from "@mos/schemas";
 import type { PageReading, PageRequest, ProfileIdentity } from "./extractors/types.ts";
 import { isExpectedPage, redirectStatus } from "./extractors/urls.ts";
 

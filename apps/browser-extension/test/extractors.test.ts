@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
-import { AnalyticsIngestBatch } from "../src/contract.ts";
+import { AnalyticsIngestBatch } from "@mos/schemas";
 import { readDocument } from "../src/extractors/index.ts";
 import { count, duration, percent } from "../src/extractors/reading.ts";
 import type { PageRequest, ProfileIdentity } from "../src/extractors/types.ts";

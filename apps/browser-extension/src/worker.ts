@@ -1,12 +1,26 @@
+import { z } from "zod";
+import {
+  AnalyticsPlatform,
+  ExtensionDailyTime,
+  ExtensionExternalRequest as ExternalRequest,
+} from "@mos/schemas/analytics-ingest";
 import { ApiError, config, pair } from "./api.ts";
 import { collect, saveRun, showBadge } from "./collection.ts";
-import { ExternalRequest } from "./contract.ts";
 import { DAY_MS, localDay, nextDailySlot } from "./scheduling.ts";
 import {
-  DEFAULT_API, DEFAULT_TIME, InternalRequest, preferencesOf, readState,
+  DEFAULT_API, DEFAULT_TIME, preferencesOf, readState,
 } from "./state.ts";
-import type { CommandResponse, LocalState, RunLog, SyncResponse, UiState } from "./state.ts";
-import { normalWindow, recoveryClose } from "./tabs.ts";
+import type { CommandResponse, InternalRequest as InternalRequestType, LocalState, RunLog, SyncResponse, UiState } from "./state.ts";
+import { delay, normalWindow, recoveryClose } from "./tabs.ts";
+
+const InternalRequest = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("mos.ui_state") }),
+  z.object({ type: z.literal("mos.sync_now") }),
+  z.object({ type: z.literal("mos.pair"), apiBaseUrl: z.string(), code: z.string().min(1) }),
+  z.object({ type: z.literal("mos.unpair") }),
+  z.object({ type: z.literal("mos.toggle"), platform: AnalyticsPlatform, enabled: z.boolean() }),
+  z.object({ type: z.literal("mos.schedule"), dailyOverride: ExtensionDailyTime.nullable() }),
+]);
 
 const ALARM = "mos.daily";
 const trustedOrigins = new Set(["http://localhost:3000", "http://127.0.0.1:3000"]);
@@ -76,7 +90,14 @@ async function start(trigger: RunLog["trigger"], businessId?: string): Promise<S
       await ensureAlarm(state);
       return { started: false, reason: "not_due" };
     }
-    const windowId = await normalWindow();
+    let windowId = await normalWindow();
+    if (windowId === undefined && trigger === "startup") {
+      // Chromium can activate the service worker slightly before the initial browser window registers.
+      for (let attempt = 0; attempt < 4 && windowId === undefined; attempt++) {
+        await delay(250);
+        windowId = await normalWindow();
+      }
+    }
     if (windowId === undefined) {
       if (trigger !== "manual") await setupAlarm(Date.now() + 60_000);
       return { started: false, reason: "no_window" };
@@ -105,7 +126,7 @@ async function start(trigger: RunLog["trigger"], businessId?: string): Promise<S
   }
 }
 
-async function settings(message: Exclude<InternalRequest, { type: "mos.ui_state" | "mos.sync_now" }>): Promise<CommandResponse> {
+async function settings(message: Exclude<InternalRequestType, { type: "mos.ui_state" | "mos.sync_now" }>): Promise<CommandResponse> {
   if (active) return { ok: false, reason: "Hay una operación en curso. Inténtalo cuando termine." };
   active = "settings";
   try {
@@ -142,7 +163,7 @@ async function settings(message: Exclude<InternalRequest, { type: "mos.ui_state"
   }
 }
 
-async function internal(message: InternalRequest): Promise<UiState | SyncResponse | CommandResponse> {
+async function internal(message: InternalRequestType): Promise<UiState | SyncResponse | CommandResponse> {
   if (message.type === "mos.ui_state") {
     await ready;
     return uiState(await readState());

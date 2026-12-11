@@ -1,4 +1,10 @@
-import type { AccountInsights, AnalyticsItem, Platform, Post, ProfileMetrics } from "../contract.ts";
+import type {
+  AnalyticsAccountInsights as AccountInsights,
+  AnalyticsIngestItem as AnalyticsItem,
+  AnalyticsIngestPost as Post,
+  AnalyticsPlatform as Platform,
+  AnalyticsProfileMetrics as ProfileMetrics,
+} from "@mos/schemas";
 import type { InsightMetrics, PageContext, PageRequest, PostMetrics } from "./types.ts";
 import { postFromUrl, privatePageUrl } from "./urls.ts";
 
