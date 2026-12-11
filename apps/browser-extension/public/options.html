@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuración · Marketing OS</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body class="options">
+  <header class="options-header">
+    <div class="page-width brand">
+      <img src="icons/48.png" width="38" height="38" alt="">
+      <span class="brand-name">Marketing OS</span>
+      <span id="pair-status" class="connection">Consultando…</span>
+    </div>
+  </header>
+  <main class="page-width">
+    <div class="page-title">
+      <h1>Extensión del navegador</h1>
+      <p>Recoge las estadísticas visibles en las redes y las envía a tu Marketing OS local.</p>
+    </div>
+    <div class="settings-grid">
+      <section class="panel" aria-labelledby="connection-title">
+        <h2 id="connection-title">Emparejamiento</h2>
+        <form id="pair-form">
+          <label for="api-url">URL de la API local</label>
+          <input type="url" id="api-url" value="http://127.0.0.1:8787" required spellcheck="false">
+          <div id="code-field">
+            <label for="pair-code">Código de emparejamiento</label>
+            <input id="pair-code" type="password" maxlength="256" autocomplete="off" spellcheck="false" aria-describedby="pair-help">
+            <p class="hint" id="pair-help">Genera un código en Marketing OS, en Configuración → Extensión del navegador.</p>
+          </div>
+          <button type="submit" class="primary" id="pair" disabled>Emparejar</button>
+          <div id="unpair-field" hidden>
+            <button type="button" class="secondary" id="unpair">Desemparejar</button>
+            <p class="hint">Borra el token y el registro local de la extensión.</p>
+          </div>
+        </form>
+        <p id="pair-feedback" role="status" class="feedback"></p>
+      </section>
+      <section class="panel" aria-labelledby="schedule-title">
+        <h2 id="schedule-title">Horario diario</h2>
+        <form id="schedule-form">
+          <label for="read-time">Hora local</label>
+          <input type="time" id="read-time" required aria-describedby="schedule-help">
+          <label class="checkbox-label" for="custom-time">
+            <input type="checkbox" id="custom-time"> Usar otra hora en este navegador
+          </label>
+          <p class="hint" id="schedule-help">La lectura puede empezar hasta 15 minutos antes o después de la hora elegida.</p>
+          <button type="submit" class="secondary" id="save-time" disabled>Guardar horario</button>
+        </form>
+        <p id="schedule-feedback" role="status" class="feedback"></p>
+      </section>
+    </div>
+    <section class="history panel" id="registro" aria-labelledby="history-title">
+      <div class="section-heading">
+        <div>
+          <h2 id="history-title">Registro de lecturas</h2>
+          <p class="muted">Últimas 20 lecturas en este navegador.</p>
+        </div>
+      </div>
+      <p id="empty-history" class="empty">Todavía no hay lecturas.</p>
+      <div id="history-list"></div>
+    </section>
+  </main>
+</body>
+</html>

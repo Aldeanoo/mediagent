@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marketing OS</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body class="popup">
+  <header class="brand">
+    <img src="icons/48.png" width="36" height="36" alt="">
+    <h1>Marketing OS</h1>
+    <span id="pair-status" class="connection">Consultando…</span>
+  </header>
+  <main>
+    <section class="summary" aria-labelledby="last-title">
+      <h2 id="last-title">Última lectura</h2>
+      <p class="last-run" id="last-run">—</p>
+      <p class="muted" id="summary-caption"></p>
+    </section>
+    <section class="networks" aria-labelledby="networks-title">
+      <h2 id="networks-title">Redes</h2>
+      <ul class="network-list" id="networks"></ul>
+    </section>
+    <div class="popup-actions">
+      <button class="primary" type="button" id="sync" disabled>Actualizar ahora</button>
+      <p id="feedback" class="feedback" role="status"></p>
+    </div>
+  </main>
+  <footer class="popup-footer">
+    <a href="options.html" target="_blank" rel="noopener" id="settings">Configuración</a>
+    <a href="options.html#registro" target="_blank" rel="noopener">Ver registro</a>
+  </footer>
+</body>
+</html>
