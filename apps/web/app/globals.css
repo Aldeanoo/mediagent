@@ -2,53 +2,53 @@
 @import "tw-animate-css";
 
 :root {
-  /* Core shadcn/ui tokens — warm editorial paper & stone */
-  --background: #F7F3EC;
+  /* Core shadcn/ui tokens — crisp white workspace & warm stone precision */
+  --background: #FFFFFF;
   --foreground: #1C1917;
-  --card: #FFFDF8;
+  --card: #FFFFFF;
   --card-foreground: #1C1917;
-  --popover: #FFFDF8;
+  --popover: #FFFFFF;
   --popover-foreground: #1C1917;
   --primary: #B83823;
-  --primary-foreground: #FFF8F0;
-  --secondary: #EFE8DC;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F5F5F4;
   --secondary-foreground: #1C1917;
-  --muted: #EFE9DF;
-  --muted-foreground: #5E554B;
-  --accent: #EDE4D6;
+  --muted: #F5F5F4;
+  --muted-foreground: #57534E;
+  --accent: #F0EFED;
   --accent-foreground: #1C1917;
   --destructive: #B42318;
-  --destructive-foreground: #FFF8F0;
-  --border: #E4DACB;
-  --input: #E4DACB;
+  --destructive-foreground: #FFFFFF;
+  --border: #E7E5E4;
+  --input: #D6D3D1;
   --ring: #B83823;
 
   /* Extended semantic status tokens */
   --success: #5A6B3A;
-  --success-foreground: #FFFDF8;
-  --success-soft: #EDF2E5;
+  --success-foreground: #FFFFFF;
+  --success-soft: #EEF4E8;
   --warning: #B7791F;
   --warning-foreground: #7D4F0E;
-  --warning-soft: #F9F0DD;
-  --destructive-soft: #FBEAE8;
+  --warning-soft: #FEF7E6;
+  --destructive-soft: #FEF2F2;
   --primary-hover: #9B2D1B;
-  --primary-soft: #F9E9E5;
+  --primary-soft: #FDF2F0;
 
-  /* Data visualization palette (terracota, oliva, ocre, tinta suave, arena) */
+  /* Data visualization palette (terracota, oliva, ocre, tinta suave, piedra) */
   --chart-1: #B83823;
   --chart-2: #5A6B3A;
   --chart-3: #B7791F;
-  --chart-4: #5E554B;
-  --chart-5: #C9B9A3;
+  --chart-4: #57534E;
+  --chart-5: #A8A29E;
 
-  /* Sidebar surface tokens */
-  --sidebar: #F3EEE5;
+  /* Sidebar surface tokens — whisper-light neutral gray with hairline border */
+  --sidebar: #FAFAF9;
   --sidebar-foreground: #1C1917;
   --sidebar-primary: #B83823;
-  --sidebar-primary-foreground: #FFF8F0;
-  --sidebar-accent: #E9E1D3;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #F0EFED;
   --sidebar-accent-foreground: #1C1917;
-  --sidebar-border: #E4DACB;
+  --sidebar-border: #E7E5E4;
   --sidebar-ring: #B83823;
 
   /* Dark editorial media & code surfaces (9:16 video frame, real CLI/MCP blocks) */
@@ -66,7 +66,7 @@
 
   /* Minimal elevation */
   --shadow-panel: 0 1px 2px rgba(28, 25, 23, 0.04);
-  --shadow-frame: 0 24px 48px -28px rgba(28, 25, 23, 0.32), 0 2px 8px rgba(28, 25, 23, 0.08);
+  --shadow-frame: 0 24px 48px -28px rgba(28, 25, 23, 0.28), 0 2px 8px rgba(28, 25, 23, 0.07);
 
   /* Legacy aliases kept for backwards compatibility with /app/* */
   --surface-canvas: var(--background);
@@ -74,7 +74,7 @@
   --surface-muted: var(--muted);
   --surface-subtle: var(--accent);
   --surface-border: var(--border);
-  --surface-border-strong: #D3C6B3;
+  --surface-border-strong: #C7C3BE;
   --ink: var(--foreground);
   --ink-muted: var(--muted-foreground);
   --ink-subtle: var(--muted-foreground);
@@ -84,6 +84,25 @@
   --status-warn-soft: var(--warning-soft);
   --status-error: var(--destructive);
   --status-error-soft: var(--destructive-soft);
+}
+
+/* Public editorial landing retains warm paper tone (Persuade mode) */
+.theme-editorial {
+  --background: #F7F3EC;
+  --card: #FFFDF8;
+  --popover: #FFFDF8;
+  --primary-foreground: #FFF8F0;
+  --secondary: #EFE8DC;
+  --muted: #EFE9DF;
+  --muted-foreground: #5E554B;
+  --accent: #EDE4D6;
+  --border: #E4DACB;
+  --input: #E4DACB;
+  --success-soft: #EDF2E5;
+  --warning-soft: #F9F0DD;
+  --destructive-soft: #FBEAE8;
+  --primary-soft: #F9E9E5;
+  --surface-border-strong: #D3C6B3;
 }
 
 @theme inline {

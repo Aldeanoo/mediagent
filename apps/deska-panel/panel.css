@@ -21,29 +21,29 @@
 }
 
 :root {
-  --background: #F7F3EC;
+  --background: #FFFFFF;
   --foreground: #1C1917;
-  --card: #FFFDF8;
-  --popover: #FFFDF8;
+  --card: #FFFFFF;
+  --popover: #FFFFFF;
   --primary: #B83823;
-  --primary-foreground: #FFF8F0;
-  --secondary: #EFE8DC;
-  --muted: #EFE9DF;
-  --muted-foreground: #6B6258;
-  --accent: #EDE4D6;
+  --primary-foreground: #FFFFFF;
+  --secondary: #F5F5F4;
+  --muted: #F5F5F4;
+  --muted-foreground: #57534E;
+  --accent: #F0EFED;
   --destructive: #B42318;
-  --border: #E4DACB;
-  --input: #E4DACB;
+  --border: #E7E5E4;
+  --input: #D6D3D1;
   --ring: #B83823;
   --success: #5A6B3A;
   --warning: #B7791F;
-  --sidebar: #F3EEE5;
+  --sidebar: #FAFAF9;
 
-  --warning-foreground: #79500F;
-  --success-surface: color-mix(in srgb, var(--success) 10%, var(--card));
-  --warning-surface: color-mix(in srgb, var(--warning) 13%, var(--card));
-  --error-surface: color-mix(in srgb, var(--destructive) 8%, var(--card));
-  --control-outline: #8C7F72;
+  --warning-foreground: #7D4F0E;
+  --success-surface: #EEF4E8;
+  --warning-surface: #FEF7E6;
+  --error-surface: #FEF2F2;
+  --control-outline: #78716C;
 
   --radius: 0.625rem;
   --radius-sm: calc(var(--radius) - 4px);
