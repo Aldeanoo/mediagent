@@ -10,6 +10,7 @@ export const tables = {
   business: "businesses", brand: "businesses", preferences: "businesses",
   asset: "assets", campaign: "campaigns", content: "contents", revision: "revisions",
   deliverable: "deliverables", job: "jobs", calendar: "calendar", notification: "notifications",
+  asset_upload: "asset_uploads",
 } satisfies Record<Entity, string>;
 
 export function columns(entity: Entity) {
@@ -158,6 +159,14 @@ class PostgresTransaction implements Transaction {
       `select id, name, business_id as "businessId", token_hash as "tokenHash"
        from public.devices where token_hash = $1 and revoked_at is null`, [hash]);
     return rows[0];
+  }
+
+  async activeDevice(id: string, businessId: string) {
+    const result = await this.client.query(
+      "select 1 from public.devices where id = $1 and business_id = $2 and revoked_at is null for update",
+      [id, businessId],
+    );
+    return !!result.rowCount;
   }
 
   async devices(businessId: string) {

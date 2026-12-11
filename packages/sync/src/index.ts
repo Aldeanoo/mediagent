@@ -14,6 +14,7 @@ type PushResponse = z.output<typeof SyncPushResponse>;
 export type RemoteChange = PullResponse["changes"][number];
 export type SyncConflict = PushResponse["conflicts"][number];
 export type AppliedChange = PushResponse["applied"][number];
+export type SyncResolution = "local" | "remote";
 
 export interface WorkspaceAdapter {
   /** Return changed snapshots with the last acknowledged server version, or null for a new record. */
@@ -22,6 +23,7 @@ export interface WorkspaceAdapter {
   acknowledge(businessId: string, applied: readonly (AppliedChange & { sent: LocalChange })[]): Promise<void>;
   /** Apply snapshots idempotently and return records protected by a local edit. */
   applyRemoteChanges(businessId: string, changes: readonly RemoteChange[]): Promise<readonly SyncConflict[]>;
+  resolveConflict?(businessId: string, change: RemoteChange, choice: SyncResolution): Promise<void>;
 }
 
 const QueueFile = z.object({
@@ -143,10 +145,25 @@ export class SyncClient {
     return this.withQueue((queue) => this.pullQueue(queue, since));
   }
 
+  resolve(target: { entity: LocalChange["entity"]; id: string; version: number; choice: SyncResolution }) {
+    return this.withQueue(async (queue) => {
+      if (!this.options.adapter.resolveConflict) throw new Error("Este adaptador no admite la resolución explícita.");
+      const { changes } = await this.call("syncPull", { query: { businessId: this.businessId } });
+      const remote = changes.find((change) => reference(change) === reference(target));
+      if (!remote || remote.version !== target.version) {
+        throw new Error("La versión remota cambió. Vuelve a sincronizar para revisar el conflicto.");
+      }
+      await this.options.adapter.resolveConflict(this.businessId, remote, target.choice);
+      queue.pending = queue.pending.filter((change) => reference(change) !== reference(target));
+      await this.save(queue);
+    });
+  }
+
   sync() {
     return this.withQueue(async (queue) => {
       const initial = this.options.workspaceAuthoritative && !queue.cursor && !queue.pending.length
         ? await this.pullQueue(queue) : undefined;
+      if (initial?.conflicts.length) return { push: { applied: [], conflicts: [] } as PushResponse, pull: initial };
       const changes = await this.options.adapter.collectChanges(this.businessId);
       if (this.options.workspaceAuthoritative) queue.pending = [];
       const push = await this.pushQueue(queue, changes);

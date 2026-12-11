@@ -80,6 +80,18 @@ export async function pushChanges(tx: Transaction, actor: Actor, input: Push): P
     }
     const now = await tx.now();
     let value = entities[entity].parse(data);
+    if (entity === "asset") {
+      const { originalPath: _originalPath, derived: _derived, ...asset } = entities.asset.parse(value);
+      const previous = current && entities.asset.parse(current.data);
+      if ((!previous && await tx.get("asset_upload", id))
+        || (asset.objectKey && asset.objectKey !== previous?.objectKey)
+        || (previous?.objectKey && (asset.sha256 !== previous.sha256 || asset.sizeBytes !== previous.sizeBytes
+          || asset.fileName !== previous.fileName || asset.kind !== previous.kind || !isDeepStrictEqual(asset.probe, previous.probe)))) {
+        result.conflicts.push({ ...ref, current: conflictData(current?.data, current?.version) });
+        continue;
+      }
+      value = { ...asset, derived: {}, objectKey: previous?.objectKey, location: previous?.objectKey ? "remote-only" : "local" };
+    }
     if (entity === "business") {
       if (!current) throw missing();
       const prior = Business.parse(current.data);

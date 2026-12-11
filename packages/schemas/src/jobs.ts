@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BusinessId, DeviceId, IsoDate, JobId, NotificationId } from "./ids.ts";
+import { BusinessId, DeviceId, IsoDate, JobId, NotificationId, Sha256 } from "./ids.ts";
 
 export const JobType = z.enum([
   "import", // register files from an authorized folder (hash + probe)
@@ -14,6 +14,7 @@ export const JobType = z.enum([
   "report",
 ]);
 export type JobType = z.infer<typeof JobType>;
+export const LocalWorkerJobType = JobType.exclude(["import", "qa", "report"]);
 
 export const JobStatus = z.enum(["queued", "analyzing", "processing", "review", "approved", "completed", "failed", "cancelled"]);
 export type JobStatus = z.infer<typeof JobStatus>;
@@ -63,6 +64,7 @@ export const Job = z.object({
   createdAt: IsoDate,
   updatedAt: IsoDate,
   finishedAt: IsoDate.optional(),
+  completionReceipt: z.object({ deviceId: DeviceId, digest: Sha256 }).optional(),
 });
 export type Job = z.infer<typeof Job>;
 

@@ -1,11 +1,11 @@
 import {
   AddRuleBody, Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, StyleRule, UpdateBrandBody, UpdateBusinessBody, newId,
-  type BusinessBundle,
+  type BusinessBundle, type Deliverable,
 } from "@mos/schemas";
 import { z } from "zod";
 import { type Actor, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { enqueue, transition } from "./queue.ts";
+import { enqueueRender, transition } from "./queue.ts";
 import type { Entity, EntityData, Row, Transaction } from "./repo.ts";
 
 export const expectedVersion = z.number().int().nonnegative();
@@ -147,14 +147,25 @@ export async function feedback(tx: Transaction, actor: Actor, contentId: string,
   return { rule };
 }
 
+export function hasPassedQa(file: Deliverable) {
+  const { qa } = file;
+  return qa?.passed === true && (!qa.fileSha256 || qa.fileSha256 === file.sha256)
+    && qa.checks.every((check) => check.passed || check.severity !== "blocker");
+}
+
+function assertReviewable(preview: Deliverable | undefined) {
+  if (!preview || !(preview.sizeBytes > 0) || (!preview.path && !preview.objectKey)) {
+    throw new ApiFailure(409, "preview_required", "Genera la vista previa antes de aprobar la revisión.");
+  }
+  if (!hasPassedQa(preview)) throw new ApiFailure(409, "qa_failed", "La vista previa requiere controles de calidad aprobados.");
+}
+
 export async function approve(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
   const { content, revision } = await currentReview(tx, actor, contentId, revisionId);
+  assertReviewable(revision.data.preview);
   if (content.data.approvedRevisionId === revision.id && content.data.status !== "in_review") return content.data;
   if (content.data.status !== "in_review") {
     throw new ApiFailure(409, "not_in_review", "El contenido no está pendiente de revisión.");
-  }
-  if (revision.data.preview?.qa?.passed === false) {
-    throw new ApiFailure(409, "qa_failed", "La vista previa tiene controles de calidad pendientes.");
   }
   const previewJobs = (await tx.list("job", [content.businessId])).filter(({ data }) =>
     data.type === "render_preview" && data.status === "review" && data.result?.revisionId === revision.id);
@@ -169,15 +180,17 @@ export async function approve(tx: Transaction, actor: Actor, contentId: string, 
   }));
 }
 
-export async function renderFinal(tx: Transaction, actor: Actor, revisionId: string) {
-  const revision = await getRow(tx, actor, "revision", revisionId);
-  const content = await getRow(tx, actor, "content", revision.data.contentId, true);
+export async function renderFinal(tx: Transaction, actor: Actor, revisionId: string, input: Record<string, unknown> = {}) {
+  const known = await getRow(tx, actor, "revision", revisionId);
+  const { content, revision } = await currentReview(tx, actor, known.data.contentId, revisionId);
   if (content.data.approvedRevisionId !== revisionId || !["approved", "final_ready"].includes(content.data.status)) {
     throw new ApiFailure(409, "revision_not_approved", "Aprueba la revisión antes de solicitar el render final.");
   }
-  const job = await enqueue(tx, {
+  assertReviewable(revision.data.preview);
+  if (!revision.data.editPlan) throw invalid("La revisión no tiene un plan de edición válido.");
+  const job = await enqueueRender(tx, {
     type: "render_final", businessId: content.businessId,
-    input: { contentId: content.id, revisionId, plan: revision.data.editPlan },
+    input: { ...input, contentId: content.id, revisionId, plan: revision.data.editPlan },
     compute: "local", idempotencyKey: "render_final:" + content.businessId + ":" + hash(revisionId),
   });
   return { jobId: job.id, status: job.status };

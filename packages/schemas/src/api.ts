@@ -33,6 +33,7 @@ export const FeedbackBody = z.object({
 
 export const UploadRequestBody = z.object({ fileName: z.string(), sizeBytes: z.number().int().positive().max(4 * 1024 ** 3), mime: z.string() });
 export const UploadTicket = z.object({ objectKey: z.string(), uploadUrl: z.string().url(), expiresAt: IsoDate });
+export const CompleteAssetUploadBody = z.object({ objectKey: z.string().min(1).max(512) }).strict();
 
 export const SignedUrl = z.discriminatedUnion("location", [
   z.object({ location: z.literal("remote"), url: z.string().url(), expiresAt: IsoDate }),
@@ -111,10 +112,12 @@ export const API_ROUTES = {
   updatePreferences: { method: "PUT", path: "/v1/businesses/:businessId/preferences", body: Preferences, res: Preferences },
   buildWebsite: { method: "POST", path: "/v1/businesses/:businessId/website/build", body: BuildWebsiteBody.optional(), res: JobHandle },
   latestWebsiteBuild: { method: "GET", path: "/v1/businesses/:businessId/website/build", res: LatestWebsiteBuild },
+  websiteZipUrl: { method: "GET", path: "/v1/businesses/:businessId/website/builds/:jobId/zip-url", res: SignedUrl },
   addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", body: AddRuleBody, res: StyleRule },
   setRuleActive: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId", body: z.object({ active: z.boolean() }), res: StyleRule },
   listAssets: { method: "GET", path: "/v1/businesses/:businessId/assets", res: z.array(MediaAsset) },
   requestUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads", body: UploadRequestBody, res: UploadTicket },
+  completeAssetUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads/complete", body: CompleteAssetUploadBody, res: MediaAsset },
   listCampaigns: { method: "GET", path: "/v1/businesses/:businessId/campaigns", res: z.array(Campaign) },
   getCampaign: { method: "GET", path: "/v1/campaigns/:campaignId", res: z.object({ campaign: Campaign, contents: z.array(ContentItem) }) },
   getContent: { method: "GET", path: "/v1/contents/:contentId", res: z.object({ content: ContentItem, revisions: z.array(Revision) }) },
@@ -130,6 +133,7 @@ export const API_ROUTES = {
   getJob: { method: "GET", path: "/v1/jobs/:jobId", res: Job },
   createJob: { method: "POST", path: "/v1/jobs", body: CreateJobBody, res: JobHandle },
   workerClaim: { method: "POST", path: "/v1/worker/claim", body: WorkerClaimBody, res: z.object({ job: Job.nullable() }) },
+  workerAssetSource: { method: "GET", path: "/v1/jobs/:jobId/assets/:assetId/source", res: z.object({ asset: MediaAsset, source: SignedUrl }) },
   jobProgress: { method: "POST", path: "/v1/jobs/:jobId/progress", body: JobProgressBody, res: Job },
   jobComplete: { method: "POST", path: "/v1/jobs/:jobId/complete", res: Job },
   jobFail: { method: "POST", path: "/v1/jobs/:jobId/fail", res: Job },

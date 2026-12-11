@@ -82,7 +82,8 @@ class MemoryTransaction implements Transaction {
   async claimJob(claim: Claim): Promise<Job | null> {
     const now = await this.now();
     const device = [...this.state.devices.values()].find(({ id }) => id === claim.worker);
-    if (device && !device.revokedAt) device.lastSeenAt = now;
+    if (!device || device.revokedAt || !claim.businessIds.includes(device.businessId)) return null;
+    device.lastSeenAt = now;
     const jobs = (await this.list("job", claim.businessIds)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     for (let row of jobs) {
       let job = row.data;
@@ -126,6 +127,11 @@ class MemoryTransaction implements Transaction {
     return device?.revokedAt ? undefined : device;
   }
 
+  async activeDevice(id: string, businessId: string) {
+    const device = await this.deviceById(id);
+    return !!device && device.businessId === businessId && !device.revokedAt;
+  }
+
   private deviceSchema(device: LinkedDevice & { revokedAt?: string; lastSeenAt?: string }) {
     return Device.parse({
       ...device, businessIds: [device.businessId],
@@ -146,6 +152,10 @@ class MemoryTransaction implements Transaction {
     const item = [...this.state.devices.values()].find((device) => device.id === id);
     if (!item) return;
     item.revokedAt ??= await this.now();
+    for (const row of await this.list("job", [item.businessId])) {
+      if (row.data.status !== "processing" || row.data.claimedBy !== id) continue;
+      await this.put("job", row.id, row.businessId, { ...row.data, leaseUntil: item.revokedAt, updatedAt: item.revokedAt }, row.version);
+    }
     return this.deviceSchema(item);
   }
 

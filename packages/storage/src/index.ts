@@ -74,7 +74,7 @@ export class SupabaseStorageProvider implements StorageProvider {
 }
 
 export class ObjectStorage {
-  constructor(private provider: StorageProvider) {}
+  constructor(private provider: StorageProvider, private request: typeof fetch = fetch) {}
 
   async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string }) {
     const { fileName, sizeBytes, mime } = UploadRequestBody.parse(input);
@@ -96,6 +96,19 @@ export class ObjectStorage {
 
   async objectSize(businessId: string, kind: string, id: string, file: string) {
     return (await this.provider.head(objectKey(businessId, kind, id, file)))?.sizeBytes ?? null;
+  }
+
+  async readObject(businessId: string, kind: string, id: string, file: string) {
+    const key = objectKey(businessId, kind, id, file);
+    const signed = await this.provider.presignGet(key, downloadSeconds);
+    const response = await this.request(signed.url, { signal: AbortSignal.timeout(60_000), redirect: "error" }).catch(() => {
+      throw unavailable();
+    });
+    if (!response.ok || !response.body) {
+      await response.body?.cancel();
+      throw unavailable();
+    }
+    return response.body;
   }
 
   async deliverableUrl(businessId: string, id: string, key?: string) {

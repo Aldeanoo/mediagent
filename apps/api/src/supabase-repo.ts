@@ -12,6 +12,7 @@ type Operation =
   | { op: "organization"; id: string; name: string; userId: string }
   | { op: "check"; entity: Entity; id: string; expected: number | null; leaseUntil?: string }
   | { op: "put"; entity: Entity; id: string; businessId: string; data: EntityData<Entity>; expected: number | null }
+  | { op: "active_device"; id: string; businessId: string }
   | { op: "heartbeat_device"; id: string };
 
 type RestResult<T> = { data: T | null; error: { code?: string } | null };
@@ -96,7 +97,7 @@ class SupabaseTransaction implements Transaction {
         const row = readRow(entity, raw);
         if (row) rows.set(row.id, row);
       }
-      if (!page || page.length < 500) break;
+      if (!page?.length) break;
       after = page.at(-1)?.id;
     }
     for (const [identity, row] of this.staged) {
@@ -147,6 +148,13 @@ class SupabaseTransaction implements Transaction {
     const row = unwrap(await this.client.from("devices").select("id,name,business_id")
       .eq("token_hash", tokenHash).is("revoked_at", null).maybeSingle()) as Pick<DeviceRow, "id" | "name" | "business_id"> | null;
     return row ? { id: row.id, name: row.name, businessId: row.business_id, tokenHash } : undefined;
+  }
+
+  async activeDevice(id: string, businessId: string) {
+    const device = await this.deviceById(id);
+    if (!device || device.revokedAt || device.businessId !== businessId) return false;
+    this.operations.push({ op: "active_device", id, businessId });
+    return true;
   }
 
   async devices(businessId: string) {
