@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build as astroBuild } from "astro";
@@ -106,7 +106,6 @@ export async function generateSite(input: GenerateSiteInput): Promise<GenerateSi
   await copyTemplate(DEFAULT_TEMPLATE_DIR, projectDir);
   const publicMediaDir = join(projectDir, "public", "media");
   await rm(publicMediaDir, { recursive: true, force: true });
-  await rm(distDir, { recursive: true, force: true });
   await mkdir(publicMediaDir, { recursive: true });
 
   const theme = deriveBrandTheme(bundle.brand, bundle.business, options?.themeVariant);
@@ -156,17 +155,30 @@ export async function generateSite(input: GenerateSiteInput): Promise<GenerateSi
         return null;
       },
     };
-    await astroBuild({
-      root: projectDir,
-      outDir: distDir,
-      logLevel: options?.verbose ? "info" : "error",
-      vite: {
-        plugins: [astroResolvePlugin],
-      },
-    });
+    const stage = await mkdtemp(join(projectDir, ".website-build-"));
+    const built = join(stage, "dist");
+    const previous = join(stage, "previous");
+    let recoverPrevious = false;
+    try {
+      await astroBuild({
+        root: projectDir,
+        outDir: built,
+        logLevel: options?.verbose ? "info" : "error",
+        vite: { plugins: [astroResolvePlugin] },
+      });
+      if (await exists(distDir)) {
+        await rename(distDir, previous);
+        recoverPrevious = true;
+      }
+      await rename(built, distDir);
+      recoverPrevious = false;
+    } finally {
+      if (recoverPrevious) await rename(previous, distDir);
+      await rm(stage, { recursive: true, force: true });
+    }
   }
 
-  const { pages, sizeBytes } = await collectDistStats(distDir);
+  const { pages, sizeBytes } = options?.skipBuild ? { pages: [], sizeBytes: 0 } : await collectDistStats(distDir);
 
   return {
     projectDir,

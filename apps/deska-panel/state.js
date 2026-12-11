@@ -10,6 +10,7 @@ const decisionBatchSize = actions.get("get_pending_decisions").output.properties
 const newState = () => ({
   serial: 0, business: null, inventory: null, contents: [], jobs: [], rules: [], calendar: [],
   updatedAt: null, tab: "home", focusedId: null, pendingDecisions: [], processing: [],
+  website: null, websiteRequest: null,
 });
 
 export const matchesRevision = (a, b) => a.contentId === b.contentId && a.revision === b.revision;
@@ -130,6 +131,8 @@ export function execute(state, action, input, now = Date.now()) {
         ...projection, ...input, jobs,
         focusedId: sameBusiness ? projection.focusedId : null,
         processing: sameBusiness ? projection.processing : [],
+        website: sameBusiness ? projection.website : null,
+        websiteRequest: sameBusiness ? projection.websiteRequest : null,
       } };
     }
     case "upsert_content": {
@@ -168,6 +171,18 @@ export function execute(state, action, input, now = Date.now()) {
       };
     case "get_panel_state":
       return { result: summary(state) };
+    case "get_website_request":
+      return { result: state.websiteRequest ? { request: state.websiteRequest } : {} };
+    case "set_website": {
+      if (state.business?.id !== input.businessId || !input.jobId.trim() || !Number.isFinite(Date.parse(input.createdAt)) ||
+          (input.posterFile !== undefined && !mediaPath(input.posterFile, "image"))) return failure("invalid");
+      const previous = state.website;
+      if (previous && (Date.parse(previous.createdAt) > Date.parse(input.createdAt) ||
+          (previous.jobId === input.jobId && terminal.has(previous.status) && !terminal.has(input.status)))) return failure("conflict");
+      const request = state.websiteRequest;
+      const accepted = request && (!terminal.has(input.status) || Date.parse(input.createdAt) >= Date.parse(request.requestedAt));
+      return { next: { ...state, website: input, websiteRequest: accepted ? null : request } };
+    }
     case "get_pending_decisions":
       return { result: {
         decisions: state.pendingDecisions.slice(0, decisionBatchSize),
@@ -191,7 +206,18 @@ export function execute(state, action, input, now = Date.now()) {
 export function failureAnswer(action, error = "failed") {
   if (action === "get_panel_state") return { ...summary(newState()), error: "failed" };
   if (action === "get_pending_decisions") return { decisions: [], hasMore: false, error: "failed" };
+  if (action === "get_website_request") return { error: "failed" };
   return failure(error).result;
+}
+
+export function enqueueWebsiteBuild(state, now = Date.now()) {
+  if (!state.business || state.websiteRequest || (state.website && !terminal.has(state.website.status))) {
+    return failure("conflict");
+  }
+  return { next: {
+    ...state,
+    websiteRequest: { businessId: state.business.id, requestedAt: new Date(now).toISOString() },
+  } };
 }
 
 export function enqueueDecision(state, reference, decision, feedback, learnRule) {

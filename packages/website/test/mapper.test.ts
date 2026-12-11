@@ -98,6 +98,7 @@ describe("data mapping", () => {
     expect(model.seo.title).toContain("Pizzeria Fuoco Lento");
     expect(model.seo.ogImage).toBe("/media/og-image.jpg");
     expect(model.seo.jsonLd["@context"]).toBe("https://schema.org");
+    expect(model.seo.canonicalUrl).toBeUndefined();
     expect(model.seo.jsonLd["@type"]).toBe("Restaurant");
     expect(model.seo.jsonLd.openingHours).toBeUndefined();
 

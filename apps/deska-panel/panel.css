@@ -113,3 +113,14 @@ textarea { width: 100%; resize: vertical; color: var(--text); background: var(--
 .checkbox input { accent-color: var(--accent); }
 .diagnostic { border-top: 1px solid var(--border); padding-top: 10px; color: var(--muted); }
 .diagnostic summary { cursor: pointer; margin-bottom: 8px; }
+.website-poster {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.website-path {
+  overflow-wrap: anywhere;
+  user-select: text;
+}

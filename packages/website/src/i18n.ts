@@ -31,6 +31,7 @@ export interface SiteCopy {
   galleryPosterLabel: string;
   galleryReelBadge: string;
   galleryPhotoBadge: string;
+  galleryFrameBadge: string;
   galleryEmpty: string;
   visitTitle: string;
   visitLocationLabel: string;
@@ -82,6 +83,7 @@ const ES: SiteCopy = {
   galleryPosterLabel: "Fotograma del inventario (referencia)",
   galleryReelBadge: "Reel aprobado",
   galleryPhotoBadge: "Foto aprobada",
+  galleryFrameBadge: "Fotograma del reel",
   galleryEmpty: "Aún no hay fotografías ni reels aprobados en el workspace.",
   visitTitle: "Horario, ubicación y contacto",
   visitLocationLabel: "Ubicación",
@@ -133,6 +135,7 @@ const IT: SiteCopy = {
   galleryPosterLabel: "Fotogramma dell'inventario (anteprima)",
   galleryReelBadge: "Reel approvato",
   galleryPhotoBadge: "Foto approvata",
+  galleryFrameBadge: "Fotogramma del reel",
   galleryEmpty: "Nessun contenuto approvato presente nel workspace.",
   visitTitle: "Orari, dove siamo e contatti",
   visitLocationLabel: "Indirizzo",
@@ -184,6 +187,7 @@ const EN: SiteCopy = {
   galleryPosterLabel: "Inventory still (placeholder)",
   galleryReelBadge: "Approved reel",
   galleryPhotoBadge: "Approved photo",
+  galleryFrameBadge: "Reel frame",
   galleryEmpty: "No approved photos or reels in the workspace yet.",
   visitTitle: "Hours, location & contact",
   visitLocationLabel: "Location",

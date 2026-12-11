@@ -1,18 +1,19 @@
-import { copyFile, mkdir, readdir, stat } from "node:fs/promises";
-import { basename, extname, join, resolve } from "node:path";
+import { copyFile, mkdir, readdir, realpath, rm, stat } from "node:fs/promises";
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import sharp from "sharp";
 import type { Brand, Business, Calendar, ContentItem, MediaAsset, Preferences, Revision } from "@mos/schemas";
 import type { Workspace } from "@mos/workspace";
 import type { BrandTheme, GenerateSiteOptions, SiteMediaItem } from "./types.ts";
 import type { PreparedMediaBundle } from "./mapper.ts";
 import { SITE_COPY, resolveSiteLocale } from "./i18n.ts";
+import { encodeWebsiteVideo, extractWebsitePoster } from "./video.ts";
 
-export const DEFAULT_MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
+export const DEFAULT_MAX_VIDEO_BYTES = 8_000_000;
 export const DEFAULT_MAX_IMAGE_WIDTH = 1600;
 export const DEFAULT_IMAGE_QUALITY = 82;
 
 const APPROVED_STATUSES = new Set(["approved", "final_ready", "scheduled", "published"]);
-const WEB_VIDEO_EXTS = new Set([".mp4", ".webm"]);
+const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);
 
 async function fileExists(p: string): Promise<boolean> {
@@ -33,12 +34,12 @@ function safeFileSlug(input: string): string {
     .slice(0, 64) || "media";
 }
 
-function resolveWorkspacePath(wsDir: string, relOrAbs: string | undefined): string | null {
+async function resolveWorkspacePath(wsDir: string, relOrAbs: string | undefined): Promise<string | null> {
   if (!relOrAbs) return null;
-  const candidate = resolve(wsDir, relOrAbs);
-  const root = resolve(wsDir);
-  if (!candidate.startsWith(root)) return null;
-  return candidate;
+  const candidate = await realpath(resolve(wsDir, relOrAbs)).catch(() => null);
+  if (!candidate) return null;
+  const path = relative(await realpath(wsDir), candidate);
+  return path && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) ? candidate : null;
 }
 
 interface ProcessedImage {
@@ -80,7 +81,7 @@ async function copyOptimizedImage(params: {
       .png({ compressionLevel: 9, palette: true })
       .toFile(destAbs);
     return {
-      publicPath: `/media/${fileName}`,
+      publicPath: `media/${fileName}`,
       width: info.width,
       height: info.height,
       hasTransparency: true,
@@ -95,7 +96,7 @@ async function copyOptimizedImage(params: {
     .jpeg({ quality, mozjpeg: true, progressive: true })
     .toFile(destAbs);
   return {
-    publicPath: `/media/${fileName}`,
+    publicPath: `media/${fileName}`,
     width: info.width,
     height: info.height,
     hasTransparency: false,
@@ -128,7 +129,7 @@ async function generateOgImage(params: {
         .resize(1200, 630, { fit: "cover", position: "attention" })
         .jpeg({ quality: 84, mozjpeg: true })
         .toFile(destAbs);
-      return "/media/og-image.jpg";
+      return "media/og-image.jpg";
     } catch {
       // Fall through to synthesized brand OG card
     }
@@ -151,7 +152,7 @@ async function generateOgImage(params: {
 </svg>`;
 
   await sharp(Buffer.from(svg)).jpeg({ quality: 86, mozjpeg: true }).toFile(destAbs);
-  return "/media/og-image.jpg";
+  return "media/og-image.jpg";
 }
 
 export function selectApprovedContents(
@@ -160,13 +161,12 @@ export function selectApprovedContents(
 ): Array<{ content: ContentItem; revision: Revision }> {
   const picked: Array<{ content: ContentItem; revision: Revision }> = [];
   for (const content of contents) {
+    if (content.status === "rejected") continue;
     const isApproved = APPROVED_STATUSES.has(content.status) || Boolean(content.approvedRevisionId);
     if (!isApproved) continue;
     const revs = revisionsByContent[content.id] ?? [];
-    const target =
-      (content.approvedRevisionId ? revs.find((r) => r.id === content.approvedRevisionId) : undefined)
-      ?? (content.currentRevisionId ? revs.find((r) => r.id === content.currentRevisionId) : undefined)
-      ?? revs.at(-1);
+    const revisionId = content.approvedRevisionId ?? content.currentRevisionId;
+    const target = revisionId ? revs.find((r) => r.id === revisionId) : revs.at(-1);
     if (target) picked.push({ content, revision: target });
   }
   return picked.sort((a, b) => {
@@ -219,7 +219,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
 
   const locale = resolveSiteLocale(business.languages, options?.locale);
   const copy = SITE_COPY[locale];
-  const maxVideoBytes = options?.maxVideoSizeBytes ?? DEFAULT_MAX_VIDEO_BYTES;
+  const maxVideoBytes = Math.min(options?.maxVideoSizeBytes ?? DEFAULT_MAX_VIDEO_BYTES, DEFAULT_MAX_VIDEO_BYTES);
   const maxImageWidth = options?.maxImageWidth ?? DEFAULT_MAX_IMAGE_WIDTH;
   const imageQuality = options?.imageQuality ?? DEFAULT_IMAGE_QUALITY;
 
@@ -228,12 +228,12 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
 
   // 1. Brand logo (if present)
   let logoSrc: string | undefined;
-  const logoAbs = resolveWorkspacePath(ws.dir, brand.logoPath);
+  const logoAbs = await resolveWorkspacePath(ws.dir, brand.logoPath);
   if (logoAbs && (await fileExists(logoAbs))) {
     const ext = extname(logoAbs).toLowerCase();
     if (ext === ".svg") {
       await copyFile(logoAbs, join(publicMediaDir, "logo.svg"));
-      logoSrc = "/media/logo.svg";
+      logoSrc = "media/logo.svg";
     } else if (IMAGE_EXTS.has(ext)) {
       const processed = await copyOptimizedImage({
         srcAbs: logoAbs,
@@ -247,112 +247,90 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
     }
   }
 
-  // 2. Approved contents (final MP4/JPG deliverables, posters, <= 50 MB guard)
+  // 2. Approved final reel for the hero, approved photos and storyboard frames for the gallery.
   const calendarByContent = new Map(
     (calendar?.entries ?? []).map((e) => [e.contentId, e]),
   );
   const approved = selectApprovedContents(contents, revisionsByContent);
   const galleryItems: SiteMediaItem[] = [];
+  let heroReel: SiteMediaItem | undefined;
   let heroRasterCandidateAbs: string | undefined;
 
   for (const [idx, { content, revision }] of approved.entries()) {
-    const deliverable = revision.final ?? revision.preview;
-    if (!revision.final && revision.preview) {
-      warnings.push(`Content "${content.title}" (${content.id}) uses preview deliverable because final is not ready yet.`);
-    }
-
     const stem = `content-${idx + 1}-${safeFileSlug(content.id)}`;
-    let videoSrc: string | undefined;
-    let imageSrc: string | undefined;
-    let posterSrc: string | undefined;
-    let width: number | undefined = deliverable?.width;
-    let height: number | undefined = deliverable?.height;
-    let hasTransparency = false;
-
-    const posterAbs =
-      resolveWorkspacePath(ws.dir, revision.posterPath)
-      ?? resolveWorkspacePath(ws.dir, revision.storyboardPaths[0]);
-
-    if (posterAbs && (await fileExists(posterAbs))) {
-      const proc = await copyOptimizedImage({
-        srcAbs: posterAbs,
-        destDir: publicMediaDir,
-        fileStem: `${stem}-poster`,
-        maxWidth: maxImageWidth,
-        quality: imageQuality,
-      });
-      posterSrc = proc.publicPath;
-      width = width ?? proc.width;
-      height = height ?? proc.height;
-      if (!heroRasterCandidateAbs) heroRasterCandidateAbs = posterAbs;
-    }
-
-    const delivAbs = resolveWorkspacePath(ws.dir, deliverable?.path);
-    if (delivAbs && (await fileExists(delivAbs))) {
-      const ext = extname(delivAbs).toLowerCase();
-      const isVideo = deliverable?.mime?.startsWith("video/") || WEB_VIDEO_EXTS.has(ext) || ext === ".mov";
-      if (isVideo) {
-        if (!WEB_VIDEO_EXTS.has(ext)) {
-          warnings.push(`Video "${content.title}" uses container ${ext} (not web MP4/WebM); using poster instead.`);
-        } else {
-          const st = await stat(delivAbs);
-          if (st.size > maxVideoBytes) {
-            const mb = (st.size / (1024 * 1024)).toFixed(1);
-            const capMb = (maxVideoBytes / (1024 * 1024)).toFixed(0);
-            warnings.push(`Video "${content.title}" skipped (${mb} MB exceeds ${capMb} MB limit); using poster image instead.`);
-          } else {
-            const fileName = `${stem}${ext}`;
-            await copyFile(delivAbs, join(publicMediaDir, fileName));
-            videoSrc = `/media/${fileName}`;
-          }
-        }
-      } else if (IMAGE_EXTS.has(ext)) {
-        const proc = await copyOptimizedImage({
-          srcAbs: delivAbs,
-          destDir: publicMediaDir,
-          fileStem: stem,
-          maxWidth: maxImageWidth,
-          quality: imageQuality,
-        });
-        imageSrc = proc.publicPath;
-        width = proc.width;
-        height = proc.height;
-        hasTransparency = proc.hasTransparency;
-        if (!heroRasterCandidateAbs) heroRasterCandidateAbs = delivAbs;
-      }
-    }
-
-    if (!videoSrc && !imageSrc && !posterSrc) {
-      warnings.push(`Approved content "${content.title}" (${content.id}) has no local media file on disk; skipped.`);
-      continue;
-    }
-
-    const cal = calendarByContent.get(content.id);
-    const kind = videoSrc || content.kind === "reel" ? "reel" : "photo";
-    galleryItems.push({
-      id: content.id,
-      kind,
+    const final = revision.final?.qa?.passed === false ? undefined : revision.final;
+    const preview = revision.preview?.qa?.passed === false ? undefined : revision.preview;
+    const finalAbs = await resolveWorkspacePath(ws.dir, final?.path);
+    const photoAbs = finalAbs && IMAGE_EXTS.has(extname(finalAbs).toLowerCase())
+      ? finalAbs
+      : content.kind !== "reel" ? await resolveWorkspacePath(ws.dir, preview?.path) : null;
+    const [poster, ...storyboard] = await Promise.all(
+      [revision.posterPath, ...revision.storyboardPaths].map((path) => resolveWorkspacePath(ws.dir, path)),
+    );
+    const stills = storyboard.filter(Boolean);
+    if (stills.length > 3 && revision.editPlan?.closingCard?.enabled) stills.pop();
+    const frames = [...new Set([photoAbs, ...(stills.length ? stills : [poster])])].filter(
+      (path): path is string => Boolean(path && IMAGE_EXTS.has(extname(path).toLowerCase())),
+    );
+    const common = {
       title: content.title,
-      caption: content.copy?.caption?.trim() || content.concept?.trim() || undefined,
       captionLang: business.languages?.content,
-      videoSrc,
-      imageSrc: imageSrc ?? posterSrc,
-      posterSrc: posterSrc ?? imageSrc,
-      width,
-      height,
-      durationSec: deliverable?.durationSec,
-      hasTransparency,
       isPlaceholder: false,
       platform: content.platforms[0],
-      scheduledFor: cal?.date ?? content.scheduledFor,
-    });
+      scheduledFor: calendarByContent.get(content.id)?.date ?? content.scheduledFor,
+    };
+
+    if (!heroReel && content.kind === "reel" && finalAbs && VIDEO_EXTS.has(extname(finalAbs).toLowerCase())) {
+      const videoName = `${stem}.mp4`;
+      const videoPath = join(publicMediaDir, videoName);
+      const posterName = `${stem}-poster.jpg`;
+      const posterPath = join(publicMediaDir, posterName);
+      try {
+        await encodeWebsiteVideo(finalAbs, videoPath, maxVideoBytes);
+        await extractWebsitePoster(videoPath, posterPath);
+        const info = await sharp(posterPath).metadata();
+        heroReel = {
+          ...common, id: content.id, kind: "reel", videoSrc: `media/${videoName}`,
+          posterSrc: `media/${posterName}`, width: info.width, height: info.height,
+          durationSec: final?.durationSec, hasTransparency: false,
+        };
+        heroRasterCandidateAbs = posterPath;
+        if (!frames.length) frames.push(posterPath);
+      } catch {
+        await Promise.all([videoPath, posterPath].map((path) => rm(path, { force: true })));
+        warnings.push(`No se pudo preparar el reel «${content.title}» para la web (${maxVideoBytes} bytes de límite).`);
+      }
+    } else if (!heroReel && content.kind === "reel") {
+      warnings.push(`El reel «${content.title}» no tiene un final local disponible para la portada.`);
+    }
+
+    // Sample across the storyboard so the gallery follows the approved edit.
+    const count = Math.min(3, frames.length, 6 - galleryItems.length);
+    for (let frame = 0; frame < count; frame++) {
+      const source = frames[Math.round(frame * (frames.length - 1) / Math.max(1, count - 1))]!;
+      try {
+        const image = await copyOptimizedImage({
+          srcAbs: source, destDir: publicMediaDir, fileStem: `${stem}-still-${frame + 1}`,
+          maxWidth: maxImageWidth, quality: imageQuality,
+        });
+        heroRasterCandidateAbs ??= source;
+        galleryItems.push({
+          ...common, id: `${content.id}-${frame + 1}`, kind: content.kind === "reel" ? "frame" : "photo",
+          caption: content.kind !== "reel" ? content.copy?.caption?.trim() : undefined,
+          imageSrc: image.publicPath, width: image.width, height: image.height,
+          hasTransparency: image.hasTransparency,
+        });
+      } catch {
+        warnings.push(`No se pudo preparar una imagen aprobada de «${content.title}».`);
+      }
+    }
   }
 
   // 3. Fallback placeholders when there are no approved contents yet
   let usingPlaceholders = false;
-  if (galleryItems.length === 0) {
+  if (!heroReel && galleryItems.length === 0) {
     usingPlaceholders = true;
-    warnings.push("No approved contents found in workspace; using workspace placeholders (brand closing card and/or inventory contact-sheet stills).");
+    warnings.push("No hay material aprobado disponible para la web. La vista previa muestra referencias del espacio de trabajo.");
 
     // 3a. Asset posters / enhanced / contact sheets referenced in assets.json or on disk
     const seenPaths = new Set<string>();
@@ -364,7 +342,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
         [asset.derived.posterPath, "poster"] as const,
         [asset.derived.contactSheetPath, "contact-sheet"] as const,
       ]) {
-        const abs = resolveWorkspacePath(ws.dir, rel);
+        const abs = await resolveWorkspacePath(ws.dir, rel);
         if (abs && !seenPaths.has(abs) && (await fileExists(abs))) {
           seenPaths.add(abs);
           stillCandidates.push({
@@ -419,7 +397,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
 
     // 3b. Brand closing card
     const closingRel = preferences.editing?.closingCard?.assetPath ?? "brand/closing-card.png";
-    const closingAbs = resolveWorkspacePath(ws.dir, closingRel);
+    const closingAbs = await resolveWorkspacePath(ws.dir, closingRel);
     if (closingAbs && IMAGE_EXTS.has(extname(closingAbs).toLowerCase()) && (await fileExists(closingAbs))) {
       const proc = await copyOptimizedImage({
         srcAbs: closingAbs,
@@ -446,7 +424,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
 
   // 4. Select best Hero media item
   const heroMedia =
-    galleryItems.find((m) => m.kind === "reel" && Boolean(m.videoSrc))
+    heroReel
     ?? galleryItems.find((m) => !m.isPlaceholder)
     ?? galleryItems.find((m) => !m.hasTransparency)
     ?? galleryItems[0];

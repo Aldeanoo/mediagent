@@ -64,6 +64,7 @@ const locationShort = site.visit.locationLines?.[0];
               class="hero__video"
               src={media.videoSrc}
               poster={media.posterSrc}
+              aria-label={media.title}
               autoplay
               muted
               loop
@@ -152,23 +153,30 @@ const locationShort = site.visit.locationLines?.[0];
     (() => {
       const video = document.getElementById("hero-reel");
       if (!(video instanceof HTMLVideoElement)) return;
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        video.pause();
-      }
       const playBtn = document.querySelector('[data-video-toggle="play"]');
       const muteBtn = document.querySelector('[data-video-toggle="mute"]');
+      const updateLabel = (button, label) => {
+        button?.setAttribute("aria-label", label);
+        button?.setAttribute("title", label);
+      };
+      const updatePlay = () => updateLabel(playBtn, video.paused ? copy.videoPlay : copy.videoPause);
+      video.addEventListener("play", updatePlay);
+      video.addEventListener("pause", updatePlay);
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        video.autoplay = false;
+        video.pause();
+      }
+      updatePlay();
       playBtn?.addEventListener("click", () => {
         if (video.paused) {
-          void video.play();
-          playBtn.setAttribute("aria-label", copy.videoPause);
+          video.play().catch(updatePlay);
         } else {
           video.pause();
-          playBtn.setAttribute("aria-label", copy.videoPlay);
         }
       });
       muteBtn?.addEventListener("click", () => {
         video.muted = !video.muted;
-        muteBtn.setAttribute("aria-label", video.muted ? copy.videoUnmute : copy.videoMute);
+        updateLabel(muteBtn, video.muted ? copy.videoUnmute : copy.videoMute);
       });
     })();
   </script>

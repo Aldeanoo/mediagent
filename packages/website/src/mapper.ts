@@ -205,8 +205,9 @@ function buildLocationLines(location: Business["location"]): string[] {
 function normalizeSiteUrl(siteUrl: string | undefined, websiteField: string | undefined): string | undefined {
   const raw = siteUrl?.trim() || websiteField?.trim();
   if (!raw) return undefined;
-  const withProto = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-  return withProto.replace(/\/+$/, "");
+  const parsed = URL.parse(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+  if (!parsed || parsed.username || parsed.password) return undefined;
+  return parsed.href.replace(/\/+$/, "");
 }
 
 function inferSchemaOrgType(sector: string | undefined, offering: string | undefined): string {
@@ -225,7 +226,7 @@ function buildJsonLd(params: {
   socialUrls: string[];
 }): Record<string, unknown> {
   const { business, description, canonicalUrl, ogImage, hours, socialUrls } = params;
-  const image = canonicalUrl && ogImage.startsWith("/") ? `${canonicalUrl}${ogImage}` : ogImage;
+  const image = canonicalUrl ? new URL(ogImage, `${canonicalUrl}/`).href : ogImage;
   const ld: Record<string, unknown> = {
     "@context": "https://schema.org",
     "@type": inferSchemaOrgType(business.sector, business.offering),
@@ -260,7 +261,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   const warnings = [...media.warnings];
 
   if (business.isExample) {
-    warnings.push(`Business "${business.slug}" is marked isExample=true; demo/example labels are rendered.`);
+    warnings.push(`«${business.slug}» está marcado como negocio de ejemplo.`);
   }
 
   const pendingSet = new Set(business.pending ?? []);
@@ -275,9 +276,9 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   const pricesPending = offeringIsPending || parsedItems.some((item) => item.pricePending || !item.price);
 
   if (offeringIsPending) {
-    warnings.push("Menu/services offering is missing or pending; section marked as pending.");
+    warnings.push("La carta o la lista de servicios está pendiente de completar.");
   } else if (pricesPending) {
-    warnings.push("No structured prices in business profile; menu prices marked as pending (never invented).");
+    warnings.push("Los precios de la carta están pendientes de confirmar.");
   }
 
   // Contact / location / hours
@@ -285,10 +286,10 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
   const locationPending = locationLines.length === 0 || pendingSet.has("location") || pendingSet.has("location.address");
   const hoursPending = !business.contact?.hours?.trim() || pendingSet.has("contact.hours");
   if (hoursPending) {
-    warnings.push("Opening hours missing or listed in business.pending (contact.hours); marked as pending.");
+    warnings.push("El horario está pendiente de confirmar.");
   }
   if (pendingSet.has("brand.logoPath") && !media.logoSrc) {
-    warnings.push("Brand logo is pending (brand.logoPath); rendering typographic monogram.");
+    warnings.push("El logotipo está pendiente. La web muestra el monograma del negocio.");
   }
 
   const socialLinks = Object.entries(business.contact?.social ?? {})
@@ -310,7 +311,7 @@ export function buildSiteModel(input: SiteMapperInput): SiteModel {
     .join(". ");
   const seoDescription = rawDesc.length > 160 ? `${rawDesc.slice(0, 157).trimEnd()}...` : rawDesc || business.name;
 
-  const canonicalUrl = normalizeSiteUrl(options?.siteUrl, business.contact?.website);
+  const canonicalUrl = normalizeSiteUrl(options?.siteUrl, business.isExample ? undefined : business.contact?.website);
   const jsonLd = buildJsonLd({
     business,
     description: seoDescription,

@@ -77,3 +77,9 @@ If the Web App exposes a "Sitio web" studio tab:
   MOS_UMAMI_WEBSITE_ID=
   MOS_UMAMI_SCRIPT_URL=https://cloud.umami.is/script.js
   ```
+
+## Local implementation
+
+- The core queue validates its payload with `WebsiteBuildInput` in `packages/website/src/types.ts`. `LocalWebsiteBuildResult` follows proposal 2 and adds `previewPath` and an optional `screenshotPath` for Deska. Replace the local result type with the shared contract when the schema work lands, preserving those local paths in the adapter.
+- Core imports Website Studio's source until the orchestrator can add `@mos/website` to core's dependencies and regenerate the root lockfile. Website output remains inside the business's `website/` tree.
+- `generate_website` returns the job immediately by default. `waitSeconds` optionally returns build details in the same response, or callers can read `result` with `wait_for_jobs`. `preview_website` reuses a loopback listener per business and uses an available port by default.

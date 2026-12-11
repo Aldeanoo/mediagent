@@ -4,6 +4,7 @@ import { newId, type Job, type RenderContext, type RenderKind, type Deliverable 
 import { Workspace, nowIso } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
 import { importFiles } from "./ops.ts";
+import { buildWebsite } from "./website.ts";
 
 const rel = (ws: Workspace, abs: string) => relative(ws.dir, abs).split("\\").join("/");
 const abs = (ws: Workspace, p: string) => (isAbsolute(p) ? p : join(ws.dir, p));
@@ -96,6 +97,7 @@ export const HANDLERS: Partial<Record<Job["type"], Handler>> = {
   },
   render_preview: (ws, job, progress) => doRender(ws, job, "preview", progress),
   render_final: (ws, job, progress) => doRender(ws, job, "final", progress),
+  build_website: (ws, job, progress) => buildWebsite(ws, job, progress),
   photo_enhance: async (ws, job) => {
     const engine = await getEngine();
     const asset = await ws.asset(String(job.input.assetId));

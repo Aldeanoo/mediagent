@@ -8,8 +8,8 @@ interface Props {
 
 const { site } = Astro.props;
 const canonical = site.seo.canonicalUrl;
-const ogImageUrl = canonical && site.seo.ogImage?.startsWith("/")
-  ? `${canonical}${site.seo.ogImage}`
+const ogImageUrl = canonical && site.seo.ogImage
+  ? new URL(site.seo.ogImage, `${canonical.replace(/\/$/, "")}/`).href
   : site.seo.ogImage;
 
 const monogram = (site.monogram || "M").slice(0, 2);
@@ -43,7 +43,7 @@ const faviconHref = `data:image/svg+xml,${encodeURIComponent(faviconSvg)}`;
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href={site.theme.fonts.googleFontsUrl} />
 
-    <script type="application/ld+json" set:html={JSON.stringify(site.seo.jsonLd)} />
+    <script type="application/ld+json" set:html={JSON.stringify(site.seo.jsonLd).replace(/</g, "\\u003c")} />
     {site.analytics?.umamiWebsiteId && site.analytics?.umamiScriptUrl && (
       <script
         defer

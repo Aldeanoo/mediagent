@@ -6,6 +6,14 @@ export type ThemeArchetype = z.infer<typeof ThemeArchetype>;
 export const SiteLocale = z.enum(["es", "it", "en"]);
 export type SiteLocale = z.infer<typeof SiteLocale>;
 
+export const WebsiteBuildInput = z.object({
+  outDir: z.string().min(1).optional(),
+  siteUrl: z.url({ protocol: /^https?$/ }).optional(),
+  locale: SiteLocale.optional(),
+  themeVariant: ThemeArchetype.optional(),
+});
+export type WebsiteBuildInput = z.infer<typeof WebsiteBuildInput>;
+
 export const SiteMenuItem = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
@@ -17,7 +25,7 @@ export type SiteMenuItem = z.infer<typeof SiteMenuItem>;
 
 export const SiteMediaItem = z.object({
   id: z.string(),
-  kind: z.enum(["reel", "photo", "placeholder"]),
+  kind: z.enum(["reel", "photo", "frame", "placeholder"]),
   title: z.string(),
   caption: z.string().optional(),
   captionLang: z.string().optional(),
@@ -182,7 +190,7 @@ export interface GenerateSiteOptions {
   umamiWebsiteId?: string;
   /** Explicit Umami script URL; defaults to MOS_UMAMI_SCRIPT_URL or UMAMI_SCRIPT_URL env var. */
   umamiScriptUrl?: string;
-  /** Maximum MP4 video file size copied to the static site (defaults to 50 MB). */
+  /** Optional lower cap for the encoded MP4, up to 8,000,000 bytes. */
   maxVideoSizeBytes?: number;
   /** Maximum width for optimized raster images (defaults to 1600 px). */
   maxImageWidth?: number;
@@ -219,6 +227,13 @@ export interface GenerateSiteResult {
   warnings: string[];
   site: SiteModel;
 }
+
+/** Local job contract until @mos/schemas exports the shared build result. */
+export type LocalWebsiteBuildResult = Omit<GenerateSiteResult, "site"> & {
+  builtAt: string;
+  previewPath: string;
+  screenshotPath?: string;
+};
 
 export interface PreviewSiteOptions {
   distDir: string;

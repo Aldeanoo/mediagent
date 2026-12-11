@@ -39,12 +39,16 @@ Los esquemas JSON completos están en [panel.json](panel.json) y se generan a pa
 | `get_panel_state` | `{}` | `{ counts, contents: Ref[], focusedContent?: Ref, error?: "failed" }` |
 | `get_pending_decisions` | `{}` | `{ decisions: (PanelDecision & { learnRule?: boolean })[], hasMore: boolean, error?: "failed" }` |
 | `ack_decisions` | `{ decisions: Ref[] }` (hasta 100 pares) | Escritura |
+| `get_website_request` | `{}` | `{ request?: { businessId, requestedAt }, error?: "failed" }` |
+| `set_website` | `{ businessId, jobId, createdAt, status, localPath?, sizeBytes?, posterFile?, error? }` | Escritura |
 
 Una escritura responde `{ ok, revision?, error? }`. El valor de `revision` de la respuesta es el del estado del panel, independiente de la revisión de contenido. `counts` contiene enteros para vídeos, fotos, analizados, fichas, trabajos visibles, reglas, calendario y decisiones pendientes.
 
 Deska exige un objeto raíz para las lecturas y un máximo de cuatro niveles en cada esquema. Por eso el snapshot se envía sin `storyboardFiles`. A continuación, se envían las tarjetas con fotogramas mediante `upsert_content`. Las fichas aceptan rutas relativas a `media/`, y el reproductor usa `controls` y `playsinline`. Si Chromium rechaza `autoplay`, sigue disponible el botón nativo de reproducción.
 
 Las decisiones salen por orden de llegada en lotes de hasta cuatro para respetar el tope de 65 536 caracteres de una lectura. Verifica la revisión y aplica cada decisión con el núcleo antes de confirmarla. Envía el par `contentId` + `revision` de cada éxito a `ack_decisions`. Después, usa `upsert_content` con el estado obtenido del núcleo. Al marcar «Guardar como regla», la decisión lleva `learnRule: true`, que el agente debe transmitir al núcleo con el feedback. La cola persiste al cambiar de pestaña, recargar o recibir otro snapshot. Hay una decisión pendiente por ficha y revisión, hasta 100 en total. Los trabajos completados, fallidos y cancelados dejan de aparecer en Inicio después de cinco minutos. El panel intenta avisar una vez tras guardar una decisión, respetando la ventana de diez segundos de `notify`.
+
+En **Sitio web**, pulsa **Generar sitio web** para dejar la solicitud guardada. El agente la lee con `get_website_request` y llama a `generate_website` con ese negocio. A continuación envía la proyección `setWebsite` devuelta por `get_panel_snapshot` a la acción `set_website`. El panel puede mostrar la cola, la compilación, el fallo o el resultado con una captura y la ruta local de `dist/index.html`. La captura ocupa hasta 250 KB del presupuesto de medios y corresponde al último build enviado. Se genera con Chrome o Edge. Si Chromium está en otra ruta, configura `MOS_WEBSITE_BROWSER` con su ejecutable.
 
 ## Banco de pruebas local
 

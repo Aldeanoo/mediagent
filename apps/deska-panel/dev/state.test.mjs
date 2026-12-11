@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import manifest from "../panel.json" with { type: "json" };
-import { createStore, enqueueDecision, execute, activeJobs } from "../state.js";
+import { createStore, enqueueDecision, enqueueWebsiteBuild, execute, activeJobs } from "../state.js";
 import { card, job, snapshot, storyboardFiles } from "./fixtures.js";
 
 function fixture() {
@@ -14,6 +14,26 @@ function fixture() {
   const call = (action, input = {}, now) => store.transaction(state => execute(state, action, input, now));
   return { store, storage, call };
 }
+
+test("website requests persist and accept a local poster only for the current business", async () => {
+  const { call, store, storage } = fixture();
+  const businessId = snapshot.business.id;
+  await call("set_snapshot", snapshot);
+  const now = Date.parse("2026-03-01T10:00:00.000Z");
+  await store.transaction(state => enqueueWebsiteBuild(state, now));
+  const reloaded = createStore(storage);
+  const pending = await reloaded.transaction(state => execute(state, "get_website_request", {}));
+  assert.deepEqual(pending.result, { request: { businessId, requestedAt: new Date(now).toISOString() } });
+  const website = { businessId, jobId: "job_site", createdAt: new Date(now + 1000).toISOString(), status: "completed",
+    localPath: "C:/workspaces/fuoco/website/dist/index.html", posterFile: "media/website.jpg", sizeBytes: 123 };
+  assert.equal((await call("set_website", { ...website, posterFile: "https://example.com/image.jpg" })).result.error, "invalid");
+  assert.equal((await call("set_website", { ...website, businessId: "another-business" })).result.error, "invalid");
+  assert.equal((await call("set_website", { ...website, createdAt: new Date(now - 1000).toISOString() })).state.websiteRequest.businessId, businessId);
+  assert.equal((await call("set_website", website)).state.website.posterFile, website.posterFile);
+  assert.deepEqual((await call("get_website_request")).result, {});
+  assert.deepEqual((await call("set_snapshot", snapshot)).state.website, website);
+  assert.equal((await call("set_snapshot", { ...snapshot, business: { ...snapshot.business, id: "another-business" } })).state.website, null);
+});
 
 test("workspace actions, local paths and persisted focus", async () => {
   const { call, storage } = fixture();

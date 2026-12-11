@@ -1,8 +1,8 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { realpath, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { extname, join, normalize, resolve } from "node:path";
+import { extname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import type { PreviewSiteHandle, PreviewSiteOptions } from "./types.ts";
 
 const MIME_TYPES: Record<string, string> = {
@@ -30,6 +30,11 @@ function mimeFor(filePath: string): string {
   return MIME_TYPES[extname(filePath).toLowerCase()] ?? "application/octet-stream";
 }
 
+function inside(root: string, file: string): boolean {
+  const path = relative(root, file);
+  return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
 async function resolveStaticFile(rootDir: string, urlPath: string): Promise<string | null> {
   let pathname: string;
   try {
@@ -40,27 +45,11 @@ async function resolveStaticFile(rootDir: string, urlPath: string): Promise<stri
 
   const normalized = normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, "");
   const candidate = resolve(rootDir, `.${normalized.startsWith("/") || normalized.startsWith("\\") ? normalized : `/${normalized}`}`);
-  if (!candidate.startsWith(rootDir)) return null;
+  if (!inside(rootDir, candidate)) return null;
 
-  try {
-    const st = await stat(candidate);
-    if (st.isFile()) return candidate;
-    if (st.isDirectory()) {
-      const idx = join(candidate, "index.html");
-      const idxStat = await stat(idx);
-      if (idxStat.isFile()) return idx;
-    }
-  } catch {
-    // Try appending .html for clean URLs
-    try {
-      const htmlCand = `${candidate}.html`;
-      if (htmlCand.startsWith(rootDir)) {
-        const st = await stat(htmlCand);
-        if (st.isFile()) return htmlCand;
-      }
-    } catch {
-      return null;
-    }
+  for (const path of [candidate, join(candidate, "index.html"), `${candidate}.html`]) {
+    const file = await realpath(path).catch(() => null);
+    if (file && inside(rootDir, file) && (await stat(file).catch(() => null))?.isFile()) return file;
   }
   return null;
 }
@@ -125,7 +114,7 @@ async function handleRequest(rootDir: string, req: IncomingMessage, res: ServerR
  * Serves a built static site (`distDir`) on a local HTTP port with Range support for video reels.
  */
 export async function previewSite(options: PreviewSiteOptions): Promise<PreviewSiteHandle> {
-  const rootDir = resolve(options.distDir);
+  const rootDir = await realpath(options.distDir).catch(() => resolve(options.distDir));
   const host = options.host ?? "127.0.0.1";
   const requestedPort = options.port ?? 4321;
 
@@ -135,11 +124,11 @@ export async function previewSite(options: PreviewSiteOptions): Promise<PreviewS
   }
 
   const server = createServer((req, res) => {
-    void handleRequest(rootDir, req, res).catch((err) => {
+    void handleRequest(rootDir, req, res).catch(() => {
       if (!res.headersSent) {
         res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
       }
-      res.end(err instanceof Error ? err.message : "Internal Server Error");
+      res.end("Internal Server Error");
     });
   });
 
