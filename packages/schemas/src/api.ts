@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Brand, Business, Preferences, StyleRule } from "./business.ts";
 import { Calendar, Campaign, ContentItem, Revision } from "./content.ts";
 import { BusinessId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
-import { Job, JobHandle, JobType, Notification } from "./jobs.ts";
+import { Device, Job, JobHandle, JobType, Notification } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
 
 /**
@@ -61,15 +61,42 @@ export const CreateJobBody = z.object({ businessId: BusinessId, type: JobType, i
 export const WorkerClaimBody = z.object({ deviceId: DeviceId.optional(), types: z.array(JobType), leaseSeconds: z.number().int().min(30).max(3600).default(300) });
 export const JobProgressBody = z.object({ progress: z.number().min(0).max(1), label: z.string().optional() });
 
-/** Route table — single source of truth for api + web + cli. */
+export const UpdateBusinessBody = Business.omit({ id: true, slug: true, createdAt: true, updatedAt: true, version: true }).partial().extend({ expectedVersion: z.number().int().nonnegative() });
+export const UpdateBrandBody = Brand.omit({ businessId: true, version: true }).partial();
+export const AddRuleBody = z.object({ text: z.string().min(3).max(300), scope: StyleRule.shape.scope, active: z.boolean().default(true) });
+
+export type CreateBusinessBody = z.infer<typeof CreateBusinessBody>;
+export type UpdateBusinessBody = z.infer<typeof UpdateBusinessBody>;
+export type UpdateBrandBody = z.infer<typeof UpdateBrandBody>;
+export type AddRuleBody = z.infer<typeof AddRuleBody>;
+export type FeedbackBody = z.infer<typeof FeedbackBody>;
+export type UploadRequestBody = z.infer<typeof UploadRequestBody>;
+export type UploadTicket = z.infer<typeof UploadTicket>;
+export type SignedUrl = z.infer<typeof SignedUrl>;
+export type LinkStartResponse = z.infer<typeof LinkStartResponse>;
+export type LinkCompleteBody = z.infer<typeof LinkCompleteBody>;
+export type LinkCompleteResponse = z.infer<typeof LinkCompleteResponse>;
+export type SyncChange = z.infer<typeof SyncChange>;
+export type SyncPushBody = z.infer<typeof SyncPushBody>;
+export type SyncPushResponse = z.infer<typeof SyncPushResponse>;
+export type SyncPullResponse = z.infer<typeof SyncPullResponse>;
+export type CreateJobBody = z.infer<typeof CreateJobBody>;
+export type WorkerClaimBody = z.infer<typeof WorkerClaimBody>;
+
+/**
+ * Route table — single source of truth for api + web + cli.
+ * List routes accept `?businessId=` and MUST filter server-side (jobs, notifications).
+ */
 export const API_ROUTES = {
   health: { method: "GET", path: "/v1/health" },
   listBusinesses: { method: "GET", path: "/v1/businesses", res: z.array(Business) },
   createBusiness: { method: "POST", path: "/v1/businesses", body: CreateBusinessBody, res: BusinessBundle },
   getBusiness: { method: "GET", path: "/v1/businesses/:businessId", res: BusinessBundle },
-  updateBusiness: { method: "PATCH", path: "/v1/businesses/:businessId", res: Business },
+  updateBusiness: { method: "PATCH", path: "/v1/businesses/:businessId", body: UpdateBusinessBody, res: Business },
+  updateBrand: { method: "PATCH", path: "/v1/businesses/:businessId/brand", body: UpdateBrandBody, res: Brand },
   updatePreferences: { method: "PUT", path: "/v1/businesses/:businessId/preferences", body: Preferences, res: Preferences },
-  addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", res: StyleRule },
+  addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", body: AddRuleBody, res: StyleRule },
+  setRuleActive: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId", body: z.object({ active: z.boolean() }), res: StyleRule },
   listAssets: { method: "GET", path: "/v1/businesses/:businessId/assets", res: z.array(MediaAsset) },
   requestUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads", body: UploadRequestBody, res: UploadTicket },
   listCampaigns: { method: "GET", path: "/v1/businesses/:businessId/campaigns", res: z.array(Campaign) },
@@ -79,6 +106,9 @@ export const API_ROUTES = {
   approve: { method: "POST", path: "/v1/contents/:contentId/approve", body: z.object({ revisionId: RevisionId }), res: ContentItem },
   renderFinal: { method: "POST", path: "/v1/revisions/:revisionId/render-final", res: JobHandle },
   deliverableUrl: { method: "GET", path: "/v1/deliverables/:deliverableId/url", res: SignedUrl },
+  /** poster / storyboard / contact sheet of an asset or revision; `?file=poster|storyboard-01..10` */
+  assetPosterUrl: { method: "GET", path: "/v1/assets/:assetId/poster-url", res: SignedUrl },
+  revisionImageUrl: { method: "GET", path: "/v1/revisions/:revisionId/image-url", res: SignedUrl },
   getCalendar: { method: "GET", path: "/v1/businesses/:businessId/calendar", res: Calendar },
   listJobs: { method: "GET", path: "/v1/jobs", res: z.array(Job) },
   getJob: { method: "GET", path: "/v1/jobs/:jobId", res: Job },
@@ -88,6 +118,9 @@ export const API_ROUTES = {
   jobComplete: { method: "POST", path: "/v1/jobs/:jobId/complete", res: Job },
   jobFail: { method: "POST", path: "/v1/jobs/:jobId/fail", res: Job },
   listNotifications: { method: "GET", path: "/v1/notifications", res: z.array(Notification) },
+  markNotificationRead: { method: "PATCH", path: "/v1/notifications/:notificationId/read", res: Notification },
+  listDevices: { method: "GET", path: "/v1/businesses/:businessId/devices", res: z.array(Device) },
+  revokeDevice: { method: "POST", path: "/v1/devices/:deviceId/revoke", res: Device },
   linkStart: { method: "POST", path: "/v1/link/start", body: z.object({ businessId: BusinessId }), res: LinkStartResponse },
   linkComplete: { method: "POST", path: "/v1/link/complete", body: LinkCompleteBody, res: LinkCompleteResponse },
   syncPull: { method: "GET", path: "/v1/sync/pull", res: SyncPullResponse },

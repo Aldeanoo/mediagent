@@ -30,3 +30,5 @@ Requested additions to `packages/schemas/src/api.ts` (and `apps/api`) discovered
 
 7. **Export inferred TypeScript types in `packages/schemas/src/api.ts`**
    - `SignedUrl`, `UploadTicket`, `LinkStartResponse`, `CreateBusinessBody`, and `FeedbackBody` currently export Zod runtime values without `export type <Name> = z.infer<typeof <Name>>`. Adding those type exports lets consumers write `import type { SignedUrl } from "@mos/schemas"` directly.
+
+Resuelto por el orquestador: 1–7 añadidos a API_ROUTES/tipos (incl. setRuleActive y revisionImageUrl). El backend debe filtrar ?businessId= en servidor.
