@@ -217,7 +217,24 @@ export function execute(state, action, input, now = Date.now()) {
         focusedId: sameBusiness ? state.focusedId : null,
         website: sameBusiness ? state.website : null,
         websiteRequest: sameBusiness ? state.websiteRequest : null,
+        intakeCatalog: sameBusiness ? state.intakeCatalog : undefined,
+        intakePreview: sameBusiness ? state.intakePreview : undefined,
+        intakeRequest: sameBusiness ? state.intakeRequest : undefined,
+        intakeBatches: sameBusiness ? state.intakeBatches : [],
       }, contents) };
+    }
+    case "set_intake_catalog":
+      return { next: { ...state, intakeCatalog: input } };
+    case "set_intake_preview":
+      if (state.intakeRequest?.requestId !== input.requestId) return failure("conflict");
+      if (!input.error && (!/^[a-f0-9]{64}$/.test(input.manifest ?? "") || !input.files ||
+          input.total === undefined || input.total < input.files.length)) return failure("invalid");
+      return { next: { ...state, intakePreview: input } };
+    case "set_intake_batch": {
+      const previous = state.intakeBatches?.find((batch) => batch.requestId === input.requestId);
+      if (previous?.status === "completed" && input.status !== "completed") return failure("conflict");
+      const intakeBatches = [input, ...(state.intakeBatches ?? []).filter((batch) => batch.requestId !== input.requestId)].slice(0, 5);
+      return { next: { ...state, intakeBatches } };
     }
     case "upsert_content": {
       if (!usableCard(payload)) return failure("invalid");

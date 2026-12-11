@@ -45,6 +45,26 @@ export const PanelWebsiteState = z.object({
 });
 export type PanelWebsiteState = z.infer<typeof PanelWebsiteState>;
 
+const panelId = z.string().max(40);
+const intakeItem = z.object({ id: panelId, name: z.string().max(255) });
+export const PanelIntakeCatalog = z.object({
+  businessId: panelId, campaigns: z.array(intakeItem).max(30), assets: z.array(intakeItem).max(100),
+  devices: z.array(intakeItem.extend({ online: z.boolean() })).max(20).optional(),
+});
+export const PanelIntakePreview = z.object({
+  businessId: panelId, requestId: panelId, previewJobId: panelId.optional(),
+  manifest: z.string().max(64).optional(), total: z.number().int().min(0).optional(),
+  files: z.array(z.object({
+    name: z.string().max(255), sizeBytes: z.number().int().min(0), durationSec: z.number().min(0).optional(),
+  })).max(30).optional(),
+  error: z.string().max(400).optional(),
+});
+export const PanelIntakeBatch = z.object({
+  businessId: panelId, requestId: panelId, label: z.string().max(255), assetIds: z.array(panelId).max(100),
+  total: z.number().int().min(0), status: z.enum(["processing", "completed", "failed"]), progress: z.number().min(0).max(1),
+  message: z.string().max(300).optional(),
+});
+
 export const PanelSnapshot = z.object({
   business: z.object({ id: z.string().max(40), name: z.string().max(80), isExample: z.boolean() }),
   inventory: z.object({ videos: z.number().int(), photos: z.number().int(), analyzed: z.number().int(), totalMinutes: z.number() }),

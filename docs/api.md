@@ -67,6 +67,10 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `listJobs` | `GET` | `/v1/jobs` | Ámbito | Lista trabajos. Admite `businessId`. |
 | `getJob` | `GET` | `/v1/jobs/:jobId` | Ámbito | Consulta estado, progreso y resultado. |
 | `createJob` | `POST` | `/v1/jobs` | Ámbito / usuario | Encola un trabajo del tipo y destino admitidos. |
+| `previewPath` | `POST` | `/v1/businesses/:businessId/intake/preview` | Ámbito | Encola la inspección de una ruta en el dispositivo seleccionado. |
+| `importPath` | `POST` | `/v1/businesses/:businessId/intake/import` | Ámbito | Confirma una vista previa y encola la indexación en el mismo dispositivo. |
+| `saveBrowserBatch` | `POST` | `/v1/businesses/:businessId/intake/browser` | Ámbito | Registra un lote de originales ya verificados en Storage. |
+| `createPiece` | `POST` | `/v1/businesses/:businessId/intake/pieces` | Ámbito | Crea una pieza en su campaña y devuelve el trabajo de previsualización. |
 | `workerClaim` | `POST` | `/v1/worker/claim` | Dispositivo | Reclama un trabajo y devuelve su concesión o `job: null`. |
 | `workerAssetSource` | `GET` | `/v1/jobs/:jobId/assets/:assetId/source` | Intento | Obtiene metadatos y URL del original remoto requerido. |
 | `jobProgress` | `POST` | `/v1/jobs/:jobId/progress` | Intento | Actualiza progreso y renueva la concesión. |

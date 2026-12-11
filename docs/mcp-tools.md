@@ -14,13 +14,18 @@ La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_busi
 | `update_business` | `business_patch?`, `brand_patch?`, `editing_patch?`, `strategy?` | Negocio, marca y preferencias actualizados. |
 | `add_rule` | `text`, `scope?`, `source?` (`manual` u `onboarding`), `attachments?` (`[{ sourcePath, kind?, caption? }]`) | Regla persistida con copias locales en `rules/attachments/` cuando se incluyen imágenes. |
 | `set_rule_active` | `ruleId`, `active` | Regla actualizada. |
+| `preview_source_folder` | `path`, `recursive?`, `limit?` | Nombres, tamaños, duraciones, total y huella de la selección. No registra la carpeta. |
 | `add_source_folder` | `path`, `label?` | Fuente autorizada, total de archivos y muestra de nombres. |
-| `import_media` | `folder`, `files?`, `recursive?` | Trabajo de importación y cantidad encontrada. |
+| `import_media` | `path` o `folder`, `files?`, `recursive?`, `manifest?` | Trabajo de importación y cantidad encontrada. Al terminar devuelve los IDs del inventario. |
 | `list_media` | `kind?`, `analyzed?`, `minDurationSec?`, `limit?` | `count`, `assets` y `summary`. |
 | `prepare_media` | `assetIds`, `steps?` (`proxy`, `contact_sheet`, `transcribe`, `photo_enhance`), `language?`, `model?` | `queued` y `jobs`. |
 | `get_contact_sheet` | `assetId` | Bloques MCP de texto y JPEG con fotogramas. |
 | `record_media_analysis` | `assetId`, `analysis` sin `at` ni `by` | Recurso con análisis persistido. |
 | `get_transcript` | `assetId`, `words?`, `language?`, `model?` | Transcripción y segmentos. Por defecto incluye `wordCount` en lugar de la lista de palabras. |
+
+En Deska prioriza una ruta local del equipo que tiene los originales. Conserva la ruta y la opción de subcarpetas que indicó el usuario. Cuando el panel solicite una vista previa, llama a `preview_source_folder` y entrega el resultado sin registrar la fuente. Después de la confirmación, llama a `add_source_folder` y a `import_media` con la misma ruta, la opción de subcarpetas y la huella de la vista previa en `manifest`. Una huella distinta requiere otra vista previa.
+
+El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas existentes a carpetas autorizadas y descartan enlaces, rutas del sistema y rutas de dispositivo o de red en Windows. Configura `MOS_IMPORT_ROOTS` en el equipo que lee los archivos para sustituir las raíces permitidas por defecto. Separa las rutas con `;` en Windows y `:` en macOS o Linux. Las raíces protegidas siempre quedan excluidas. La vista previa admite hasta 500 medios.
 
 ## Producción, revisión y trabajos
 
@@ -50,6 +55,6 @@ La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_busi
 | `list_reports` | Selector de negocio | `reports` con el historial. |
 | `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |
 | `preview_website` | `port?` | `url`, `port`, `distDir` de la vista local. |
-| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setRules` (cuando hay miniaturas de reglas) y `setWebsite` cuando procede. También prepara medios para empaquetar localmente. |
+| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setIntakeCatalog`, `setRules` y `setWebsite` cuando proceda. También prepara medios para empaquetar localmente. |
 
 Las acciones `get_pending_decisions`, `ack_decisions` y `get_website_request` pertenecen al panel. El agente llama a las herramientas MCP adecuadas y comunica el resultado al panel. [Acciones y protocolo](../apps/deska-panel/README.md#acciones).

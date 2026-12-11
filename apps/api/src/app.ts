@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
   EditPlan, LocalWorkerJobType, WebsiteBuildResult,
+  INTAKE_DERIVATIVES, PathIntakeJobInput, type IntakeDerivative,
   IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, websiteArchive,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
@@ -30,6 +31,7 @@ import { assetKeyParts, inspectAsset, sharedAsset, uploadFormat } from "./asset-
 import { ComputeJobBody, createCompute, type Compute } from "./compute.ts";
 import { inspectRuleAttachment, ruleAttachmentKeyParts, validateRuleAttachmentFormat } from "./rule-attachments.ts";
 import { searchBusiness } from "./search.ts";
+import { completePath, confirmPath, createPiece, intakeMediaFile, previewPath, saveBrowserBatch } from "./intake.ts";
 
 export interface AppOptions {
   repo: Repo;
@@ -477,14 +479,29 @@ export function createApp(options: AppOptions) {
     const businessId = id(c, "businessId");
     const body = await readBody(c, r.requestUpload.body);
     if (body.sizeBytes > MAX_UPLOAD_BYTES) throw invalid("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
-    const kind = z.enum(["asset", "deliverable", "asset-poster", "revision-image", "website"]).default("asset").parse(c.req.query("kind"));
+    const kind = z.enum(["asset", "deliverable", "asset-poster", "intake-media", "revision-image", "website"]).default("asset").parse(c.req.query("kind"));
     const objectId = kind === "asset"
       ? newId("asset")
-      : (kind === "asset-poster" ? AssetId : kind === "revision-image" ? RevisionId : kind === "website" ? JobId : DeliverableId).parse(c.req.query("id"));
+      : (kind === "asset-poster" || kind === "intake-media" ? AssetId : kind === "revision-image" ? RevisionId : kind === "website" ? JobId : DeliverableId).parse(c.req.query("id"));
     if (kind === "asset") uploadFormat(body);
     return repo.run(async (tx) => {
       await requireScope(tx, actor(c), businessId);
       let upload = body;
+      if (kind === "intake-media") {
+        const device = worker(c);
+        await guardDevice(tx, device);
+        const job = await getRow(tx, device, "job", JobId.parse(c.req.query("jobId")), true);
+        if (job.businessId !== businessId || job.data.type !== "import_path") throw missing();
+        await assertLease(tx, job.data, device.deviceId, attempt(c));
+        const input = PathIntakeJobInput.parse(job.data.input);
+        const file = body.fileName as IntakeDerivative;
+        if (input.phase !== "import" || input.deviceId !== device.deviceId
+          || !Object.hasOwn(INTAKE_DERIVATIVES, file) || body.mime !== INTAKE_DERIVATIVES[file]
+          || !(file === "contact-sheet.jpg" ? input.contactSheets : input.proxies)) {
+          throw invalid("El archivo no corresponde a un derivado solicitado.");
+        }
+        upload = { ...body, fileName: intakeMediaFile(job.data, file) };
+      }
       if (kind === "website") {
         const device = worker(c);
         await guardDevice(tx, device);
@@ -615,6 +632,8 @@ export function createApp(options: AppOptions) {
   });
   route("assetPosterUrl", async (c) => {
     const row = await repo.run((tx) => getRow(tx, actor(c), "asset", id(c, "assetId")));
+    const staged = row.data.remoteDerivatives?.poster;
+    if (staged) return options.storage?.signedUrl(row.businessId, "intake-media", row.id, staged) ?? { location: "local" };
     return options.storage?.signedUrl(row.businessId, "asset-poster", row.id, "poster.jpg") ?? { location: "local" };
   });
   route("revisionImageUrl", async (c) => {
@@ -653,6 +672,22 @@ export function createApp(options: AppOptions) {
     return jobs;
   }));
   route("getJob", (c) => repo.run(async (tx) => compute.status(tx, await getRow(tx, actor(c), "job", id(c, "jobId")))));
+  route("previewPath", async (c) => {
+    const body = await readBody(c, r.previewPath.body);
+    return repo.run((tx) => previewPath(tx, actor(c), id(c, "businessId"), body));
+  }, 202);
+  route("importPath", async (c) => {
+    const body = await readBody(c, r.importPath.body);
+    return repo.run((tx) => confirmPath(tx, actor(c), id(c, "businessId"), body));
+  }, 202);
+  route("saveBrowserBatch", async (c) => {
+    const body = await readBody(c, r.saveBrowserBatch.body);
+    return repo.run((tx) => saveBrowserBatch(tx, actor(c), id(c, "businessId"), body));
+  }, 201);
+  route("createPiece", async (c) => {
+    const body = await readBody(c, r.createPiece.body);
+    return repo.run((tx) => createPiece(tx, actor(c), id(c, "businessId"), body));
+  }, 202);
   route("createJob", async (c) => {
     const body = await readBody(c, ComputeJobBody);
     if (body.compute !== "local") return compute.create(actor(c), body);
@@ -664,6 +699,7 @@ export function createApp(options: AppOptions) {
       }
       const type = supported.data;
       if (type === "analytics_public_sync") throw invalid("Solicita el respaldo desde Analíticas.");
+      if (type === "import_path") throw invalid("Usa el flujo de vista previa y confirmación de la carpeta.");
       if (type === "build_website") {
         return buildWebsite(tx, actor(c), body.businessId, BuildWebsiteBody.parse(body.input), body.idempotencyKey);
       }
@@ -771,6 +807,12 @@ export function createApp(options: AppOptions) {
         for (const batch of batches) readings.push(await analyticsService.ingest(business, batch));
         const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
         return finishJob(tx, row, now, { status: "completed", result: { readings }, completionReceipt });
+      }
+      if (row.data.type === "import_path") {
+        if (body.status !== "completed") throw invalid("La importación debe terminar antes de registrar su resultado.");
+        const result = await completePath(tx, row, device.deviceId, body.result, options.storage);
+        const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+        return finishJob(tx, row, now, { status: "completed", result, completionReceipt });
       }
       if (row.data.type === "build_website") {
         const result = WebsiteBuildResult.parse(body.result);

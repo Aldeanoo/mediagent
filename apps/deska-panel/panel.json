@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "marketing-os",
   "name": "Marketing OS",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Revisa avances, contenido y calendario de tu negocio.",
   "author": "Equipo de Marketing OS",
   "category": "productivity",
@@ -896,6 +896,219 @@
             "jobId",
             "createdAt",
             "status"
+          ]
+        }
+      },
+      {
+        "name": "set_intake_preview",
+        "description": "Entrega el resultado de inspeccionar una ruta para la solicitud activa del panel.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "requestId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "previewJobId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "manifest": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "files": {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "durationSec": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "name",
+                  "sizeBytes"
+                ]
+              }
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "businessId",
+            "requestId"
+          ]
+        }
+      },
+      {
+        "name": "set_intake_batch",
+        "description": "Actualiza el progreso o resultado de una ingestión local en el negocio activo.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "requestId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "assetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "processing",
+                "completed",
+                "failed"
+              ],
+              "maxLength": 10
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "businessId",
+            "requestId",
+            "label",
+            "assetIds",
+            "total",
+            "status",
+            "progress"
+          ]
+        }
+      },
+      {
+        "name": "set_intake_catalog",
+        "description": "Actualiza campañas, medios y equipos disponibles para crear piezas o usar una ruta local.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "campaigns": {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "assets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "devices": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "online": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "online"
+                ]
+              }
+            }
+          },
+          "required": [
+            "businessId",
+            "campaigns",
+            "assets"
           ]
         }
       }

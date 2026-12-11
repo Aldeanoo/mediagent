@@ -2,7 +2,7 @@ import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { mediaEngine } from "@mos/media-engine";
 import {
-  AssetId, EditPlan, Job, type MediaAsset, type MediaEngine, type ProgressFn, type RenderContext,
+  AssetId, EditPlan, Job, type IntakeDerivative, type MediaAsset, type MediaEngine, type ProgressFn, type RenderContext,
 } from "@mos/schemas";
 
 export interface LocalWorkerDeps {
@@ -10,6 +10,7 @@ export interface LocalWorkerDeps {
   getAsset(assetId: string): Promise<MediaAsset>;
   getRenderContext?(job: Job): Promise<RenderContext>;
   uploadWebsite?(archive: string, sizeBytes: number): Promise<void>;
+  uploadIntakeDerivative?(assetId: string, kind: IntakeDerivative, path: string): Promise<number | undefined>;
   onProgress?: ProgressFn;
   signal?: AbortSignal;
   engine?: MediaEngine;
@@ -47,6 +48,10 @@ export async function runJob(input: Job, deps: LocalWorkerDeps) {
     case "analytics_public_sync": {
       const { collectPublicAnalytics } = await import("./public-analytics.ts");
       return collectPublicAnalytics(job, deps);
+    }
+    case "import_path": {
+      const { importPath } = await import("./import-path.ts");
+      return importPath(job, deps);
     }
     case "build_website": {
       const { buildWebsite } = await import("./website.ts");

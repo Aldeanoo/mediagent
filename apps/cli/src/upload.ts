@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { open, realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
-import { MAX_UPLOAD_BYTES, type Deliverable, type Job, type SignedUrl } from "@mos/schemas";
+import { INTAKE_DERIVATIVES, MAX_UPLOAD_BYTES, type Deliverable, type IntakeDerivative, type Job, type SignedUrl } from "@mos/schemas";
 import type { createApiClient } from "@mos/sync";
 
 type Client = ReturnType<typeof createApiClient>;
@@ -54,6 +54,21 @@ export async function uploadWebsite(client: Client, job: Job, workspaceDir: stri
   });
   const response = await putSigned(uploadUrl, bytes, mime, AbortSignal.any([signal, AbortSignal.timeout(180_000)]));
   if (!response.ok) throw new Error("Error de subida del ZIP (" + response.status + ").");
+}
+
+export async function uploadIntakeDerivative(client: Client, job: Job, workspaceDir: string, assetId: string,
+  fileName: IntakeDerivative, path: string, signal: AbortSignal) {
+  const bytes = await localBytes(workspaceDir, path);
+  if (!bytes) return;
+  const mime = INTAKE_DERIVATIVES[fileName];
+  const { uploadUrl } = await client("requestUpload", {
+    params: { businessId: job.businessId }, query: { kind: "intake-media", id: assetId, jobId: job.id },
+    headers: { "X-Job-Attempt": String(job.attempts) },
+    body: { fileName, sizeBytes: bytes.length, mime }, signal,
+  });
+  const response = await putSigned(uploadUrl, bytes, mime, AbortSignal.any([signal, AbortSignal.timeout(180_000)]));
+  if (!response.ok && response.status !== 409) throw new Error("No se pudo sincronizar el derivado.");
+  return bytes.length;
 }
 
 export async function uploadRender(client: Client, input: {

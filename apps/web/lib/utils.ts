@@ -84,6 +84,8 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
 };
 
 export const JOB_TYPE_LABELS: Record<JobType, string> = {
+  import_path: "Importación desde equipo",
+  intake_batch: "Subida desde navegador",
   import: "Importar material",
   proxy: "Generar copias ligeras",
   contact_sheet: "Hojas de contacto",

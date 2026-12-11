@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { MediaProbe, type MediaEngine } from "@mos/schemas";
 import { isoDate, photoTags } from "./exif.ts";
 import { ffprobe, run } from "./process.ts";
+import { mediaInput } from "./media-input.ts";
 
 type SideData = { rotation?: number; crop_top?: number; crop_bottom?: number; crop_left?: number; crop_right?: number };
 type Stream = {
@@ -45,7 +46,7 @@ export async function hashFile(path: string): Promise<string> {
 export async function readMedia(path: string, signal?: AbortSignal): Promise<ProbeJson> {
   requireAbsolute(path);
   return JSON.parse(await run(ffprobe, [
-    "-v", "error", "-protocol_whitelist", "file,pipe", "-show_format", "-show_streams", "-show_stream_groups",
+    "-v", "error", ...mediaInput, "-show_format", "-show_streams", "-show_stream_groups",
     "-of", "json", "-i", path,
   ], { signal })) as ProbeJson;
 }

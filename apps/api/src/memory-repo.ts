@@ -89,6 +89,7 @@ class MemoryTransaction implements Transaction {
     for (let row of jobs) {
       let job = row.data;
       if (!claim.types.includes(job.type) || job.compute !== "local") continue;
+      if (job.input.deviceId !== undefined && job.input.deviceId !== claim.worker) continue;
       const expired = job.status === "processing" && job.leaseUntil && Date.parse(job.leaseUntil) <= Date.parse(now);
       const retry = job.status === "failed" && job.error?.retryable && job.attempts < job.maxAttempts;
       if (job.status !== "queued" && !expired && !retry) continue;

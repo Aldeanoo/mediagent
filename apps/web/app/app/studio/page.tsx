@@ -8,6 +8,7 @@ import type { BusinessBundle, Campaign, ContentItem, MediaAsset } from "@mos/sch
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ContentDetail } from "@/components/studio/content-detail";
 import { InventoryGrid } from "@/components/studio/inventory-grid";
+import { IntakeActions, readIntakeBatch } from "@/components/studio/intake-actions";
 import {
   ContentKindBadge,
   EmptyStateCard,
@@ -82,6 +83,8 @@ function BusinessStudio({
   const [revision, refreshCampaignContents] = React.useReducer((count: number) => count + 1, 0);
   const assetsRequest = React.useRef(0);
   const campaignsRequest = React.useRef(0);
+  const intakeVersion = jobs.filter((job) => job.businessId === businessId && readIntakeBatch(job))
+    .map(({ id }) => id).sort().join(",");
 
   const loadAssets = React.useCallback(async () => {
     const request = ++assetsRequest.current;
@@ -141,6 +144,10 @@ function BusinessStudio({
   }, [loadAssets, loadCampaigns]);
 
   React.useEffect(() => {
+    if (intakeVersion) void loadAssets();
+  }, [intakeVersion, loadAssets]);
+
+  React.useEffect(() => {
     if (!selectedCampaignId) return;
     let active = true;
     setContentsLoading(true);
@@ -189,13 +196,6 @@ function BusinessStudio({
     setSelectedCampaignId(campaignId);
   };
 
-  const handleAssetUploaded = (asset: MediaAsset) => {
-    if (asset.businessId !== businessId) return;
-    assetsRequest.current++;
-    setAssetsLoading(false);
-    setAssets((current) => [asset, ...current.filter((item) => item.id !== asset.id)]);
-  };
-
   return (
     <Tabs
       value={tab}
@@ -210,6 +210,7 @@ function BusinessStudio({
         title="Estudio de contenido"
         description="Revisa tus piezas, compara revisiones de vídeo y aprueba el video final."
         actions={
+          <div className="flex flex-wrap items-center gap-2">
           <TabsList>
             <TabsTrigger value="campaigns" className="gap-1.5">
               <span>Campañas y piezas</span>
@@ -224,6 +225,16 @@ function BusinessStudio({
               </span>
             </TabsTrigger>
           </TabsList>
+          <IntakeActions businessId={businessId} jobs={jobs}
+            onChange={() => { void loadAssets(); void refreshAll(); }}
+            onCreated={(item) => {
+              setTab("campaigns");
+              setSelectedCampaignId(item.campaignId);
+              setSelectedContentId(item.id);
+              refreshCampaignContents();
+              void loadCampaigns();
+            }} />
+          </div>
         }
       />
 
@@ -243,9 +254,7 @@ function BusinessStudio({
             </p>
           ) : null}
           <InventoryGrid
-            businessId={businessId}
             assets={assets}
-            onAssetUploaded={handleAssetUploaded}
             onRefresh={() => void loadAssets()}
             listReady={!assetError && !assetsLoading}
           />

@@ -125,8 +125,8 @@ async function advanceReview(ws: Workspace, job: Job, kind: RenderKind) {
 export const HANDLERS: Partial<Record<Job["type"], Handler>> = {
   import: async (ws, job, progress) => {
     const files = (job.input.files as string[]) ?? [];
-    const r = await importFiles(ws, files, progress);
-    return { imported: r.imported.length, skipped: r.skipped };
+    const r = await importFiles(ws, files, progress, { validatePath: job.input.validatePath === true });
+    return { imported: r.imported.length, assetIds: r.imported.map(({ id }) => id), skipped: r.skipped };
   },
   proxy: async (ws, job, progress) => {
     const engine = await getEngine();

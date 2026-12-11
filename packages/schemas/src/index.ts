@@ -6,6 +6,7 @@ export * from "./media.ts";
 export * from "./edit-plan.ts";
 export * from "./content.ts";
 export * from "./jobs.ts";
+export * from "./intake.ts";
 export * from "./engine.ts";
 export * from "./panel.ts";
 export * from "./api.ts";

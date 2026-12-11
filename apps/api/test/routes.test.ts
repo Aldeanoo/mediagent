@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { serve } from "@hono/node-server";
 import {
@@ -50,6 +51,73 @@ function harness(storage?: ObjectStorage) {
   }
   return { repo, app, request, business, code, link, jump: (ms: number) => { now += ms; } };
 }
+
+test("intake fences path jobs to one device and atomically publishes metadata and the batch", async () => {
+  const { request, business, link } = harness();
+  const { id } = await business();
+  const device = await link(id);
+  const other = await link(id);
+  const base = "/v1/businesses/" + id + "/intake";
+  const body = { deviceId: device.deviceId, path: "C:\\Users\\Test\\Videos", requestId: randomUUID(), recursive: true };
+  expect((await request("POST", base + "/preview", { ...body, path: "C:relative" })).status).toBe(400);
+  expect((await request("POST", base + "/preview", body, secondUser)).status).toBe(404);
+  expect((await request("POST", base + "/preview", { ...body, deviceId: newId("device") })).status).toBe(404);
+  expect((await request("POST", api.createJob.path, { businessId: id, type: "import_path", input: body, idempotencyKey: "bypass" })).status).toBe(400);
+  const handle = JobHandle.parse(await (await request("POST", base + "/preview", body)).json());
+  expect(await (await request("POST", base + "/preview", body)).json()).toEqual(handle);
+  const confirm = { previewJobId: handle.jobId, confirmed: true, contactSheets: false, proxies: false };
+  expect((await request("POST", base + "/import", confirm)).status).toBe(409);
+  async function claim(token: string) {
+    return api.workerClaim.res.parse(await (await request("POST", api.workerClaim.path,
+      { types: ["import_path"] }, token)).json()).job;
+  }
+  const finish = (job: Job, result: unknown, token = device.deviceToken) =>
+    request("POST", "/v1/jobs/" + job.id + "/complete", { result }, token, job.attempts);
+  expect(await claim(other.deviceToken)).toBeNull();
+  const preview = (await claim(device.deviceToken))!;
+  expect(preview).toMatchObject({ id: handle.jobId, input: { phase: "preview" } });
+  const manifest = "3".repeat(64);
+  const sample = { manifest, files: [{ name: "clip.mov", sizeBytes: 100, durationSec: 1 }] };
+  expect((await finish(preview, sample, other.deviceToken)).status).toBe(409);
+  expect((await finish(preview, sample)).status).toBe(200);
+  const queued = JobHandle.parse(await (await request("POST", base + "/import", confirm)).json());
+  expect(await (await request("POST", base + "/import", confirm)).json()).toEqual(queued);
+  expect(await claim(other.deviceToken)).toBeNull();
+  const job = (await claim(device.deviceToken))!;
+  expect(job).toMatchObject({ id: queued.jobId, input: { phase: "import", manifest, deviceId: device.deviceId } });
+  const asset = MediaAsset.parse({
+    id: newId("asset"), businessId: id, sha256: "6".repeat(64), kind: "video", fileName: "clip.mov",
+    sizeBytes: 100, probe: { durationSec: 1 }, originalPath: "C:\\private\\clip.mov", importedAt: new Date(startAt).toISOString(),
+  });
+  const batch = { label: "Videos", assets: [asset], skipped: 0, warnings: 0 };
+  expect((await finish(job, { ...batch, assets: [{ ...asset, businessId: newId("business") }] })).status).toBe(400);
+  const result = await finish(job, batch);
+  expect(result.status).toBe(200);
+  expect(Job.parse(await result.json())).toMatchObject({ result: { label: "Videos", assetIds: [asset.id] } });
+  expect((await finish(job, batch)).status).toBe(200);
+  const assets = api.listAssets.res.parse(await (await request("GET", "/v1/businesses/" + id + "/assets")).json());
+  expect(assets).toHaveLength(1);
+  expect(assets[0]).toMatchObject({ id: asset.id, location: "local", sourceDeviceId: device.deviceId });
+  expect(assets[0]).not.toHaveProperty("originalPath");
+
+  const campaign = Campaign.parse({
+    id: newId("campaign"), businessId: id, title: "Lote", objective: "Presentar el negocio",
+    createdAt: asset.importedAt, updatedAt: asset.importedAt,
+  });
+  expect((await request("POST", api.syncPush.path, { businessId: id, changes: [
+    { entity: "campaign", id: campaign.id, data: campaign, expectedVersion: null },
+  ] })).status).toBe(200);
+  const piece = { requestId: randomUUID(), title: "Apertura", objective: "Preparar un reel", platform: "instagram", campaignId: campaign.id, assetIds: [asset.id] };
+  const created = await request("POST", base + "/pieces", piece);
+  expect(created.status).toBe(202);
+  const receipt = api.createPiece.res.parse(await created.json());
+  expect(receipt.content).toMatchObject({ sourceAssetIds: [asset.id], status: "rendering", title: piece.title });
+  expect(await (await request("POST", base + "/pieces", piece)).json()).toEqual(receipt);
+  const previewQueue = async (token: string) => api.workerClaim.res.parse(await (await request("POST", api.workerClaim.path,
+    { types: ["render_preview"] }, token)).json()).job;
+  expect(await previewQueue(other.deviceToken)).toBeNull();
+  expect(await previewQueue(device.deviceToken)).toMatchObject({ id: receipt.job.jobId, input: { deviceId: device.deviceId } });
+});
 
 test("queues Website Studio builds and signs only the archive from the completed attempt", async () => {
   const expiresAt = new Date(startAt + 120_000).toISOString();

@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import type { Campaign } from "@mos/schemas";
 import { PageBody } from "@/components/workspace/page-layout";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import { IntakeActions } from "@/components/studio/intake-actions";
 import {
   CopyableId,
   EmptyStateCard,
@@ -69,6 +70,7 @@ export default function DashboardPage() {
   const [campaignsLoading, setCampaignsLoading] = React.useState(false);
   const [campaignsError, setCampaignsError] = React.useState<string | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [campaignVersion, setCampaignVersion] = React.useState(0);
 
   React.useEffect(() => {
     if (!activeBusinessId) {
@@ -98,7 +100,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [activeBusinessId]);
+  }, [activeBusinessId, campaignVersion]);
 
   const handleRefreshLive = async () => {
     setRefreshing(true);
@@ -161,7 +163,9 @@ export default function DashboardPage() {
 
   return (
     <PageBody className="workspace-view-enter">
-      <PageHeader
+      <IntakeActions key={business.id} businessId={business.id} jobs={jobs} display="dashboard"
+        onChange={() => void refreshLive()} onCreated={() => setCampaignVersion((value) => value + 1)}
+        renderTrigger={(intake) => <PageHeader
         icon={LayoutDashboard}
         title={business.name}
         badge={business.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
@@ -188,15 +192,16 @@ export default function DashboardPage() {
               />
               Actualizar
             </Button>
-            <Button size="sm" asChild>
+            <Button size="sm" variant="outline" asChild>
               <Link href="/app/studio">
                 <Clapperboard aria-hidden="true" data-icon="inline-start" />
                 Abrir estudio de contenido
               </Link>
             </Button>
+            {intake}
           </>
         }
-      />
+      />} />
 
       {/* Pending onboarding fields reminder */}
       {business.pending.length > 0 ? (

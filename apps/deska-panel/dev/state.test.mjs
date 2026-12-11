@@ -24,6 +24,9 @@ test("every action accepts valid input and rejects invalid input without writing
   }, website)));
   const businessId = snapshot.business.id;
   const reference = { contentId: card.contentId, revision: card.revision };
+  const requestId = "intake-test";
+  const preview = { businessId, requestId, manifest: "a".repeat(64), total: 1, files: [{ name: "test.mov", sizeBytes: 120 }] };
+  const batch = { businessId, requestId, label: "Lote", assetIds: [], total: 1, progress: 1, status: "completed" };
   const cases = {
     set_snapshot: [setSnapshot, { ...setSnapshot, business: { ...snapshot.business, id: "" } }],
     upsert_content: [{ ...upsertContents[0], businessId }, { ...card, videoFile: "media/\ud800.mp4" }],
@@ -37,6 +40,9 @@ test("every action accepts valid input and rejects invalid input without writing
     ack_decisions: [{ businessId, decisions: [] }, { businessId, decisions: [reference] }],
     get_website_request: [{}, { businessId }],
     set_website: [setWebsite, { ...setWebsite, posterFile: "https://example.com/image.jpg" }],
+    set_intake_catalog: [{ businessId, campaigns: [], assets: [] }, { businessId, campaigns: [], assets: 1 }],
+    set_intake_preview: [preview, { ...preview, files: false }],
+    set_intake_batch: [batch, { ...batch, status: "unknown" }],
   };
   assert.deepEqual(Object.keys(cases).sort(), manifest.agent.actions.map(action => action.name).sort());
   for (const [action, [valid, invalid]] of Object.entries(cases)) {
@@ -55,6 +61,10 @@ test("every action accepts valid input and rejects invalid input without writing
     }
     if (action === "get_website_request") {
       await store.transaction(state => enqueueWebsiteBuild(state, Date.parse(website.createdAt)));
+    }
+    if (action === "set_intake_preview") {
+      await store.transaction(state => ({ next: { ...state, intakeRequest: { requestId } } }));
+      assert.equal((await call(action, { ...preview, requestId: "stale" })).result.error, "conflict");
     }
     const { result } = await call(action, valid);
     assert.equal(result.error, undefined, action);

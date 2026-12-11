@@ -1,4 +1,5 @@
-import { PanelSnapshotInput, PanelContentCard, PanelJob, PanelDecision, PanelWebsiteState } from "../../../packages/schemas/src/panel.ts";
+import { PanelSnapshotInput, PanelContentCard, PanelJob, PanelDecision, PanelWebsiteState,
+  PanelIntakeBatch, PanelIntakeCatalog, PanelIntakePreview } from "../../../packages/schemas/src/panel.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const manifestUrl = new URL("../panel.json", import.meta.url);
@@ -43,6 +44,8 @@ const ruleAttachment = object({
   caption: { type: "string", maxLength: 300 },
 }, ["ruleId", "file"]);
 const scoped = schema => ({ ...schema, properties: { ...schema.properties, businessId } });
+const batch = toSchema(PanelIntakeBatch);
+batch.properties.status.maxLength = 10;
 
 const actions = [
   ["get_pending_decisions", "Lee hasta cuatro decisiones del negocio activo. Usa el último decisionId como afterDecisionId para continuar tras un fallo transitorio.",
@@ -74,6 +77,9 @@ const actions = [
     object(), object({ request: websiteRequest, error }, [])],
   ["set_website", "Muestra el estado de la generación, la ruta local de index.html y una captura opcional desde media/.",
     toSchema(PanelWebsiteState)],
+  ["set_intake_preview", "Entrega el resultado de inspeccionar una ruta para la solicitud activa del panel.", toSchema(PanelIntakePreview)],
+  ["set_intake_batch", "Actualiza el progreso o resultado de una ingestión local en el negocio activo.", batch],
+  ["set_intake_catalog", "Actualiza campañas, medios y equipos disponibles para crear piezas o usar una ruta local.", toSchema(PanelIntakeCatalog)],
 ].map(([name, description, input, output]) => ({
   name, description, kind: output ? "read" : "write", input, ...(output && { output }),
 }));
@@ -82,7 +88,7 @@ export const manifest = {
   schema: 1,
   id: "marketing-os",
   name: "Marketing OS",
-  version: "0.3.1",
+  version: "0.4.0",
   description: "Revisa avances, contenido y calendario de tu negocio.",
   author: "Equipo de Marketing OS",
   category: "productivity",

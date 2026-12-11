@@ -89,6 +89,12 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 2. Envía los bytes con `PUT` a `uploadUrl` dentro de su vigencia. Usa el MIME declarado y `x-upsert: false`.
 3. Usa `API_ROUTES.completeAssetUpload` para `POST /v1/businesses/:businessId/uploads/complete` con `{"objectKey":"…"}`. Devuelve `200` y el `MediaAsset` registrado con `location: "remote-only"`. El servidor comprueba el tamaño, ejecuta ffprobe y calcula el SHA-256 de los bytes. Repetir la petición devuelve el mismo recurso.
 
+Para registrar el lote de navegador y emitir su actualización por Realtime, envía los IDs ya registrados a `POST /v1/businesses/:businessId/intake/browser`. La interfaz usa la URL firmada para archivos pequeños y TUS con el token firmado para archivos de más de 6 MiB, hasta el límite del bucket.
+
+Para una carpeta local, `POST /v1/businesses/:businessId/intake/preview` crea un trabajo `import_path` reservado al equipo indicado. Consulta `GET /v1/jobs/:jobId` para leer archivos y duraciones. Después de que el usuario confirme, `POST /v1/businesses/:businessId/intake/import` usa el ID de la vista previa y encola la indexación en el mismo equipo. El worker verifica la huella y comparte los metadatos de los medios. Los derivados opcionales que caben en Storage usan permisos firmados por intento. Aplica la migración `008_content_intake.sql` antes de activar la cola en entornos con Supabase o Postgres.
+
+`POST /v1/businesses/:businessId/intake/pieces` crea la ficha en una campaña y encola la primera previsualización para vídeo o la mejora de foto. La ficha conserva los medios seleccionados. Si los vídeos solo viven en un equipo vinculado, la cola dirige el render a ese equipo.
+
 | Tipo | Extensiones |
 | --- | --- |
 | Vídeo | MP4 y MOV |

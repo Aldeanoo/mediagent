@@ -55,6 +55,18 @@ La cola persiste al recargar o cambiar de negocio. Una revisión admite una deci
 
 En **Sitio web**, pulsa **Generar sitio web**. El agente lee `get_website_request`, llama a `generate_website` para ese negocio y devuelve `setWebsite` de `get_panel_snapshot`. El panel puede mostrar la compilación, el fallo o el resultado con una captura y la ruta local plegada.
 
+### Añadir material y crear piezas
+
+En **Subir contenido**, elige **Usar carpeta del dispositivo** y pega la ruta absoluta. Cada solicitud real se envía al agente con **Send to task** en la barra del panel. Tras recibir la vista previa, pulsa **Confirmar importación** y vuelve a enviarla. La transferencia firmada de archivos desde el navegador se realiza en Estudio de contenido de la Web App. El panel con acceso de agente funciona dentro del sandbox de Deska. En **Ejemplo** se simulan las dos vías.
+
+El agente procesa las solicitudes del panel así:
+
+1. Para `preview_source_folder`, llama a la herramienta MCP del mismo nombre con `path`, `recursive` y `limit: 30`. Envía `set_intake_preview` con `businessId`, `requestId`, `manifest`, `total` y `files`, o con `error` si falla. Acorta los nombres para el panel a 255 caracteres. Para otro equipo vinculado, usa las rutas de ingesta de la API con su ID y añade `previewJobId` a la respuesta.
+2. Para `import_media`, comprueba que la solicitud incluye la confirmación y la huella. En el equipo de Deska usa `add_source_folder` e `import_media` con la ruta indicada. Para otro equipo, confirma la vista previa correspondiente mediante la API. Envía `set_intake_batch` con el mismo `requestId` y el estado del trabajo. Al acabar, envía los IDs del inventario y el total, y actualiza `set_snapshot` y `set_intake_catalog`. Usa `prepare_media` si se solicitaron derivados locales.
+3. Para `create_piece`, usa el título, objetivo, red, campaña y los IDs seleccionados. En un espacio local usa `create_content` y `render_preview` para la primera propuesta de vídeo. Envía el trabajo y la ficha al panel con `set_job` y `upsert_content`. En modo conectado puedes usar la ruta de creación de piezas de la API.
+
+El Panel web se actualiza con Realtime o consultas periódicas. El panel de Deska refleja las acciones que recibe del agente.
+
 `pnpm exec tsx scripts/e2e-demo.ts` recorre la corrección, la aprobación y el render final del negocio de ejemplo. Los argumentos `preview`, `correction` y `approve` detienen el recorrido en la etapa indicada. Cada ejecución reutiliza los derivados del inventario y crea un Reel con previsualizaciones nuevas e insumos fijados. Los transportes `demo-panel-*.json` quedan en `workspaces/fuoco-lento/reports/`.
 
 ## Banco de pruebas en el navegador

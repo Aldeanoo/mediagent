@@ -1,5 +1,8 @@
 import {
   Brand,
+  type BrowserBatchRequest,
+  type CreatePieceRequest,
+  type PathPreviewRequest,
   Business,
   Calendar,
   Campaign,
@@ -50,7 +53,7 @@ import {
   mockSaveUmamiConfig,
   type MockAnalyticsBucket,
 } from "./mock-analytics.ts";
-import { createInitialMockState, type MockState } from "./mock-data.ts";
+import { createInitialMockState, DEMO_IDS, type MockState } from "./mock-data.ts";
 import { scoreTextMatch } from "./search-index.ts";
 
 const DEMO_TRANSCRIPTS: Record<string, string> = {
@@ -118,6 +121,23 @@ export function resetMockState(): MockState {
 
 function nowIso(): string {
   return new Date().toISOString();
+}
+
+function demoIntakeJob(state: MockState, businessId: string, type: Job["type"], input: Job["input"], result: Job["result"], queued = false) {
+  const now = nowIso();
+  const job = Job.parse({
+    id: newId("job"), businessId, type, input, result, idempotencyKey: "demo:" + newId("job"),
+    status: queued ? "queued" : "completed", progress: queued ? 0 : 1, createdAt: now, updatedAt: now,
+  });
+  state.jobs.unshift(job);
+  persistState(state);
+  return job;
+}
+
+function demoPathAssets() {
+  return createInitialMockState().assets
+    .filter(({ id }) => id === DEMO_IDS.assetBatch01 || id === DEMO_IDS.assetBatch02)
+    .map((asset, index) => ({ ...asset, fileName: index === 0 ? "Fuoco Lento · Masa.mov" : "Fuoco Lento · Horno.mov" }));
 }
 
 function randomCode8(): string {
@@ -394,6 +414,66 @@ export const mockStore = {
     return readState()
       .assets.filter((a) => a.businessId === businessId)
       .map((a) => MediaAsset.parse(a));
+  },
+
+  addIntakeFile(businessId: string, file: File) {
+    const state = readState();
+    const kind = file.type.startsWith("image/") || /\.(?:png|jpe?g|heic|heif|avif|webp)$/i.test(file.name)
+      ? "photo" : file.type.startsWith("audio/") || /\.(?:wav|m4a|mp3)$/i.test(file.name) ? "audio" : "video";
+    const sample = demoPathAssets()[0];
+    const asset = MediaAsset.parse({
+      id: newId("asset"), businessId, kind, fileName: file.name, sizeBytes: file.size,
+      sha256: "0".repeat(64), location: "remote-only", probe: kind === "video" ? sample?.probe ?? {} : {},
+      objectKey: "demo/" + newId("asset"), importedAt: nowIso(),
+    });
+    state.assets.unshift(asset);
+    persistState(state);
+    return asset;
+  },
+
+  previewIntakePath(businessId: string, body: z.output<typeof PathPreviewRequest>) {
+    const files = demoPathAssets().map((asset) => ({
+      name: asset.fileName, sizeBytes: asset.sizeBytes, durationSec: asset.probe.durationSec,
+    }));
+    const job = demoIntakeJob(readState(), businessId, "import_path", { ...body, phase: "preview" },
+      { files, manifest: "0".repeat(64) });
+    return { jobId: job.id, status: job.status };
+  },
+
+  importIntakePath(businessId: string, previewJobId: string) {
+    const state = readState();
+    const preview = state.jobs.find((job) => job.id === previewJobId && job.businessId === businessId);
+    if (!preview) throw new Error("Solicita una vista previa del ejemplo.");
+    const assets = demoPathAssets().map((asset) => MediaAsset.parse({
+      ...asset, id: newId("asset"), businessId, originalPath: undefined, objectKey: undefined,
+      location: "local", sourceDeviceId: preview.input.deviceId, importedAt: nowIso(),
+    }));
+    state.assets.unshift(...assets);
+    const job = demoIntakeJob(state, businessId, "import_path", { phase: "import" }, {
+      label: "Lote de Fuoco Lento", assetIds: assets.map(({ id }) => id), skipped: 0, warnings: 0,
+    });
+    return { jobId: job.id, status: job.status };
+  },
+
+  saveIntakeBatch(businessId: string, body: z.input<typeof BrowserBatchRequest>) {
+    return demoIntakeJob(readState(), businessId, "intake_batch", {}, {
+      label: "Subida desde el navegador", assetIds: body.assetIds, skipped: 0, warnings: 0,
+    });
+  },
+
+  createIntakePiece(businessId: string, body: CreatePieceRequest) {
+    const state = readState();
+    const campaign = state.campaigns.find(({ id }) => id === body.campaignId);
+    if (!campaign || campaign.businessId !== businessId) throw new Error("Elige una campaña de este negocio.");
+    const now = nowIso();
+    const content = ContentItem.parse({
+      id: newId("content"), businessId, campaignId: campaign.id, title: body.title, concept: body.objective,
+      sourceAssetIds: body.assetIds, platforms: [body.platform], kind: "reel", status: "draft", createdAt: now, updatedAt: now,
+    });
+    state.contents.push(content);
+    campaign.contentIds.push(content.id);
+    const job = demoIntakeJob(state, businessId, "render_preview", { contentId: content.id }, undefined, true);
+    return { content, job: { jobId: job.id, status: job.status } };
   },
 
   requestUpload(businessId: string, rawBody: unknown): z.infer<typeof UploadTicket> {

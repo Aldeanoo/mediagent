@@ -109,7 +109,10 @@ export async function pushChanges(
         result.conflicts.push({ ...ref, current: conflictData(current?.data, current?.version) });
         continue;
       }
-      value = sharedAsset({ ...asset, objectKey: previous?.objectKey });
+      value = sharedAsset({
+        ...asset, objectKey: previous?.objectKey, sourceDeviceId: previous?.sourceDeviceId,
+        remoteDerivatives: previous?.remoteDerivatives,
+      });
     }
     if (entity === "business") {
       if (!current) throw missing();
@@ -123,6 +126,7 @@ export async function pushChanges(
         continue;
       }
       const job = entities.job.parse(data);
+      if (job.type === "import_path" || job.type === "intake_batch") throw invalid("La ingesta se registra mediante las rutas de contenido.");
       if (!["completed", "failed", "cancelled"].includes(job.status) || job.claimedBy || job.leaseUntil || job.error?.retryable) {
         throw invalid("Los trabajos activos se crean y actualizan mediante las rutas de la cola.");
       }

@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@mos/core": "workspace:*",
     "@mos/media-engine": "workspace:*",
     "@mos/schemas": "workspace:*",
     "@mos/website": "workspace:*",
