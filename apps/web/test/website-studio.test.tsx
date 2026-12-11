@@ -1,18 +1,33 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import WebsiteStudioPage from "../app/app/website/page.tsx";
 
-const { latestWebsiteBuild, buildWebsite, websiteZipUrl } = vi.hoisted(() => ({
+const { latestWebsiteBuild, buildWebsite, websiteZipUrl, listIntegrations, saveUmamiConfig } = vi.hoisted(() => ({
   latestWebsiteBuild: vi.fn(),
   buildWebsite: vi.fn(),
   websiteZipUrl: vi.fn(),
+  listIntegrations: vi.fn(),
+  saveUmamiConfig: vi.fn(),
 }));
 
 vi.mock("@/components/providers/workspace-provider", () => ({
-  useWorkspace: () => ({ activeBusinessId: "fuoco-test", isMock: false, loading: false }),
+  useWorkspace: () => ({
+    activeBusinessId: "fuoco-test",
+    activeBundle: null,
+    isMock: false,
+    loading: false,
+    refreshAll: vi.fn(),
+  }),
 }));
-vi.mock("@/lib/api", () => ({ api: { latestWebsiteBuild, buildWebsite, websiteZipUrl } }));
+vi.mock("@/lib/api", () => ({
+  api: { latestWebsiteBuild, buildWebsite, websiteZipUrl, listIntegrations, saveUmamiConfig },
+}));
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  listIntegrations.mockResolvedValue([]);
+});
 
 it("keeps the request key on retry and shows the compiled site's private download", async () => {
   const user = userEvent.setup();
@@ -31,7 +46,8 @@ it("keeps the request key on retry and shows the compiled site's private downloa
       builtAt: "2026-12-11T08:00:00.000Z",
     },
   });
-  buildWebsite.mockRejectedValueOnce(new Error("La conexión se interrumpió."))
+  buildWebsite
+    .mockRejectedValueOnce(new Error("La conexión se interrumpió."))
     .mockResolvedValueOnce({ jobId: "job-1", status: "queued" });
 
   render(<WebsiteStudioPage />);
@@ -52,4 +68,57 @@ it("keeps the request key on retry and shows the compiled site's private downloa
   expect(buildWebsite).toHaveBeenCalledTimes(2);
   expect(buildWebsite.mock.calls[0]).toEqual(["fuoco-test", { locale: "it" }, expect.any(String)]);
   expect(buildWebsite.mock.calls[1]).toEqual(buildWebsite.mock.calls[0]);
+});
+
+it("saves Umami Cloud config, previews the defer script, and queues website rebuild", async () => {
+  const user = userEvent.setup();
+  latestWebsiteBuild.mockResolvedValue(null);
+  saveUmamiConfig.mockResolvedValue({
+    umami: {
+      enabled: true,
+      mode: "cloud",
+      websiteId: "22222222-2222-4222-8222-222222222222",
+      scriptUrl: "https://cloud.umami.is/script.js",
+      apiBaseUrl: "https://api.umami.is/v1",
+      domain: "fuocolento.example",
+    },
+    integration: {
+      provider: "umami",
+      status: "connected",
+      mode: "umami_cloud",
+      configuredOnServer: true,
+      missingEnv: [],
+      websiteId: "22222222-2222-4222-8222-222222222222",
+      hasCredentials: true,
+    },
+    rebuildJobId: "job-rebuild-1",
+    message: "Umami activado y recompilación del sitio web en cola.",
+  });
+
+  render(<WebsiteStudioPage />);
+
+  await user.click(screen.getByRole("switch", { name: /Activar analítica web con Umami/i }));
+  await user.type(
+    screen.getByLabelText(/Website ID \(UUID\)/i),
+    "22222222-2222-4222-8222-222222222222"
+  );
+  await user.type(screen.getByLabelText(/API key de Umami Cloud/i), "api_test_key_123");
+
+  expect(
+    screen.getByText(/https:\/\/cloud\.umami\.is\/script\.js/)
+  ).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: /Guardar Umami y recompilar sitio/i }));
+  await waitFor(() => expect(saveUmamiConfig).toHaveBeenCalledTimes(1));
+  expect(saveUmamiConfig).toHaveBeenCalledWith(
+    "fuoco-test",
+    expect.objectContaining({
+      enabled: true,
+      mode: "cloud",
+      websiteId: "22222222-2222-4222-8222-222222222222",
+      apiKey: "api_test_key_123",
+      rebuild: true,
+    })
+  );
+  expect(await screen.findByText(/Umami activado/)).toBeVisible();
 });

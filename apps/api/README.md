@@ -30,12 +30,15 @@ Invoke-RestMethod http://127.0.0.1:8787/v1/health
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
 | `MOS_DEV_TOKEN` | Token elegido por el operador, de 32 caracteres o más, para ejecutar en memoria sin Supabase Auth. Requiere que la API escuche en loopback. |
 | `MOS_API_URL`, `MOS_WORKSPACES_DIR`, `MOS_WORKSPACE_ADAPTER`, `MOS_PYTHON` | URL de la API, raíz local de espacios, módulo de sincronización e intérprete de la CLI. |
+| `YOUTUBE_API_KEY` | Opcional y gratuita (YouTube Data API v3) para estadísticas públicas de canal y vídeos en `/app/analytics`. |
+| `META_APP_ID`, `META_APP_SECRET`, `META_REDIRECT_URI` | Opcionales para OAuth de Instagram/Facebook (Meta Graph API). Si faltan, la API responde «Falta configurar la app» y sigue activa la importación CSV nativa. |
+| `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REDIRECT_URI` | Opcionales para OAuth de TikTok (Login Kit / Display API v2). Si faltan, la API responde «Falta configurar la app» y sigue activa la importación CSV nativa. |
 
 Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsalo como Bearer al crear un negocio y solicitar un código de enlace. La verificación de una cuenta real usa Supabase Auth cuando se configura la URL y la clave pública. El modo en memoria es explícito y ejecuta las mismas operaciones de la API, incluida la cola.
 
 ## Migraciones y seed
 
-1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `004_audit_backend.sql` inclusive.
+1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `006_analytics.sql` inclusive.
 2. Crea el bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
 3. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
 4. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.

@@ -1,6 +1,6 @@
 # Supabase
 
-Supabase aporta Auth, Postgres, Realtime y Storage privado. Ejecuta las migraciones [001](migrations/001_schema.sql), [002](migrations/002_queue.sql), [003](migrations/003_supabase_rpc.sql) y [004](migrations/004_audit_backend.sql) en orden mediante SQL Editor. Como alternativa usa `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` en el entorno. Crea un bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
+Supabase aporta Auth, Postgres, Realtime y Storage privado. Ejecuta las migraciones [001](migrations/001_schema.sql), [002](migrations/002_queue.sql), [003](migrations/003_supabase_rpc.sql), [004](migrations/004_audit_backend.sql), [005](migrations/005_audit_hardening.sql) y [006](migrations/006_analytics.sql) en orden mediante SQL Editor. Como alternativa usa `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` en el entorno. Crea un bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
 
 Para cargar el [seed SQL](seed.sql) en un proyecto de prueba, crea primero un usuario de Supabase Auth. En el editor SQL, ejecuta esta sentencia seguida del contenido de `seed.sql` en la misma sesión.
 

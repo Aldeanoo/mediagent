@@ -1,10 +1,13 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import {
-  AnalyticsReport, BusinessBundle, ContentItem, Deliverable, Job, ManualPreparationReceipt, Revision, newId,
+  AnalyticsReport, BusinessBundle, ConnectIntegrationResponse, ContentItem, Deliverable, ImportCsvResponse,
+  IntegrationSummary, Job, ManualPreparationReceipt, OAuthCallbackResult, Revision, SaveUmamiConfigResponse,
+  SocialAnalyticsResponse, WebAnalyticsResponse, newId,
 } from "@mos/schemas";
 import { expect, test, vi } from "vitest";
 import { editorialAnalytics } from "./analytics-report.ts";
+import { createAnalyticsService } from "./analytics-service.ts";
 import { umamiTraffic } from "./analytics-umami.ts";
 import { createApp } from "./app.ts";
 import { MemoryRepo } from "./memory-repo.ts";
@@ -245,4 +248,186 @@ test("issues a manual confirmation for the current approved revision and refuses
   const disabledReport = AnalyticsReport.parse(await (await disabled.request(reportPath(id))).json());
   expect(disabledReport.manualPreparation).toEqual({ status: "disabled" });
   expect((await disabled.request(receiptPath(id), "POST", input)).status).toBe(503);
+});
+
+test("connects Meta OAuth, YouTube public API, CSV imports, and Umami Cloud without ever exposing server secrets", async () => {
+  const repo = new MemoryRepo(() => Date.parse(clock));
+  const secretMetaToken = "meta-secret-token-never-expose";
+  const secretUmamiKey = "umami-cloud-key-never-expose";
+  const providerFetch = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input);
+    if (url.includes("/youtube/v3/channels")) {
+      return Response.json({
+        items: [{
+          id: "UC_TEST_1234567890123456",
+          snippet: { title: "Canal Fuoco", customUrl: "@fuocolento" },
+          statistics: { subscriberCount: "1420", viewCount: "18900" },
+          contentDetails: { relatedPlaylists: { uploads: "UU_TEST" } },
+        }],
+      });
+    }
+    if (url.includes("/youtube/v3/playlistItems")) {
+      return Response.json({ items: [{ contentDetails: { videoId: "yt_vid_1" } }] });
+    }
+    if (url.includes("/youtube/v3/videos")) {
+      return Response.json({
+        items: [{
+          id: "yt_vid_1",
+          snippet: { title: "Test reel", publishedAt: createdAt },
+          statistics: { viewCount: "3400", likeCount: "210", commentCount: "14" },
+        }],
+      });
+    }
+    if (url.includes("graph.facebook.com") && url.includes("oauth/access_token")) {
+      return Response.json({ access_token: secretMetaToken, expires_in: 3600 });
+    }
+    if (url.includes("graph.facebook.com") && url.includes("/me/accounts")) {
+      return Response.json({
+        data: [{ id: "pg_1", name: "Fuoco", instagram_business_account: { id: "ig_1", username: "fuocolento" } }],
+      });
+    }
+    if (url === "https://api.umami.is/v1/websites" && init?.method === "POST") {
+      expect((init.headers as Record<string, string>)["x-umami-api-key"]).toBe(secretUmamiKey);
+      return Response.json({ id: siteId, name: "Negocio de prueba", domain: "fuocolento.example" });
+    }
+    if (url.includes(`api.umami.is/v1/websites/${siteId}/stats`)) {
+      return Response.json({ pageviews: 980, visitors: 320, visits: 410, bounces: 123, totaltime: 24600 });
+    }
+    if (url.includes(`api.umami.is/v1/websites/${siteId}/pageviews`)) {
+      return Response.json({
+        pageviews: [{ x: "2026-07-13 00:00:00", y: 400 }, { x: "2026-07-14 00:00:00", y: 580 }],
+        sessions: [{ x: "2026-07-13 00:00:00", y: 150 }, { x: "2026-07-14 00:00:00", y: 170 }],
+      });
+    }
+    if (url.includes("type=path")) return Response.json([{ x: "/", y: 650 }]);
+    if (url.includes("type=referrer")) return Response.json([{ x: "instagram.com", y: 190 }]);
+    if (url.includes("type=country")) return Response.json([{ x: "ES", y: 240 }]);
+    if (url.includes("type=device")) return Response.json([{ x: "mobile", y: 270 }]);
+    throw new Error(`Unexpected upstream URL: ${url}`);
+  });
+
+  const env = {
+    YOUTUBE_API_KEY: "yt-key-fixture",
+    META_APP_ID: "meta-app-id",
+    META_APP_SECRET: "meta-app-secret",
+  };
+  const analyticsService = createAnalyticsService({
+    repo, env, fetchImpl: providerFetch, now: () => new Date(clock),
+  });
+  const app = createApp({
+    repo, analyticsService,
+    verifyUser: async (value) => value === "fixture-user" ? value : null,
+  });
+  const req = (path: string, method = "GET", body?: unknown, auth: string | null = authorization) =>
+    app.request(path, {
+      method,
+      headers: {
+        ...(auth ? { Authorization: auth } : {}),
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+
+  const createdRes = await req("/v1/businesses", "POST", {
+    business: {
+      name: "Negocio de prueba",
+      slug: "social-test",
+      socialLinks: { youtube: "@fuocolento", instagram: "@fuocolento", website: "fuocolento.example" },
+    },
+  });
+  expect(createdRes.status).toBe(201);
+  const biz = BusinessBundle.parse(await createdRes.json()).business;
+  const { content } = await editorialFixture(repo, biz.id);
+
+  // 1. TikTok reports not_configured when missing env vars
+  const ttConnect = ConnectIntegrationResponse.parse(
+    await (await req(`/v1/businesses/${biz.id}/integrations/tiktok/connect`, "POST", {})).json(),
+  );
+  expect(ttConnect.status).toBe("not_configured");
+  expect(ttConnect.missingEnv).toEqual(["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"]);
+
+  // 2. Meta OAuth start + callback (no bearer needed on callback, authenticated via CSRF state)
+  const metaStart = ConnectIntegrationResponse.parse(
+    await (await req(`/v1/businesses/${biz.id}/integrations/meta/connect`, "POST", {})).json(),
+  );
+  expect(metaStart.authUrl).toContain("facebook.com");
+  expect(metaStart.state).toBeTruthy();
+
+  const cbRes = await req(
+    `/v1/businesses/${biz.id}/integrations/meta/callback?code=code_ok&state=${metaStart.state}`,
+    "GET",
+    undefined,
+    null,
+  );
+  expect(cbRes.status).toBe(200);
+  const cbText = await cbRes.text();
+  expect(cbText).not.toContain(secretMetaToken);
+  expect(OAuthCallbackResult.parse(JSON.parse(cbText))).toMatchObject({
+    provider: "meta", status: "connected", integration: { accountHandle: "@fuocolento", hasCredentials: true },
+  });
+
+  // 3. YouTube public API key sync
+  const ytConnect = ConnectIntegrationResponse.parse(
+    await (await req(`/v1/businesses/${biz.id}/integrations/youtube/connect`, "POST", {})).json(),
+  );
+  expect(ytConnect.status).toBe("public_only");
+
+  // 4. Native Meta CSV import matching Content Studio item
+  const csvRes = await req(`/v1/businesses/${biz.id}/analytics/import-csv`, "POST", {
+    provider: "instagram",
+    csv: "Post ID,Description,Publish time,Reach,Views,Likes,Comments,Saves\nig_post_1,Test reel,2026-07-10 18:00,4500,5900,340,22,88",
+  });
+  expect(csvRes.status).toBe(200);
+  expect(ImportCsvResponse.parse(await csvRes.json())).toMatchObject({
+    provider: "instagram", importedDaily: 1, importedPosts: 1, matchedContentCount: 1,
+  });
+
+  // 5. Social analytics aggregation includes matched contentId and zero leaked secrets
+  const socialRes = await req(`/v1/businesses/${biz.id}/analytics/social?days=30`);
+  const socialRaw = await socialRes.text();
+  expect(socialRaw).not.toContain(secretMetaToken);
+  const social = SocialAnalyticsResponse.parse(JSON.parse(socialRaw));
+  expect(social.topPosts.some((p) => p.contentId === content.id)).toBe(true);
+  expect(social.summary.views.current).toBeGreaterThanOrEqual(5900);
+
+  // 6. Save Umami Cloud config (auto-creating website + enqueuing website rebuild)
+  const umamiSaveRes = await req(`/v1/businesses/${biz.id}/website/umami`, "PUT", {
+    enabled: true,
+    mode: "cloud",
+    apiKey: secretUmamiKey,
+    domain: "fuocolento.example",
+    createWebsite: true,
+    rebuild: true,
+  });
+  expect(umamiSaveRes.status).toBe(200);
+  const umamiSaveRaw = await umamiSaveRes.text();
+  expect(umamiSaveRaw).not.toContain(secretUmamiKey);
+  const savedUmami = SaveUmamiConfigResponse.parse(JSON.parse(umamiSaveRaw));
+  expect(savedUmami.umami).toMatchObject({ enabled: true, mode: "cloud", websiteId: siteId });
+  expect(savedUmami.buildJob?.status).toBe("queued");
+
+  // 7. Web analytics reads full Umami stats, timeseries, pages, referrers, countries, devices
+  const webRes = await req(`/v1/businesses/${biz.id}/analytics/web?days=30`);
+  expect(webRes.status).toBe(200);
+  const webRaw = await webRes.text();
+  expect(webRaw).not.toContain(secretUmamiKey);
+  const web = WebAnalyticsResponse.parse(JSON.parse(webRaw));
+  expect(web).toMatchObject({
+    status: "ready",
+    siteId,
+    metrics: { visitors: 320, visits: 410, pageviews: 980, bounces: 123, bounceRate: 30, avgDurationSec: 60 },
+    topPages: [{ label: "/", value: 650 }],
+    referrers: [{ label: "instagram.com", value: 190 }],
+    countries: [{ label: "ES", value: 240 }],
+    devices: [{ label: "mobile", value: 270 }],
+  });
+
+  // 8. List integrations never leaks secrets
+  const intRes = await req(`/v1/businesses/${biz.id}/integrations`);
+  const intRaw = await intRes.text();
+  expect(intRaw).not.toContain(secretMetaToken);
+  expect(intRaw).not.toContain(secretUmamiKey);
+  const list = (JSON.parse(intRaw) as unknown[]).map((item) => IntegrationSummary.parse(item));
+  expect(list.find((i) => i.provider === "umami")?.status).toBe("connected");
+  expect(list.find((i) => i.provider === "youtube")?.status).toBe("public_only");
 });

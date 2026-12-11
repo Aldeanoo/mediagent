@@ -21,6 +21,8 @@ export const ID_PREFIXES = {
   notification: "ntf",
   device: "dev",
   website: "web",
+  integration: "int",
+  snapshot: "snp",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
@@ -60,6 +62,8 @@ export const ReportId = idSchema("report");
 export const NotificationId = idSchema("notification");
 export const DeviceId = idSchema("device");
 export const WebsiteId = idSchema("website");
+export const IntegrationId = idSchema("integration");
+export const SnapshotId = idSchema("snapshot");
 
 export const IsoDate = z.iso.datetime({ offset: true });
 export const Sha256 = z.string().regex(/^[a-f0-9]{64}$/);

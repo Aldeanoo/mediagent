@@ -2,9 +2,24 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { AlertCircle, Check, Copy, Download, Globe, RefreshCw, Terminal } from "lucide-react";
+import {
+  AlertCircle,
+  BarChart3,
+  Check,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  Globe,
+  Terminal,
+} from "lucide-react";
 import { toast } from "sonner";
-import { BuildWebsiteBody, type LatestWebsiteBuild } from "@mos/schemas";
+import {
+  BuildWebsiteBody,
+  type IntegrationSummary,
+  type LatestWebsiteBuild,
+  type UmamiWebsiteConfig,
+} from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   EmptyStateCard,
@@ -13,6 +28,7 @@ import {
   InfoBanner,
   LoadingSkeleton,
   PageHeader,
+  ToneBadge,
 } from "@/components/studio/ui-primitives";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -23,10 +39,20 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isExpired } from "@/lib/signed-media";
 import { api } from "@/lib/api";
 import { formatBytes, formatDateShort } from "@/lib/utils";
@@ -36,9 +62,484 @@ function isRunning(build: LatestWebsiteBuild | undefined) {
 }
 
 const nativeSelectClass =
-  "flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+  "flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-2xs transition-[border-color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
-function WebsiteBuilds({ businessId }: { businessId: string }) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function UmamiAnalyticsCard({
+  businessId,
+  initialUmami,
+  defaultDomain,
+  isMock,
+  onSaved,
+}: {
+  businessId: string;
+  initialUmami?: UmamiWebsiteConfig;
+  defaultDomain?: string;
+  isMock: boolean;
+  onSaved: () => void;
+}) {
+  const [enabled, setEnabled] = useState(Boolean(initialUmami?.enabled));
+  const [mode, setMode] = useState<"cloud" | "self_hosted">(initialUmami?.mode ?? "cloud");
+  const [websiteId, setWebsiteId] = useState(initialUmami?.websiteId ?? "");
+  const [domain, setDomain] = useState(
+    initialUmami?.domain ??
+      defaultDomain?.replace(/^https?:\/\//i, "").replace(/\/.*$/, "") ??
+      ""
+  );
+  const [apiKey, setApiKey] = useState("");
+  const [apiBaseUrl, setApiBaseUrl] = useState(
+    initialUmami?.mode === "self_hosted" ? initialUmami.apiBaseUrl ?? "" : ""
+  );
+  const [selfAuthMode, setSelfAuthMode] = useState<"token" | "credentials">("token");
+  const [token, setToken] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [createWebsite, setCreateWebsite] = useState(false);
+  const [hasServerCreds, setHasServerCreds] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const [statusMessage, setStatusMessage] = useState<string>();
+
+  useEffect(() => {
+    if (typeof api.listIntegrations !== "function") return;
+    let active = true;
+    void api
+      .listIntegrations(businessId)
+      .then((list: IntegrationSummary[]) => {
+        if (!active) return;
+        const umamiInt = list.find((item) => item.provider === "umami");
+        if (!umamiInt) return;
+        setHasServerCreds(umamiInt.hasCredentials);
+        if (umamiInt.websiteId && !websiteId) setWebsiteId(umamiInt.websiteId);
+        if (umamiInt.domain && !domain) setDomain(umamiInt.domain);
+        if (umamiInt.mode === "umami_self_hosted") {
+          setMode("self_hosted");
+          if (umamiInt.apiBaseUrl && !apiBaseUrl) setApiBaseUrl(umamiInt.apiBaseUrl);
+        }
+        if (umamiInt.status === "connected") {
+          setEnabled(true);
+        }
+      })
+      .catch(() => {
+        // Non-blocking: fall back to business.website.umami
+      });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [businessId]);
+
+  const resolvedScriptUrl =
+    mode === "cloud"
+      ? "https://cloud.umami.is/script.js"
+      : apiBaseUrl.trim()
+        ? `${apiBaseUrl.trim().replace(/\/+$/, "").replace(/\/api$/i, "")}/script.js`
+        : "https://tu-umami.dominio.com/script.js";
+
+  const previewWebsiteId = websiteId.trim() || "<website-id-uuid>";
+  const snippetPreview = `<script defer src="${resolvedScriptUrl}" data-website-id="${previewWebsiteId}"></script>`;
+
+  async function handleSaveUmami(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setError(undefined);
+    setStatusMessage(undefined);
+
+    const trimmedId = websiteId.trim();
+    if (enabled && trimmedId && !UUID_RE.test(trimmedId)) {
+      setError("El Website ID de Umami debe tener formato UUID (por ejemplo, 11111111-1111-4111-8111-111111111111).");
+      return;
+    }
+    if (enabled && !trimmedId && !createWebsite) {
+      setError("Pega tu Website ID de Umami o marca «Crear sitio automáticamente vía API».");
+      return;
+    }
+    if (enabled && mode === "self_hosted" && !apiBaseUrl.trim()) {
+      setError("Indica la URL de tu instancia autoalojada de Umami (por ejemplo, https://umami.tudominio.com).");
+      return;
+    }
+    if (enabled && createWebsite && !domain.trim()) {
+      setError("Indica el dominio del sitio para poder crearlo automáticamente en Umami.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const response = await api.saveUmamiConfig(businessId, {
+        enabled,
+        mode,
+        websiteId: trimmedId || undefined,
+        apiKey: mode === "cloud" && apiKey.trim() ? apiKey.trim() : undefined,
+        apiBaseUrl: mode === "self_hosted" && apiBaseUrl.trim() ? apiBaseUrl.trim() : undefined,
+        token: mode === "self_hosted" && selfAuthMode === "token" && token.trim() ? token.trim() : undefined,
+        username:
+          mode === "self_hosted" && selfAuthMode === "credentials" && username.trim()
+            ? username.trim()
+            : undefined,
+        password:
+          mode === "self_hosted" && selfAuthMode === "credentials" && password
+            ? password
+            : undefined,
+        domain: domain.trim() || undefined,
+        createWebsite: enabled && createWebsite && !trimmedId,
+        rebuild: true,
+      });
+
+      if (response.umami.websiteId) setWebsiteId(response.umami.websiteId);
+      setHasServerCreds(response.integration.hasCredentials);
+      setApiKey("");
+      setToken("");
+      setPassword("");
+      setStatusMessage(response.message);
+      toast.success(response.message);
+      onSaved();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "No se pudo guardar la configuración de Umami."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
+              <BarChart3 aria-hidden="true" className="size-4 text-primary" />
+              Analítica web (Umami)
+            </CardTitle>
+            {isMock ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
+            <ToneBadge tone={enabled ? "success" : "neutral"} dot>
+              {enabled ? "Activa" : "Desactivada"}
+            </ToneBadge>
+          </div>
+          <CardDescription>
+            Añade seguimiento sin cookies con{" "}
+            <code translate="no" className="font-mono text-foreground">
+              &lt;script defer&gt;
+            </code>{" "}
+            sin afectar a Lighthouse 100 ni al JSON-LD del sitio Astro.
+          </CardDescription>
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+          <Label htmlFor="umami-enabled-switch" className="text-xs text-muted-foreground cursor-pointer">
+            Seguimiento Umami
+          </Label>
+          <Switch
+            id="umami-enabled-switch"
+            aria-label="Activar analítica web con Umami"
+            checked={enabled}
+            onCheckedChange={(checked) => {
+              setEnabled(checked);
+              setError(undefined);
+              setStatusMessage(undefined);
+            }}
+          />
+        </div>
+      </CardHeader>
+
+      <CardContent>
+        <form onSubmit={handleSaveUmami} noValidate className="flex flex-col gap-5">
+          <FieldGroup className="gap-4">
+            <Field>
+              <FieldLabel>Modalidad gratuita de Umami</FieldLabel>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                spacing={2}
+                value={mode}
+                onValueChange={(val) => {
+                  if (val === "cloud" || val === "self_hosted") {
+                    setMode(val);
+                    setError(undefined);
+                  }
+                }}
+                className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2"
+              >
+                <ToggleGroupItem
+                  value="cloud"
+                  className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
+                >
+                  <span className="text-sm font-medium leading-snug">Opción A · Umami Cloud (Hobby gratis)</span>
+                  <span className="text-xs font-normal text-muted-foreground leading-snug">
+                    Hasta 100.000 eventos/mes · cabecera <code translate="no" className="font-mono">x-umami-api-key</code>
+                  </span>
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="self_hosted"
+                  className="h-auto w-full flex-col items-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
+                >
+                  <span className="text-sm font-medium leading-snug">Opción B · Umami autoalojado</span>
+                  <span className="text-xs font-normal text-muted-foreground leading-snug">
+                    Instancia propia de código abierto · URL + token o acceso
+                  </span>
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+
+            {mode === "cloud" ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="umami-cloud-key">
+                    API key de Umami Cloud{" "}
+                    {hasServerCreds ? (
+                      <span className="font-normal text-success">(guardada en servidor)</span>
+                    ) : null}
+                  </FieldLabel>
+                  <Input
+                    id="umami-cloud-key"
+                    name="umamiApiKey"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={hasServerCreds ? "•••••••••••••••• (deja vacío para conservar)" : "Pega tu clave de cloud.umami.is"}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                  <FieldDescription className="text-xs">
+                    Base <code translate="no" className="font-mono">https://api.umami.is/v1</code> (50 llamadas/15 s).{" "}
+                    <a
+                      href="https://umami.is/docs/cloud/api-key"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-0.5 text-primary underline underline-offset-4"
+                    >
+                      Documentación oficial
+                      <ExternalLink aria-hidden="true" className="size-3" />
+                    </a>
+                  </FieldDescription>
+                </Field>
+
+                <Field>
+                  <FieldLabel htmlFor="umami-website-id">
+                    Website ID (UUID){" "}
+                    <span className="font-normal text-muted-foreground">
+                      {createWebsite ? "(se creará vía API)" : "(obligatorio al activar)"}
+                    </span>
+                  </FieldLabel>
+                  <Input
+                    id="umami-website-id"
+                    name="umamiWebsiteId"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="11111111-1111-4111-8111-111111111111"
+                    value={websiteId}
+                    disabled={createWebsite && !websiteId}
+                    onChange={(e) => setWebsiteId(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </Field>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field>
+                    <FieldLabel htmlFor="umami-self-url">URL de tu instancia Umami</FieldLabel>
+                    <Input
+                      id="umami-self-url"
+                      name="umamiBaseUrl"
+                      type="url"
+                      autoComplete="url"
+                      spellCheck={false}
+                      placeholder="https://umami.tudominio.com"
+                      value={apiBaseUrl}
+                      onChange={(e) => setApiBaseUrl(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="umami-self-id">Website ID (UUID)</FieldLabel>
+                    <Input
+                      id="umami-self-id"
+                      name="umamiWebsiteId"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="11111111-1111-4111-8111-111111111111"
+                      value={websiteId}
+                      disabled={createWebsite && !websiteId}
+                      onChange={(e) => setWebsiteId(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
+                  </Field>
+                </div>
+
+                <Field>
+                  <FieldLabel>Método de autenticación del servidor</FieldLabel>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    value={selfAuthMode}
+                    onValueChange={(v) => {
+                      if (v === "token" || v === "credentials") setSelfAuthMode(v);
+                    }}
+                    className="w-fit"
+                  >
+                    <ToggleGroupItem value="token" className="h-8 px-3 text-xs">
+                      Token Bearer
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="credentials" className="h-8 px-3 text-xs">
+                      Usuario y contraseña
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                </Field>
+
+                {selfAuthMode === "token" ? (
+                  <Field>
+                    <FieldLabel htmlFor="umami-self-token">
+                      Token de acceso{" "}
+                      {hasServerCreds ? (
+                        <span className="font-normal text-success">(guardado en servidor)</span>
+                      ) : null}
+                    </FieldLabel>
+                    <Input
+                      id="umami-self-token"
+                      name="umamiToken"
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={hasServerCreds ? "••••••••••••••••" : "Token Bearer de tu servidor Umami"}
+                      value={token}
+                      onChange={(e) => setToken(e.target.value)}
+                      className="h-9 font-mono text-xs"
+                    />
+                  </Field>
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field>
+                      <FieldLabel htmlFor="umami-self-user">Usuario de Umami</FieldLabel>
+                      <Input
+                        id="umami-self-user"
+                        name="umamiUsername"
+                        autoComplete="username"
+                        spellCheck={false}
+                        placeholder="admin"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        className="h-9"
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="umami-self-pass">Contraseña</FieldLabel>
+                      <Input
+                        id="umami-self-pass"
+                        name="umamiPassword"
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="Se intercambia por un token y no se guarda"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        className="h-9"
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2 items-end">
+              <Field>
+                <FieldLabel htmlFor="umami-domain">Dominio del sitio</FieldLabel>
+                <Input
+                  id="umami-domain"
+                  name="umamiDomain"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="tudominio.com"
+                  value={domain}
+                  onChange={(e) => setDomain(e.target.value)}
+                  className="h-9 font-mono text-xs"
+                />
+              </Field>
+              <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
+                <Checkbox
+                  id="umami-create-site"
+                  checked={createWebsite}
+                  onCheckedChange={(checked) => setCreateWebsite(checked === true)}
+                  className="mt-0.5"
+                />
+                <Label htmlFor="umami-create-site" className="cursor-pointer text-xs font-normal leading-snug">
+                  Crear sitio automáticamente vía API si no indico Website ID
+                </Label>
+              </div>
+            </div>
+          </FieldGroup>
+
+          <div className="flex flex-col gap-1.5">
+            <p className="text-xs font-medium text-muted-foreground">
+              {enabled
+                ? "Etiqueta inyectada en <head> al compilar el sitio Astro:"
+                : "Estado en el sitio compilado: desactivado (no se inyecta ningún script)."}
+            </p>
+            {enabled ? (
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Etiqueta de seguimiento Umami"
+                className="rounded-lg border border-code-border bg-code px-3 py-2.5 text-primary-foreground overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <code translate="no" className="block font-mono text-xs break-all whitespace-normal">
+                  {snippetPreview}
+                </code>
+              </div>
+            ) : null}
+          </div>
+
+          {error ? (
+            <Alert variant="destructive" role="alert" className="border-destructive/30 bg-destructive-soft/70 py-2.5">
+              <AlertCircle aria-hidden="true" />
+              <AlertDescription className="text-xs text-destructive">{error}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {statusMessage ? (
+            <div
+              role="status"
+              className="flex items-center gap-2 rounded-lg border border-success/25 bg-success-soft px-3 py-2.5 text-xs text-foreground"
+            >
+              <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success" />
+              <span>{statusMessage}</span>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Button type="submit" size="sm" disabled={saving}>
+              {saving ? <Spinner aria-hidden="true" data-icon="inline-start" /> : null}
+              {saving
+                ? "Guardando y recompilando…"
+                : enabled
+                  ? "Guardar Umami y recompilar sitio"
+                  : "Guardar estado desactivado y recompilar"}
+            </Button>
+            {enabled ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href="/app/analytics?tab=web">Ver analítica web</Link>
+              </Button>
+            ) : null}
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function WebsiteBuilds({
+  businessId,
+  initialUmami,
+  defaultDomain,
+  isMock,
+}: {
+  businessId: string;
+  initialUmami?: UmamiWebsiteConfig;
+  defaultDomain?: string;
+  isMock: boolean;
+}) {
+  const { refreshAll } = useWorkspace();
   const [build, setBuild] = useState<LatestWebsiteBuild>();
   const [refresh, setRefresh] = useState(0);
   const [loadError, setLoadError] = useState(false);
@@ -81,6 +582,10 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
   async function generate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting || isRunning(build)) return;
+    if (isMock) {
+      toast.info("En modo demostración la compilación real se ejecuta al conectar la API y el equipo local.");
+      return;
+    }
     const values = new FormData(event.currentTarget);
     const parsed = BuildWebsiteBody.safeParse({
       siteUrl: String(values.get("siteUrl") ?? "").trim() || undefined,
@@ -171,6 +676,30 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
 
   return (
     <div className="flex flex-col gap-6">
+      {isMock ? (
+        <InfoBanner
+          tone="warning"
+          title="Modo demostración (Ejemplo)"
+          description="Puedes activar y probar la configuración de Umami aquí; para compilar el sitio Astro real conecta la API y tu equipo vinculado."
+          action={
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/app/settings">Ver configuración</Link>
+            </Button>
+          }
+        />
+      ) : null}
+
+      <UmamiAnalyticsCard
+        businessId={businessId}
+        initialUmami={initialUmami}
+        defaultDomain={defaultDomain}
+        isMock={isMock}
+        onSaved={() => {
+          setRefresh((value) => value + 1);
+          void refreshAll();
+        }}
+      />
+
       <Card>
         <CardHeader>
           <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
@@ -356,7 +885,7 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
                   <Terminal aria-hidden="true" className="size-3.5" />
                   Para previsualizar en el equipo vinculado, ejecuta desde el repositorio:
                 </p>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-foreground px-3 py-2 text-background">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-code-border bg-code px-3 py-2 text-primary-foreground">
                   <code
                     translate="no"
                     className="block max-w-full overflow-x-auto font-mono text-xs"
@@ -388,26 +917,26 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
 }
 
 export default function WebsiteStudioPage() {
-  const { activeBusinessId, isMock, loading } = useWorkspace();
+  const { activeBusinessId, activeBundle, isMock, loading } = useWorkspace();
 
   return (
     <div className="flex flex-col gap-6 max-w-3xl">
       <PageHeader
         title="Website Studio"
-        description="Compila una web estática en Astro con la marca, el perfil y las piezas aprobadas de tu negocio."
+        description="Compila una web estática en Astro con la marca, el perfil, las piezas aprobadas y analítica Umami sin cookies."
       />
-      {isMock ? (
-        <InfoBanner
-          title="Compilación web disponible con la API real"
-          description="Conecta la API y vincula un equipo para generar un sitio real."
-          action={
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/app/settings">Ver configuración</Link>
-            </Button>
+      {activeBusinessId ? (
+        <WebsiteBuilds
+          key={activeBusinessId}
+          businessId={activeBusinessId}
+          initialUmami={activeBundle?.business.website?.umami}
+          defaultDomain={
+            activeBundle?.business.website?.siteUrl ??
+            activeBundle?.business.socialLinks?.website ??
+            activeBundle?.business.contact.website
           }
+          isMock={isMock}
         />
-      ) : activeBusinessId ? (
-        <WebsiteBuilds key={activeBusinessId} businessId={activeBusinessId} />
       ) : loading ? (
         <LoadingSkeleton rows={2} />
       ) : (

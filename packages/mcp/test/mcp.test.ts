@@ -51,6 +51,18 @@ describe("MCP server", () => {
     expect(data.activeRules[1]?.attachments[0]?.absolutePath).toContain("rules");
     expect(data.contextMarkdown).toContain("Imagen (así sí)");
 
+    const updated = await client.callTool({
+      name: "update_business",
+      arguments: { social_links: { instagram: "@fuocolento", youtube: "@FuocoLentoTV", website: "fuocolento.example" } },
+    });
+    expect(updated.isError).toBeFalsy();
+    const afterUpdate = await client.callTool({ name: "get_business", arguments: {} });
+    const updatedData = afterUpdate.structuredContent as { business: { socialLinks: Record<string, string> } };
+    expect(updatedData.business.socialLinks).toMatchObject({
+      instagram: "https://instagram.com/fuocolento",
+      youtube: "https://youtube.com/@FuocoLentoTV",
+      website: "https://fuocolento.example",
+    });
     const bad = await client.callTool({ name: "import_media", arguments: { folder: "C:/not-authorized" } });
     expect(bad.isError).toBe(true);
   });

@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { UmamiWebsiteConfig } from "./analytics.ts";
 import { AttachmentId, BusinessId, IsoDate, OrganizationId, RevisionId, ContentId, RuleId, Slug } from "./ids.ts";
+import { SocialLinks } from "./social.ts";
 
 export const MenuItem = z.object({
   name: z.string().min(1),
@@ -18,6 +20,7 @@ export const WebsiteSettings = z.object({
   whatsappPhone: z.string().optional(),
   reservationUrl: z.url({ protocol: /^https?$/ }).optional(),
   menu: z.array(MenuItem).default([]),
+  umami: UmamiWebsiteConfig.optional(),
 });
 export type WebsiteSettings = z.infer<typeof WebsiteSettings>;
 
@@ -46,6 +49,8 @@ export const Business = z.object({
   contact: z
     .object({ phone: z.string().optional(), email: z.string().optional(), website: z.string().optional(), hours: z.string().optional(), social: z.record(z.string(), z.string()).default({}) })
     .default({ social: {} }),
+  /** Validated & normalized social profile links and public website URL */
+  socialLinks: SocialLinks.optional(),
   /** Field paths the owner did not know yet, e.g. ["contact.hours"] */
   pending: z.array(z.string()).default([]),
   website: WebsiteSettings.optional(),

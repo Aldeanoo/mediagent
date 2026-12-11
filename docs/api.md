@@ -28,6 +28,15 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `buildWebsite` | `POST` | `/v1/businesses/:businessId/website/build` | Ámbito | Encola el sitio Astro. Admite `Idempotency-Key`. |
 | `latestWebsiteBuild` | `GET` | `/v1/businesses/:businessId/website/build` | Ámbito | Lee estado y resultado del último build. |
 | `analyticsReport` | `GET` | `/v1/businesses/:businessId/analytics` | Ámbito | Agrega métricas, fuentes y el estado de Umami. |
+| `socialAnalytics` | `GET` | `/v1/businesses/:businessId/analytics/social` | Ámbito | Instantáneas diarias, comparativa por periodo, integraciones y top publicaciones enlazadas a Content Studio. |
+| `webAnalytics` | `GET` | `/v1/businesses/:businessId/analytics/web` | Ámbito | Estadísticas detalladas de Umami (visitantes, visitas, páginas vistas, rebote, duración, páginas top, referentes, países y dispositivos). |
+| `syncAnalytics` | `POST` | `/v1/businesses/:businessId/analytics/sync` | Ámbito | Sincroniza estadísticas desde proveedores conectados (YouTube público, Meta/TikTok OAuth). |
+| `importAnalyticsCsv` | `POST` | `/v1/businesses/:businessId/analytics/import-csv` | Ámbito | Importa y normaliza exportaciones CSV nativas de Meta Business Suite, TikTok Studio y YouTube Studio. |
+| `listIntegrations` | `GET` | `/v1/businesses/:businessId/integrations` | Ámbito | Lista el estado de conexión de redes y Umami (sin exponer secretos). |
+| `connectIntegration` | `POST` | `/v1/businesses/:businessId/integrations/:provider/connect` | Ámbito | Inicia OAuth (Meta/TikTok) o sincroniza YouTube público; indica si falta configurar la app. |
+| `oauthCallback` | `GET` | `/v1/integrations/:provider/callback` | Pública (CSRF `state`) | Recibe el código OAuth de Meta o TikTok, guarda tokens solo en servidor y redirige a `/app/analytics`. |
+| `disconnectIntegration` | `DELETE` | `/v1/businesses/:businessId/integrations/:provider` | Ámbito | Desconecta una integración y elimina sus tokens de servidor. |
+| `saveUmamiConfig` | `PUT` | `/v1/businesses/:businessId/website/umami` | Ámbito | Configura Umami Cloud o autoalojado, crea el sitio si se pide, guarda credenciales en servidor y encola recompilación Astro. |
 | `confirmManualPreparation` | `POST` | `/v1/businesses/:businessId/analytics/manual-preparation` | Usuario | Registra un comprobante de publicación preparada. |
 | `websiteZipUrl` | `GET` | `/v1/businesses/:businessId/website/builds/:jobId/zip-url` | Ámbito | Firma el ZIP del build solicitado. |
 | `computeCapabilities` | `GET` | `/v1/businesses/:businessId/compute/capabilities` | Ámbito | Consulta disponibilidad y tipos por destino. |
@@ -77,5 +86,6 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 - Un trabajo encolado devuelve `{ jobId, status }`. Sigue ese ID. Al pedir de nuevo un final con intentos agotados, la API puede devolver un ID nuevo.
 - `requestUpload` devuelve un ticket. Para originales de inventario, completa el PUT firmado y llama después a `completeAssetUpload`. Las lecturas de medios devuelven URL temporal o `{ location: "local" }`.
 - `chat` requiere MiniMax y recibe `businessId` y `messages` en el formato de mensajes de interfaz de AI SDK.
+- Las credenciales OAuth (Meta, TikTok) y de Umami (`apiKey`, `token`, `password`) se guardan exclusivamente en servidor (`analytics_integrations.secrets` o `analytics/integrations.secret.json`) y nunca se devuelven al navegador. Consulta [Proveedores de analíticas y Umami](analytics-providers.md).
 
 [Arranque, enlace y secuencia de subida](../apps/api/README.md) · [Website Studio](website-studio.md).

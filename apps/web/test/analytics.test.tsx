@@ -1,20 +1,49 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { newId, type AnalyticsReport } from "@mos/schemas";
+import {
+  newId,
+  type AnalyticsReport,
+  type Business,
+  type SocialAnalyticsResponse,
+  type WebAnalyticsResponse,
+} from "@mos/schemas";
 import { beforeEach, expect, it, vi } from "vitest";
 import AnalyticsPage from "../app/app/analytics/page.tsx";
 import { editorialMarkdown } from "../components/analytics/report-format.ts";
 
-const { analyticsReport, confirmManualPreparation, workspace, downloadText } = vi.hoisted(() => ({
-  analyticsReport: vi.fn(), confirmManualPreparation: vi.fn(), downloadText: vi.fn(),
-  workspace: { activeBusinessId: "", isMock: false, loading: false },
+const {
+  analyticsReport,
+  socialAnalytics,
+  webAnalytics,
+  confirmManualPreparation,
+  workspace,
+  downloadText,
+} = vi.hoisted(() => ({
+  analyticsReport: vi.fn(),
+  socialAnalytics: vi.fn(),
+  webAnalytics: vi.fn(),
+  confirmManualPreparation: vi.fn(),
+  downloadText: vi.fn(),
+  workspace: {
+    activeBusinessId: "",
+    activeBundle: null as { business: Business } | null,
+    isMock: false,
+    loading: false,
+    refreshAll: vi.fn(),
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace: () => workspace }));
 vi.mock("@/lib/api", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../lib/api.ts")>(), api: { analyticsReport, confirmManualPreparation },
+  ...(await importOriginal<typeof import("../lib/api.ts")>()),
+  api: { analyticsReport, socialAnalytics, webAnalytics, confirmManualPreparation },
 }));
 vi.mock("@/components/analytics/report-format", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../components/analytics/report-format.ts")>(), downloadText,
+  ...(await importOriginal<typeof import("../components/analytics/report-format.ts")>()),
+  downloadText,
 }));
 
 // Declared synthetic dashboard fixture, separate from the demo store.
@@ -25,96 +54,285 @@ const revisionId = newId("revision");
 const at = "2026-07-14T12:00:00.000Z";
 const period = { start: "2026-06-14T12:00:00.000Z", end: at };
 const reading = { source: "Umami", checkedAt: at } as const;
+
+const fixtureBusiness: Business = {
+  id: businessId,
+  slug: "negocio-de-prueba",
+  name: "Negocio de prueba",
+  sector: "Pizzería",
+  location: { city: "Valencia", country: "ES" },
+  languages: { ui: "es", content: "it" },
+  contact: { social: {} },
+  goals: [],
+  channels: [],
+  pending: [],
+  socialLinks: {
+    instagram: "https://instagram.com/negocioprueba",
+    youtube: "https://youtube.com/@negocioprueba",
+  },
+  isExample: false,
+  createdAt: at,
+  updatedAt: at,
+  version: 1,
+};
+
 const fixture: AnalyticsReport = {
-  businessId, businessName: "Negocio de prueba", generatedAt: at, period,
-  traffic: { ...reading, status: "ready", siteId: "11111111-1111-4111-8111-111111111111",
-    metrics: { pageviews: 42, visitors: 19, visits: 21, bounces: 8, totaltime: 120.5 } },
-  operations: { source: "Marketing OS", pieces: [{
-    id: contentId, title: "Reel de prueba", campaignId: newId("campaign"), kind: "reel", status: "approved", createdAt: at, updatedAt: at,
-  }], renders: [], jobs: [] },
+  businessId,
+  businessName: "Negocio de prueba",
+  generatedAt: at,
+  period,
+  traffic: {
+    ...reading,
+    status: "ready",
+    siteId: "11111111-1111-4111-8111-111111111111",
+    metrics: { pageviews: 42, visitors: 19, visits: 21, bounces: 8, totaltime: 120.5 },
+  },
+  operations: {
+    source: "Marketing OS",
+    pieces: [
+      {
+        id: contentId,
+        title: "Reel de prueba",
+        campaignId: newId("campaign"),
+        kind: "reel",
+        status: "approved",
+        createdAt: at,
+        updatedAt: at,
+      },
+    ],
+    renders: [],
+    jobs: [],
+  },
   social: { status: "disabled" },
-  manualPreparation: { status: "ready", language: "it", approvedRevisions: [{ contentId, revisionId, number: 2, title: "Reel de prueba" }] },
+  manualPreparation: {
+    status: "ready",
+    language: "it",
+    approvedRevisions: [{ contentId, revisionId, number: 2, title: "Reel de prueba" }],
+  },
+};
+
+const fixtureSocial: SocialAnalyticsResponse = {
+  businessId,
+  generatedAt: at,
+  isExample: false,
+  period: { ...period, days: 30 },
+  socialLinks: fixtureBusiness.socialLinks ?? {},
+  integrations: [
+    {
+      provider: "youtube",
+      status: "public_only",
+      mode: "public_api_key",
+      configuredOnServer: true,
+      missingEnv: [],
+      profileUrl: "https://youtube.com/@negocioprueba",
+      hasCredentials: false,
+    },
+  ],
+  summary: {
+    followers: { current: 540, previous: 500, deltaPct: 8 },
+    reach: { current: 3200, previous: 2500, deltaPct: 28 },
+    impressions: { current: 4100, previous: 3500, deltaPct: 17.1 },
+    views: { current: 3900, previous: 3000, deltaPct: 30 },
+    interactions: { current: 245, previous: 200, deltaPct: 22.5 },
+    avgRetentionPct: 48.2,
+  },
+  daily: [],
+  byPlatform: [],
+  topPosts: [
+    {
+      id: newId("snapshot"),
+      businessId,
+      contentId,
+      provider: "youtube",
+      source: "public_api",
+      externalId: "yt_1",
+      title: "Reel de prueba",
+      views: 3900,
+      interactions: 245,
+      capturedAt: at,
+    },
+  ],
+};
+
+const fixtureWebReady: WebAnalyticsResponse = {
+  businessId,
+  generatedAt: at,
+  isExample: false,
+  source: "Umami",
+  period: { ...period, days: 30 },
+  status: "ready",
+  mode: "cloud",
+  siteId: "11111111-1111-4111-8111-111111111111",
+  metrics: {
+    visitors: 19,
+    visits: 21,
+    pageviews: 42,
+    bounces: 8,
+    bounceRate: 38.1,
+    totaltime: 120.5,
+    avgDurationSec: 6,
+  },
+  timeseries: [],
+  topPages: [{ label: "/", value: 30 }],
+  referrers: [{ label: "instagram.com", value: 12 }],
+  countries: [{ label: "ES", value: 19 }],
+  devices: [{ label: "Móvil", value: 15 }],
 };
 
 beforeEach(() => {
   vi.resetAllMocks();
   workspace.activeBusinessId = businessId;
+  workspace.activeBundle = { business: fixtureBusiness };
   workspace.isMock = false;
+  socialAnalytics.mockResolvedValue(fixtureSocial);
+  webAnalytics.mockResolvedValue(fixtureWebReady);
 });
 
-it("queries the active business, displays the source and exports the visible figures with timestamps and trace IDs", async () => {
+it("queries the active business, displays Resumen/Redes/Web tabs and exports the visible figures", async () => {
   const user = userEvent.setup();
   analyticsReport.mockResolvedValue(fixture);
   render(<AnalyticsPage />);
-  expect(await screen.findByText("Páginas vistas")).toBeVisible();
-  expect(screen.getByText("42")).toBeVisible();
-  expect(screen.getByText(/Umami · Consulta/)).toBeVisible();
+
+  expect(await screen.findByText("Visitantes web")).toBeVisible();
+  expect(screen.getByText("19")).toBeVisible();
+  expect(screen.getByText(/42 páginas vistas \(Umami\)/)).toBeVisible();
   expect(screen.getByText(/Operaciones editoriales/)).toBeVisible();
-  expect(screen.getByText(/Métricas de redes desactivadas/)).toBeVisible();
+
   await user.click(screen.getByRole("button", { name: "Descargar informe" }));
   expect(downloadText).toHaveBeenCalledWith(
-    expect.stringContaining(businessId), expect.stringContaining("Páginas vistas · 42"), expect.stringContaining("text/markdown"),
+    expect.stringContaining(businessId),
+    expect.stringContaining("Páginas vistas · 42"),
+    expect.stringContaining("text/markdown")
   );
-  const report = editorialMarkdown(fixture);
+  const report = editorialMarkdown(fixture, fixtureSocial, fixtureWebReady);
   expect(report).toContain(period.start);
   expect(report).toContain("Fuente · Umami · Consulta · " + at);
   expect(report).toContain(contentId);
+
+  // Switch to Redes tab and verify Conecta tus redes & linked post
+  await user.click(screen.getByRole("tab", { name: /Redes/ }));
+  expect(await screen.findByText("Conecta tus redes")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Ver en Content Studio" })).toHaveAttribute(
+    "href",
+    `/app/studio/${contentId}`
+  );
+
+  // Switch to Web tab and verify Umami metrics
+  await user.click(screen.getByRole("tab", { name: /Web/ }));
+  expect(await screen.findByText("Páginas principales")).toBeVisible();
+  expect(screen.getByText("España")).toBeVisible();
+
   await user.selectOptions(screen.getByLabelText("Periodo"), "7");
   expect(analyticsReport).toHaveBeenLastCalledWith(businessId, "7");
+  expect(socialAnalytics).toHaveBeenLastCalledWith(businessId, "7");
+  expect(webAnalytics).toHaveBeenLastCalledWith(businessId, "7");
 });
 
 it.each([
-  [{ ...reading, status: "disconnected" }, "Umami sin conectar"],
-  [{ ...reading, status: "error", reason: "access" }, "Umami rechazó el acceso"],
-  [{ ...reading, status: "empty", siteId: "11111111-1111-4111-8111-111111111111" }, "Umami no registró actividad"],
-] as const)("keeps editorial records visible when web traffic is not available (%j)", async (traffic, message) => {
-  analyticsReport.mockResolvedValue({ ...fixture, traffic });
-  render(<AnalyticsPage />);
-  expect(await screen.findByText(new RegExp(message))).toBeVisible();
-  expect(screen.queryByText("Páginas vistas")).toBeNull();
-  expect(screen.getByText(/Piezas vinculadas al periodo · 1/)).toBeVisible();
-});
+  ["disconnected", undefined, "Analítica web \\(Umami\\) sin conectar"],
+  ["error", "access", "Umami rechazó el acceso"],
+  ["empty", undefined, "Umami conectado, sin visitas en este periodo"],
+] as const)(
+  "keeps editorial records visible and shows honest web state when Umami is %s",
+  async (status, reason, message) => {
+    const user = userEvent.setup();
+    analyticsReport.mockResolvedValue({
+      ...fixture,
+      traffic:
+        status === "error"
+          ? { ...reading, status: "error", reason: "access" }
+          : status === "empty"
+            ? { ...reading, status: "empty", siteId: "11111111-1111-4111-8111-111111111111" }
+            : { ...reading, status: "disconnected" },
+    });
+    webAnalytics.mockResolvedValue({
+      ...fixtureWebReady,
+      status,
+      reason,
+      metrics: undefined,
+    });
+    render(<AnalyticsPage />);
+
+    expect(await screen.findByText(/Piezas vinculadas al periodo · 1/)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /Web/ }));
+    expect(await screen.findByText(new RegExp(message))).toBeVisible();
+  }
+);
 
 it("drops a pending response when the user changes businesses", async () => {
   let resolveFirst: (report: AnalyticsReport) => void = () => undefined;
-  analyticsReport.mockImplementationOnce(() => new Promise<AnalyticsReport>((resolve) => { resolveFirst = resolve; }))
+  analyticsReport
+    .mockImplementationOnce(
+      () =>
+        new Promise<AnalyticsReport>((resolve) => {
+          resolveFirst = resolve;
+        })
+    )
     .mockResolvedValueOnce({ ...fixture, businessId: otherId, businessName: "Segundo negocio" });
   const { rerender } = render(<AnalyticsPage />);
   workspace.activeBusinessId = otherId;
+  workspace.activeBundle = { business: { ...fixtureBusiness, id: otherId, name: "Segundo negocio" } };
   rerender(<AnalyticsPage />);
   expect(await screen.findByText("Segundo negocio")).toBeVisible();
-  await act(async () => { resolveFirst(fixture); });
+  await act(async () => {
+    resolveFirst(fixture);
+  });
   expect(screen.queryByText("Negocio de prueba")).toBeNull();
-  expect(analyticsReport.mock.calls).toEqual([[businessId, "30"], [otherId, "30"]]);
+  expect(analyticsReport.mock.calls).toEqual([
+    [businessId, "30"],
+    [otherId, "30"],
+  ]);
 });
 
-it("shows a disconnected demo without loading any demo metrics", () => {
+it("labels demo mode clearly as Ejemplo while allowing interactive exploration", async () => {
   workspace.isMock = true;
+  analyticsReport.mockResolvedValue(fixture);
+  socialAnalytics.mockResolvedValue({ ...fixtureSocial, isExample: true });
   render(<AnalyticsPage />);
-  expect(screen.getByRole("status")).toHaveTextContent("Modo demostración");
-  expect(analyticsReport).not.toHaveBeenCalled();
+  expect(screen.getByText(/Modo demostración/)).toBeVisible();
+  expect(await screen.findAllByText("Ejemplo")).not.toHaveLength(0);
 });
 
 it("sends the approved revision and an explicit manual confirmation, then exposes the receipt", async () => {
   const user = userEvent.setup();
   analyticsReport.mockResolvedValue(fixture);
   const receipt = {
-    id: newId("publication"), businessId, contentId, revisionId, platform: "instagram", scheduledFor: at,
-    status: "prepared", confirmedAt: at, confirmedBy: "fixture-user", copy: "È pronto", contentVersion: 1,
+    id: newId("publication"),
+    businessId,
+    contentId,
+    revisionId,
+    platform: "instagram",
+    scheduledFor: at,
+    status: "prepared",
+    confirmedAt: at,
+    confirmedBy: "fixture-user",
+    copy: "È pronto",
+    contentVersion: 1,
   };
   confirmManualPreparation.mockResolvedValue(receipt);
   render(<AnalyticsPage />);
   await user.selectOptions(await screen.findByLabelText("Revisión aprobada"), revisionId);
   await user.selectOptions(screen.getByLabelText("Plataforma"), "instagram");
-  fireEvent.change(screen.getByLabelText("Fecha prevista (UTC)"), { target: { value: "2026-07-14T12:00" } });
+  fireEvent.change(screen.getByLabelText("Fecha prevista (UTC)"), {
+    target: { value: "2026-07-14T12:00" },
+  });
   await user.type(screen.getByLabelText("Texto de publicación (it)"), "È pronto");
   await user.click(screen.getByRole("button", { name: "Confirmar preparación" }));
   expect(confirmManualPreparation).not.toHaveBeenCalled();
   await user.click(screen.getByLabelText("Confirmo esta preparación para publicación manual."));
   await user.click(screen.getByRole("button", { name: "Confirmar preparación" }));
   expect(confirmManualPreparation).toHaveBeenCalledWith(businessId, {
-    contentId, revisionId, platform: "instagram", scheduledFor: at, copy: "È pronto", confirmed: true,
+    contentId,
+    revisionId,
+    platform: "instagram",
+    scheduledFor: at,
+    copy: "È pronto",
+    confirmed: true,
   });
   await user.click(await screen.findByRole("button", { name: "Descargar comprobante" }));
-  expect(downloadText).toHaveBeenCalledWith(`preparacion-${receipt.id}.json`, JSON.stringify(receipt, null, 2), "application/json");
+  expect(downloadText).toHaveBeenCalledWith(
+    `preparacion-${receipt.id}.json`,
+    JSON.stringify(receipt, null, 2),
+    "application/json"
+  );
 });

@@ -1,13 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertCircle, Download, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import {
+  AlertCircle,
+  ArrowRight,
+  BarChart3,
+  CheckCircle2,
+  Download,
+  Globe,
+  RefreshCw,
+  Share2,
+} from "lucide-react";
 import { toast } from "sonner";
-import type { AnalyticsReport } from "@mos/schemas";
+import type {
+  AnalyticsReport,
+  Business,
+  PeriodMetric,
+  SocialAnalyticsResponse,
+  WebAnalyticsResponse,
+} from "@mos/schemas";
 import {
   CopyableId,
   ErrorBanner,
   LoadingSkeleton,
+  ToneBadge,
 } from "@/components/studio/ui-primitives";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -27,75 +45,51 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
+import { SocialTrendChart } from "./charts";
 import { ManualPreparation } from "./manual-preparation";
 import {
   dateLabel,
   downloadText,
   editorialMarkdown,
   jobLabel,
-  metricLabels,
   numberLabel,
   pieceLabel,
   qaLabel,
   renderLabel,
-  socialMessage,
-  trafficMessages,
 } from "./report-format";
+import { SocialAnalyticsTab } from "./social-tab";
+import { WebAnalyticsTab } from "./web-tab";
 
 const nativeSelectClass =
   "flex h-9 rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
-function Traffic({ traffic }: { traffic: AnalyticsReport["traffic"] }) {
+type AnalyticsTab = "resumen" | "redes" | "web";
+
+function parseTabParam(raw: string | null): AnalyticsTab {
+  if (raw === "redes" || raw === "web" || raw === "resumen") return raw;
+  return "resumen";
+}
+
+function SummaryDelta({ metric }: { metric: PeriodMetric }) {
+  if (metric.deltaPct === null) {
+    return <span className="text-[11px] text-muted-foreground">Sin periodo previo</span>;
+  }
+  const positive = metric.deltaPct > 0;
+  const negative = metric.deltaPct < 0;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-sans text-base font-semibold">Tráfico web</CardTitle>
-        <CardDescription className="tabular-nums">
-          {traffic.source} · Consulta del {dateLabel(traffic.checkedAt)}
-          {"siteId" in traffic ? (
-            <span className="block break-all font-mono text-[11px] pt-0.5">
-              Sitio {traffic.siteId}
-            </span>
-          ) : null}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        {traffic.status === "disconnected" ? (
-          <p className="text-sm text-muted-foreground">
-            Umami sin conectar. Asocia un sitio a este negocio en la configuración del servidor.
-          </p>
-        ) : null}
-        {traffic.status === "error" ? (
-          <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
-            <AlertCircle aria-hidden="true" />
-            <AlertDescription className="text-xs text-destructive">
-              {trafficMessages[traffic.reason]}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {traffic.status === "empty" ? (
-          <p className="text-sm text-muted-foreground">
-            Umami no registró actividad en este periodo.
-          </p>
-        ) : null}
-        {traffic.status === "ready" ? (
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            {(Object.keys(metricLabels) as Array<keyof typeof metricLabels>).map((key) => (
-              <div
-                key={key}
-                className="flex flex-col-reverse justify-end gap-1 rounded-lg border border-border bg-secondary/40 p-3.5"
-              >
-                <dt className="text-xs text-muted-foreground">{metricLabels[key]}</dt>
-                <dd className="break-words font-mono text-2xl font-semibold tabular-nums text-foreground">
-                  {numberLabel(traffic.metrics[key])}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
-      </CardContent>
-    </Card>
+    <span
+      className={
+        positive
+          ? "font-mono text-[11px] font-medium tabular-nums text-success"
+          : negative
+            ? "font-mono text-[11px] font-medium tabular-nums text-destructive"
+            : "font-mono text-[11px] tabular-nums text-muted-foreground"
+      }
+    >
+      {positive ? `+${metric.deltaPct}%` : `${metric.deltaPct}%`} frente al periodo anterior
+    </span>
   );
 }
 
@@ -116,12 +110,12 @@ function Operations({ operations }: { operations: AnalyticsReport["operations"] 
           <p>Sin operaciones registradas en el periodo.</p>
         ) : (
           <>
-            <details className="rounded-lg border border-border bg-background/60 p-3.5">
+            <details className="rounded-lg border border-border bg-background/60 p-3.5" open={pieces.length > 0}>
               <summary className="cursor-pointer font-medium text-foreground">
                 Piezas vinculadas al periodo · {pieces.length}
               </summary>
               {pieces.length > 0 ? (
-                <div className="mt-3 rounded-md border border-border overflow-hidden bg-card">
+                <div className="mt-3 rounded-md border border-border overflow-x-auto bg-card">
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -134,12 +128,12 @@ function Operations({ operations }: { operations: AnalyticsReport["operations"] 
                       {pieces.map((piece) => (
                         <TableRow key={piece.id}>
                           <TableCell className="pl-3 whitespace-normal">
-                            <a
+                            <Link
                               className="font-medium text-foreground hover:text-primary underline underline-offset-4"
                               href={`/app/studio/${piece.id}`}
                             >
                               {piece.title}
-                            </a>
+                            </Link>
                             <span className="block text-[11px] text-muted-foreground font-mono tabular-nums">
                               Actualización {dateLabel(piece.updatedAt)}
                             </span>
@@ -205,7 +199,6 @@ function Operations({ operations }: { operations: AnalyticsReport["operations"] 
             </details>
           </>
         )}
-        <p className="text-xs">{socialMessage}</p>
       </CardContent>
     </Card>
   );
@@ -213,89 +206,215 @@ function Operations({ operations }: { operations: AnalyticsReport["operations"] 
 
 type LoadState =
   | { status: "loading" | "error" }
-  | { status: "ready"; report: AnalyticsReport };
+  | {
+      status: "ready";
+      report: AnalyticsReport;
+      social: SocialAnalyticsResponse;
+      web: WebAnalyticsResponse;
+    };
 
-export function AnalyticsDashboard({ businessId }: { businessId: string }) {
+export function AnalyticsDashboard({
+  businessId,
+  business,
+  isMock,
+  onBusinessUpdated,
+}: {
+  businessId: string;
+  business?: Business;
+  isMock: boolean;
+  onBusinessUpdated?: (updated: Business) => void;
+}) {
+  const searchParams = useSearchParams();
+  const queryTab = parseTabParam(searchParams?.get("tab") ?? null);
+  const oauthConnected = searchParams?.get("connected") ?? null;
+  const oauthError = searchParams?.get("oauth_error") ?? null;
+
+  const [tabState, setTabState] = useState<{ fromQuery: AnalyticsTab; value: AnalyticsTab }>({
+    fromQuery: queryTab,
+    value: queryTab,
+  });
+  const activeTab = tabState.fromQuery === queryTab ? tabState.value : queryTab;
+  const setActiveTab = (value: AnalyticsTab) => setTabState({ fromQuery: queryTab, value });
+
   const [days, setDays] = useState("30");
   const [requestNumber, setRequestNumber] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [state, setState] = useState<LoadState>({ status: "loading" });
 
   useEffect(() => {
     let active = true;
-    void api
-      .analyticsReport(businessId, days)
-      .then((report) => {
-        if (active) {
-          setState(
-            report.businessId === businessId
-              ? { status: "ready", report }
-              : { status: "error" }
-          );
+    const reportPromise = api.analyticsReport(businessId, days);
+    const socialPromise =
+      typeof api.socialAnalytics === "function"
+        ? api.socialAnalytics(businessId, days)
+        : Promise.resolve<SocialAnalyticsResponse>({
+            businessId,
+            generatedAt: new Date().toISOString(),
+            isExample: false,
+            period: {
+              start: new Date(Date.now() - Number(days) * 86_400_000).toISOString(),
+              end: new Date().toISOString(),
+              days: Number(days) || 30,
+            },
+            socialLinks: business?.socialLinks ?? {},
+            integrations: [],
+            summary: {
+              followers: { current: 0, previous: null, deltaPct: null },
+              reach: { current: 0, previous: null, deltaPct: null },
+              impressions: { current: 0, previous: null, deltaPct: null },
+              views: { current: 0, previous: null, deltaPct: null },
+              interactions: { current: 0, previous: null, deltaPct: null },
+              avgRetentionPct: null,
+            },
+            daily: [],
+            byPlatform: [],
+            topPosts: [],
+          });
+    const webPromise =
+      typeof api.webAnalytics === "function"
+        ? api.webAnalytics(businessId, days)
+        : Promise.resolve<WebAnalyticsResponse>({
+            businessId,
+            generatedAt: new Date().toISOString(),
+            isExample: false,
+            source: "Umami",
+            period: {
+              start: new Date(Date.now() - Number(days) * 86_400_000).toISOString(),
+              end: new Date().toISOString(),
+              days: Number(days) || 30,
+            },
+            status: "disconnected",
+            timeseries: [],
+            topPages: [],
+            referrers: [],
+            countries: [],
+            devices: [],
+          });
+
+    void Promise.all([reportPromise, socialPromise, webPromise])
+      .then(([report, social, web]) => {
+        if (!active) return;
+        if (report.businessId !== businessId) {
+          setState({ status: "error" });
+          return;
         }
+        setState({ status: "ready", report, social, web });
+        setRefreshing(false);
       })
       .catch(() => {
-        if (active) setState({ status: "error" });
+        if (active) {
+          setState({ status: "error" });
+          setRefreshing(false);
+        }
       });
     return () => {
       active = false;
     };
-  }, [businessId, days, requestNumber]);
+  }, [businessId, business?.socialLinks, days, requestNumber]);
 
-  const report = state.status === "ready" ? state.report : undefined;
+  function reloadAll() {
+    if (state.status !== "ready") {
+      setState({ status: "loading" });
+    } else {
+      setRefreshing(true);
+    }
+    setRequestNumber((prev) => prev + 1);
+  }
+
+  const ready = state.status === "ready" ? state : null;
+  const connectedSocialCount = ready
+    ? ready.social.integrations.filter(
+        (item) =>
+          item.provider !== "umami" &&
+          (item.status === "connected" || item.status === "public_only")
+      ).length
+    : 0;
+  const hasSocialData = ready
+    ? ready.social.daily.length > 0 || ready.social.topPosts.length > 0
+    : false;
+  const webReady = ready?.web.status === "ready" && ready.web.metrics;
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="analytics-period">Periodo</Label>
-          <select
-            id="analytics-period"
-            className={nativeSelectClass}
-            value={days}
-            onChange={(event) => {
-              setDays(event.target.value);
-              setState({ status: "loading" });
-            }}
-          >
-            <option value="7">Últimos 7 días</option>
-            <option value="30">Últimos 30 días</option>
-            <option value="90">Últimos 90 días</option>
-          </select>
-        </div>
+      {oauthConnected ? (
+        <Alert className="border-success/30 bg-success-soft py-2.5" role="status">
+          <CheckCircle2 aria-hidden="true" className="text-success" />
+          <AlertDescription className="text-xs text-foreground">
+            Integración con <strong>{oauthConnected}</strong> conectada correctamente.
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-9"
-          disabled={state.status === "loading"}
-          onClick={() => {
-            setState({ status: "loading" });
-            setRequestNumber((previous) => previous + 1);
-          }}
-        >
-          <RefreshCw aria-hidden="true" data-icon="inline-start" />
-          Actualizar
-        </Button>
+      {oauthError ? (
+        <Alert variant="destructive" className="border-destructive/30 bg-destructive-soft/70 py-2.5" role="alert">
+          <AlertCircle aria-hidden="true" />
+          <AlertDescription className="text-xs text-destructive">
+            No se pudo completar la autorización: {oauthError}
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
-        {report ? (
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="analytics-period">Periodo</Label>
+            <select
+              id="analytics-period"
+              className={nativeSelectClass}
+              value={days}
+              onChange={(event) => {
+                setDays(event.target.value);
+                setState({ status: "loading" });
+              }}
+            >
+              <option value="7">Últimos 7 días</option>
+              <option value="30">Últimos 30 días</option>
+              <option value="90">Últimos 90 días</option>
+            </select>
+          </div>
+
           <Button
             type="button"
             variant="outline"
             size="sm"
             className="h-9"
-            onClick={() => {
-              downloadText(
-                `informe-editorial-${report.businessId}-${report.period.end.slice(0, 10)}.md`,
-                editorialMarkdown(report),
-                "text/markdown;charset=utf-8"
-              );
-              toast.success("Informe editorial descargado");
-            }}
+            disabled={state.status === "loading" || refreshing}
+            onClick={reloadAll}
           >
-            <Download aria-hidden="true" data-icon="inline-start" />
-            Descargar informe
+            <RefreshCw
+              aria-hidden="true"
+              data-icon="inline-start"
+              className={refreshing ? "animate-spin" : undefined}
+            />
+            {refreshing ? "Actualizando…" : "Actualizar"}
           </Button>
+
+          {ready ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9"
+              onClick={() => {
+                downloadText(
+                  `informe-editorial-${ready.report.businessId}-${ready.report.period.end.slice(0, 10)}.md`,
+                  editorialMarkdown(ready.report, ready.social, ready.web),
+                  "text/markdown;charset=utf-8"
+                );
+                toast.success("Informe editorial descargado");
+              }}
+            >
+              <Download aria-hidden="true" data-icon="inline-start" />
+              Descargar informe
+            </Button>
+          ) : null}
+        </div>
+
+        {ready ? (
+          <p className="text-xs text-muted-foreground tabular-nums">
+            <strong className="font-medium text-foreground">{ready.report.businessName}</strong> ·{" "}
+            {dateLabel(ready.report.period.start)} — {dateLabel(ready.report.period.end)}
+          </p>
         ) : null}
       </div>
 
@@ -304,30 +423,239 @@ export function AnalyticsDashboard({ businessId }: { businessId: string }) {
           <p role="status" className="text-xs text-muted-foreground">
             Consultando datos del negocio…
           </p>
-          <LoadingSkeleton rows={2} />
+          <LoadingSkeleton rows={3} />
         </div>
       ) : null}
 
       {state.status === "error" ? (
         <ErrorBanner
           message="No se pudo consultar el informe. Actualiza para volver a intentarlo."
-          onRetry={() => {
-            setState({ status: "loading" });
-            setRequestNumber((previous) => previous + 1);
-          }}
+          onRetry={reloadAll}
         />
       ) : null}
 
-      {report ? (
-        <div className="flex flex-col gap-5">
-          <p className="text-sm text-muted-foreground tabular-nums">
-            <strong className="font-medium text-foreground">{report.businessName}</strong> ·{" "}
-            {dateLabel(report.period.start)} — {dateLabel(report.period.end)}
-          </p>
-          <Traffic traffic={report.traffic} />
-          <Operations operations={report.operations} />
-          <ManualPreparation businessId={businessId} preparation={report.manualPreparation} />
-        </div>
+      {ready ? (
+        <Tabs
+          value={activeTab}
+          onValueChange={(value) => setActiveTab(value as AnalyticsTab)}
+          className="gap-6"
+        >
+          <TabsList aria-label="Secciones de analíticas" className="w-full sm:w-fit">
+            <TabsTrigger value="resumen">
+              <BarChart3 aria-hidden="true" className="size-3.5" />
+              Resumen
+            </TabsTrigger>
+            <TabsTrigger value="redes">
+              <Share2 aria-hidden="true" className="size-3.5" />
+              Redes
+            </TabsTrigger>
+            <TabsTrigger value="web">
+              <Globe aria-hidden="true" className="size-3.5" />
+              Web
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="resumen" className="flex flex-col gap-6">
+            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
+                <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+                  <span>Reproducciones sociales</span>
+                  {isMock || ready.social.isExample ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
+                </dt>
+                <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+                  {hasSocialData ? numberLabel(ready.social.summary.views.current) : "—"}
+                </dd>
+                <dd>
+                  {hasSocialData ? (
+                    <SummaryDelta metric={ready.social.summary.views} />
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">Sin datos conectados</span>
+                  )}
+                </dd>
+              </div>
+
+              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
+                <dt className="text-xs text-muted-foreground">Interacciones sociales</dt>
+                <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+                  {hasSocialData ? numberLabel(ready.social.summary.interactions.current) : "—"}
+                </dd>
+                <dd>
+                  {hasSocialData ? (
+                    <SummaryDelta metric={ready.social.summary.interactions} />
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground">Conecta o importa CSV</span>
+                  )}
+                </dd>
+              </div>
+
+              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
+                <dt className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+                  <span>Visitantes web</span>
+                  {webReady && (isMock || ready.web.isExample) ? (
+                    <ToneBadge tone="warning">Ejemplo</ToneBadge>
+                  ) : null}
+                </dt>
+                <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+                  {webReady ? numberLabel(webReady.visitors) : "—"}
+                </dd>
+                <dd className="text-[11px] text-muted-foreground">
+                  {webReady
+                    ? `${numberLabel(webReady.pageviews)} páginas vistas (Umami)`
+                    : "Umami sin conectar"}
+                </dd>
+              </div>
+
+              <div className="flex flex-col gap-1 rounded-xl border border-border bg-card p-4 shadow-panel">
+                <dt className="text-xs text-muted-foreground">Piezas editoriales</dt>
+                <dd className="font-mono text-2xl font-semibold tabular-nums text-foreground">
+                  {numberLabel(ready.report.operations.pieces.length)}
+                </dd>
+                <dd className="text-[11px] text-muted-foreground">
+                  En el periodo seleccionado
+                </dd>
+              </div>
+            </dl>
+
+            <div className="grid gap-6 lg:grid-cols-3">
+              <Card className="lg:col-span-2 min-w-0">
+                <CardHeader className="flex flex-row items-start justify-between gap-3">
+                  <div>
+                    <CardTitle className="font-sans text-base font-semibold">
+                      Pulso en redes sociales
+                    </CardTitle>
+                    <CardDescription>
+                      Reproducciones e interacciones en los últimos {ready.social.period.days} días.
+                    </CardDescription>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setActiveTab("redes")}
+                  >
+                    Ver redes
+                    <ArrowRight aria-hidden="true" data-icon="inline-end" />
+                  </Button>
+                </CardHeader>
+                <CardContent className="min-w-0">
+                  {ready.social.daily.length > 0 ? (
+                    <SocialTrendChart data={ready.social.daily} />
+                  ) : (
+                    <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-border bg-secondary/20 p-5">
+                      <p className="text-sm text-muted-foreground">
+                        Todavía no hay métricas sociales en este periodo. Conecta YouTube o importa una exportación CSV nativa.
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setActiveTab("redes")}
+                      >
+                        Ir a Conecta tus redes
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+
+              <Card className="min-w-0">
+                <CardHeader>
+                  <CardTitle className="font-sans text-base font-semibold">
+                    Fuentes conectadas
+                  </CardTitle>
+                  <CardDescription>
+                    Solo integraciones gratuitas y exportaciones nativas.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4">
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-sm font-medium text-foreground">Redes sociales</span>
+                      <span className="text-xs text-muted-foreground">
+                        {connectedSocialCount > 0
+                          ? `${connectedSocialCount} fuente(s) activa(s)`
+                          : "Sin fuentes activas"}
+                      </span>
+                    </div>
+                    <ToneBadge tone={connectedSocialCount > 0 ? "success" : "neutral"} dot>
+                      {connectedSocialCount > 0 ? "Activa" : "Pendiente"}
+                    </ToneBadge>
+                  </div>
+
+                  <div className="flex items-center justify-between rounded-lg border border-border bg-secondary/30 px-3.5 py-2.5">
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-sm font-medium text-foreground">Web (Umami)</span>
+                      <span className="text-xs text-muted-foreground">
+                        {webReady
+                          ? `${numberLabel(webReady.visits)} visitas registradas`
+                          : "Actívalo en Website Studio"}
+                      </span>
+                    </div>
+                    <ToneBadge tone={webReady ? "success" : "neutral"} dot>
+                      {webReady ? "Conectada" : "Sin conectar"}
+                    </ToneBadge>
+                  </div>
+
+                  <div className="flex flex-col gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full justify-between"
+                      onClick={() => setActiveTab("redes")}
+                    >
+                      <span>Gestionar redes e importar CSV</span>
+                      <ArrowRight aria-hidden="true" className="size-3.5" />
+                    </Button>
+                    {webReady ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full justify-between"
+                        onClick={() => setActiveTab("web")}
+                      >
+                        <span>Ver detalle de tráfico web</span>
+                        <ArrowRight aria-hidden="true" className="size-3.5" />
+                      </Button>
+                    ) : (
+                      <Button variant="outline" size="sm" className="w-full justify-between" asChild>
+                        <Link href="/app/website">
+                          <span>Activar Umami en Website Studio</span>
+                          <ArrowRight aria-hidden="true" className="size-3.5" />
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            </div>
+
+            <Operations operations={ready.report.operations} />
+            <ManualPreparation
+              businessId={businessId}
+              preparation={ready.report.manualPreparation}
+            />
+          </TabsContent>
+
+          <TabsContent value="redes">
+            {business ? (
+              <SocialAnalyticsTab
+                business={business}
+                social={ready.social}
+                isMock={isMock}
+                onReload={reloadAll}
+                onBusinessUpdated={(updated) => onBusinessUpdated?.(updated)}
+              />
+            ) : (
+              <LoadingSkeleton rows={2} />
+            )}
+          </TabsContent>
+
+          <TabsContent value="web">
+            <WebAnalyticsTab web={ready.web} isMock={isMock} />
+          </TabsContent>
+        </Tabs>
       ) : null}
     </div>
   );

@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "cn";
-import type { Business } from "@mos/schemas";
+import { SocialLinks, type Business } from "@mos/schemas";
 import { api, ApiClientError, type CreateBusinessInput } from "@/lib/api";
 import { isMockMode } from "@/lib/env";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -74,7 +74,7 @@ const STEPS = [
   { id: "channels", title: "Idiomas y canales", summary: "Dónde y en qué idioma hablas" },
   { id: "brand", title: "Identidad y personas", summary: "Tono, colores y protagonistas" },
   { id: "editing", title: "Edición de vídeo", summary: "Subtítulos, cierre, música y ritmo" },
-  { id: "contact", title: "Contacto y horarios", summary: "Datos públicos del negocio" },
+  { id: "contact", title: "Contacto y redes", summary: "Datos públicos y perfiles sociales" },
 ] as const;
 
 interface ProtagonistDraft {
@@ -204,13 +204,18 @@ export function OnboardingWizard() {
     "warm-natural"
   );
 
-  // Step 5: Contact & hours
+  // Step 5: Contact, hours & social links (all optional, skippable)
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [website, setWebsite] = React.useState("");
   const [hours, setHours] = React.useState("");
   const [instagramHandle, setInstagramHandle] = React.useState("");
   const [tiktokHandle, setTiktokHandle] = React.useState("");
+  const [youtubeHandle, setYoutubeHandle] = React.useState("");
+  const [facebookHandle, setFacebookHandle] = React.useState("");
+  const [xHandle, setXHandle] = React.useState("");
+  const [linkedinHandle, setLinkedinHandle] = React.useState("");
+  const [googleBusinessUrl, setGoogleBusinessUrl] = React.useState("");
 
   // Unknown fields marked "Lo dejo pendiente"
   const [pending, setPending] = React.useState<Set<string>>(() => new Set(["brand.logoPath"]));
@@ -278,9 +283,29 @@ export function OnboardingWizard() {
       return;
     }
 
+    const parsedSocialLinks = SocialLinks.safeParse({
+      instagram: instagramHandle,
+      tiktok: tiktokHandle,
+      youtube: youtubeHandle,
+      facebook: facebookHandle,
+      x: xHandle,
+      linkedin: linkedinHandle,
+      googleBusiness: googleBusinessUrl,
+      website: pending.has("contact.website") ? undefined : website,
+    });
+    if (!parsedSocialLinks.success) {
+      const issue = parsedSocialLinks.error.issues[0];
+      setError(issue?.message ?? "Revisa los enlaces de redes sociales (usa una URL https:// o un @usuario).");
+      return;
+    }
+
     const social: Record<string, string> = {};
     if (instagramHandle.trim()) social.instagram = instagramHandle.trim();
     if (tiktokHandle.trim()) social.tiktok = tiktokHandle.trim();
+    if (youtubeHandle.trim()) social.youtube = youtubeHandle.trim();
+    if (facebookHandle.trim()) social.facebook = facebookHandle.trim();
+    if (xHandle.trim()) social.x = xHandle.trim();
+    if (linkedinHandle.trim()) social.linkedin = linkedinHandle.trim();
 
     const validProtagonists = pending.has("brand.protagonists")
       ? []
@@ -319,6 +344,7 @@ export function OnboardingWizard() {
           hours: pending.has("contact.hours") ? undefined : hours.trim() || undefined,
           social,
         },
+        socialLinks: parsedSocialLinks.data,
         pending: Array.from(pending),
       },
       brand: {
@@ -1394,32 +1420,104 @@ export function OnboardingWizard() {
 
                   <Separator />
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field>
-                      <FieldLabel htmlFor="wiz-ig">Usuario de Instagram</FieldLabel>
-                      <Input
-                        id="wiz-ig"
-                        name="instagram"
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder="@tunegocio…"
-                        value={instagramHandle}
-                        onChange={(e) => setInstagramHandle(e.target.value)}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="wiz-tt">Usuario de TikTok</FieldLabel>
-                      <Input
-                        id="wiz-tt"
-                        name="tiktok"
-                        autoComplete="off"
-                        spellCheck={false}
-                        placeholder="@tunegocio…"
-                        value={tiktokHandle}
-                        onChange={(e) => setTiktokHandle(e.target.value)}
-                      />
-                    </Field>
-                  </div>
+                  <FieldSet className="gap-4">
+                    <div className="flex flex-col gap-1">
+                      <FieldLegend variant="label" className="mb-0">
+                        Redes sociales del negocio{" "}
+                        <span className="font-normal text-muted-foreground">(opcional)</span>
+                      </FieldLegend>
+                      <p className="text-xs text-muted-foreground">
+                        Escribe un <code translate="no" className="font-mono">@usuario</code> o pega el enlace completo. Puedes saltarlo y editarlo luego en Analíticas o Configuración.
+                      </p>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel htmlFor="wiz-ig">Instagram</FieldLabel>
+                        <Input
+                          id="wiz-ig"
+                          name="instagram"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="@tunegocio o https://instagram.com/…"
+                          value={instagramHandle}
+                          onChange={(e) => setInstagramHandle(e.target.value)}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-tt">TikTok</FieldLabel>
+                        <Input
+                          id="wiz-tt"
+                          name="tiktok"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="@tunegocio o https://tiktok.com/@…"
+                          value={tiktokHandle}
+                          onChange={(e) => setTiktokHandle(e.target.value)}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-yt">YouTube</FieldLabel>
+                        <Input
+                          id="wiz-yt"
+                          name="youtube"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="@tucanal o https://youtube.com/@…"
+                          value={youtubeHandle}
+                          onChange={(e) => setYoutubeHandle(e.target.value)}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-fb">Facebook</FieldLabel>
+                        <Input
+                          id="wiz-fb"
+                          name="facebook"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="@tupagina o https://facebook.com/…"
+                          value={facebookHandle}
+                          onChange={(e) => setFacebookHandle(e.target.value)}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-x">X (Twitter)</FieldLabel>
+                        <Input
+                          id="wiz-x"
+                          name="x"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="@tunegocio o https://x.com/…"
+                          value={xHandle}
+                          onChange={(e) => setXHandle(e.target.value)}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="wiz-li">LinkedIn</FieldLabel>
+                        <Input
+                          id="wiz-li"
+                          name="linkedin"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="tu-empresa o https://linkedin.com/company/…"
+                          value={linkedinHandle}
+                          onChange={(e) => setLinkedinHandle(e.target.value)}
+                        />
+                      </Field>
+                      <Field className="sm:col-span-2">
+                        <FieldLabel htmlFor="wiz-gbp">Perfil de Empresa en Google</FieldLabel>
+                        <Input
+                          id="wiz-gbp"
+                          name="googleBusiness"
+                          type="url"
+                          autoComplete="url"
+                          spellCheck={false}
+                          placeholder="https://maps.app.goo.gl/… o enlace de Google Maps"
+                          value={googleBusinessUrl}
+                          onChange={(e) => setGoogleBusinessUrl(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                  </FieldSet>
 
                   {pending.size > 0 ? (
                     <Alert variant="warning" role="status">

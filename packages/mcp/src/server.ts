@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
-import { CalendarEntry, MediaAnalysis, Report, RuleAttachmentKind, TranscriptSelection, type Job } from "@mos/schemas";
+import { CalendarEntry, MediaAnalysis, Report, RuleAttachmentKind, SocialLinks, TranscriptSelection, type Job } from "@mos/schemas";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
@@ -135,7 +135,7 @@ export function createServer(): McpServer {
     {
       description: "Create a business workspace from the onboarding interview (skill business-onboarding). Unknown answers go to `pending` — never invent facts.",
       inputSchema: {
-        business: z.record(z.string(), z.unknown()).describe("Business fields: slug, name, isExample, sector, offering, audience, location, languages{ui,content}, goals[], channels[], contact{}, pending[]"),
+        business: z.record(z.string(), z.unknown()).describe("Business fields: slug, name, isExample, sector, offering, audience, location, languages{ui,content}, goals[], channels[], contact{}, socialLinks{instagram,tiktok,youtube,facebook,x,linkedin,googleBusiness,website}, pending[]"),
         brand: z.record(z.string(), z.unknown()).optional().describe("Brand: tone, colors[], fonts{}, logoPath, protagonists[{name, role, mustAppear}]"),
         preferences: z.record(z.string(), z.unknown()).optional().describe("Preferences: editing{...}, photo{...}"),
         rules: z.array(z.object({ text: z.string(), scope: z.enum(["video", "photo", "copy", "web", "all"]).default("all") })).optional().describe("Initial rules stated by the owner during onboarding"),
@@ -151,10 +151,37 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "update_business",
-    { description: "Patch business profile / brand / editing preferences (deep fields replaced as given).", inputSchema: { ...businessArg, business_patch: z.record(z.string(), z.unknown()).optional(), brand_patch: z.record(z.string(), z.unknown()).optional(), editing_patch: z.record(z.string(), z.unknown()).optional(), strategy: z.string().optional() } },
-    safe(async ({ business, business_patch, brand_patch, editing_patch, strategy }) => {
+    {
+      description: "Patch business profile / socialLinks / brand / editing preferences (deep fields replaced as given).",
+      inputSchema: {
+        ...businessArg,
+        business_patch: z.record(z.string(), z.unknown()).optional(),
+        social_links: SocialLinks.optional().describe("Optional validated & normalized social profile links (instagram, tiktok, youtube, facebook, x, linkedin, googleBusiness, website). Accepts URLs or @handles."),
+        brand_patch: z.record(z.string(), z.unknown()).optional(),
+        editing_patch: z.record(z.string(), z.unknown()).optional(),
+        strategy: z.string().optional(),
+      },
+    },
+    safe(async ({ business, business_patch, social_links, brand_patch, editing_patch, strategy }) => {
       const w = await ws(business);
-      if (business_patch) await w.updateBusiness((b) => ({ ...b, ...business_patch, id: b.id, slug: b.slug }) as typeof b);
+      if (business_patch || social_links) {
+        await w.updateBusiness((b) => {
+          const patchLinks =
+            business_patch && typeof business_patch.socialLinks === "object" && business_patch.socialLinks !== null
+              ? (business_patch.socialLinks as Record<string, unknown>)
+              : undefined;
+          const mergedLinks = social_links || patchLinks
+            ? SocialLinks.parse({ ...b.socialLinks, ...(patchLinks ?? {}), ...(social_links ?? {}) })
+            : b.socialLinks;
+          return {
+            ...b,
+            ...(business_patch ?? {}),
+            socialLinks: mergedLinks,
+            id: b.id,
+            slug: b.slug,
+          } as typeof b;
+        });
+      }
       if (brand_patch) await w.updateBrand((b) => ({ ...b, ...brand_patch, businessId: b.businessId }) as typeof b);
       if (editing_patch) await w.updatePreferences((p) => ({ ...p, editing: { ...p.editing, ...editing_patch } as typeof p.editing }));
       if (strategy) await w.writeStrategy(strategy);

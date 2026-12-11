@@ -10,7 +10,7 @@ Revisa siempre el entregable con datos objetivos del motor y con inspección vis
 ## 1. Controles automáticos del motor
 
 1. Llama a `get_content` y lee `preview.qa` o `final.qa` en la revisión actual.
-2. Verifica duración, resolución, FPS, códecs, `sdr_bt709`, decodificación completa (`full_decode`) y trazabilidad (`render_provenance`).
+2. Verifica duración, resolución, FPS, códecs, `sdr_bt709`, decodificación completa (`full_decode`) y trazabilidad (`render_provenance`, que contrasta el SHA-256 del MP4 con el comprobante del render y los insumos esperados).
 3. Si hay subtítulos, comprueba `subtitle_content` y `subtitle_timeline` (sin solapamientos y terminados antes del cierre).
 4. Si `requireNarrationContinuity` está activo, revisa `narration_source_cuts`, `narration_words`, `audio_encoded_words`, `audio_loudness`, `audio_true_peak` y el aviso `narration_pauses` (umbral ≤ 1,6 s entre palabras).
 5. **Bloqueos vs avisos**:

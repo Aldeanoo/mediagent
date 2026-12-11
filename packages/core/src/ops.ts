@@ -227,7 +227,17 @@ const ATTACHMENT_KIND_ES: Record<"do" | "dont" | "reference", string> = {
 };
 
 export function businessContextMarkdown(b: Business, rules: StyleRule[]): string {
-  const lines = [`# ${b.name}${b.isExample ? " (ejemplo)" : ""}`, b.sector && `Sector: ${b.sector}`, b.offering && `Ofrece: ${b.offering}`, b.audience && `Público: ${b.audience}`, `Idioma del contenido: ${b.languages.content}`, b.goals.length ? `Objetivos: ${b.goals.join("; ")}` : null, b.pending.length ? `Pendiente: ${b.pending.join(", ")}` : null];
+  const socialEntries = Object.entries(b.socialLinks ?? {}).filter(([, value]) => Boolean(value));
+  const lines = [
+    `# ${b.name}${b.isExample ? " (ejemplo)" : ""}`,
+    b.sector && `Sector: ${b.sector}`,
+    b.offering && `Ofrece: ${b.offering}`,
+    b.audience && `Público: ${b.audience}`,
+    `Idioma del contenido: ${b.languages.content}`,
+    b.goals.length ? `Objetivos: ${b.goals.join("; ")}` : null,
+    socialEntries.length ? `Redes y web: ${socialEntries.map(([k, v]) => `${k}: ${v}`).join(" · ")}` : null,
+    b.pending.length ? `Pendiente: ${b.pending.join(", ")}` : null,
+  ];
   if (rules.length) {
     lines.push("", "## Reglas activas");
     for (const r of rules) {

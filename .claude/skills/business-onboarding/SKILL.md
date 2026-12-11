@@ -33,7 +33,7 @@ Tu objetivo es entender el negocio y **cómo quiere su dueño que se haga su con
 
 **Ronda 5. Reglas explícitas.** Pregunta qué **no** quiere ver nunca y qué debe cumplirse siempre (por ejemplo: "nada de zooms digitales grandes", "el pizzaiolo debe salir hablando", "logo siempre abajo"). Cada respuesta es una regla (`rules[]`) con su `scope` (video/photo/copy/web/all).
 
-**Ronda 6. Contacto y estrategia.** Teléfono, web, redes, horario. Después redacta un `strategy.md` corto en español: objetivos, pilares de contenido, frecuencia y qué medir. Enséñaselo y pide aprobación.
+**Ronda 6. Contacto, redes y estrategia.** Teléfono, correo, horario y **enlaces de redes del negocio (`business.socialLinks`)**, todos opcionales y saltables: Instagram, TikTok, YouTube, Facebook, X, LinkedIn, Perfil de Empresa en Google (`googleBusiness`) y sitio web (`website`). Acepta tanto URL completa (`https://…`) como `@usuario`; si el usuario aún no tiene alguna red o prefiere dejarlo para después, déjalo vacío y sigue (se podrá editar en cualquier momento desde Analíticas, Configuración o `update_business`). Después redacta un `strategy.md` corto en español: objetivos, pilares de contenido, frecuencia y qué medir. Enséñaselo y pide aprobación.
 
 ## Al terminar
 

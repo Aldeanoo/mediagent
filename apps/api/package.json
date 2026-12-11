@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@mos/analytics": "workspace:*",
     "@mos/schemas": "workspace:*",
     "@mos/storage": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",

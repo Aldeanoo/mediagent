@@ -31,6 +31,16 @@ const DEMO_VIEWS = [
     path: "/app/rules",
     readyHeading: "Reglas del negocio",
   },
+  {
+    name: "Analíticas e informes",
+    path: "/app/analytics",
+    readyHeading: "Analíticas e informes",
+  },
+  {
+    name: "Website Studio",
+    path: "/app/website",
+    readyHeading: "Website Studio",
+  },
 ] as const;
 
 test.describe("Accessibility (axe-core WCAG 2.0/2.1/2.2 A/AA)", () => {

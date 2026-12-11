@@ -6,13 +6,13 @@
 
 | Ruta relativa al espacio del negocio | Contenido |
 | --- | --- |
-| `business.json`, `brand.json`, `preferences.json`, `strategy.md` | Identidad, marca, edición, reglas y estrategia. |
+| `business.json`, `brand.json`, `preferences.json`, `strategy.md` | Identidad (incluidos `socialLinks`), marca, edición (incluida configuración `website.umami`), reglas y estrategia. |
 | `brand/`, `music/` | Logotipo, cierre de marca, fuentes y pistas licenciadas del espacio. |
 | `rules/attachments/` | Imágenes de referencia adjuntas a reglas (`att_<26>.<ext>`), copiadas sin modificar originales. |
 | `sources.json`, `inventory/assets.json` | Carpetas autorizadas y metadatos con hashes y rutas de los medios. |
 | `inventory/proxies/`, `inventory/contact-sheets/`, `inventory/transcripts/` | Derivados. Las transcripciones distinguen idioma y modelo. |
 | `campaigns/<campaignId>/contents/<contentId>/revisions/<n>/` | `revision.json`, `plan.json`, `preview.mp4`, `poster.jpg`, `storyboard/`, `final.mp4` y metadatos de QA y render. |
-| `jobs/`, `calendar.json`, `reports/`, `website/` | Cola local, calendario, informes y proyectos Astro generados. |
+| `jobs/`, `calendar.json`, `reports/`, `website/`, `analytics/` | Cola local, calendario, informes, proyectos Astro generados e instantáneas/integraciones de analíticas (`integrations.json`, `integrations.secret.json`, `daily.json`, `posts.json`). |
 
 [`Workspace`](../packages/workspace/README.md) valida JSON, delimita rutas y usa escrituras atómicas y bloqueos para operaciones concurrentes.
 
@@ -25,6 +25,7 @@
 | [003](../supabase/migrations/003_supabase_rpc.sql) | RPC del servidor para reloj de sync, canje de códigos, reclamación, revocación y operaciones agrupadas. |
 | [004](../supabase/migrations/004_audit_backend.sql) | `asset_uploads`, restricciones para render final y cambios a las RPC de cola, revocación y escritura. |
 | [005](../supabase/migrations/005_audit_hardening.sql) | Endurecimiento RLS en `mos_internal`, índices de FK y parciales de cola y revocación. |
+| [006](../supabase/migrations/006_analytics.sql) | `analytics_integrations` (con `secrets` excluido de permisos de lectura del rol web), `analytics_daily_snapshots` y `analytics_post_snapshots` (enlazada a `contents`), índices en FKs y RLS por miembro de organización. |
 | [007](../supabase/migrations/007_rule_attachments.sql) | Tabla `rule_attachments` (adjuntos visuales `do`/`dont`/`reference` en `StyleRule.attachments[]`, prefijo `att_`), RLS por miembro, índices de FK y soporte en `mos_commit_ops`. |
 
 Los registros del dominio conservan el esquema de datos en JSONB con propiedad, versión y marcas de tiempo relacionales. La campaña, pieza, revisión y entrega se enlazan mediante claves que incluyen el negocio. RLS concede lecturas a miembros de la organización. Las escrituras pasan por la API. Realtime publica `jobs`, `contents`, `revisions` y `notifications`.

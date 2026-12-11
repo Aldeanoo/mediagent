@@ -1,4 +1,18 @@
 import { z } from "zod";
+import {
+  ConnectIntegrationBody,
+  ConnectIntegrationResponse,
+  ImportCsvBody,
+  ImportCsvResponse,
+  IntegrationSummary,
+  OAuthCallbackResult,
+  SaveUmamiConfigBody,
+  SaveUmamiConfigResponse,
+  SocialAnalyticsResponse,
+  SyncAnalyticsBody,
+  SyncAnalyticsResponse,
+  WebAnalyticsResponse,
+} from "./analytics.ts";
 import { Brand, Business, MAX_RULE_ATTACHMENT_BYTES, Preferences, RULE_ATTACHMENT_MIMES, RuleAttachment, RuleAttachmentKind, StyleRule, WebsiteSettings } from "./business.ts";
 import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Revision } from "./content.ts";
 import { EditPlan } from "./edit-plan.ts";
@@ -48,7 +62,7 @@ export const SignedUrl = z.discriminatedUnion("location", [
 ]);
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 ** 2;
-export const BuildWebsiteBody = WebsiteSettings.pick({ siteUrl: true, themeVariant: true, locale: true }).strict();
+export const BuildWebsiteBody = WebsiteSettings.pick({ siteUrl: true, themeVariant: true, locale: true, umami: true }).strict();
 export type BuildWebsiteBody = z.infer<typeof BuildWebsiteBody>;
 export const WebsiteJobInput = z.object({ settings: WebsiteSettings.optional() }).strict();
 export const websiteArchive = (attempt: number) => "website-" + attempt + ".zip";
@@ -234,6 +248,15 @@ export const API_ROUTES = {
   buildWebsite: { method: "POST", path: "/v1/businesses/:businessId/website/build", body: BuildWebsiteBody.optional(), res: JobHandle },
   latestWebsiteBuild: { method: "GET", path: "/v1/businesses/:businessId/website/build", res: LatestWebsiteBuild },
   analyticsReport: { method: "GET", path: "/v1/businesses/:businessId/analytics", res: AnalyticsReport },
+  socialAnalytics: { method: "GET", path: "/v1/businesses/:businessId/analytics/social", res: SocialAnalyticsResponse },
+  webAnalytics: { method: "GET", path: "/v1/businesses/:businessId/analytics/web", res: WebAnalyticsResponse },
+  syncAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/sync", body: SyncAnalyticsBody.optional(), res: SyncAnalyticsResponse },
+  importAnalyticsCsv: { method: "POST", path: "/v1/businesses/:businessId/analytics/import-csv", body: ImportCsvBody, res: ImportCsvResponse },
+  listIntegrations: { method: "GET", path: "/v1/businesses/:businessId/integrations", res: z.array(IntegrationSummary) },
+  connectIntegration: { method: "POST", path: "/v1/businesses/:businessId/integrations/:provider/connect", body: ConnectIntegrationBody.optional(), res: ConnectIntegrationResponse },
+  oauthCallback: { method: "GET", path: "/v1/businesses/:businessId/integrations/:provider/callback", res: OAuthCallbackResult },
+  disconnectIntegration: { method: "DELETE", path: "/v1/businesses/:businessId/integrations/:provider", res: IntegrationSummary },
+  saveUmamiConfig: { method: "PUT", path: "/v1/businesses/:businessId/website/umami", body: SaveUmamiConfigBody, res: SaveUmamiConfigResponse },
   confirmManualPreparation: { method: "POST", path: "/v1/businesses/:businessId/analytics/manual-preparation",
     body: ConfirmManualPreparationBody, res: ManualPreparationReceipt },
   websiteZipUrl: { method: "GET", path: "/v1/businesses/:businessId/website/builds/:jobId/zip-url", res: SignedUrl },
