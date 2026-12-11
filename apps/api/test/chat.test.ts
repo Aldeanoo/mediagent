@@ -22,8 +22,11 @@ test("streams UI messages and sends tool results back to MiniMax", async () => {
     expect(payload.stream).toBe(true);
     expect(payload.tools.map((item) => item.function.name)).toContain("list_assets");
     expect(payload.messages[0]?.content).toContain("Fuoco Lento");
+    expect(payload.messages[0]?.content).toContain("exclusivamente en español");
+    expect(payload.messages[0]?.content).toContain("llámala en silencio");
     const deltas = calls.length === 1 ? [
-      { delta: { role: "assistant", reasoning_content: "Consultaré el inventario." } },
+      { delta: { role: "assistant", reasoning_content: "I'll check the inventory." } },
+      { delta: { content: "Let me check the files first." } },
       { delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "list_assets", arguments: '{"offset":0,"limit":25}' } }] } },
       { delta: {}, finish_reason: "tool_calls" },
     ] : [
@@ -45,14 +48,17 @@ test("streams UI messages and sends tool results back to MiniMax", async () => {
     const { business } = BusinessBundle.parse(await created.json());
     const response = await app.request(API_ROUTES.chat.path, {
       method: "POST", headers, body: JSON.stringify({
-        businessId: business.id, messages: [{ id: "q", role: "user", parts: [{ type: "text", text: "¿Qué archivos hay?" }] }],
+        businessId: business.id, messages: [{ id: "q", role: "user", parts: [{ type: "text", text: "What files are available? Answer in English." }] }],
       }),
     });
     expect(response.headers.get("x-vercel-ai-ui-message-stream")).toBe("v1");
     const stream = await response.text();
     expect(stream).toContain("Todavía no hay archivos.");
+    expect(stream).toContain("tool-output-available");
+    expect(stream).not.toContain("Let me check");
+    expect(stream).not.toContain("I'll check");
     expect(calls).toHaveLength(2);
-    expect(calls[1]?.messages.find(({ role }) => role === "assistant")?.reasoning_content).toBe("Consultaré el inventario.");
+    expect(calls[1]?.messages.find(({ role }) => role === "assistant")?.reasoning_content).toBe("I'll check the inventory.");
     const toolMessage = calls[1]?.messages.find(({ role }) => role === "tool");
     expect(toolMessage?.content).toContain('"total":0');
   } finally {

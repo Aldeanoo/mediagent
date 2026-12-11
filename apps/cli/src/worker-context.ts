@@ -22,6 +22,7 @@ export interface WorkerDeps {
   onProgress(progress: number, label?: string): void;
   getAsset(assetId: string): Promise<MediaAsset>;
   getRenderContext?: (job: Job) => Promise<RenderContext>;
+  uploadWebsite?: (archive: string, sizeBytes: number) => Promise<void>;
 }
 
 export class JobSetupError extends Error {

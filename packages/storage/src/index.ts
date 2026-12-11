@@ -1,7 +1,7 @@
-import { BusinessId, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
+import { BusinessId, MAX_UPLOAD_BYTES, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export const MAX_UPLOAD_BYTES = 50 * 1024 ** 2;
+export { MAX_UPLOAD_BYTES };
 const downloadSeconds = 120;
 
 interface SignedObject {
@@ -92,6 +92,10 @@ export class ObjectStorage {
     const object = await this.provider.head(key);
     if (!object || object.sizeBytes > MAX_UPLOAD_BYTES) return SignedUrl.parse({ location: "local" });
     return SignedUrl.parse({ location: "remote", ...await this.provider.presignGet(key, downloadSeconds) });
+  }
+
+  async objectSize(businessId: string, kind: string, id: string, file: string) {
+    return (await this.provider.head(objectKey(businessId, kind, id, file)))?.sizeBytes ?? null;
   }
 
   async deliverableUrl(businessId: string, id: string, key?: string) {

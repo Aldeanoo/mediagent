@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { Deliverable, EditPlan, LinkCompleteResponse } from "@mos/schemas";
+import { Deliverable, EditPlan, LinkCompleteResponse, MAX_UPLOAD_BYTES, websiteArchive } from "@mos/schemas";
 import { Workspace, readJson } from "@mos/workspace";
 import { createApiClient } from "../packages/sync/src/index.ts";
 
@@ -202,6 +202,78 @@ try {
   assert(!stored.error, "Error al verificar los objetos del render en el bucket.");
   const objects = stored.data.map(({ name }: { name: string }) => name).sort();
   assert.deepEqual(objects, ["poster.jpg", "preview.mp4"]);
+
+  const runWorker = async (jobId: string, type: "render_final" | "build_website") => {
+    const start = performance.now();
+    console.log("Trabajo en cola", type, jobId);
+    let job = await call("getJob", { params: { jobId } });
+    for (let attempt = 0; attempt < 10 && job.status === "queued"; attempt++) {
+      await cli("worker", "--once", "--types", type);
+      job = await call("getJob", { params: { jobId } });
+    }
+    assert.equal(job.status, "completed", job.error?.code + " " + job.error?.message);
+    return { job, seconds: (performance.now() - start) / 1000 };
+  };
+  const approved = await call("approve", { params: { contentId: content.id }, body: { revisionId: revision.id } });
+  assert.equal(approved.approvedRevisionId, revision.id);
+  const finalQueue = await call("renderFinal", { params: { revisionId: revision.id } });
+  const finalRun = await runWorker(finalQueue.jobId, "render_final");
+  const final = Deliverable.parse(finalRun.job.result?.deliverable);
+  assert.equal(final.kind, "final");
+  assert(final.path && final.qa?.passed);
+  assert.equal((await stat(ws.p(final.path))).size, final.sizeBytes);
+  const probe = await exec("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries",
+    "stream=width,height", "-of", "csv=p=0", ws.p(final.path)]);
+  assert.equal(probe.stdout.trim(), "1080,1920");
+  const listedFinal = await call("getContent", { params: { contentId: content.id } });
+  assert.equal(listedFinal.content.status, "final_ready");
+  assert.equal(listedFinal.revisions.find(({ id }) => id === revision.id)?.final?.id, final.id);
+  const finalUrl = await call("deliverableUrl", { params: { deliverableId: final.id } });
+  if (final.sizeBytes <= MAX_UPLOAD_BYTES) {
+    assert(final.objectKey);
+    const bytes = await download(finalUrl);
+    assert.equal(bytes.length, final.sizeBytes);
+    assert.equal(sha256(bytes), final.sha256);
+  } else {
+    assert.equal(final.objectKey, undefined);
+    assert.equal(final.location, "local");
+    assert.deepEqual(finalUrl, { location: "local" });
+  }
+  console.log(JSON.stringify({
+    type: "render_final", businessId: business.id, jobId: finalRun.job.id, attempts: finalRun.job.attempts,
+    status: finalRun.job.status, deliverableId: final.id, width: final.width, height: final.height, bytes: final.sizeBytes,
+    location: finalUrl.location, encoder: final.encoder, sha256: final.sha256, qaPassed: final.qa.passed,
+    renderSeconds: final.renderSeconds, workerSeconds: finalRun.seconds,
+  }, null, 2));
+  await cli("sync");
+
+  const websiteQueue = await call("buildWebsite", { params: { businessId: business.id },
+    body: { themeVariant: "artisan", locale: "es" } });
+  const websiteRun = await runWorker(websiteQueue.jobId, "build_website");
+  const latest = await call("latestWebsiteBuild", { params: { businessId: business.id } });
+  assert(latest?.result && latest.zip);
+  assert.equal(latest.jobId, websiteRun.job.id);
+  assert.equal(latest.status, "completed");
+  assert(latest.result.pages.includes("/"));
+  const index = await readFile(ws.p(latest.result.distDir, "index.html"), "utf8");
+  assert(index.includes(business.name));
+  const archive = ws.p(latest.result.projectDir, websiteArchive(websiteRun.job.attempts));
+  assert.equal((await stat(archive)).size, latest.result.zipSizeBytes);
+  if (latest.result.zipSizeBytes <= MAX_UPLOAD_BYTES) {
+    const zip = await download(latest.zip);
+    assert.equal(zip.length, latest.result.zipSizeBytes);
+    assert.equal(Buffer.from(zip.subarray(0, 4)).toString("hex"), "504b0304");
+    assert.equal(sha256(zip), sha256(await readFile(archive)));
+  } else {
+    assert.deepEqual(latest.zip, { location: "local" });
+  }
+  const entries = await exec("tar", ["-tf", archive]);
+  assert(entries.stdout.split(/\r?\n/).includes("index.html"));
+  console.log(JSON.stringify({
+    type: "build_website", businessId: business.id, jobId: latest.jobId, status: latest.status, attempts: websiteRun.job.attempts,
+    pages: latest.result.pages, distBytes: latest.result.sizeBytes, zipBytes: latest.result.zipSizeBytes,
+    location: latest.zip.location, workerSeconds: websiteRun.seconds, builtAt: latest.result.builtAt,
+  }, null, 2));
 
   const mirrorDir = join(scratch, "mirror");
   await cli("init", "--business-id", business.id, "--workspace-dir", mirrorDir);
