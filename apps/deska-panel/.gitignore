@@ -1,3 +1,6 @@
 /media/
 /dev/artifact.html
 /dev/artifact-media.js
+node_modules/
+.mos-panel-browser/
+/dev/screenshots/*.png

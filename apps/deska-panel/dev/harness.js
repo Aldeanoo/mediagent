@@ -1,12 +1,24 @@
-import { card, job, snapshot, storyboardFiles } from "./fixtures.js";
+import { card, job, rules, scenarios, snapshot, storyboardFiles, website } from "./fixtures.js";
+import { createStore, enqueueDecision } from "../state.js";
 
 const listeners = new Map();
 const responses = new Map();
-const storagePrefix = "mos-test:";
+const params = new URLSearchParams(location.search);
+const scenario = Object.hasOwn(scenarios, params.get("caso")) ? params.get("caso") : "sin-snapshot";
+const storagePrefix = "mos-test:" + scenario + ":";
 const output = document.querySelector("#result");
 const fixtures = document.querySelector("#fixtures");
+const picker = document.querySelector("#scenario");
+document.querySelector(".harness").hidden = params.get("solo") === "1";
+for (const [id, label] of Object.entries(scenarios)) picker.append(new Option(label, id));
+picker.value = scenario;
+picker.addEventListener("change", () => {
+  params.set("caso", picker.value);
+  location.search = params;
+});
 let callNumber = 0;
 let connected = true;
+let failRead = scenario === "error-almacenamiento";
 const alternate = {
   ...snapshot, business: { ...snapshot.business, id: "biz_other_test", name: "Negocio de prueba B" },
 };
@@ -30,7 +42,14 @@ window.deska = {
   },
   // Browser-only persistence for the simulated SDK.
   storage: {
-    async get(key) { return JSON.parse(localStorage.getItem(storagePrefix + key) ?? "null"); },
+    async get(key) {
+      if (failRead) {
+        failRead = false;
+        throw new Error("Fallo de lectura simulado");
+      }
+      if (scenario === "cargando") await new Promise(resolve => setTimeout(resolve, 5000));
+      return JSON.parse(localStorage.getItem(storagePrefix + key) ?? "null");
+    },
     async set(key, value) { localStorage.setItem(storagePrefix + key, JSON.stringify(value)); return true; },
     async remove(key) { localStorage.removeItem(storagePrefix + key); return true; },
   },
@@ -46,7 +65,7 @@ window.deska = {
   },
 };
 
-function call(action, input = {}) {
+export function call(action, input = {}) {
   const callId = String(++callNumber);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -82,6 +101,41 @@ function exampleButton(label, run) {
 
 const { start } = await import("../panel.js");
 start(window.deska, document.querySelector("#panel"), window.resolveHarnessAsset);
+
+async function loadScenario() {
+  if (["sin-snapshot", "cargando", "error-almacenamiento"].includes(scenario) ||
+      localStorage.getItem(storagePrefix + "workspace")) return;
+  const projection = structuredClone(snapshot);
+  if (scenario === "miniaturas") projection.inventory.thumbnailFiles = storyboardFiles;
+  if (scenario === "sin-contenidos") {
+    projection.contents = [];
+    projection.calendar = [];
+    projection.jobs = [];
+  }
+  if (scenario === "trabajo-fallido") projection.jobs = [{
+    ...job, status: "failed", label: "No se pudo leer el archivo de origen. Comprueba que la carpeta siga disponible.",
+  }];
+  if (scenario === "reglas") projection.rules = rules;
+  await call("set_snapshot", projection);
+  if (["revision", "aprobado", "final", "pendiente", "cola", "no-aplicada", "error-video"].includes(scenario)) {
+    const status = { aprobado: "approved", final: "final_ready" }[scenario] ?? card.status;
+    await call("upsert_content", { ...card, status, storyboardFiles,
+      videoFile: scenario === "error-video" ? "media/ausente.mp4" : card.videoFile });
+    if (["pendiente", "cola", "no-aplicada"].includes(scenario)) {
+      const store = createStore(deska.storage);
+      await store.transaction(state => enqueueDecision(state, card, "request_changes", "Dejar un segundo más al plano del horno.", true));
+      if (scenario === "no-aplicada") await resolveFirstDecision("rejected");
+    }
+    if (scenario === "cola") await call("get_panel_state");
+    else await call("focus_content", { contentId: card.contentId, autoplay: false });
+  }
+  if (scenario === "web") await call("set_website", website);
+  const target = { "sin-contenidos": "Contenido", contenido: "Contenido",
+    calendario: "Calendario", reglas: "Reglas", web: "Sitio web" }[scenario];
+  if (target) [...document.querySelectorAll("nav button")].find(button => button.textContent === target)?.click();
+}
+
+await loadScenario();
 
 exampleButton("Cargar ejemplo", async () => {
   const answer = await call("set_snapshot", snapshot);

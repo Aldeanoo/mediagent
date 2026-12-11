@@ -175,7 +175,7 @@ export function start(deska, shell, resolveAsset) {
         (renderedCard.status === "final_ready") === (card.status === "final_ready");
       const openCard = contentId => selectContent(businessId, contentId);
       const views = {
-        home: () => homeView(state, init.panel?.dev, resolveAsset, pending, () => selectTab("content")),
+        home: () => homeView(state, resolveAsset, pending, () => selectTab("content")),
         content: () => card ? contentDetail(state, card, () => selectTab("content"),
           (...args) => submitDecision(businessId, ...args), resolveAsset) : contentList(state, openCard),
         calendar: () => calendarView(state, openCard),

@@ -98,7 +98,7 @@ function inventoryPreviews(files, resolveAsset) {
   return el("div", { class: "stack" }, strip, fallback);
 }
 
-export function homeView(state, showSpike, resolveAsset = resolveLocalAsset, pending, openContent) {
+export function homeView(state, resolveAsset = resolveLocalAsset, pending, openContent) {
   const view = el("section", { class: "stack" });
   if (pending) view.append(el("section", { class: "line notice" },
     el("p", {}, pending === 1 ? "1 decisión pendiente de procesar" : `${pending} decisiones pendientes de procesar`),
@@ -118,19 +118,6 @@ export function homeView(state, showSpike, resolveAsset = resolveLocalAsset, pen
     view.append(empty("El inventario aparecerá cuando tu agente envíe el estado del negocio."));
   }
   view.append(el("section", { class: "stack" }, el("h2", {}, "Trabajos recientes"), jobRows(state)));
-  if (showSpike) {
-    const diagnostic = el("details", { class: "diagnostic" }, el("summary", {}, "Prueba de vídeo local"));
-    diagnostic.addEventListener("toggle", () => {
-      if (diagnostic.open && diagnostic.children.length === 1) {
-        diagnostic.append(media({
-          videoFile: "media/spike.mp4", posterFile: "media/spike-01.jpg",
-          storyboardFiles: ["media/spike-01.jpg", "media/spike-02.jpg"],
-        }, resolveAsset));
-      }
-      if (!diagnostic.open) diagnostic.querySelector("video")?.pause();
-    });
-    view.append(diagnostic);
-  }
   return view;
 }
 

@@ -3,14 +3,14 @@ export const card = {
   title: "Dal banco al forno",
   status: "in_review",
   revision: 2,
-  videoFile: "media/spike.mp4",
-  posterFile: "media/spike-01.jpg",
+  videoFile: "media/review.mp4",
+  posterFile: "media/review-poster.jpg",
   caption: "Dal banco al forno, cinque secondi nella nostra cucina.",
-  qaSummary: "Muestra sintética de 5 s en formato vertical, con audio y dos fotogramas.",
+  qaSummary: "Fragmento real de 5 s en formato vertical, con dos fotogramas.",
   updatedAt: "2026-12-11T12:15:00Z",
 };
 
-export const storyboardFiles = ["media/spike-01.jpg", "media/spike-02.jpg"];
+export const storyboardFiles = ["media/review-poster.jpg", "media/review-02.jpg"];
 export const job = {
   jobId: "job_fuoco_01", type: "render_preview", status: "processing", progress: 0.62,
   label: "Preparar previsualización",
