@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, writeFile, readFile, realpath, readdir } from "node:fs/promises";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import {
   Brand,
@@ -11,10 +11,13 @@ import {
   Job,
   MediaAsset,
   Preferences,
+  Report,
   Revision,
   SourceFolder,
   StyleRule,
   Transcript,
+  TranscriptSelection,
+  AssetId,
   canTransition,
   newId,
   type ContentStatus,
@@ -22,7 +25,7 @@ import {
   type JobType,
   type ComputeTarget,
 } from "@mos/schemas";
-import { WorkspaceError, ensureInside, exists, listDirs, nowIso, readJson, readJsonOr, updateJson, withLock, writeJson } from "./fs.ts";
+import { WorkspaceError, ensureInside, exists, listDirs, nowIso, readJson, readJsonOr, updateJson, withDiskLock, withLock, writeJson, writeText } from "./fs.ts";
 
 export function workspacesRoot(): string {
   return resolve(process.env.MOS_WORKSPACES_DIR ?? join(process.cwd(), "workspaces"));
@@ -134,9 +137,15 @@ export class Workspace {
   }
   /** Is this absolute path inside an authorized source folder? */
   async isAuthorizedSourcePath(absPath: string): Promise<boolean> {
+    // Missing files can still be checked lexically by callers listing an authorized folder.
+    const target = await realpath(absPath).catch(async (err: NodeJS.ErrnoException) => {
+      if (err.code !== "ENOENT") throw err;
+      return join(await realpath(dirname(absPath)), basename(absPath));
+    }).catch(() => undefined);
+    if (!target) return false;
     for (const s of await this.sources()) {
       try {
-        ensureInside(s.path, absPath);
+        ensureInside(await realpath(s.path), target);
         return true;
       } catch { /* not inside */ }
     }
@@ -152,20 +161,37 @@ export class Workspace {
   }
   /** Upsert by sha256 (re-importing the same file never duplicates it). */
   async upsertAssets(items: MediaAsset[]): Promise<MediaAsset[]> {
-    return withLock(this.p("inventory", "assets.json"), async () => {
+    return withDiskLock(this.p(".assets.sqlite"), async () => {
       const list = await this.assets();
       const bySha = new Map(list.map((a) => [a.sha256, a]));
       for (const it of items) {
         const prev = bySha.get(it.sha256);
-        bySha.set(it.sha256, prev ? { ...prev, ...it, id: prev.id, derived: { ...prev.derived, ...it.derived }, analysis: it.analysis ?? prev.analysis } : it);
+        bySha.set(it.sha256, prev ? { ...prev, ...it, id: prev.id, derived: { ...it.derived, ...prev.derived }, analysis: prev.analysis ?? it.analysis } : it);
       }
       const next = AssetList.parse([...bySha.values()]);
+      const groups = new Map<string, MediaAsset[]>();
+      for (const asset of next) {
+        const id = asset.probe.appleContentId;
+        if (id) groups.set(id, [...(groups.get(id) ?? []), asset]);
+      }
+      for (const assets of groups.values()) {
+        const photos = assets.filter(({ kind }) => kind === "photo");
+        const motions = assets.filter(({ kind }) => kind === "video" || kind === "live-photo-motion");
+        for (const asset of assets) asset.pairedAssetId = undefined;
+        if (photos.length === 1 && motions.length === 1) {
+          const [photo] = photos;
+          const [motion] = motions;
+          photo!.pairedAssetId = motion!.id;
+          motion!.pairedAssetId = photo!.id;
+          motion!.kind = "live-photo-motion";
+        }
+      }
       await writeJson(this.p("inventory", "assets.json"), next);
       return next;
     });
   }
   async updateAsset(id: string, mutate: (a: MediaAsset) => MediaAsset): Promise<MediaAsset> {
-    return withLock(this.p("inventory", "assets.json"), async () => {
+    return withDiskLock(this.p(".assets.sqlite"), async () => {
       const list = await this.assets();
       const i = list.findIndex((a) => a.id === id);
       if (i < 0) throw new WorkspaceError("not_found", `asset ${id}`);
@@ -175,9 +201,43 @@ export class Workspace {
       return next;
     });
   }
-  async transcript(assetId: string): Promise<Transcript | null> {
-    const f = this.p("inventory", "transcripts", `${assetId}.json`);
-    return (await exists(f)) ? readJson(f, Transcript) : null;
+  async transcriptSelection(input: Partial<TranscriptSelection> = {}): Promise<TranscriptSelection> {
+    const selection = TranscriptSelection.parse({ ...input, language: input.language ?? (await this.business()).languages.content });
+    return { ...selection, language: selection.language.toLowerCase().split(/[-_]/)[0]! };
+  }
+  private transcriptPath(assetId: string, selection: TranscriptSelection) {
+    const key = createHash("sha256").update(JSON.stringify([selection.language, selection.model])).digest("hex");
+    return this.p("inventory", "transcripts", AssetId.parse(assetId), `${key}.json`);
+  }
+  async transcript(assetId: string, input: Partial<TranscriptSelection> = {}): Promise<Transcript | null> {
+    const selection = await this.transcriptSelection(input);
+    const path = this.transcriptPath(assetId, selection);
+    const legacy = this.p("inventory", "transcripts", `${assetId}.json`);
+    const record = await readJsonOr(path, Transcript.nullable(), null) ?? await readJsonOr(legacy, Transcript.nullable(), null);
+    return record?.assetId === assetId && record.model === selection.model &&
+      record.language.toLowerCase().split(/[-_]/)[0] === selection.language ? record : null;
+  }
+  async writeTranscript(input: Transcript, selection: TranscriptSelection): Promise<string> {
+    const record = Transcript.parse(input);
+    if (record.model !== selection.model || record.language.toLowerCase().split(/[-_]/)[0] !== selection.language) {
+      throw new WorkspaceError("invalid", "La transcripción devuelta no coincide con el idioma o modelo solicitado.");
+    }
+    const file = this.transcriptPath(record.assetId, selection);
+    return withDiskLock(this.p(".transcripts.sqlite"), async () => {
+      const asset = await this.asset(record.assetId);
+      const saved = await readJsonOr(file, Transcript.nullable(), null);
+      if (saved && (saved.assetId !== record.assetId || saved.model !== selection.model ||
+        saved.language.toLowerCase().split(/[-_]/)[0] !== selection.language)) {
+        throw new WorkspaceError("invalid", "La transcripción guardada no coincide con el recurso, idioma o modelo.");
+      }
+      if (!saved) await writeJson(file, record);
+      const path = relative(this.dir, file).split("\\").join("/");
+      const primary = asset.derived.transcriptPath;
+      if (!primary || !(await exists(this.p(primary)))) {
+        await this.updateAsset(asset.id, (current) => ({ ...current, derived: { ...current.derived, transcriptPath: path } }));
+      }
+      return path;
+    });
   }
 
   // ---------- campaigns / contents / revisions ----------
@@ -233,7 +293,8 @@ export class Workspace {
   async revisions(contentId: string): Promise<Revision[]> {
     const c = await this.content(contentId);
     const nums = (await listDirs(join(this.contentDir(c.campaignId, c.id), "revisions"))).map(Number).filter(Number.isFinite).sort((a, b) => a - b);
-    return Promise.all(nums.map((n) => readJson(join(this.revisionDir(c.campaignId, c.id, n), "revision.json"), Revision)));
+    const records = await Promise.all(nums.map((n) => readJsonOr(join(this.revisionDir(c.campaignId, c.id, n), "revision.json"), Revision.nullable(), null)));
+    return records.filter((record): record is Revision => record !== null);
   }
   async revision(contentId: string, ref: string | number): Promise<Revision> {
     const r = (await this.revisions(contentId)).find((x) => x.id === ref || x.number === Number(ref));
@@ -243,13 +304,13 @@ export class Workspace {
   /** Creates revision n+1. Never overwrites an existing revision. */
   async createRevision(contentId: string, data: Partial<Omit<Revision, "id" | "contentId" | "number" | "createdAt">>): Promise<{ revision: Revision; dir: string }> {
     const c = await this.content(contentId);
-    return withLock(`rev:${contentId}`, async () => {
-      const n = (await this.revisions(contentId)).length + 1;
+    return withDiskLock(this.p(`.revisions-${c.id}.sqlite`), async () => {
+      const n = ((await this.revisions(contentId)).at(-1)?.number ?? 0) + 1;
       const dir = this.revisionDir(c.campaignId, c.id, n);
       if (await exists(join(dir, "revision.json"))) throw new WorkspaceError("exists", `revision ${n} exists`);
       const revision = Revision.parse({ ...data, id: newId("revision"), contentId, number: n, createdAt: nowIso() });
-      await writeJson(join(dir, "revision.json"), revision);
       if (revision.editPlan) await writeJson(join(dir, "plan.json"), revision.editPlan);
+      await writeJson(join(dir, "revision.json"), revision);
       await this.updateContent(contentId, (x) => ({ ...x, currentRevisionId: revision.id }));
       return { revision, dir };
     });
@@ -266,21 +327,50 @@ export class Workspace {
   }
 
   // ---------- calendar ----------
-  calendar() { return readJsonOr(this.p("calendar.json"), Calendar, { businessId: "", entries: [], version: 1 } as unknown as Calendar); }
-  async setCalendar(entries: Calendar["entries"]): Promise<Calendar> {
-    const b = await this.business();
-    const prev = await this.calendar();
-    const cal = Calendar.parse({ businessId: b.id, entries, version: (prev.version ?? 0) + 1 });
-    await writeJson(this.p("calendar.json"), cal);
-    return cal;
+  async calendar() {
+    return readJsonOr(this.p("calendar.json"), Calendar, Calendar.parse({ businessId: (await this.business()).id }));
+  }
+  async setCalendar(entries: Calendar["entries"], expectedVersion: number): Promise<Calendar> {
+    return withDiskLock(this.p(".calendar.sqlite"), async () => {
+      const b = await this.business();
+      const prev = await this.calendar();
+      if (expectedVersion !== prev.version) {
+        throw new WorkspaceError("version_conflict", "El calendario cambió. Vuelve a leerlo y aplica tu propuesta sobre la última versión.", { current: prev });
+      }
+      const next = Calendar.parse({ businessId: b.id, entries, version: prev.version + 1 });
+      const contents = new Map((await this.contents()).map((item) => [item.id, item]));
+      const key = (entry: Calendar["entries"][number]) => `${entry.contentId}:${entry.platform}`;
+      const published = new Map(prev.entries.filter(({ status }) => status === "published").map((entry) => [key(entry), entry]));
+      const seen = new Set<string>();
+      for (const entry of next.entries) {
+        const id = key(entry);
+        const content = contents.get(entry.contentId);
+        if (seen.has(id)) throw new WorkspaceError("invalid", "El calendario contiene un contenido repetido para la misma plataforma.");
+        seen.add(id);
+        if (entry.status === "published" || published.has(id)) {
+          if (JSON.stringify(published.get(id)) !== JSON.stringify(entry)) {
+            throw new WorkspaceError("invalid", "El historial publicado requiere confirmación de la plataforma y no se cambia desde el calendario local.");
+          }
+          published.delete(id);
+          continue;
+        }
+        if (!entry.format.trim() || !content || content.businessId !== b.id || content.status === "rejected" ||
+          (entry.status === "confirmed" && !["approved", "final_ready", "scheduled", "published"].includes(content.status))) {
+          throw new WorkspaceError("invalid", `La entrada del calendario no coincide con un contenido elegible (${entry.contentId}).`);
+        }
+      }
+      if (published.size) throw new WorkspaceError("invalid", "Conserva las entradas publicadas al actualizar el calendario.");
+      await writeJson(this.p("calendar.json"), next);
+      return next;
+    });
   }
 
   // ---------- jobs ----------
   async createJob(input: { type: JobType; input: Record<string, unknown>; compute?: ComputeTarget; idempotencyKey?: string }): Promise<{ job: Job; created: boolean }> {
     const b = await this.business();
     const key = input.idempotencyKey ?? `${input.type}:${b.id}:${createHash("sha256").update(JSON.stringify(input.input)).digest("hex").slice(0, 16)}`;
-    return withLock(`jobs:${this.slug}`, async () => {
-      const existing = (await this.jobs()).find((j) => j.idempotencyKey === key && !["failed", "cancelled"].includes(j.status));
+    return withDiskLock(this.p(".jobs.sqlite"), async () => {
+      const existing = (await this.jobs()).findLast((j) => j.idempotencyKey === key && j.status !== "cancelled");
       if (existing) return { job: existing, created: false };
       const now = nowIso();
       const job = Job.parse({ id: newId("job"), businessId: b.id, type: input.type, status: "queued", compute: input.compute ?? "local", idempotencyKey: key, input: input.input, createdAt: now, updatedAt: now });
@@ -290,27 +380,54 @@ export class Workspace {
   }
   job(id: string) { return readJson(this.p("jobs", `${id}.json`), Job); }
   async jobs(): Promise<Job[]> {
-    const { readdir } = await import("node:fs/promises");
     if (!(await exists(this.p("jobs")))) return [];
     const files = (await readdir(this.p("jobs"))).filter((f) => f.endsWith(".json"));
     const list = await Promise.all(files.map((f) => readJson(this.p("jobs", f), Job)));
     return list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
-  async updateJob(id: string, patch: Partial<Omit<Job, "id" | "businessId" | "type" | "createdAt">>): Promise<Job> {
-    return updateJson(this.p("jobs", `${id}.json`), Job, (j) => {
+  async updateJob(id: string, patch: Partial<Omit<Job, "id" | "businessId" | "type" | "createdAt">>, expected?: { status: JobStatus; claimedBy?: string }): Promise<Job> {
+    return withDiskLock(this.p(".jobs.sqlite"), () => updateJson(this.p("jobs", `${id}.json`), Job, async (j) => {
+      if (expected && (expected.status !== j.status || (expected.claimedBy !== undefined && expected.claimedBy !== j.claimedBy))) {
+        throw new WorkspaceError("version_conflict", `La tarea ${id} cambió de estado o de ejecutor.`);
+      }
       if (patch.status && patch.status !== j.status && !canTransition(j.status, patch.status as JobStatus)) {
         throw new WorkspaceError("invalid_transition", `job ${id}: ${j.status} → ${patch.status}`);
       }
       const done = patch.status === "completed" || patch.status === "failed" || patch.status === "cancelled";
-      return { ...j, ...patch, updatedAt: nowIso(), ...(done ? { finishedAt: nowIso() } : {}) };
-    }, { bumpVersion: false });
+      if (patch.status === "queued" && (await this.jobs()).some((job) =>
+        job.id !== j.id && job.idempotencyKey === j.idempotencyKey && job.status !== "failed" && job.status !== "cancelled")) {
+        throw new WorkspaceError("version_conflict", "Ya existe otra tarea con los mismos insumos.");
+      }
+      return {
+        ...j, ...patch, updatedAt: nowIso(),
+        ...(done ? { finishedAt: nowIso(), claimedBy: undefined, leaseUntil: undefined } : {}),
+        ...(patch.status === "queued" ? { finishedAt: undefined, error: undefined, result: undefined,
+          progress: 0, progressLabel: undefined, claimedBy: undefined, leaseUntil: undefined } : {}),
+      };
+    }, { bumpVersion: false }));
   }
 
   // ---------- reports ----------
-  async writeReport(name: string, markdown: string): Promise<string> {
-    const f = this.p("reports", name.endsWith(".md") ? name : `${name}.md`);
-    await mkdir(this.p("reports"), { recursive: true });
-    await writeFile(f, markdown, "utf8");
-    return f;
+  async writeReport(name: string, markdown: string, details: Partial<Pick<Report, "kind" | "periodStart" | "periodEnd" | "metrics" | "recommendations">> = {}): Promise<Report> {
+    if (!name.trim() || !markdown.trim()) throw new WorkspaceError("invalid", "El informe requiere título y contenido.");
+    const id = newId("report");
+    const businessId = (await this.business()).id;
+    const report = Report.parse({
+      ...details, id, businessId, kind: details.kind ?? "batch", title: name.trim(), markdownPath: `reports/${id}.md`, createdAt: nowIso(),
+    });
+    if (report.periodStart && report.periodEnd && Date.parse(report.periodStart) > Date.parse(report.periodEnd)) {
+      throw new WorkspaceError("invalid", "El inicio del informe debe preceder a su fin.");
+    }
+    await writeText(this.p(report.markdownPath), markdown);
+    await writeJson(this.p("reports", `${id}.json`), report);
+    return report;
+  }
+
+  async reports(): Promise<Report[]> {
+    const dir = this.p("reports");
+    if (!(await exists(dir))) return [];
+    const files = (await readdir(dir)).filter((file) => /^rpt_[0-9A-HJKMNP-TV-Z]{26}\.json$/.test(file));
+    const reports = await Promise.all(files.map((file) => readJson(join(dir, file), Report)));
+    return reports.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
   }
 }
