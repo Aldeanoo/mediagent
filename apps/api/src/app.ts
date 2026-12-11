@@ -19,6 +19,7 @@ import { publishRender } from "./render-result.ts";
 import { pullChanges, pushChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
+import { reviseContent, type RevisionPlanner } from "./revise.ts";
 
 interface Storage {
   upload(businessId: string, kind: string, id: string, input: z.output<typeof UploadRequestBody>): Promise<z.output<typeof UploadTicket>>;
@@ -34,6 +35,7 @@ export interface AppOptions {
   webOrigin?: string;
   chat?: (context: AppContext, options: AppOptions) => Promise<Response>;
   linkVerifyUrl?: string;
+  revisionPlanner?: RevisionPlanner;
 }
 
 type Env = { Variables: { actor: Actor } };
@@ -278,6 +280,8 @@ export function createApp(options: AppOptions) {
     const body = await readBody(c, r.sendFeedback.body);
     return repo.run((tx) => feedback(tx, actor(c), id(c, "contentId"), body));
   });
+  route("reviseContent", async (c) => reviseContent(repo, actor(c), id(c, "contentId"),
+    await readBody(c, r.reviseContent.body), { planner: options.revisionPlanner, signal: c.req.raw.signal }), 202);
   route("approve", async (c) => {
     const { revisionId } = await readBody(c, r.approve.body);
     return repo.run((tx) => approve(tx, actor(c), id(c, "contentId"), revisionId));

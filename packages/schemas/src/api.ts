@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Brand, Business, Preferences, StyleRule, WebsiteSettings } from "./business.ts";
 import { Calendar, Campaign, ContentItem, Revision } from "./content.ts";
+import { EditPlan } from "./edit-plan.ts";
 import { BusinessId, DeviceId, IsoDate, RevisionId } from "./ids.ts";
 import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
@@ -30,6 +31,11 @@ export const FeedbackBody = z.object({
   /** optional normalized rule text; otherwise the agent/API model proposes one */
   ruleText: z.string().max(300).optional(),
 });
+
+export const ReviseContentBody = z.object({ revisionId: RevisionId, editPlan: EditPlan.optional() }).strict();
+export const ReviseContentResult = z.object({ revision: Revision, job: JobHandle });
+export type ReviseContentBody = z.infer<typeof ReviseContentBody>;
+export type ReviseContentResult = z.infer<typeof ReviseContentResult>;
 
 export const UploadRequestBody = z.object({ fileName: z.string(), sizeBytes: z.number().int().positive().max(4 * 1024 ** 3), mime: z.string() });
 export const UploadTicket = z.object({ objectKey: z.string(), uploadUrl: z.string().url(), expiresAt: IsoDate });
@@ -118,6 +124,7 @@ export const API_ROUTES = {
   listCampaigns: { method: "GET", path: "/v1/businesses/:businessId/campaigns", res: z.array(Campaign) },
   getCampaign: { method: "GET", path: "/v1/campaigns/:campaignId", res: z.object({ campaign: Campaign, contents: z.array(ContentItem) }) },
   getContent: { method: "GET", path: "/v1/contents/:contentId", res: z.object({ content: ContentItem, revisions: z.array(Revision) }) },
+  reviseContent: { method: "POST", path: "/v1/contents/:contentId/revise", body: ReviseContentBody, res: ReviseContentResult },
   sendFeedback: { method: "POST", path: "/v1/contents/:contentId/feedback", body: FeedbackBody, res: z.object({ job: JobHandle.optional(), rule: StyleRule.optional() }) },
   approve: { method: "POST", path: "/v1/contents/:contentId/approve", body: z.object({ revisionId: RevisionId }), res: ContentItem },
   renderFinal: { method: "POST", path: "/v1/revisions/:revisionId/render-final", res: JobHandle },

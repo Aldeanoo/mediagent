@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import type {
   ContentItem,
+  EditPlan,
   Job,
   Revision,
   StyleRule,
@@ -40,6 +41,7 @@ import {
 } from "@/components/ui/card";
 import { ContentStatusBadge, JobStatusBadge } from "@/components/ui/status-badge";
 import { FeedbackForm } from "./feedback-form.tsx";
+import { RevisionRecovery } from "./revision-recovery.tsx";
 
 export interface ContentDetailProps {
   contentId: string;
@@ -242,6 +244,24 @@ export function ContentDetail({
       setActionError(
         err instanceof Error ? err.message : "No se pudo lanzar el render final."
       );
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const prepareRevision = async (revisionId: string, editPlan?: EditPlan) => {
+    setActionBusy(true);
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const { revision, job } = await api.reviseContent(contentId, { revisionId, editPlan });
+      await loadContent(true);
+      setSelectedRevId(revision.id);
+      setActionMessage(`Revisión v${revision.number} creada. Consulta el estado del trabajo de vista previa.`);
+      onDataChanged?.();
+      return job;
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "La corrección está guardada. Vuelve a preparar la revisión.");
     } finally {
       setActionBusy(false);
     }
@@ -539,19 +559,28 @@ export function ContentDetail({
                   </div>
                 ) : null}
 
-                <div className="pt-3 border-t border-border">
-                  <FeedbackForm
-                    revisionId={activeRevision.id}
-                    revisionNumber={activeRevision.number}
-                    disabled={actionBusy}
-                    onSubmitFeedback={async (payload) => {
-                      const res = await api.sendFeedback(content.id, payload);
-                      await loadContent(true);
-                      onDataChanged?.();
-                      return res;
-                    }}
-                  />
-                </div>
+                {content.currentRevisionId === activeRevision.id && content.status === "in_review" ? (
+                  <div className="pt-3 border-t border-border">
+                    <FeedbackForm
+                      revisionId={activeRevision.id}
+                      revisionNumber={activeRevision.number}
+                      disabled={actionBusy}
+                      onSubmitFeedback={async (payload) => {
+                        const res = await api.sendFeedback(content.id, payload);
+                        const job = api.isMock || !activeRevision.editPlan ? res.job : await prepareRevision(payload.revisionId);
+                        if (api.isMock || !job) {
+                          await loadContent(true);
+                          onDataChanged?.();
+                        }
+                        return { ...res, job };
+                      }}
+                    />
+                  </div>
+                ) : null}
+                {!api.isMock && content.currentRevisionId === activeRevision.id && content.status === "changes_requested" && activeRevision.editPlan ? (
+                  <RevisionRecovery key={activeRevision.id} plan={activeRevision.editPlan} rules={rules} busy={actionBusy}
+                    onGenerate={async (plan) => { await prepareRevision(activeRevision.id, plan); }} />
+                ) : null}
               </CardContent>
             </Card>
 

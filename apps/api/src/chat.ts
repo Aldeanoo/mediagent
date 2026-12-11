@@ -5,6 +5,7 @@ import { z } from "zod";
 import { readBody, type AppContext, type AppOptions } from "./app.ts";
 import { ApiFailure, invalid, missing } from "./errors.ts";
 import { approve, bundle, feedback, getRow, renderFinal } from "./operations.ts";
+import { reviseContent } from "./revise.ts";
 
 const ChatBody = z.object({
   businessId: BusinessId,
@@ -41,7 +42,7 @@ export function minimaxChat(config: { apiKey?: string; baseURL?: string; model?:
     baseURL: config.baseURL || "https://api.minimax.io/v1",
   }) : undefined;
 
-  return async (context: AppContext, { repo }: AppOptions) => {
+  return async (context: AppContext, { repo, revisionPlanner }: AppOptions) => {
     if (!provider) throw new ApiFailure(503, "minimax_unavailable", "Configura MINIMAX_API_KEY para habilitar el chat.");
     const { businessId, messages } = await readBody(context, ChatBody);
     const actor = context.get("actor");
@@ -84,13 +85,35 @@ export function minimaxChat(config: { apiKey?: string; baseURL?: string; model?:
         }),
       }),
       send_feedback: tool({
-        description: "Guarda una corrección que el usuario pidió para una revisión.",
+        description: "Guarda una corrección pedida por el usuario y prepara una nueva revisión. Devuelve el trabajo o indica si la corrección sigue pendiente.",
         inputSchema: FeedbackBody.extend({ contentId: ContentId }),
-        execute: ({ contentId, ...body }) => repo.run(async (tx) => {
-          const content = await getRow(tx, actor, "content", contentId);
-          assertBusiness(content.businessId);
-          return feedback(tx, actor, contentId, body);
-        }),
+        execute: async ({ contentId, ...body }) => {
+          const saved = await repo.run(async (tx) => {
+            const content = await getRow(tx, actor, "content", contentId);
+            assertBusiness(content.businessId);
+            return feedback(tx, actor, contentId, body);
+          });
+          try {
+            const { job, revision } = await reviseContent(repo, actor, contentId, { revisionId: body.revisionId }, {
+              planner: revisionPlanner, signal: context.req.raw.signal,
+            });
+            return { ...saved, job, revisionId: revision.id };
+          } catch (error) {
+            context.req.raw.signal.throwIfAborted();
+            return { ...saved, pending: true, message: error instanceof ApiFailure ? error.message : "La corrección está guardada. Puedes preparar la revisión en Content Studio." };
+          }
+        },
+      }),
+      revise_content: tool({
+        description: "Prepara de nuevo una corrección ya guardada cuando el usuario pide reintentar la revisión.",
+        inputSchema: z.object({ contentId: ContentId, revisionId: RevisionId }),
+        execute: async ({ contentId, revisionId }) => {
+          await repo.run(async (tx) => assertBusiness((await getRow(tx, actor, "content", contentId)).businessId));
+          const { job, revision } = await reviseContent(repo, actor, contentId, { revisionId }, {
+            planner: revisionPlanner, signal: context.req.raw.signal,
+          });
+          return { job, revisionId: revision.id };
+        },
       }),
       approve: tool({
         description: "Aprueba la revisión actual cuando el usuario pide aprobarla.",

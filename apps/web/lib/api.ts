@@ -23,6 +23,8 @@ import {
   type Notification,
   type Preferences,
   type Revision,
+  type ReviseContentBody,
+  type ReviseContentResult,
   type StyleRule,
   type UpdateBrandBody,
   type UpdateBusinessBody,
@@ -371,6 +373,15 @@ export function createApiClient(options: ApiClientOptions = {}) {
         body: { revisionId },
         bodySchema: API_ROUTES.approve.body,
         resSchema: API_ROUTES.approve.res,
+      });
+    },
+
+    async reviseContent(contentId: string, body: ReviseContentBody): Promise<ReviseContentResult> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API para generar otra revisión.");
+      return request("reviseContent", {
+        params: { contentId }, body,
+        bodySchema: API_ROUTES.reviseContent.body,
+        resSchema: API_ROUTES.reviseContent.res,
       });
     },
 

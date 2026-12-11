@@ -9,6 +9,7 @@ import { loadEnv } from "./env.ts";
 import { MemoryRepo } from "./memory-repo.ts";
 import { PostgresRepo } from "./postgres-repo.ts";
 import { SupabaseRepo } from "./supabase-repo.ts";
+import { minimaxRevisionPlanner } from "./revise-planner.ts";
 
 loadEnv();
 const connection = process.env.SUPABASE_DB_URL;
@@ -34,9 +35,11 @@ const verifyUser = devToken
     ? "00000000-0000-4000-8000-000000000001"
     : null
   : verifySupabase;
+const minimaxConfig = { apiKey: process.env.MINIMAX_API_KEY, baseURL: process.env.MINIMAX_BASE_URL, model: process.env.MINIMAX_MODEL };
 const app = createApp({
   repo, verifyUser,
-  chat: minimaxChat({ apiKey: process.env.MINIMAX_API_KEY, baseURL: process.env.MINIMAX_BASE_URL, model: process.env.MINIMAX_MODEL }),
+  chat: minimaxChat(minimaxConfig),
+  revisionPlanner: minimaxRevisionPlanner(minimaxConfig),
   storage,
   webOrigin: process.env.MOS_WEB_ORIGIN || undefined,
   linkVerifyUrl: process.env.MOS_LINK_VERIFY_URL || undefined,
