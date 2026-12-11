@@ -6,6 +6,7 @@ import {
   UploadTicket,
   type AddRuleBody,
   type Brand,
+  type BuildWebsiteBody,
   type Business,
   type BusinessBundle,
   type Calendar,
@@ -17,6 +18,7 @@ import {
   type FeedbackBody,
   type Job,
   type JobHandle,
+  type LatestWebsiteBuild,
   type MediaAsset,
   type Notification,
   type Preferences,
@@ -111,6 +113,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       body?: unknown;
       resSchema?: z.ZodType<T>;
       bodySchema?: z.ZodType<unknown>;
+      idempotencyKey?: string;
     } = {}
   ): Promise<T> {
     const route = API_ROUTES[routeKey];
@@ -126,6 +129,9 @@ export function createApiClient(options: ApiClientOptions = {}) {
     };
     if (payload !== undefined) {
       headers["Content-Type"] = "application/json";
+    }
+    if (opts.idempotencyKey) {
+      headers["Idempotency-Key"] = opts.idempotencyKey;
     }
 
     const token = options.getAccessToken
@@ -229,6 +235,27 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("getBusiness", {
         params: { businessId },
         resSchema: API_ROUTES.getBusiness.res,
+      });
+    },
+
+    async latestWebsiteBuild(businessId: string): Promise<LatestWebsiteBuild> {
+      if (resolveMockMode()) return null;
+      return request("latestWebsiteBuild", {
+        params: { businessId },
+        resSchema: API_ROUTES.latestWebsiteBuild.res,
+      });
+    },
+
+    async buildWebsite(businessId: string, body: BuildWebsiteBody, idempotencyKey: string): Promise<JobHandle> {
+      if (resolveMockMode()) {
+        throw new ApiClientError(503, "demo_only", "Conecta la API para generar el sitio web.");
+      }
+      return request("buildWebsite", {
+        params: { businessId },
+        body,
+        idempotencyKey,
+        bodySchema: API_ROUTES.buildWebsite.body,
+        resSchema: API_ROUTES.buildWebsite.res,
       });
     },
 

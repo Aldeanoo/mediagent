@@ -79,6 +79,26 @@ describe("API client (real mode)", () => {
     });
   });
 
+  it("queues a real website build with an idempotency key and reads its status", async () => {
+    const handle = { jobId: DEMO_IDS.jobRenderV2, status: "queued" };
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(handle, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ ...handle, progress: 0 }));
+    const client = createApiClient({ mockMode: false, getAccessToken: () => "test-token", fetchImpl: fetchMock });
+
+    await expect(client.buildWebsite(DEMO_IDS.business, { locale: "it" }, "website-build-1")).resolves.toEqual(handle);
+    await expect(client.latestWebsiteBuild(DEMO_IDS.business)).resolves.toEqual({ ...handle, progress: 0 });
+    expect(fetchMock).toHaveBeenNthCalledWith(1,
+      expect.stringContaining(`/v1/businesses/${DEMO_IDS.business}/website/build`),
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ "Idempotency-Key": "website-build-1" }),
+        body: JSON.stringify({ locale: "it" }),
+      }),
+    );
+    expect(fetchMock.mock.calls[1]?.[1]?.method).toBe("GET");
+  });
+
   it("never silently falls back to mock data when mockMode is false", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("Failed to fetch"));
     const client = createApiClient({
