@@ -14,7 +14,7 @@ export const AnalyticsPublicationType = z.enum(["reel", "video", "short", "post"
 const AnalyticsIngestPost = z.object({
   url: Url,
   externalId: z.string().min(1),
-  publishedAt: IsoDate.optional(),
+  publishedAt: PeriodDate.optional(),
   caption: z.string().optional(),
   type: AnalyticsPublicationType,
   views: Count.optional(),
@@ -30,7 +30,7 @@ const AnalyticsIngestPost = z.object({
 export const AnalyticsIngestItem = z.object({
   platform: AnalyticsPlatform,
   profileUrl: Url,
-  handle: z.string().min(1),
+  handle: z.string(),
   isOwn: z.boolean(),
   status: z.enum(["ok", "login_wall", "captcha", "not_found", "error"]),
   message: z.string().optional(),

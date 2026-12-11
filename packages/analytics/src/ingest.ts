@@ -96,6 +96,7 @@ export async function ingestAnalytics(store: AnalyticsStore, business: Business,
       posts.set(id, {
         ...fields, id, businessId: business.id, provider: item.platform, source, profileUrl, isOwn,
         title: caption?.trim().slice(0, 140) || post.externalId, avgWatchSec: avgWatchTimeSec,
+        publishedAt: post.publishedAt ? new Date(post.publishedAt).toISOString() : undefined,
         capturedAt: collectedAt,
         interactions: [post.likes, post.comments, post.shares, post.saves].some((value) => value !== undefined)
           ? (post.likes ?? 0) + (post.comments ?? 0) + (post.shares ?? 0) + (post.saves ?? 0) : undefined,
