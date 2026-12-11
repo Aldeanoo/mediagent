@@ -120,11 +120,11 @@ export class SyncClient {
     const response = await this.call("syncPull", { query: { businessId: this.businessId, since: since ?? queue.cursor } });
     const pending = new Set(queue.pending.map(reference));
     const applicable = response.changes.filter((change) => !pending.has(reference(change)));
-    const conflicts = response.changes.filter((change) => pending.has(reference(change))).map((change) => ({
+    const conflicts: SyncConflict[] = response.changes.filter((change) => pending.has(reference(change))).map((change) => ({
       entity: change.entity, id: change.id, current: { ...change.data, version: change.version },
     }));
     conflicts.push(...await this.options.adapter.applyRemoteChanges(this.businessId, applicable));
-    if (!conflicts.length && !queue.cursor || !conflicts.length && response.cursor > queue.cursor!) {
+    if (!conflicts.length && (!queue.cursor || response.cursor > queue.cursor)) {
       queue.cursor = response.cursor;
       await this.save(queue);
     }

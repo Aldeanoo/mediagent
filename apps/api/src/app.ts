@@ -271,7 +271,7 @@ export function createApp(options: AppOptions) {
     const body = await readBody(c, r.linkComplete.body);
     c.header("Cache-Control", "no-store");
     let peer = "local";
-    if (c.env && "incoming" in c.env) peer = getConnInfo(c).remote.address ?? peer;
+    if (c.env && typeof c.env === "object" && "incoming" in c.env) peer = getConnInfo(c).remote.address ?? peer;
     return link.complete(body, peer);
   });
   route("syncPull", (c) => {

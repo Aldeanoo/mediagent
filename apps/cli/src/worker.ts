@@ -1,0 +1,122 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { Job, JobType } from "@mos/schemas";
+import { ApiClientError, createApiClient } from "@mos/sync";
+import { workspaceModule } from "./modules.ts";
+
+type Client = ReturnType<typeof createApiClient>;
+
+export interface WorkerDeps {
+  workspaceDir?: string;
+  signal: AbortSignal;
+  onProgress(progress: number, label?: string): void;
+}
+
+type Outcome = { status?: "review" | "completed"; result?: Record<string, unknown> };
+type RunJob = (job: Job, deps: WorkerDeps) => Promise<Outcome | Record<string, unknown> | void>;
+const leaseSeconds = 120;
+
+async function executeClaim(client: Client, job: Job, handler: RunJob | undefined, options: {
+  workspaceDir?: string; signal: AbortSignal;
+}) {
+  const claim = { params: { jobId: job.id }, headers: { "X-Job-Attempt": String(job.attempts) } };
+  if (!handler) {
+    await client("jobFail", { ...claim, body: { error: {
+      code: "handler_missing", message: "Falta la función runJob de @mos/worker-local.", retryable: false,
+    } } });
+    console.error(job.id, "Falta la función runJob de @mos/worker-local.");
+    return;
+  }
+
+  const controller = new AbortController();
+  const signal = AbortSignal.any([controller.signal, options.signal]);
+  let updated = Date.now();
+  let progress = job.progress;
+  let label = job.progressLabel;
+  const heartbeats = (async () => {
+    while (!signal.aborted) {
+      await delay(15_000, undefined, { signal }).catch(() => undefined);
+      if (signal.aborted) return;
+      try {
+        await client("jobProgress", { ...claim, body: { progress, label }, signal });
+        updated = Date.now();
+      } catch (error) {
+        if ((error instanceof ApiClientError && [401, 403, 404, 409].includes(error.status))
+          || Date.now() - updated > (leaseSeconds - 20) * 1000) controller.abort();
+      }
+    }
+  })();
+
+  let outcome: unknown;
+  let failed = false;
+  try {
+    outcome = await handler(job, {
+      workspaceDir: options.workspaceDir, signal,
+      onProgress(value, message) {
+        if (Number.isFinite(value)) progress = Math.max(0, Math.min(1, value));
+        if (message) label = message.slice(0, 300);
+      },
+    });
+  } catch {
+    failed = true;
+  }
+  const active = !signal.aborted;
+  controller.abort();
+  await heartbeats;
+  if (!active) return;
+
+  if (failed || outcome === undefined) {
+    await client("jobFail", { ...claim, body: { error: {
+      code: failed ? "handler_failed" : "handler_result_missing",
+      message: failed ? "El ejecutor local informó de un error." : "El ejecutor local no devolvió un resultado.",
+      retryable: failed,
+    } } });
+    console.error(job.id, failed ? "Falló el ejecutor local." : "El ejecutor local no devolvió un resultado.");
+    return;
+  }
+  if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
+    await client("jobFail", { ...claim, body: { error: {
+      code: "handler_result_invalid", message: "El resultado del ejecutor local no es válido.", retryable: false,
+    } } });
+    return;
+  }
+  const output = outcome as Outcome;
+  const structured = output.status === "review" || output.status === "completed";
+  const status = structured ? output.status : job.type === "render_preview" ? "review" : "completed";
+  const result = structured ? output.result : outcome;
+  const saved = await client("jobComplete", { ...claim, body: { status, result } });
+  console.log(saved.id, saved.status);
+}
+
+export async function workerLoop(client: Client, options: {
+  deviceId: string; workspaceDir?: string; types?: string[]; once?: boolean;
+}) {
+  const types = options.types?.map((type) => JobType.parse(type)) ?? JobType.options;
+  const mod = await workspaceModule("@mos/worker-local", "workers/local");
+  const handler = typeof mod?.runJob === "function" ? mod.runJob as RunJob : undefined;
+  if (!handler) console.error("Falta @mos/worker-local o su exportación runJob. Los trabajos reclamados se marcarán con handler_missing.");
+  const stop = new AbortController();
+  const halt = () => stop.abort();
+  process.on("SIGINT", halt);
+  process.on("SIGTERM", halt);
+  try {
+    while (!stop.signal.aborted) {
+      try {
+        const { job } = await client("workerClaim", {
+          body: { deviceId: options.deviceId, types, leaseSeconds }, signal: stop.signal,
+        });
+        if (job) await executeClaim(client, job, handler, { ...options, signal: stop.signal });
+        if (!job && !options.once) await delay(2500, undefined, { signal: stop.signal }).catch(() => undefined);
+      } catch (error) {
+        if (stop.signal.aborted) break;
+        if (options.once || !(error instanceof ApiClientError) || [400, 401, 403].includes(error.status)) throw error;
+        console.error(error.code, error.message);
+        await delay(2500, undefined, { signal: stop.signal }).catch(() => undefined);
+      }
+      if (options.once) break;
+    }
+  } finally {
+    process.off("SIGINT", halt);
+    process.off("SIGTERM", halt);
+  }
+}
+
