@@ -15,6 +15,12 @@ export interface SiteCopy {
   ctaCall: string;
   ctaEmail: string;
   ctaInstagram: string;
+  whatsappBooking: string;
+  whatsappInquiry: string;
+  logoAlt: string;
+  seoLocation: string;
+  navigationLabel: string;
+  mobileNavigationLabel: string;
   menuTitle: string;
   menuSubtitle: string;
   menuPendingAll: string;
@@ -67,6 +73,12 @@ const ES: SiteCopy = {
   ctaCall: "Llamar",
   ctaEmail: "Enviar correo",
   ctaInstagram: "Ver en Instagram",
+  whatsappBooking: "Hola {name}, me gustaría reservar o consultar disponibilidad.",
+  whatsappInquiry: "Hola {name}, me gustaría pedir información.",
+  logoAlt: "Logotipo de {name}",
+  seoLocation: "en {city}",
+  navigationLabel: "Navegación principal",
+  mobileNavigationLabel: "Secciones",
   menuTitle: "Qué ofrecemos",
   menuSubtitle: "Nuestra propuesta actual, tomada directamente del perfil del negocio.",
   menuPendingAll: "La carta detallada, los servicios y los precios están pendientes de completar por el negocio.",
@@ -77,14 +89,14 @@ const ES: SiteCopy = {
   craftHighlightsTitle: "Para qué nos eligen",
   galleryTitle: "Desde dentro",
   gallerySubtitle: "Material real del negocio listo para compartir.",
-  galleryPlaceholderNotice: "Todavía no hay piezas aprobadas para publicar en la web. Mostramos material de referencia del workspace (tarjeta de cierre y fotogramas de inventario) como vista previa.",
+  galleryPlaceholderNotice: "Aún no hay fotos ni vídeos aprobados para la web.",
   galleryClosingCardLabel: "Tarjeta de marca (referencia)",
   galleryContactSheetLabel: "Hoja de contacto del lote (referencia)",
   galleryPosterLabel: "Fotograma del inventario (referencia)",
   galleryReelBadge: "Reel aprobado",
   galleryPhotoBadge: "Foto aprobada",
   galleryFrameBadge: "Fotograma del reel",
-  galleryEmpty: "Aún no hay fotografías ni reels aprobados en el workspace.",
+  galleryEmpty: "Aún no hay fotos ni vídeos aprobados para la web.",
   visitTitle: "Horario, ubicación y contacto",
   visitLocationLabel: "Ubicación",
   visitLocationPending: "Dirección pendiente de confirmar",
@@ -119,6 +131,12 @@ const IT: SiteCopy = {
   ctaCall: "Chiama",
   ctaEmail: "Invia email",
   ctaInstagram: "Apri Instagram",
+  whatsappBooking: "Ciao {name}, vorrei prenotare o chiedere informazioni sulla disponibilità.",
+  whatsappInquiry: "Ciao {name}, vorrei chiedere informazioni.",
+  logoAlt: "Logo di {name}",
+  seoLocation: "a {city}",
+  navigationLabel: "Navigazione principale",
+  mobileNavigationLabel: "Sezioni",
   menuTitle: "Cosa offriamo",
   menuSubtitle: "La nostra proposta attuale dal profilo dell'attività.",
   menuPendingAll: "Menu completo, servizi e prezzi sono in attesa di conferma.",
@@ -129,14 +147,14 @@ const IT: SiteCopy = {
   craftHighlightsTitle: "Perché sceglierci",
   galleryTitle: "Dal vivo",
   gallerySubtitle: "Contenuti reali approvati dell'attività.",
-  galleryPlaceholderNotice: "Non ci sono ancora contenuti approvati per il sito. Mostriamo materiali di riferimento del workspace come anteprima.",
+  galleryPlaceholderNotice: "Non ci sono ancora foto o video approvati per il sito.",
   galleryClosingCardLabel: "Chiusura di marca (anteprima)",
   galleryContactSheetLabel: "Provini del materiale (anteprima)",
   galleryPosterLabel: "Fotogramma dell'inventario (anteprima)",
   galleryReelBadge: "Reel approvato",
   galleryPhotoBadge: "Foto approvata",
   galleryFrameBadge: "Fotogramma del reel",
-  galleryEmpty: "Nessun contenuto approvato presente nel workspace.",
+  galleryEmpty: "Non ci sono ancora foto o video approvati per il sito.",
   visitTitle: "Orari, dove siamo e contatti",
   visitLocationLabel: "Indirizzo",
   visitLocationPending: "Indirizzo da confermare",
@@ -171,6 +189,12 @@ const EN: SiteCopy = {
   ctaCall: "Call now",
   ctaEmail: "Send email",
   ctaInstagram: "View on Instagram",
+  whatsappBooking: "Hi {name}, I'd like to book or check availability.",
+  whatsappInquiry: "Hi {name}, I'd like some information.",
+  logoAlt: "{name} logo",
+  seoLocation: "in {city}",
+  navigationLabel: "Main navigation",
+  mobileNavigationLabel: "Sections",
   menuTitle: "What we offer",
   menuSubtitle: "Our current offerings straight from the business profile.",
   menuPendingAll: "Detailed menu, services, and pricing are pending confirmation.",
@@ -181,14 +205,14 @@ const EN: SiteCopy = {
   craftHighlightsTitle: "What we focus on",
   galleryTitle: "Inside the craft",
   gallerySubtitle: "Approved footage and photography from the business.",
-  galleryPlaceholderNotice: "No approved contents exist yet. Showing workspace reference assets (brand closing card and inventory stills) as a preview.",
+  galleryPlaceholderNotice: "There are no approved photos or videos for the site yet.",
   galleryClosingCardLabel: "Brand closing card (placeholder)",
   galleryContactSheetLabel: "Footage contact sheet (placeholder)",
   galleryPosterLabel: "Inventory still (placeholder)",
   galleryReelBadge: "Approved reel",
   galleryPhotoBadge: "Approved photo",
   galleryFrameBadge: "Reel frame",
-  galleryEmpty: "No approved photos or reels in the workspace yet.",
+  galleryEmpty: "There are no approved photos or videos for the site yet.",
   visitTitle: "Hours, location & contact",
   visitLocationLabel: "Location",
   visitLocationPending: "Address pending confirmation",
@@ -215,8 +239,9 @@ export function resolveSiteLocale(
   override?: SiteLocale,
 ): SiteLocale {
   if (override) return override;
-  const candidate = (languages?.ui ?? languages?.content ?? "es").toLowerCase().slice(0, 2);
-  if (candidate === "it") return "it";
-  if (candidate === "en") return "en";
+  for (const language of [languages?.content, languages?.ui]) {
+    const candidate = language?.trim().toLowerCase().split(/[-_]/)[0];
+    if (candidate === "it" || candidate === "en" || candidate === "es") return candidate;
+  }
   return "es";
 }

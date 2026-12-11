@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { newId } from "@mos/schemas";
 import { Workspace } from "@mos/workspace";
 import { generateSite } from "../src/generator.ts";
@@ -18,6 +18,7 @@ async function makeTempDir(prefix: string): Promise<string> {
 }
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop()!;
     await rm(dir, { recursive: true, force: true });
@@ -27,8 +28,6 @@ afterEach(async () => {
 describe("generateSite & previewSite", () => {
   it("builds and serves a static site with the approved reel, storyboard and web video size guard", async () => {
     const root = await makeTempDir("mos-web-ws-");
-    const outDir = await makeTempDir("mos-web-out-");
-
     const ws = await Workspace.create(
       {
         business: {
@@ -59,6 +58,7 @@ describe("generateSite & previewSite", () => {
       },
       root,
     );
+    const outDir = ws.p("website", "generated");
 
     // Use a genuine silent H.265 test clip to verify the H.264 conversion.
     const cmp = await ws.createCampaign({ title: "Otoño", objective: "Cenas" });
@@ -126,7 +126,7 @@ describe("generateSite & previewSite", () => {
       workspaceDir: root,
       businessSlug: "trattoria-test",
       outDir,
-      options: { siteUrl: "https://trattoriasole.example" },
+      options: { siteUrl: "https://trattoriasole.example/ristorante?campaign=test#menu" },
     });
 
     expect(built.pages).toContain("/");
@@ -148,7 +148,10 @@ describe("generateSite & previewSite", () => {
     const html = await readFile(join(built.distDir, "index.html"), "utf8");
     expect(html).toContain("Trattoria Sole");
     expect(html).toContain('type="application/ld+json"');
-    expect(built.site.seo.jsonLd.image).toBe("https://trattoriasole.example/media/og-image.jpg");
+    const ogUrl = "https://trattoriasole.example/ristorante/media/og-image.jpg";
+    expect(built.site.seo.jsonLd.image).toBe(ogUrl);
+    expect(html).toContain(`property="og:image" content="${ogUrl}"`);
+    expect(html).toContain('rel="canonical" href="https://trattoriasole.example/ristorante/"');
     expect(html).toContain("https://fonts.googleapis.com/css2");
     expect(html).toContain("autoplay");
     expect(html).toContain("muted");
@@ -173,20 +176,18 @@ describe("generateSite & previewSite", () => {
     }
   }, 60_000);
 
-  it("falls back to brand closing card and contact-sheet stills when no approved contents exist, and injects Umami when configured", async () => {
+  it("rebuilds with a neutral hero and OG without reading inventory or inheriting the private build environment", async () => {
     const root = await makeTempDir("mos-web-placeholder-ws-");
-    const outDir = await makeTempDir("mos-web-placeholder-out-");
-
     const ws = await Workspace.create(
       {
         business: {
-          slug: "demo-bakery",
-          name: "Obrador Demo",
-          isExample: true,
+          slug: "real-bakery",
+          name: "Obrador",
+          isExample: false,
           sector: "Panadería artesanal",
           offering: "Pan de masa madre y brioche",
           location: { city: "Valencia", country: "España" },
-          languages: { ui: "es", content: "es" },
+          languages: { ui: "es", content: "it-IT" },
           goals: [],
           channels: ["website"],
           contact: { social: {} },
@@ -196,42 +197,93 @@ describe("generateSite & previewSite", () => {
           tone: "Artesanal",
           colors: ["#8B3A2B", "#F6EFE6", "#231F1D"],
           fonts: { heading: "Fraunces", body: "Nunito" },
+          logoPath: "inventory/contact-sheets/private-contact-sheet.jpg",
         },
       },
       root,
     );
 
-    // Put a contact-sheet still and a transparent closing card in the workspace
-    await sharp({
-      create: { width: 1200, height: 800, channels: 3, background: { r: 210, g: 165, b: 120 } },
-    })
-      .jpeg({ quality: 80 })
-      .toFile(ws.p("inventory", "contact-sheets", "batch-01.jpg"));
+    const privateImage = await sharp({ create: { width: 18, height: 18, channels: 3, background: "red" } }).jpeg().toBuffer();
+    await writeFile(ws.p("inventory", "contact-sheets", "private-contact-sheet.jpg"), privateImage);
+    await writeFile(ws.p("inventory", "proxies", "private-poster.jpg"), privateImage);
+    await writeFile(ws.p("brand", "closing-card.png"), privateImage);
+    const campaign = await ws.createCampaign({ title: "Test", objective: "Test" });
+    for (const kind of ["photo", "reel"] as const) {
+      const content = await ws.createContent({ campaignId: campaign.id, kind, title: `Unapproved ${kind}` });
+      const { revision, dir } = await ws.createRevision(content.id, {});
+      const poster = join(dir, "private-revision.jpg");
+      await writeFile(poster, privateImage);
+      await ws.updateRevision(content.id, revision.id, (value) => ({ ...value, posterPath: poster }));
+      // Status-only approval must not select the current revision.
+      await ws.updateContent(content.id, (value) => ({ ...value, status: "approved" }));
+    }
 
-    await sharp({
-      create: { width: 540, height: 960, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
-    })
-      .png()
-      .toFile(ws.p("brand", "closing-card.png"));
+    const invalid = await ws.createContent({ campaignId: campaign.id, kind: "photo", title: "Invalid approved media" });
+    const { revision, dir } = await ws.createRevision(invalid.id, {});
+    await symlink(ws.p("inventory", "contact-sheets"), join(dir, "linked"), "junction");
+    await ws.updateRevision(invalid.id, revision.id, (value) => ({
+      ...value,
+      posterPath: join(dir, "linked", "private-contact-sheet.jpg"),
+      storyboardPaths: [ws.p("inventory", "proxies", "private-poster.jpg")],
+    }));
+    await ws.updateContent(invalid.id, (value) => ({ ...value, status: "approved", approvedRevisionId: revision.id }));
+
+    const failed = await ws.createContent({ campaignId: campaign.id, kind: "photo", title: "Failed QA" });
+    const rejectedPreview = await ws.createRevision(failed.id, {});
+    const qaPoster = join(rejectedPreview.dir, "poster.jpg");
+    await writeFile(qaPoster, privateImage);
+    const createdAt = new Date().toISOString();
+    await ws.updateRevision(failed.id, rejectedPreview.revision.id, (value) => ({
+      ...value,
+      posterPath: qaPoster,
+      storyboardPaths: [qaPoster],
+      preview: {
+        id: newId("deliverable"), revisionId: value.id, kind: "preview", location: "local", mime: "image/jpeg",
+        path: qaPoster, width: 18, height: 18, sizeBytes: privateImage.length, sha256: "a".repeat(64), createdAt,
+        qa: { passed: false, checks: [], at: createdAt },
+      },
+    }));
+    await ws.updateContent(failed.id, (value) => ({
+      ...value, status: "approved", approvedRevisionId: rejectedPreview.revision.id,
+    }));
+
+    const outDir = ws.p("website");
+    await mkdir(join(outDir, "public"), { recursive: true });
+    await mkdir(join(outDir, "dist"), { recursive: true });
+    await writeFile(join(outDir, "public", "stale-private-photo.jpg"), privateImage);
+    await writeFile(join(outDir, "dist", "stale-private-photo.jpg"), privateImage);
+    await writeFile(join(outDir, "astro.config.mjs"), 'throw new Error("Old config must not run");');
+    await writeFile(ws.p(".env"), "PUBLIC_TEST_ONLY_MARKER=workspace-environment-fixture");
+    await writeFile(join(outDir, ".env"), "PUBLIC_TEST_ONLY_MARKER=project-environment-fixture");
+    const preload = ws.p("private-preload.cjs");
+    await writeFile(preload, 'throw new Error("Inherited NODE_OPTIONS must not run");');
+    vi.stubEnv("NODE_OPTIONS", `--require "${preload}"`);
+    vi.stubEnv("MOS_UMAMI_WEBSITE_ID", "operator-environment-fixture");
 
     const built = await generateSite({
       workspaceDir: root,
-      businessSlug: "demo-bakery",
+      businessSlug: "real-bakery",
       outDir,
-      options: {
-        umamiWebsiteId: "umami-test-id",
-        umamiScriptUrl: "https://cloud.umami.is/script.js",
-      },
     });
 
     expect(built.site.gallery.usingPlaceholders).toBe(true);
-    expect(built.site.gallery.items.length).toBe(2);
+    expect(built.site.gallery.items).toEqual([]);
+    expect(built.site.hero.media).toBeUndefined();
+    expect(built.site.logoSrc).toBeUndefined();
     expect(built.warnings.some((w) => w.includes("No hay material aprobado"))).toBe(true);
+    expect(await readdir(join(outDir, "public", "media"))).toEqual(["og-image.jpg"]);
+    expect(await readdir(join(outDir, "dist", "media"))).toEqual(["og-image.jpg"]);
+    expect(await readdir(join(outDir, "public"))).toEqual(["media"]);
+    expect(await readdir(outDir)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^\.website-/)]));
+    const og = await sharp(join(built.distDir, "media", "og-image.jpg")).metadata();
+    expect(og).toMatchObject({ width: 1200, height: 630 });
 
     const html = await readFile(join(built.distDir, "index.html"), "utf8");
-    expect(html).toContain("Datos de ejemplo");
-    expect(html).toContain("Horario pendiente de confirmar");
-    expect(html).toContain('data-website-id="umami-test-id"');
-    expect(html).toContain('src="https://cloud.umami.is/script.js"');
+    expect(html).toContain('lang="it"');
+    expect(html).toContain("Orari da confermare");
+    expect(html).not.toMatch(/<video|private-photo|Unapproved|environment-fixture|data-website-id/);
+    await expect(stat(join(built.distDir, "stale-private-photo.jpg"))).rejects.toHaveProperty("code", "ENOENT");
+    await expect(generateSite({ workspaceDir: root, businessSlug: ws.slug, outDir: ws.p("inventory") }))
+      .rejects.toThrow("La salida debe estar");
   }, 60_000);
 });

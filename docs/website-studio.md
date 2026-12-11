@@ -5,12 +5,28 @@
 `GET /v1/businesses/:businessId/website/build` (`API_ROUTES.latestWebsiteBuild`) devuelve `null` si todavía no hay trabajos de sitio web. Cuando hay uno, devuelve `{ jobId, status, progress, progressLabel?, error?, result?, zip? }` para el trabajo más reciente, incluidos los estados en cola, en proceso y fallido. El progreso está entre 0 y 1. La UI puede consultar este endpoint mientras el trabajo siga activo.
 
 - `result` contiene `projectDir`, `distDir`, `pages`, `sizeBytes` (tamaño del directorio estático), `warnings`, `builtAt`, `zipSizeBytes` y `zipLocation`. Las rutas de disco son relativas al espacio de trabajo del dispositivo.
-- `zip` usa el contrato `SignedUrl`. Para `{ location: "remote", url, expiresAt }`, la UI puede ofrecer **Descargar ZIP** y volver a consultar el endpoint si caduca la URL. Para `{ location: "local" }`, muestra **Solo local**. Un ZIP de más de 52 428 800 bytes permanece en el espacio de trabajo.
-- El ZIP contiene los archivos de `dist` en la raíz y sirve para exportar o previsualizar. En el equipo que compiló el sitio, `pnpm --filter @mos/website cli preview "<espacio>/<distDir>"` abre un servidor de previsualización local. El API entrega el ZIP privado y no publica el sitio.
+- `zip` usa el contrato `SignedUrl`. Para `{ location: "remote", url, expiresAt }`, la UI puede ofrecer **Descargar ZIP** y volver a consultar el endpoint si caduca la URL. Para `{ location: "local" }`, muestra **Solo local**. El límite de subida se aplica al ZIP completo y es de 50 MiB (52 428 800 bytes).
+- El ZIP privado contiene el proyecto Astro editable en la raíz, con `src/`, `public/`, `astro.config.mjs`, `tsconfig.json`, `package.json`, el lockfile de pnpm y un `README.md`. El sitio compilado está en `dist/`. Para previsualizarlo en el equipo que lo compiló, usa `pnpm --filter @mos/website cli preview "<espacio>/<distDir>"`.
 
 `Business.website` y `Preferences.website` son opcionales. Se editan mediante `updateBusiness` (con `expectedVersion`) o `updatePreferences` (con `version`), respectivamente. Al poner el trabajo en cola, la API combina los ajustes del negocio, los de preferencias y las opciones de la solicitud, en ese orden. El worker genera a partir del contenido y la marca del espacio de trabajo local enlazado, por lo que primero hay que sincronizarlo. Cada `MenuItem` requiere `name` y puede incluir `description`, `category`, `price` y `featured`. Si falta el precio, el sitio lo marca como pendiente.
 
 El sitio usa `reservationUrl` como acción principal cuando está configurada, `whatsappPhone` para el enlace de WhatsApp y `MenuItem.featured` para ordenar primero los productos destacados. Los ajustes valen también al generar el sitio desde el MCP.
+
+Si falta `locale`, la web usa `business.languages.content` cuando hay traducción disponible. Después recurre al idioma de interfaz y al español. Los textos escritos por el negocio y los subtítulos conservan su idioma. `siteUrl` indica la dirección pública de despliegue. Si incluye una subruta, las URLs de Open Graph y JSON-LD se resuelven desde esa subruta. La URL canónica se genera sin consulta ni fragmento. Los enlaces de reserva conservan ambos.
+
+## Medios y compilación
+
+La web solo toma medios de la revisión identificada por `approvedRevisionId`. El vídeo de portada requiere el máster local de esa revisión. La galería puede usar fotos, pósteres y fotogramas de la misma revisión. Se descartan los archivos de un render con QA fallido, las rutas fuera de la revisión y los enlaces simbólicos. El logotipo configurado se transforma en una imagen dentro del proyecto.
+
+Si faltan medios aprobados, la portada usa el nombre y el monograma del negocio, y la imagen Open Graph se genera con su identidad visual. Los proxies, las hojas de contacto y la tarjeta de cierre del inventario quedan en el espacio de trabajo. El sitio incorpora un vídeo de hasta 8 MB y hasta seis imágenes de galería con un máximo de 1600 píxeles por lado y 1 MB por imagen.
+
+El worker ejecuta Astro en un proceso separado con un entorno reducido, una plantilla limpia y directorios temporales propios. La compilación recibe el contenido ya preparado para la web. El empaquetado incluye solo los archivos del proyecto y `dist/`. El ZIP no incluye variables privadas, archivos `.env`, dependencias instaladas ni cachés. El worker limpia el intento local si la compilación, el empaquetado o la subida fallan.
+
+Umami solo se incorpora si se configura explícitamente en la llamada al generador. El proceso de compilación no hereda la configuración privada del operador.
+
+## Reconstrucción del proyecto
+
+Extrae el ZIP en una carpeta aparte. Con Node.js 24 y pnpm 12.8.1, ejecuta `pnpm install --frozen-lockfile`, `pnpm build` y `pnpm preview`. Los datos del sitio están en `src/data/site.json`. Para desplegar el sitio ya compilado, publica el contenido de `dist/` en el alojamiento estático elegido. La descarga firmada y la compilación local mantienen el sitio privado hasta que lo despliegues.
 
 Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Las migraciones 001–003 son suficientes.
 
