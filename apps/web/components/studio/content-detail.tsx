@@ -16,10 +16,9 @@ import type {
   ContentItem,
   Job,
   Revision,
-  SignedUrl,
   StyleRule,
 } from "@mos/schemas";
-import { api } from "@/lib/api";
+import { api, type SignedUrlResult } from "@/lib/api";
 import {
   cn,
   formatBytes,
@@ -60,7 +59,7 @@ export function ContentDetail({
   const [selectedRevId, setSelectedRevId] = React.useState<string | null>(
     initialRevisionId ?? null
   );
-  const [signedUrl, setSignedUrl] = React.useState<SignedUrl | null>(null);
+  const [signedUrl, setSignedUrl] = React.useState<SignedUrlResult | null>(null);
   const [loadingUrl, setLoadingUrl] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);

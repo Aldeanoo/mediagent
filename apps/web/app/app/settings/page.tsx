@@ -12,7 +12,7 @@ import {
   Save,
   Terminal,
 } from "lucide-react";
-import type { Device, LinkStartResponse } from "@mos/schemas";
+import type { Device } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/card";
 import { SegmentedTabs, SelectField } from "@/components/ui/controls";
 import { Input, Label, Textarea } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, type LinkStartResult } from "@/lib/api";
 import { formatDateShort, PENDING_FIELD_LABELS } from "@/lib/utils";
 
 const AI_MODE_STORAGE_KEY = "mos_ai_mode_pref";
@@ -53,7 +53,7 @@ export default function SettingsPage() {
   const [profileErr, setProfileErr] = React.useState<string | null>(null);
 
   // Repo link state
-  const [linkTicket, setLinkTicket] = React.useState<LinkStartResponse | null>(null);
+  const [linkTicket, setLinkTicket] = React.useState<LinkStartResult | null>(null);
   const [linking, setLinking] = React.useState(false);
   const [linkErr, setLinkErr] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
@@ -224,7 +224,7 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+      <div className="space-y-4">
         <div className="space-y-1">
           <h1 className="font-display text-3xl font-semibold text-ink">
             Configuración

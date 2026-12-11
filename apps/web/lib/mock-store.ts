@@ -22,6 +22,7 @@ import {
   type BusinessBundle,
   type Device,
 } from "@mos/schemas";
+import type { z } from "zod";
 import { createInitialMockState, type MockState } from "./mock-data.ts";
 
 const STORAGE_KEY = "mos_web_mock_state_v1";
@@ -200,7 +201,7 @@ export const mockStore = {
       .map((a) => MediaAsset.parse(a));
   },
 
-  requestUpload(businessId: string, rawBody: unknown): UploadTicket {
+  requestUpload(businessId: string, rawBody: unknown): z.infer<typeof UploadTicket> {
     const body = UploadRequestBody.parse(rawBody);
     const expires = new Date(Date.now() + 15 * 60_000).toISOString();
     return UploadTicket.parse({
@@ -400,7 +401,7 @@ export const mockStore = {
     return JobHandle.parse({ jobId: job.id, status: job.status });
   },
 
-  deliverableUrl(deliverableId: string): SignedUrl {
+  deliverableUrl(deliverableId: string): z.infer<typeof SignedUrl> {
     const state = readState();
     const url = state.deliverablePlayableUrls[deliverableId];
     if (!url) {
@@ -480,7 +481,7 @@ export const mockStore = {
     }
   },
 
-  linkStart(businessId: string): LinkStartResponse {
+  linkStart(businessId: string): z.infer<typeof LinkStartResponse> {
     const code = randomCode8();
     const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
     return LinkStartResponse.parse({

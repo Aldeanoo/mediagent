@@ -125,7 +125,7 @@ export default function LandingPage() {
           <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
             <div className="lg:col-span-7 space-y-6">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="neutral">Núcleo compartido · Web, MCP y Deska</Badge>
+                <Badge variant="neutral">Núcleo compartido para Web, MCP y Deska</Badge>
                 {mock ? <Badge variant="accent">Demo interactiva disponible</Badge> : null}
               </div>
 
@@ -141,14 +141,14 @@ export default function LandingPage() {
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Button variant="primary" size="lg" asChild>
+                <Button variant="primary" size="md" asChild>
                   <Link href="/auth/register">Crear cuenta gratis</Link>
                 </Button>
-                <Button variant="outline" size="lg" asChild>
+                <Button variant="outline" size="md" asChild>
                   <Link href="/auth/login">Entrar a mi estudio</Link>
                 </Button>
                 {mock ? (
-                  <Button variant="secondary" size="lg" asChild>
+                  <Button variant="secondary" size="md" asChild>
                     <Link href="/app">Ver demo: Fuoco Lento</Link>
                   </Button>
                 ) : null}

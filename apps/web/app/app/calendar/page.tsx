@@ -79,10 +79,11 @@ export default function CalendarPage() {
     return map;
   }, [entries]);
 
-  const monthLabel = new Intl.DateTimeFormat("es-ES", {
+  const rawMonthLabel = new Intl.DateTimeFormat("es-ES", {
     month: "long",
     year: "numeric",
   }).format(monthCursor);
+  const monthLabel = rawMonthLabel.charAt(0).toUpperCase() + rawMonthLabel.slice(1);
 
   const gridDays = React.useMemo(() => {
     const year = monthCursor.getFullYear();
@@ -164,7 +165,7 @@ export default function CalendarPage() {
         <Card>
           <CardContent className="p-4 sm:p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-semibold text-ink capitalize">
+              <h2 className="font-display text-xl font-semibold text-ink">
                 {monthLabel}
               </h2>
               <div className="flex items-center gap-1.5">

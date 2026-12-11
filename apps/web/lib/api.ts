@@ -1,6 +1,9 @@
 import {
   API_ROUTES,
   ApiError,
+  LinkStartResponse,
+  SignedUrl,
+  UploadTicket,
   type Business,
   type BusinessBundle,
   type Calendar,
@@ -12,17 +15,18 @@ import {
   type FeedbackBody,
   type Job,
   type JobHandle,
-  type LinkStartResponse,
   type MediaAsset,
   type Notification,
   type Preferences,
   type Revision,
-  type SignedUrl,
   type StyleRule,
   type UploadRequestBody,
-  type UploadTicket,
 } from "@mos/schemas";
 import type { z } from "zod";
+
+export type SignedUrlResult = z.infer<typeof SignedUrl>;
+export type UploadTicketResult = z.infer<typeof UploadTicket>;
+export type LinkStartResult = z.infer<typeof LinkStartResponse>;
 import { getApiBaseUrl, isMockMode } from "./env.ts";
 import { mockStore } from "./mock-store.ts";
 import { getBrowserAccessToken } from "./supabase/client.ts";
@@ -272,7 +276,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    async requestUpload(businessId: string, body: UploadRequestInput): Promise<UploadTicket> {
+    async requestUpload(businessId: string, body: UploadRequestInput): Promise<UploadTicketResult> {
       if (resolveMockMode()) return mockStore.requestUpload(businessId, body);
       return request("requestUpload", {
         params: { businessId },
@@ -337,7 +341,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    async deliverableUrl(deliverableId: string): Promise<SignedUrl> {
+    async deliverableUrl(deliverableId: string): Promise<SignedUrlResult> {
       if (resolveMockMode()) return mockStore.deliverableUrl(deliverableId);
       return request("deliverableUrl", {
         params: { deliverableId },
@@ -388,7 +392,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return businessId ? list.filter((n) => n.businessId === businessId) : list;
     },
 
-    async linkStart(businessId: string): Promise<LinkStartResponse> {
+    async linkStart(businessId: string): Promise<LinkStartResult> {
       if (resolveMockMode()) return mockStore.linkStart(businessId);
       return request("linkStart", {
         body: { businessId },

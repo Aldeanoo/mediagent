@@ -108,7 +108,7 @@ function StudioInner() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-display text-3xl font-semibold text-ink">Content Studio</h1>
           <p className="text-sm text-ink-muted">
@@ -119,6 +119,7 @@ function StudioInner() {
         <SegmentedTabs
           value={tab}
           onValueChange={setTab}
+          className="shrink-0"
           items={[
             { value: "campaigns", label: "Campañas y revisiones", count: contents.length },
             { value: "inventory", label: "Inventario", count: assets.length },
