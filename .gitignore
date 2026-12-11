@@ -19,3 +19,5 @@ workspaces/*/campaigns/**/*.mov
 workspaces/*/exports/
 apps/deska-panel/media/
 .claude/settings.local.json
+.tmp/
+.e2e.log

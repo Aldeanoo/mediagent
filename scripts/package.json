@@ -1,1 +1,1 @@
-{ "name": "@mos/scripts", "private": true, "type": "module", "dependencies": { "@mos/workspace": "workspace:*", "@mos/schemas": "workspace:*" } }
+{ "name": "@mos/scripts", "private": true, "type": "module", "dependencies": { "@mos/workspace": "workspace:*", "@mos/schemas": "workspace:*", "@mos/mcp": "workspace:*", "@modelcontextprotocol/sdk": "^1.32.2" } }
