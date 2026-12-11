@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "workers/*"
+  - "scripts"
 allowBuilds:
   esbuild: true
   sharp: true

@@ -1,0 +1,22 @@
+{
+  "businessId": "biz_01M9HQREN1GJXM6N4VYRP7N9XB",
+  "tone": "Cercano, artesano y con humor; el pizzaiolo habla como en su cocina",
+  "colors": [
+    "#B3261E",
+    "#F4E9D8",
+    "#2E2A24"
+  ],
+  "fonts": {
+    "heading": "Fraunces",
+    "body": "Nunito",
+    "subtitles": "Nunito"
+  },
+  "protagonists": [
+    {
+      "name": "El pizzaiolo",
+      "role": "Maestro pizzero y voz de la casa",
+      "mustAppear": true
+    }
+  ],
+  "version": 1
+}

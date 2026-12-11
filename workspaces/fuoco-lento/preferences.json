@@ -1,0 +1,91 @@
+{
+  "businessId": "biz_01M9HQREN1GJXM6N4VYRP7N9XB",
+  "editing": {
+    "previewResolution": "720p",
+    "finalResolution": "1080p",
+    "defaultFormat": "9:16",
+    "fps": 30,
+    "colorProfile": "natural",
+    "dialogueLed": true,
+    "hookSeconds": 3,
+    "shotChangeSeconds": [
+      2,
+      3
+    ],
+    "subtitles": {
+      "enabled": true,
+      "language": "it",
+      "position": "bottom",
+      "style": "karaoke",
+      "activeWordColor": "#E53935",
+      "font": "Nunito"
+    },
+    "closingCard": {
+      "enabled": false,
+      "durationSec": 4
+    },
+    "music": {
+      "enabled": true,
+      "source": "epidemic",
+      "mood": "Instrumental italiana viva (trattoria, mandolina, acordeón); nada genérico",
+      "duckUnderVoiceDb": -14
+    }
+  },
+  "photo": {
+    "aspect": "4:5",
+    "keepNaturalColor": true
+  },
+  "rules": [
+    {
+      "id": "rul_01M9HQRENRJ1SNA49MDQ206ZDW",
+      "text": "El pizzaiolo debe aparecer con la cara reconocible y hablando durante buena parte del vídeo; los planos de producto solo apoyan lo que explica.",
+      "scope": "video",
+      "source": {
+        "kind": "onboarding"
+      },
+      "active": true,
+      "createdAt": "2026-12-11T05:03:35.608Z"
+    },
+    {
+      "id": "rul_01M9HQRENW6MP23N3X5HSTG5Y8",
+      "text": "Subtítulos en italiano abajo, grandes, con la palabra activa en rojo; deben terminar antes del cierre.",
+      "scope": "video",
+      "source": {
+        "kind": "onboarding"
+      },
+      "active": true,
+      "createdAt": "2026-12-11T05:03:35.612Z"
+    },
+    {
+      "id": "rul_01M9HQRENYAA5W1PFRVED72ZTW",
+      "text": "Gancho en los 3 primeros segundos con una acción clara (masa, horno, ingrediente).",
+      "scope": "video",
+      "source": {
+        "kind": "onboarding"
+      },
+      "active": true,
+      "createdAt": "2026-12-11T05:03:35.614Z"
+    },
+    {
+      "id": "rul_01M9HQREP0X16PPGK7EMMRFY9J",
+      "text": "Nada de zooms digitales grandes ni cortes rápidos sin motivo: ritmo natural y sonido de cocina real.",
+      "scope": "video",
+      "source": {
+        "kind": "onboarding"
+      },
+      "active": true,
+      "createdAt": "2026-12-11T05:03:35.616Z"
+    },
+    {
+      "id": "rul_01M9HQREP2508QBS9WAHM4XM70",
+      "text": "Nunca cortar una frase del pizzaiolo a medias.",
+      "scope": "video",
+      "source": {
+        "kind": "onboarding"
+      },
+      "active": true,
+      "createdAt": "2026-12-11T05:03:35.618Z"
+    }
+  ],
+  "version": 6
+}

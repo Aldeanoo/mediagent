@@ -1,0 +1,43 @@
+{
+  "id": "biz_01M9HQREN1GJXM6N4VYRP7N9XB",
+  "slug": "fuoco-lento",
+  "name": "Pizzeria Fuoco Lento",
+  "isExample": true,
+  "sector": "Pizzería napolitana con horno de leña",
+  "offering": "Pizza napolitana de masa madre con 24 h de fermentación, pizzas del mes de temporada, focaccia y encargos para eventos",
+  "audience": "Familias y grupos de amigos de la zona; reservas de cumpleaños y cenas de empresa",
+  "location": {
+    "city": "Borgo Lieto (ficticio)",
+    "region": "Lombardía",
+    "country": "Italia"
+  },
+  "languages": {
+    "ui": "es",
+    "content": "it"
+  },
+  "goals": [
+    "Llenar las mesas de martes a jueves",
+    "Más encargos para eventos y cumpleaños",
+    "Dar a conocer la pizza del mes cada mes"
+  ],
+  "channels": [
+    "instagram",
+    "tiktok",
+    "facebook",
+    "website"
+  ],
+  "contact": {
+    "phone": "+39 000 000 0000 (ejemplo)",
+    "website": "fuocolento.example",
+    "social": {
+      "instagram": "@fuocolento.example"
+    }
+  },
+  "pending": [
+    "contact.hours",
+    "brand.logoPath"
+  ],
+  "version": 1,
+  "createdAt": "2026-12-11T05:03:35.583Z",
+  "updatedAt": "2026-12-11T05:03:35.583Z"
+}
