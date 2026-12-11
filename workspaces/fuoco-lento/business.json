@@ -34,8 +34,7 @@
     }
   },
   "pending": [
-    "contact.hours",
-    "brand.logoPath"
+    "contact.hours"
   ],
   "version": 1,
   "createdAt": "2026-12-11T05:03:35.583Z",

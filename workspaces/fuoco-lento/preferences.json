@@ -21,7 +21,8 @@
       "font": "Nunito"
     },
     "closingCard": {
-      "enabled": false,
+      "enabled": true,
+      "assetPath": "brand/closing-card.png",
       "durationSec": 4
     },
     "music": {
