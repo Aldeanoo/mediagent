@@ -2,10 +2,10 @@
 
 `POST /v1/businesses/:businessId/website/build` (`API_ROUTES.buildWebsite`) devuelve HTTP 202 y `{ jobId, status }`. El cuerpo es opcional y acepta `siteUrl` (HTTP o HTTPS), `themeVariant` (`artisan | modern | bold`) y `locale` (`es | it | en`). Envía el mismo encabezado `Idempotency-Key` y el mismo cuerpo al reintentar la solicitud. Una solicitud sin clave genera un trabajo nuevo.
 
-`GET /v1/businesses/:businessId/website/build` (`API_ROUTES.latestWebsiteBuild`) devuelve `null` si todavía no hay trabajos de sitio web. Cuando hay uno, devuelve `{ jobId, status, progress, progressLabel?, error?, result?, zip? }` para el trabajo más reciente, incluidos los estados en cola, en proceso y fallido. El progreso está entre 0 y 1. La UI puede consultar este endpoint mientras el trabajo siga activo.
+`GET /v1/businesses/:businessId/website/build` (`API_ROUTES.latestWebsiteBuild`) devuelve `null` si todavía no hay trabajos de sitio web. Cuando hay uno, devuelve `{ jobId, status, progress, progressLabel?, error?, result? }` para el trabajo más reciente, incluidos los estados en cola, en proceso y fallido. El progreso está entre 0 y 1. La UI puede consultar este endpoint mientras el trabajo siga activo.
 
 - `result` contiene `projectDir`, `distDir`, `pages`, `sizeBytes` (tamaño del directorio estático), `warnings`, `builtAt`, `zipSizeBytes` y `zipLocation`. Las rutas de disco son relativas al espacio de trabajo del dispositivo.
-- `zip` usa el contrato `SignedUrl`. Para `{ location: "remote", url, expiresAt }`, la UI puede ofrecer **Descargar ZIP** y volver a consultar el endpoint si caduca la URL. Para `{ location: "local" }`, muestra **Solo local**. El límite de subida se aplica al ZIP completo y es de 50 MiB (52 428 800 bytes).
+- `GET /v1/businesses/:businessId/website/builds/:jobId/zip-url` usa el contrato `SignedUrl`. Solicita la firma al pulsar **Descargar ZIP**. Si la URL caduca, solicítala de nuevo. Para `{ location: "local" }`, muestra **Solo local**. El límite de subida se aplica al ZIP completo y es de 50 MiB (52 428 800 bytes).
 - El ZIP privado contiene el proyecto Astro editable en la raíz, con `src/`, `public/`, `astro.config.mjs`, `tsconfig.json`, `package.json`, el lockfile de pnpm y un `README.md`. El sitio compilado está en `dist/`. Para previsualizarlo en el equipo que lo compiló, usa `pnpm --filter @mos/website cli preview "<espacio>/<distDir>"`.
 
 `Business.website` y `Preferences.website` son opcionales. Se editan mediante `updateBusiness` (con `expectedVersion`) o `updatePreferences` (con `version`), respectivamente. Al poner el trabajo en cola, la API combina los ajustes del negocio, los de preferencias y las opciones de la solicitud, en ese orden. El worker genera a partir del contenido y la marca del espacio de trabajo local enlazado, por lo que primero hay que sincronizarlo. Cada `MenuItem` requiere `name` y puede incluir `description`, `category`, `price` y `featured`. Si falta el precio, el sitio lo marca como pendiente.
@@ -28,7 +28,7 @@ Umami solo se incorpora si se configura explícitamente en la llamada al generad
 
 Extrae el ZIP en una carpeta aparte. Con Node.js 24 y pnpm 12.8.1, ejecuta `pnpm install --frozen-lockfile`, `pnpm build` y `pnpm preview`. Los datos del sitio están en `src/data/site.json`. Para desplegar el sitio ya compilado, publica el contenido de `dist/` en el alojamiento estático elegido. La descarga firmada y la compilación local mantienen el sitio privado hasta que lo despliegues.
 
-Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Las migraciones 001–003 son suficientes.
+Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Para operar el repositorio actual aplica las migraciones 001–004 y configura el bucket privado.
 
 ## Prueba remota
 

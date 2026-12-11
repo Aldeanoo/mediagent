@@ -24,13 +24,15 @@ Al registrar un espacio local, envía `business.id` en `createBusiness` antes de
 
 Regenerar el lockfile raíz tras integrar las ramas con `pnpm install --no-frozen-lockfile`. La propiedad del lockfile se mantiene en el orquestador.
 
-## Prueba remota de Fuoco Lento
+## Prueba remota de Fuoco Lento (histórico)
+
+El procedimiento actual está en [Website Studio](../website-studio.md#prueba-remota). La preparación y la limpieza descritas abajo corresponden a una versión anterior.
 
 `scripts/e2e-remote.ts` usa el proyecto real de Supabase y crea o reutiliza el usuario de prueba `demo+mos@example.com` por la API de administración. La contraseña temporal se genera en memoria. Usa un archivo `.env` con `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` y el bucket configurado en `SUPABASE_STORAGE_BUCKET` (por defecto, `marketing-os`). Requiere que el puerto 8787 esté libre, que FFmpeg y ffprobe estén disponibles y que el espacio local de Fuoco Lento ya tenga importados y transcritos `IMG_1810.MOV` e `IMG_1811.MOV`.
 
 ```powershell
 pnpm install --frozen-lockfile
-$env:MOS_E2E_ENV_FILE = 'C:/Users/Aldea/Desktop/Deskathon/.env'
+$env:MOS_E2E_ENV_FILE = '<ruta-al-archivo-de-entorno-de-prueba>'
 node --import tsx scripts/e2e-remote.ts
 ```
 

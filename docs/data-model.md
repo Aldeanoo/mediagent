@@ -1,0 +1,28 @@
+# Modelo de datos
+
+[`@mos/schemas`](../packages/schemas/README.md) define los contratos Zod. `newId(kind)` genera un prefijo de entidad seguido de 26 caracteres Crockford. El ID se conserva al registrar un negocio local en la API. Entidades versionadas usan `version` y una versión esperada al escribir.
+
+## Archivos locales
+
+| Ruta relativa al espacio del negocio | Contenido |
+| --- | --- |
+| `business.json`, `brand.json`, `preferences.json`, `strategy.md` | Identidad, marca, edición, reglas y estrategia. |
+| `sources.json`, `inventory/assets.json` | Carpetas autorizadas y metadatos con hashes y rutas de los medios. |
+| `inventory/proxies/`, `inventory/contact-sheets/`, `inventory/transcripts/` | Derivados. Las transcripciones distinguen idioma y modelo. |
+| `campaigns/<campaignId>/contents/<contentId>/revisions/<n>/` | `revision.json`, `plan.json`, `preview.mp4`, `poster.jpg`, `storyboard/`, `final.mp4` y metadatos de QA y render. |
+| `jobs/`, `calendar.json`, `reports/`, `website/` | Cola local, calendario, informes y proyectos Astro generados. |
+
+[`Workspace`](../packages/workspace/README.md) valida JSON, delimita rutas y usa escrituras atómicas y bloqueos para operaciones concurrentes.
+
+## Supabase
+
+| Migración | Datos y operaciones |
+| --- | --- |
+| [001](../supabase/migrations/001_schema.sql) | Organizaciones, miembros, negocios, `assets`, `campaigns`, `contents`, `revisions`, `deliverables`, `jobs`, `notifications`, `publications`, `reports`, `calendar`, `devices` y `link_codes`. Configura RLS y Realtime. El bucket se crea en Storage como parte de la puesta en marcha. |
+| [002](../supabase/migrations/002_queue.sql) | Columnas de cola, intentos, concesión, reclamación y notificaciones. |
+| [003](../supabase/migrations/003_supabase_rpc.sql) | RPC del servidor para reloj de sync, canje de códigos, reclamación, revocación y operaciones agrupadas. |
+| [004](../supabase/migrations/004_audit_backend.sql) | `asset_uploads`, restricciones para render final y cambios a las RPC de cola, revocación y escritura. |
+
+Los registros del dominio conservan el esquema de datos en JSONB con propiedad, versión y marcas de tiempo relacionales. La campaña, pieza, revisión y entrega se enlazan mediante claves que incluyen el negocio. RLS concede lecturas a miembros de la organización. Las escrituras pasan por la API. Realtime publica `jobs`, `contents`, `revisions` y `notifications`.
+
+El bucket `marketing-os` es privado y limita los archivos a 50 MiB. Las claves siguen `businessId/kind/id/file`. La API comprueba el alcance del solicitante antes de expedir URLs temporales. Puede devolver `{ location: "local" }` si el entregable carece de copia remota. [Seguridad](security.md).

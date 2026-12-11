@@ -2,7 +2,7 @@
 
 Marketing OS es un repositorio de marketing guiado por agentes. Convierte material real grabado (por ejemplo, un lote de vídeos de una pizzería) en reels revisados, fotos, calendario, webs Astro e informes. Se usa desde tres sitios con el mismo núcleo: el repo con tu propio agente (MCP/CLI), la Web App y un Community Panel de Deska.
 
-Plan completo: `docs/integration.md` (contratos, propiedad de carpetas y flujo). Léelo antes de tocar nada.
+Lee el [contrato de integración](docs/integration.md) antes de editar. El [índice de guías](docs/README.md) enlaza la puesta en marcha, los contratos y la demo.
 
 ## Reglas de trabajo (todos los agentes)
 
@@ -20,9 +20,10 @@ Plan completo: `docs/integration.md` (contratos, propiedad de carpetas y flujo).
 ## Ejecutar
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile
 pnpm -r typecheck
 pnpm -r test
+node docs/check-links.mjs
 ```
 
 Puertos locales: API `8787`, Web `3000`. MCP por stdio (`pnpm --filter @mos/mcp start`).

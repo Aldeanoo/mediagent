@@ -1,72 +1,39 @@
-# Integration contract
+# Contrato de integración
 
-Single source of truth for how the pieces fit. Types live in `packages/schemas` (`@mos/schemas`).
+Los [contratos Zod](../packages/schemas/README.md) son la referencia normativa de tipos y estados. Las [guías](README.md) describen la revisión actual del repositorio.
 
-## 1. Ownership (who may edit what)
+## 1. Propiedad de carpetas
 
-| Area | Folders | Owner |
-|---|---|---|
-| Contracts, core, workspace store, MCP server, skills, templates, docs | `packages/schemas`, `packages/core`, `packages/workspace`, `packages/mcp`, `skills/`, `templates/`, `docs/`, root files | Orchestrator (Claude) |
-| Media engine + local worker + Python adapters | `packages/media-engine`, `workers/local` | Media agent |
-| Backend: Supabase, API, sync, storage, CLI | `supabase/`, `apps/api`, `apps/cli`, `packages/sync`, `packages/storage` | Data agent |
-| Web App | `apps/web` | Web agent |
-| Deska Community Panel | `apps/deska-panel` | Panel agent |
+| Área | Carpetas | Responsable |
+| --- | --- | --- |
+| Contratos, núcleo, espacios, MCP, skills, plantillas y documentación | `packages/schemas`, `packages/core`, `packages/workspace`, `packages/mcp`, `skills/`, `templates/`, `docs/` y archivos raíz | Orquestador |
+| Motor multimedia y trabajador local con Python | `packages/media-engine`, `workers/local` | Agente de medios |
+| Supabase, API, sincronización, almacenamiento y CLI | `supabase/`, `apps/api`, `apps/cli`, `packages/sync`, `packages/storage` | Agente de datos |
+| Web App | `apps/web` | Agente web |
+| Community Panel de Deska | `apps/deska-panel` | Agente del panel |
 
-Change requests to someone else's area: `docs/requests/<your-area>.md`.
+Registra solicitudes para otra área en `docs/requests/<tu-area>.md`.
 
-## 2. IDs and versions
+## 2. Identidad, persistencia y trabajos
 
-`<prefix>_<26 crockford chars>` from `newId(kind)`: `biz_ ast_ cmp_ cnt_ rev_ job_ dlv_ rul_ pub_ rpt_ ntf_ dev_ org_ web_`.
-The SAME id is used in the workspace JSON, Supabase rows and the panel. Versioned entities carry `version`; writes send `expectedVersion`, and a mismatch means conflict (HTTP 409). Never silently overwrite.
+Los identificadores compartidos usan `newId(kind)` y un prefijo de dominio. El catálogo incluye `biz_`, `ast_`, `cmp_`, `cnt_`, `rev_`, `job_`, `dlv_`, `rul_`, `pub_`, `rpt_`, `ntf_`, `dev_`, `org_` y `web_`. Los updates con versión comparan `expectedVersion` antes de escribir. `Workspace` ofrece accesos validados, escrituras atómicas y bloqueo. La CLI materializa los cambios de sync con su adaptador local.
 
-## 3. Local workspace layout (source of truth when no account)
+Las operaciones de render encolan trabajos y devuelven un ID. MCP usa consultas y espera acotada. La API ofrece consulta y Realtime, y la cola con dispositivos usa concesión temporal y heartbeats. La clave de idempotencia depende de la operación. [Flujos y revisiones](architecture.md) · [Modelo local y remoto](data-model.md).
 
-```
-workspaces/<slug>/
-  business.json  brand.json  preferences.json  strategy.md  sources.json  calendar.json
-  brand/            logo.png, closing-card.mov, fonts
-  music/            licensed tracks (local source)
-  inventory/
-    assets.json     MediaAsset[]  (originals referenced by absolute path, never copied)
-    proxies/        <assetId>.mp4 + <assetId>.jpg (poster)
-    contact-sheets/ <assetId>.jpg
-    transcripts/    <assetId>.json (Transcript)
-  campaigns/<campaignId>/
-    campaign.json
-    contents/<contentId>/
-      content.json
-      revisions/<n>/  plan.json  preview.mp4  poster.jpg  storyboard/01..10.jpg  qa.json  final.mp4  render.json
-  jobs/<jobId>.json
-  reports/<reportId>.md
-  website/
-```
+## 3. Motor multimedia
 
-`packages/workspace` is the only code that reads or writes these files (atomic writes plus version checks). The MCP, CLI and local worker all use it.
+El [contrato `MediaEngine`](../packages/schemas/src/engine.ts) recibe rutas absolutas y devuelve archivos y resultados estructurados. La biblioteca ejecuta argumentos controlados de FFmpeg. El plan editorial lo crea el agente o el flujo de revisión de la API. El motor trabaja en el equipo, con originales en solo lectura y sin acceso directo a Storage.
 
-## 4. Job lifecycle
+La pizzería usa vídeo iPhone HEVC 4K HDR HLG, incluidos clips a 60 fps, y fotos HEIC. El vídeo derivado pasa a SDR BT.709. El motor comprueba encoders NVENC, QSV y AMF y dispone de libx264 para CPU. [Motor y requisitos](../packages/media-engine/README.md).
 
-`queued → analyzing|processing → review → approved → completed`, plus `failed` (retryable) and `cancelled`. Transitions are in `JOB_TRANSITIONS`. Long operations ALWAYS return `{ jobId, status }` immediately; callers poll `get_job_status` or subscribe through Realtime. Workers claim with a lease (`leaseUntil`) and heartbeat progress. Idempotency key = `type:businessId:<hash of input>`.
+## 4. Panel
 
-## 5. Content review loop (with learned rules)
+El panel usa el permiso `agent` y recibe su estado mediante Panel Actions. Los medios se copian al paquete local en `media/`. `get_panel_snapshot` separa la carga inicial de los upserts de storyboard. Las decisiones se guardan en `deska.storage`, se consultan por negocio y se confirman por decisión y revisión después de tramitar su resultado. [Protocolo de Deska](../apps/deska-panel/README.md#contrato-de-acciones).
 
-1. The agent builds an `EditPlan` (it must respect active `preferences.rules`) → `render_preview` job → revision n with `preview.mp4` (720p) + storyboard + QA.
-2. The user approves or requests changes from the web, the panel or chat.
-3. Changes requested: `feedback` is stored on revision n. If `learnRule`, a `StyleRule` with `source.kind="correction"` is appended to preferences. The agent makes revision n+1. Old revisions are never overwritten.
-4. Approve: `approvedRevisionId` is set, then `render_final` renders from ORIGINALS (up to 2160p if the source allows) → verify with ffprobe + guards → `final_ready`.
+## 5. API y almacenamiento
 
-## 6. Media engine contract
+Hono implementa [`API_ROUTES`](api.md) en el puerto 8787 por defecto. La Web App usa un JWT de Supabase y la CLI usa un token revocable de dispositivo. El bucket privado `marketing-os` usa URLs firmadas y un límite de 50 MiB por archivo. El tamaño total disponible depende de la cuota del proyecto. Los archivos que solo existen en el equipo se marcan como «Solo local». [Configuración de API](../apps/api/README.md).
 
-`MediaEngine` interface in `packages/schemas/src/engine.ts`. The engine is a library: it receives absolute paths and returns files and structured results. It never touches Supabase or R2 and never makes creative choices. Agents send only `EditPlan` JSON; the engine builds controlled FFmpeg argv (no shell strings, no arbitrary commands).
-Source footage is iPhone HEVC 4K HDR **HLG** (often 60 fps) and HEIC photos, so it must tone-map to SDR BT.709. Encoder order: verified NVENC → QSV/AMF → libx264 (always works).
+## 6. Negocio de demostración
 
-## 7. Deska panel
-
-The panel uses the `agent` permission, so it has **no network**. The agent pushes a `PanelSnapshot` through Panel Actions. Videos: the agent copies the preview MP4 into `apps/deska-panel/media/` (gitignored), and the panel plays `media/<file>.mp4` from its own package. The panel is loaded locally with "Load a folder". User decisions made in the panel (approve / request changes) are queued in `deska.storage`. The agent reads them with the `get_pending_decisions` action and executes them through the core MCP tools.
-
-## 8. API
-
-Route table `API_ROUTES` in `packages/schemas/src/api.ts`. Hono on port 8787. Auth is a Supabase JWT (web) or a revocable device token (CLI/worker). Files go to a private Supabase Storage bucket (`marketing-os`, 50 MB/file, 1 GB free) through short-lived signed URLs, behind the provider-agnostic `@mos/storage` interface. Files that only exist locally return `{ location: "local" }`, and the UI shows "solo local".
-
-## 9. Demo business
-
-Fictional **Pizzeria Fuoco Lento** (`workspaces/fuoco-lento`, `isExample: true`). Content language: Italian (the footage is spoken in Italian). UI language: Spanish. The footage is real kitchen footage from a source folder authorized by the user.
+El negocio ficticio está en [`workspaces/fuoco-lento`](../workspaces/fuoco-lento/). La interfaz está en español y las tomas autorizadas y subtítulos están en italiano. [Guion y requisitos del lote](demo-runbook.md).

@@ -1,19 +1,21 @@
-# Schema, MCP & Core requests from `@mos/website` (Website Studio)
+# Solicitudes de contratos de Website Studio
 
-Requested additions outside `packages/website/` and `templates/website/`. None of these block `@mos/website` today—the package works directly against the existing `@mos/schemas` + `@mos/workspace` contracts and falls back gracefully when structured menu or website preferences are absent.
+Historial de propuestas y cambios de auditoría. Los ejemplos de contratos son propuestas originales. Consulta [Website Studio](../website-studio.md) para usar el flujo integrado.
 
-## 1. `packages/schemas`: Optional structured menu/services and website settings
+La propuesta pedía cambios fuera de `packages/website/` y `templates/website/`. Ya entonces el paquete podía trabajar con `@mos/schemas` y `@mos/workspace` y generar una salida cuando faltaban preferencias web o un menú estructurado.
 
-Currently `Business` only carries free-text `offering` and `contact`, so `@mos/website` splits `offering` into service/menu entries and marks all prices as pending (never inventing prices). Adding optional structured fields lets onboarding or the web UI capture real menus and website metadata cleanly.
+## 1. `packages/schemas`: Menú, servicios y ajustes de sitio opcionales
 
-Suggested additions to `packages/schemas/src/business.ts`:
+En la propuesta inicial `Business` llevaba `offering` y `contact` en texto libre. El sitio separaba `offering` en entradas y marcaba los precios como pendientes. Los campos opcionales permiten incluir menús y metadatos declarados durante el alta o en la Web App.
+
+Esquemas propuestos para `packages/schemas/src/business.ts`.
 
 ```ts
 export const MenuItem = z.object({
   name: z.string().min(1),
   description: z.string().optional(),
   category: z.string().optional(),
-  /** Formatted price as entered by the owner (e.g. "12,50 €"); omit if unknown — never invent. */
+  /** Precio indicado por el negocio. Omitir cuando falte. */
   price: z.string().optional(),
   featured: z.boolean().default(false),
 });
@@ -30,11 +32,11 @@ export const WebsiteSettings = z.object({
 export type WebsiteSettings = z.infer<typeof WebsiteSettings>;
 ```
 
-And add optional `website: WebsiteSettings.optional()` to `Business` (or store as `workspaces/<slug>/website.json`).
+La propuesta añadía `website: WebsiteSettings.optional()` a `Business` o planteaba guardar los ajustes en `workspaces/<slug>/website.json`.
 
-## 2. `packages/schemas`: `WebsiteBuildResult` schema for `build_website` jobs
+## 2. `packages/schemas`: Esquema `WebsiteBuildResult` para trabajos `build_website`
 
-`JobType` already includes `"build_website"` (`packages/schemas/src/jobs.ts`), and `Job.result` is currently an untyped record. Exporting a shared result schema lets the worker, MCP server, API, and Web App agree on the build output:
+`JobType` ya incluía `"build_website"` en `packages/schemas/src/jobs.ts`. El resultado genérico necesitaba un esquema compartido para el worker, el servidor MCP, la API y la Web App.
 
 ```ts
 export const WebsiteBuildResult = z.object({
@@ -48,41 +50,41 @@ export const WebsiteBuildResult = z.object({
 export type WebsiteBuildResult = z.infer<typeof WebsiteBuildResult>;
 ```
 
-## 3. `packages/mcp`: New MCP tools for Website Studio
+## 3. `packages/mcp`: Herramientas MCP para Website Studio
 
-Register two tools in `packages/mcp/src/server.ts` so agents can generate and preview a business's static site directly from chat:
+La propuesta pedía registrar dos herramientas para generar y previsualizar sitios desde el agente.
 
 - **`generate_website`**
-  - Input: `{ business?: string, outDir?: string, siteUrl?: string, locale?: "es" | "it" | "en", themeVariant?: "artisan" | "modern" | "bold" }`
-  - Behavior: queues a `build_website` job (or runs `generateSite` from `@mos/website` for fast local builds) and returns `{ jobId, status }` or `{ distDir, pages, sizeBytes, warnings }`.
+  - Entrada `{ business?: string, outDir?: string, siteUrl?: string, locale?: "es" | "it" | "en", themeVariant?: "artisan" | "modern" | "bold" }`
+  - Encola `build_website` o ejecuta `generateSite` para compilar localmente. Devuelve `{ jobId, status }` o `{ distDir, pages, sizeBytes, warnings }`.
 - **`preview_website`**
-  - Input: `{ business?: string, port?: number }`
-  - Behavior: calls `previewSite({ distDir: ws.p("website", "dist"), port })` and returns `{ url, port, distDir }` (tracking one active server handle per business slug so repeated calls reuse or restart cleanly).
+  - Entrada `{ business?: string, port?: number }`
+  - Llama a `previewSite({ distDir: ws.p("website", "dist"), port })` y devuelve `{ url, port, distDir }`. Conserva un servidor activo por negocio para reutilizarlo o reiniciarlo.
 
-## 4. `packages/core` / `workers/local`: Wire `build_website` job handler
+## 4. `packages/core` / `workers/local`: Conectar el ejecutor de `build_website`
 
-In the local job runner (`packages/core` / `workers/local`), handle `job.type === "build_website"` by calling `generateSite({ workspaceDir: workspacesRoot(), businessSlug: ws.slug, outDir: ws.p("website"), options })` and storing `WebsiteBuildResult` in `job.result`.
+El ejecutor local debía llamar a `generateSite({ workspaceDir: workspacesRoot(), businessSlug: ws.slug, outDir: ws.p("website"), options })` para `job.type === "build_website"` y guardar `WebsiteBuildResult` en `job.result`.
 
-## 5. `packages/schemas/src/api.ts`: Optional API route to trigger website builds from Web App
+## 5. `packages/schemas/src/api.ts`: Ruta de la API para generar sitios desde la Web App
 
-If the Web App exposes a "Sitio web" studio tab:
+Contrato propuesto para la pestaña «Sitio web».
 - `buildWebsite: { method: "POST", path: "/v1/businesses/:businessId/website/build", body: z.object({ siteUrl: z.string().url().optional(), themeVariant: z.enum(["artisan", "modern", "bold"]).optional() }).optional(), res: JobHandle }`
 
-## 6. Root `.gitignore` & `.env.example`
+## 6. Archivos raíz `.gitignore` y `.env.example`
 
-- Add `workspaces/*/website/` to `.gitignore` so generated Astro projects and `dist/` builds inside local workspaces are never committed accidentally.
-- Document optional Umami variables in `.env.example`:
+- Excluir `workspaces/*/website/` del seguimiento de Git para que los proyectos generados y sus compilaciones queden en local.
+- Documentar variables opcionales de Umami en `.env.example`.
   ```dotenv
-  # Optional Website Studio analytics (snippet only rendered if website ID is set)
+  # Analítica opcional de Website Studio. Se activa al configurar el ID.
   MOS_UMAMI_WEBSITE_ID=
   MOS_UMAMI_SCRIPT_URL=https://cloud.umami.is/script.js
   ```
 
-## Local implementation
+## Implementación local registrada durante la integración
 
-- The core queue validates its request with the shared build options and adds `outDir`. The local job result uses the shared `WebsiteBuildOutput` contract and adds `previewPath` and an optional `screenshotPath` for Deska.
-- Core imports Website Studio's source until the orchestrator can add `@mos/website` to core's dependencies and regenerate the root lockfile. Website output remains inside the business's `website/` tree.
-- `generate_website` returns the job immediately by default. `waitSeconds` optionally returns build details in the same response, or callers can read `result` with `wait_for_jobs`. `preview_website` reuses a loopback listener per business and uses an available port by default.
+- La cola valida la solicitud con las opciones compartidas y añade `outDir`. El resultado local usa `WebsiteBuildOutput` y agrega `previewPath` y `screenshotPath` opcional para Deska.
+- Durante la integración se usó una importación directa hasta incorporar `@mos/website` a las dependencias del núcleo y regenerar el lockfile raíz. La compilación queda bajo `website/` en el espacio del negocio.
+- `generate_website` devuelve el trabajo de inmediato por defecto. Con `waitSeconds` puede devolver también los detalles de compilación. Otra opción es consultar `result` con `wait_for_jobs`. `preview_website` reutiliza un servidor en loopback por negocio y elige un puerto libre por defecto.
 
 ## Integración de la auditoría T-16
 

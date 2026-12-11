@@ -1,0 +1,24 @@
+# Diagnóstico
+
+| Síntoma | Qué comprobar |
+| --- | --- |
+| Rutas largas en Windows, `ENAMETOOLONG` o rutas que fallan al extraer el ZIP | Usa una raíz más corta para clonar, extraer o generar proyectos. Para el espacio local, define `MOS_WORKSPACES_DIR` con una ruta absoluta corta. Si Git tropieza con rutas largas al clonar o extraer, revisa su configuración de rutas largas y la política de Windows. |
+| El ZIP funciona con un tar pero falla desde Git Bash | Comprueba qué ejecutable se está usando. En Windows, usa el tar de Windows para inspeccionar el ZIP. El E2E remoto y las pruebas del worker lo seleccionan explícitamente. |
+| `ENOSPC` o disco lleno | Comprueba la unidad del workspace y la de temporales. Calcula espacio para originales remotos de trabajo, proxies, transcripciones, renders, `dist/` y el ZIP. Conserva los originales y los artefactos revisados. Después de recuperar espacio, consulta la cola y reintenta los trabajos fallidos que lo permitan. |
+| NVENC aparece en la lista de FFmpeg pero falla al codificar | Consulta `check_hardware`. El motor prueba una codificación breve y usa un encoder disponible. El camino de CPU usa libx264. CUDA para Whisper se decide aparte. |
+| HDR HLG lavado, oscuro o sin color | Confirma con FFprobe que el original HLG conserve sus metadatos de color y que el FFmpeg elegido incluya zscale y libass. El motor convierte los medios HLG a SDR BT.709 en sus derivados de vídeo. Conserva intacto el original. |
+| Falla la transcripción o falta un modelo | Comprueba el intérprete de `MOS_PYTHON` y sus dependencias. En CPU se puede fijar `MOS_WHISPER_DEVICE=cpu`. La primera transcripción puede descargar el modelo. |
+| Epidemic Sound devuelve HTTP 401 | Omite el catálogo en la demo con `MOS_DEMO_NO_MUSIC=1`. Revisa autorización y licencia con el proveedor antes de usar una pista. |
+| La UI enseña fixtures al enlazar un equipo | Para usar Supabase Auth y la API, inicia la Web App con `NEXT_PUBLIC_API_MOCK=0`. La Web App de demostración se identifica en pantalla. |
+| La UI indica «Solo local» | Comprueba que el worker terminó y sincronizó la entrega. El límite de 50 MiB puede dejar el resultado en el equipo. Si hay objeto privado y la URL venció, solicita una nueva desde la UI. |
+| El panel muestra una revisión pero su vídeo falta | Recarga el paquete que contiene el MP4 y vuelve a enviar el snapshot correspondiente. Consulta las acciones y la rotación de medios. |
+| Revisión desfasada o HTTP 409 | Vuelve a leer la pieza o el registro antes de aprobar o guardar. Para sincronización, identifica las dos versiones y resuelve con el comando de la CLI. |
+
+```powershell
+Get-Command tar, ffmpeg, ffprobe
+& "$env:SystemRoot/System32/tar.exe" -tf '<ruta-al-zip>'
+ffprobe -v error -select_streams v:0 -show_entries stream=color_space,color_transfer,color_primaries '<ruta-al-original>'
+pnpm --filter @mos/cli start doctor
+```
+
+[Motor multimedia](../packages/media-engine/README.md) · [CLI](../apps/cli/README.md) · [Panel](../apps/deska-panel/README.md).
