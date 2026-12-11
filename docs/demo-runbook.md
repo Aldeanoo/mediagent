@@ -6,16 +6,18 @@ La pizzería es ficticia. El E2E local utiliza las tomas reales autorizadas del 
 
 1. Arranca la [Web App de demostración](setup.md#web-app-con-fixtures) o prepara la cuenta, el negocio y la CLI enlazada si vas a demostrar el modo conectado. Conecta el MCP.
 2. Para la demo real, indica la ruta absoluta de la carpeta que contiene `IMG_1810.MOV` a `IMG_1821.MOV`. El script valida los hashes de las observaciones del lote. Los archivos renombrados de otro rodaje no sirven. Prepara los derivados antes de la sesión. La primera pasada en CPU puede tardar varios minutos solo en los clips largos. El E2E espera hasta 30 minutos por lote de trabajos. Si no está autorizado el catálogo musical o devuelve 401, desactiva la búsqueda musical.
-3. Ejecuta el seed y el E2E desde la raíz. El seed sin opciones prepara el negocio y autoriza la fuente. Con `--approve-preview` también prepara medios, registra la corrección y aprueba la segunda vista previa del negocio de ejemplo. `final` ejecuta su propio recorrido completo y genera otra pieza de demostración.
+3. Para enseñar el máster, ejecuta el seed sin opciones y después el E2E completo desde la raíz. El seed prepara el negocio y autoriza la fuente.
 
 ```powershell
 $env:MOS_DEMO_FOOTAGE = '<ruta-absoluta-al-lote-0112>'
 $env:MOS_DEMO_NO_MUSIC = '1'
-pnpm exec tsx scripts/seed-demo.ts "$env:MOS_DEMO_FOOTAGE" --approve-preview
+pnpm exec tsx scripts/seed-demo.ts "$env:MOS_DEMO_FOOTAGE"
 pnpm exec tsx scripts/e2e-demo.ts final
 ```
 
-Para ensayar por etapas, el segundo comando admite `prepare`, `preview`, `correction`, `approve` y `final`. Cada ejecución editorial crea su propia pieza. Los modos editoriales generan snapshots en `reports/demo-panel-*.json` y copias de reproducción en `apps/deska-panel/media/` por defecto. El seed modifica el espacio de ejemplo. Para conservarlo, configura `MOS_WORKSPACES_DIR` con una raíz alternativa absoluta y deja allí los resultados.
+Para terminar el ensayo con la segunda vista previa aprobada, ejecuta solo `pnpm exec tsx scripts/seed-demo.ts "$env:MOS_DEMO_FOOTAGE" --approve-preview` con las mismas variables. Esta variante prepara los medios, guarda la corrección y realiza la aprobación del negocio ficticio.
+
+Para ensayar por etapas, `e2e-demo.ts` admite `prepare`, `preview`, `correction`, `approve` y `final`. Cada ejecución editorial crea su propia pieza. Los modos editoriales generan snapshots en `reports/demo-panel-*.json` y copias de reproducción en `apps/deska-panel/media/` por defecto. El seed modifica el espacio de ejemplo. Para conservarlo, configura `MOS_WORKSPACES_DIR` con una raíz alternativa absoluta y deja allí los resultados.
 
 4. Carga o recarga el panel después de que existan sus medios. Para recuperar un estado de revisión anterior, planifica qué etapa mostrar y conserva su paquete de medios. El publicador del panel puede rotar archivos. Sigue el [protocolo de Deska](../apps/deska-panel/README.md#contrato-de-acciones). Sin el lote, puedes cargar el vídeo sintético de prueba descrito en la [guía del panel](../apps/deska-panel/README.md) y usar la Web App mock para enseñar la secuencia editorial.
 
