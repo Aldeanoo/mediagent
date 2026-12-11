@@ -1,87 +1,91 @@
 # Marketing OS para Deska
 
-Panel comunitario de revisión, con HTML, CSS y módulos JavaScript. Deska sirve el SDK en `/__deska/sdk.js`, que instala `window.deska`. La revisión funciona sin red y se guarda en el almacenamiento local del SDK. [SDK](https://www.deska.dev/docs/panel-sdk) · [Ejemplo oficial](https://github.com/0xPasho/deska-panels-examples/blob/main/starter/index.html)
+Panel comunitario para consultar el inventario, seguir trabajos, revisar versiones de contenido, consultar el calendario y las reglas del negocio, y solicitar la generación de un sitio web. El agente envía datos del núcleo de Marketing OS. Las decisiones del usuario quedan en el almacenamiento local de Deska hasta que el agente las tramita.
 
-## Cargar y probar el vídeo en Deska
+## Cargar el panel
 
-1. Desde la raíz del worktree, con Node y FFmpeg en el PATH, ejecuta `node apps/deska-panel/dev/generate-media.mjs`. Esto crea `media/spike.mp4` y dos JPG sintéticos.
-2. En la app de Deska, abre **Marketplace → Yours → My panels → Create a panel → Load a folder**. Según la versión, también puedes abrir la biblioteca de paneles con `Ctrl+Shift+E` y entrar por **Community → Build a panel → Load a folder**.
-3. Selecciona la carpeta `apps/deska-panel` de este worktree, donde está `panel.json`. Si Deska muestra **What to fix**, revisa ahí el resultado de sus comprobaciones. Añade el panel al canvas y permite el MCP del panel si Deska te lo pide. El permiso de avisos es opcional para usar el flujo de revisión.
-4. En **Inicio**, abre **Prueba de vídeo local** y pulsa reproducir. Debes ver el patrón en movimiento durante cinco segundos y oír un tono. El control es el reproductor nativo de vídeo.
-5. Para comprobar el flujo normal, desde una tarea de Deska pide al agente que ejecute `panels_connected`, envíe `set_snapshot` con `snapshot` de `dev/fixtures.js`, envíe `upsert_content` con `card` y `storyboardFiles` de ese mismo archivo, y llame a `focus_content` con `{ "contentId": "cnt_fuoco_01", "autoplay": false }`. El vídeo debe reproducirse en la ficha. Para comprobar el respaldo, repite el upsert con `videoFile: "media/ausente.mp4"`. Los fotogramas deben quedar disponibles junto al aviso de error.
-6. Para comprobar copias nuevas, copia `media/spike.mp4` como `media/spike-copia.mp4` con la carpeta ya cargada. Repite el upsert apuntando al nombre nuevo y abre la ficha. Si aún no aparece, guarda un cambio en el HTML y comprueba después de la recarga. Conserva la misma carpeta para mantener el estado de desarrollo.
+1. En Deska, abre **Marketplace → Yours → My panels → Create a panel → Load a folder**.
+2. Selecciona `apps/deska-panel`, la carpeta que contiene `panel.json`. Si Deska muestra **What to fix**, revisa ahí el resultado de sus comprobaciones.
+3. Añade el panel al canvas y permite el acceso al MCP del panel. Los avisos son opcionales.
+4. En una tarea de Deska, consulta `panels_connected` y pide al agente `get_panel_snapshot` del negocio. Envía el objeto `setSnapshot` a `set_snapshot` y cada elemento de `upsertContents` a `upsert_content` con el `businessId` de la proyección. Usa `focus_content` con el ID de una ficha para abrirla.
+5. Tras cambiar el manifiesto, vuelve a cargar la misma carpeta y consulta `panels_connected` para comprobar los esquemas activos. Mantener la ruta conserva el almacenamiento de desarrollo.
 
-### Recarga y consulta
+**Try an action** ejecuta las mismas validaciones que una tarea. Para datos anidados como el snapshot usa una tarea. Si la lista de herramientas omite acciones (`withheld`), usa `panel_action` con el identificador de `panels_connected`. Los nombres de las herramientas directas llevan el prefijo `marketing_os__`. [Paneles locales en Deska](https://www.deska.dev/docs/panel-debugging) · [Acciones MCP](https://www.deska.dev/docs/panel-mcp)
 
-Despu?s de guardar el manifiesto, abre la misma carpeta en **Build a panel**, revisa **What to fix** y vuelve a consultar con `panels_connected`. Comprueba que `get_pending_decisions` acepte `afterDecisionId` y que `ack_decisions` acepte `businessId` y `outcome`. Si sigue anunciado el contrato anterior, recarga la carpeta desde Deska y vuelve a consultar. Mant?n su ruta y almacenamiento para conservar la cola. El listado conjunto tiene un l?mite de 8 KB y puede omitir acciones (`withheld`). Las lecturas pueden activar una pausa de aprobaci?n.
+## Acciones
 
-**Try an action** ejecuta las mismas validaciones que una tarea. Para datos anidados como el snapshot usa una tarea, porque el formulario de Deska admite solo campos sencillos. Si las herramientas directas tardan en aparecer, usa `panel_action` con el identificador que devuelva `panels_connected`. En instalaciones de `marketing-os`, los nombres directos tienen el prefijo `marketing_os__`. [Pruebas con carpetas](https://www.deska.dev/docs/panel-debugging) · [Acciones MCP](https://www.deska.dev/docs/panel-mcp)
+Los ejemplos usan datos abreviados del banco local. El manifiesto declara los campos completos a partir de los contratos de `@mos/schemas`. Para cada escritura parcial con ámbito opcional, envía el `businessId` leído junto a la proyección. Así una llamada retrasada de otro negocio devuelve `conflict`.
 
-## Límites y rotación
-
-FFprobe verificó H.264 + AAC, yuv420p, 720 × 1280, 5,00 s y 139 548 bytes. El generador habilita `faststart`. La política del sandbox permite vídeo de la misma procedencia que el paquete. En la documentación vigente, el límite de 20 MB cubre páginas y código, mientras que los MP4 y JPG cuentan para los límites totales del paquete (1 GB comprimido, 2 GB descomprimido en publicación). Deska documenta la recarga de las carpetas al cambiar un archivo. Queda por comprobar en la app que detecta archivos nuevos y sirve el MP4 tras esa recarga. [Manifiesto y límites](https://www.deska.dev/docs/panel-manifest) · [Sandbox](https://www.deska.dev/docs/panel-sandbox) · [Recarga de carpetas](https://www.deska.dev/docs/panel-debugging)
-
-El núcleo aplica el presupuesto de la demo de **20 MB** para el paquete y de **18 MB** como máximo para los medios gestionados. Conserva hasta tres juegos de vídeo, póster y fotogramas, con prioridad para la ficha enfocada. Retira los juegos antiguos que ya no caben. Si el vídeo enfocado excede su presupuesto, crea una copia de reproducción reducida a partir de la entrega verificada y conserva el máster en el workspace. El archivo de panel incluye el número de revisión y el sufijo `-final` para la entrega final. Los archivos generados de `media/` están ignorados por Git.
-
-## Demo con los vídeos del lote 0112
-
-Ejecuta `pnpm exec tsx scripts/e2e-demo.ts` desde la raíz para recorrer la corrección, la aprobación y el render final en el negocio ficticio. Los argumentos `preview`, `correction` y `approve` detienen el recorrido en la etapa indicada. Cada ejecución reutiliza los derivados del inventario y crea un reel con vistas previas nuevas e insumos fijados. Los transportes `demo-panel-*.json` quedan en `workspaces/fuoco-lento/reports/`. Envía `setSnapshot` a `set_snapshot`, cada elemento de `upsertContents` a `upsert_content` y luego llama a `focus_content` con el ID del reel.
-
-## Contrato de acciones
-
-Los esquemas JSON completos están en [panel.json](panel.json) y se generan a partir de `packages/schemas/src/panel.ts`. Un campo con `?` es opcional. `Ref` equivale a `{ contentId, revision }`, con identificador de hasta 40 caracteres y revisión entera.
-
-| Acción | Entrada | Salida |
+| Acción | Entrada de ejemplo | Resultado |
 | --- | --- | --- |
-| `set_snapshot` | `PanelSnapshot` con fichas que omiten `storyboardFiles` | Escritura |
-| `upsert_content` | `PanelContentCard` completo. `storyboardFiles?` admite hasta 10 rutas | Escritura |
-| `remove_content` | `{ contentId }` | Escritura |
-| `set_job` | `PanelJob` | Escritura |
-| `set_rules` | `{ rules: PanelSnapshot.rules }` | Escritura |
-| `set_calendar` | `{ entries: PanelSnapshot.calendar }` | Escritura |
-| `focus_content` | `{ contentId, autoplay: boolean }` | Escritura |
-| `get_panel_state` | `{}` | `{ businessId?, counts, contents: Ref[], focusedContent?: Ref, unassignedDecisions?: number, error?: "failed" }` |
-| `get_pending_decisions` | `{ businessId?, afterDecisionId? }` | `{ businessId?, decisions: (PanelDecision & { decisionId: number })[], hasMore, error? }` |
-| `ack_decisions` | `{ businessId, decisions: (Ref & { decisionId, outcome })[] }` o `{ decisions: Ref[] }` (hasta 100) | Escritura |
-| `get_website_request` | `{}` | `{ request?: { businessId, requestedAt }, error?: "failed" }` |
-| `set_website` | `{ businessId, jobId, createdAt, status, localPath?, sizeBytes?, posterFile?, error? }` | Escritura |
+| `set_snapshot` | `setSnapshot` de `get_panel_snapshot`, o `snapshot` de [dev/fixtures.js](dev/fixtures.js) | Reemplaza la vista del negocio. Los fotogramas se mandan por separado. |
+| `upsert_content` | `{ ...card, businessId: "biz_fuoco", storyboardFiles }` | Actualiza una ficha con sus medios locales. |
+| `remove_content` | `{ "businessId": "biz_fuoco", "contentId": "cnt_fuoco_01" }` | Retira una ficha de la vista. |
+| `set_job` | `{ ...job, businessId: "biz_fuoco", status: "failed" }` | Actualiza estado, progreso y mensaje de un trabajo. |
+| `set_rules` | `{ "businessId": "biz_fuoco", "rules": [{ "id": "rul_fuoco_01", "text": "Abrir con una acción en cocina.", "source": "manual", "active": false }] }` | Sustituye las reglas mostradas. |
+| `set_calendar` | `{ "businessId": "biz_fuoco", "entries": [] }` | Sustituye las entradas del calendario. |
+| `focus_content` | `{ "businessId": "biz_fuoco", "contentId": "cnt_fuoco_01", "autoplay": false }` | Abre la ficha y, si se solicita, intenta reproducir el vídeo. |
+| `get_panel_state` | `{}` | Devuelve `counts`, `contents` y, si existen, `businessId`, `focusedContent` y `unassignedDecisions`. Las fichas se referencian con `{ contentId, revision }`. |
+| `get_pending_decisions` | `{}` o `{ "businessId": "biz_fuoco", "afterDecisionId": 4 }` | Devuelve hasta cuatro decisiones, el negocio y `hasMore`. |
+| `ack_decisions` | `{ "businessId": "biz_fuoco", "decisions": [{ "contentId": "cnt_fuoco_01", "revision": 2, "decisionId": 5, "outcome": "applied" }] }` | Confirma resultados definitivos de la cola. |
+| `get_website_request` | `{}` | Devuelve `{ request: { businessId, requestedAt } }` si hay solicitud. |
+| `set_website` | `setWebsite` de `get_panel_snapshot`, o `website` de [dev/fixtures.js](dev/fixtures.js) | Actualiza el trabajo web y muestra su resultado o su error. |
 
-Una escritura responde `{ ok, revision?, error? }`. El valor de `revision` de la respuesta es el del estado del panel, independiente de la revisión de contenido. `counts` contiene enteros para vídeos, fotos, analizados, fichas, trabajos visibles, reglas, calendario y decisiones pendientes.
+Una escritura responde `{ ok: true, revision }` o `{ ok: false, error }`. Su `revision` es la revisión del almacenamiento del panel. La revisión de una ficha es un número distinto. Las lecturas mantienen su forma de respuesta cuando devuelven un error. El panel muestra los errores de acción en español.
 
-Deska exige un objeto raíz para las lecturas y un máximo de cuatro niveles en cada esquema. Por eso el snapshot se envía sin `storyboardFiles`. A continuación, se envían las tarjetas con fotogramas mediante `upsert_content`. Las fichas aceptan rutas relativas a `media/`, y el reproductor usa `controls` y `playsinline`. Si Chromium rechaza `autoplay`, sigue disponible el botón nativo de reproducción.
+### Tramitar decisiones
 
-### Procesar decisiones
+1. Lee `get_pending_decisions` con `{}`. Usa el `businessId` del lote y consulta `get_content` para resolver el número de revisión al ID del núcleo. Comprueba si la decisión sigue vigente o si ya se aplicó.
+2. En una solicitud de cambios, transmite el texto y `learnRule`. Si el campo falta en una decisión antigua, usa `false`. Marcar **Guardar como regla** acompaña la misma decisión de cambios.
+3. Envía `ack_decisions` con `businessId`, `contentId`, `revision`, `decisionId` y un resultado por decisión. Usa `applied` si la operación consta en el núcleo, `stale` si cambió o cerró la revisión, `not_found` si el núcleo confirma que el contenido ya no existe y `rejected` para un rechazo definitivo que permita otro intento. Reenviar el mismo ACK conserva el resultado. Se admite el ACK antiguo sin IDs de intento para primeros intentos inequívocos del negocio activo.
+4. Deja los fallos transitorios en cola. Cuando `hasMore` sea verdadero, sigue con `{ businessId, afterDecisionId }` usando el ID de la última decisión **leída**. Para reintentar lo pendiente, comienza otra pasada sin cursor. Si la lectura devuelve `conflict`, vuelve a consultar con el negocio correspondiente activo.
+5. Proyecta el resultado con `upsert_content` o retira la ficha con `remove_content` si el núcleo confirma su ausencia.
 
-1. Lee `get_pending_decisions` con `{}`. Usa su `businessId` en las llamadas al n?cleo y consulta `get_content` para resolver el n?mero de revisi?n al ID de n?cleo. Comprueba si la operaci?n sigue vigente o ya se aplic?. Para solicitar cambios transmite el feedback y `learnRule` (usa `false` si falta en una decisi?n antigua).
-2. Confirma los resultados definitivos con `ack_decisions`. Env?a el `businessId` del lote y cada `{ contentId, revision, decisionId, outcome }`. Usa `applied` tras confirmar la operaci?n en el n?cleo, `stale` si la revisi?n cambi? o cerr?, `not_found` si el n?cleo confirma que el contenido ya no existe y `rejected` para un rechazo definitivo que permita enviar otra decisi?n. Reenviar el mismo ACK es idempotente.
-3. Deja los fallos transitorios en cola. Si `hasMore` es verdadero, vuelve a leer con `{ businessId, afterDecisionId }` usando el `decisionId` de la ?ltima decisi?n **le?da**, aunque siga pendiente. Inicia otra pasada sin cursor para reintentarlos. Si el negocio activo cambi? y recibes `conflict`, vuelve a leer cuando su negocio est? activo.
-4. Actualiza la ficha con `upsert_content` y `businessId`, o ret?rala de la vista si el n?cleo confirm? su ausencia. Los dem?s cambios parciales (trabajos, reglas, calendario y foco) tambi?n aceptan `businessId` para evitar actualizaciones demoradas de otro negocio.
+La cola persiste al recargar o cambiar de negocio. Una revisión admite una decisión pendiente con un ID estable. Si el panel recibe una revisión superior o el cierre de la actual, retira la decisión obsoleta. Una decisión rechazada admite un nuevo intento con un ID nuevo. Las decisiones heredadas que carecen de un negocio identificable se conservan y se contabilizan en `unassignedDecisions`.
 
-Los lotes contienen hasta cuatro decisiones para respetar el tope de 65 536 caracteres. La cola persiste al recargar o cambiar de negocio y admite 100 decisiones por negocio. Omitir una ficha del snapshot conserva su decisi?n pendiente. Si aparece una revisi?n superior o se cierra la revisi?n, el panel retira su decisi?n pendiente. Una decisi?n ?No aplicada? permite otro intento con un ID nuevo. El ACK anterior con `{ decisions: Ref[] }` confirma primeros intentos del negocio activo.
+### Sitio web y demo del núcleo
 
-Las decisiones antiguas cuya revisi?n figura en el ?ltimo estado guardado se asignan a ese negocio. Las ambiguas quedan conservadas en almacenamiento y su recuento aparece en `get_panel_state`. Las escrituras se serializan dentro de cada marco. Para escrituras simult?neas de dos marcos, el SDK conserva la ?ltima. [Almacenamiento del SDK](https://www.deska.dev/docs/panel-sdk#deskastorage)
+En **Sitio web**, pulsa **Generar sitio web**. El agente lee `get_website_request`, llama a `generate_website` para ese negocio y devuelve `setWebsite` de `get_panel_snapshot`. El panel puede mostrar la compilación, el fallo o el resultado con una captura y la ruta local plegada.
 
-Los trabajos terminales dejan de aparecer en Inicio despu?s de cinco minutos. Los avisos de decisiones respetan la ventana de diez segundos de `notify`.
+`pnpm exec tsx scripts/e2e-demo.ts` recorre la corrección, la aprobación y el render final del negocio de ejemplo. Los argumentos `preview`, `correction` y `approve` detienen el recorrido en la etapa indicada. Cada ejecución reutiliza los derivados del inventario y crea un Reel con previsualizaciones nuevas e insumos fijados. Los transportes `demo-panel-*.json` quedan en `workspaces/fuoco-lento/reports/`.
 
-En **Sitio web**, pulsa **Generar sitio web** para dejar la solicitud guardada. El agente la lee con `get_website_request` y llama a `generate_website` con ese negocio. A continuación envía la proyección `setWebsite` devuelta por `get_panel_snapshot` a la acción `set_website`. El panel puede mostrar la cola, la compilación, el fallo o el resultado con una captura y la ruta local de `dist/index.html`. La captura ocupa hasta 250 KB del presupuesto de medios y corresponde al último build enviado. Se genera con Chrome o Edge. Si Chromium está en otra ruta, configura `MOS_WEBSITE_BROWSER` con su ejecutable.
+## Banco de pruebas en el navegador
 
-## Banco de pruebas local
+Desde la raíz, con Node 24, pnpm y FFmpeg. Pasa el `final.mp4` autorizado como origen de solo lectura.
 
 ```powershell
 pnpm install --frozen-lockfile
-node apps/deska-panel/dev/generate-media.mjs
+node apps/deska-panel/dev/generate-media.mjs 'C:/Users/Aldea/Desktop/Deskathon/workspaces/fuoco-lento/campaigns/cmp_01M9HVSFDE64YKHKN7J2MGEPYS/contents/cnt_01M9HVSFDJ713KNY193AW061VN/revisions/2/final.mp4'
 node apps/deska-panel/dev/serve.mjs
 ```
 
-Abre `http://127.0.0.1:4173/dev/harness.html`. **Cargar ejemplo** envía el estado de la pizzería ficticia **Pizzeria Fuoco Lento** y añade su storyboard. **Abrir vídeo** y **Vídeo ausente** prueban el reproductor y su respaldo. Para probar la cola, pide cambios marcando «Guardar como regla», pulsa **Leer decisiones**, recarga y abre la ficha. Prueba **Cambiar al negocio B** para consultar una cola independiente. Vuelve con **Cargar ejemplo** y usa **Confirmar decisión**, **Rechazar decisión** o **Marcar decisión desfasada** para comprobar cómo cambia la ficha. El SDK de esta página es simulado y su persistencia pertenece al navegador.
+Abre `http://127.0.0.1:4173/dev/harness.html`. El selector cubre los 18 escenarios. Incluye arranque sin snapshot, carga, negocio sin contenidos, inventario con y sin miniaturas, lista de contenido, revisión, aprobado, final, fallo de trabajo, decisión pendiente, cola, decisión no aplicada, reglas activas y desactivadas, error de vídeo, calendario, sitio web y fallo de almacenamiento. Usa `?caso=revision&solo=1` para mostrar solo el panel. **Reiniciar panel de prueba** repone los datos del escenario seleccionado.
 
-`node apps/deska-panel/dev/export-harness.mjs` prepara la entrada del banco de pruebas para Deska Artifacts. Esa entrada incluye la muestra sintética como un blob de vídeo para cumplir el comprobador de publicación de artefactos. La versión que se carga como panel usa el MP4 de `media/`.
+El SDK es simulado y guarda el estado de cada escenario en el navegador. El vídeo es un fragmento real de 5 s, en H.264 y AAC a 720 × 1280, con póster y dos fotogramas de las tomas de horno y preparación. **Entrada inválida**, **Leer decisiones** y **Confirmar decisión** permiten recorrer el protocolo desde el navegador. Para probar el aislamiento, encola una decisión, cambia al negocio B y vuelve al negocio A.
+
+### Validar y capturar
 
 ```powershell
-node apps/deska-panel/dev/validate-manifest.mjs
-node --test apps/deska-panel/dev/state.test.mjs
 pnpm -r typecheck
 pnpm -r test
+pnpm exec tsx apps/deska-panel/dev/validate-manifest.mjs
+pnpm exec tsx --test apps/deska-panel/dev/state.test.mjs
+
+$panelBrowser = 'node_modules/.mos-panel-browser'
+New-Item -ItemType Directory -Force $panelBrowser | Out-Null
+Copy-Item apps/deska-panel/dev/package.json,apps/deska-panel/dev/pnpm-lock.yaml $panelBrowser
+pnpm --dir $panelBrowser --ignore-workspace install --frozen-lockfile
+node apps/deska-panel/dev/browser.mjs
 ```
 
-Para regenerar `panel.json` tras un cambio de contrato, ejecuta `node apps/deska-panel/dev/manifest.mjs --write`.
+El ejecutor usa Chrome instalado o el Chromium de Playwright. Si necesitas instalar el segundo, ejecuta `pnpm --dir $panelBrowser --ignore-workspace exec playwright install chromium`. Usa `MOS_PANEL_BROWSER` para indicar otro ejecutable de Chromium. Las 54 capturas a 360, 480 y 1200 px se escriben en `dev/screenshots/`. Las que superan 300 KB se conservan solo en el worktree. Se comprueban desbordes, alineación de los controles, WCAG A/AA con axe, reproducción, recuperación de errores y reintentos de decisiones.
+
+Para regenerar el manifiesto después de un cambio de contrato, ejecuta `pnpm exec tsx apps/deska-panel/dev/manifest.mjs --write`.
+
+## Límites
+
+- El panel usa los permisos `agent` y `notify` y los recursos de su propia carpeta. Los vídeos proceden de `media/` y usan los controles nativos. Las fuentes Fraunces, Plus Jakarta Sans y JetBrains Mono se sirven localmente y sus licencias OFL están en `fonts/`.
+- Deska admite hasta 16 acciones, 30 s por acción y 64 KiB de respuesta. El panel declara 12 y prepara una respuesta de fallo a los 27 s si el almacenamiento tarda. El manifiesto respeta la profundidad máxima de cuatro niveles y la paginación limita las respuestas de decisiones.
+- Marketing OS reserva hasta 18 MB de medios dentro de su presupuesto de paquete de 20 MB. Prioriza la ficha enfocada y conserva hasta tres juegos de vídeo, póster y fotogramas en la configuración predeterminada. El núcleo puede copiar una entrega reducida para el panel sin modificar el máster. Los archivos generados en `media/` quedan fuera de Git.
+- El núcleo envía los recuentos del inventario y sus reglas activas. La proyección del panel admite hasta seis `inventory.thumbnailFiles` locales y reglas con `active: false` cuando el agente dispone de esos datos.
+- Se guardan hasta 100 decisiones por negocio. Las escrituras se serializan dentro de un marco. Si dos marcos escriben simultáneamente, el SDK conserva la última escritura. Inicio muestra los trabajos terminales durante cinco minutos. [Manifiesto y límites](https://www.deska.dev/docs/panel-manifest) · [Almacenamiento del SDK](https://www.deska.dev/docs/panel-sdk#deskastorage)

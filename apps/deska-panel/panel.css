@@ -96,7 +96,7 @@ code, .version, .duration { font-family: var(--font-mono); }
 nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 4px;
+  justify-content: space-between;
   border-block: 1px solid var(--surface-border);
 }
 
@@ -263,7 +263,7 @@ textarea {
   .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .metrics > div:nth-child(n) { border-block-start: 0; }
   .metrics > div + div { border-inline-start: 1px solid var(--surface-border); }
-  nav { gap: 0 8px; }
+  nav { justify-content: flex-start; gap: 0 8px; }
   nav button { padding-inline: 8px; font-size: inherit; }
 }
 

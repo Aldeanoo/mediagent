@@ -13,7 +13,7 @@ export const card = {
 export const storyboardFiles = ["media/review-poster.jpg", "media/review-02.jpg"];
 export const job = {
   jobId: "job_fuoco_01", type: "render_preview", status: "processing", progress: 0.62,
-  label: "Preparar previsualización",
+  label: "Codificando el vídeo de revisión.",
 };
 export const snapshot = {
   business: { id: "biz_fuoco", name: "Pizzeria Fuoco Lento", isExample: true },

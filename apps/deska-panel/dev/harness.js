@@ -19,6 +19,7 @@ picker.addEventListener("change", () => {
 let callNumber = 0;
 let connected = true;
 let failRead = scenario === "error-almacenamiento";
+let slowRead = scenario === "cargando";
 const alternate = {
   ...snapshot, business: { ...snapshot.business, id: "biz_other_test", name: "Negocio de prueba B" },
 };
@@ -47,7 +48,10 @@ window.deska = {
         failRead = false;
         throw new Error("Fallo de lectura simulado");
       }
-      if (scenario === "cargando") await new Promise(resolve => setTimeout(resolve, 5000));
+      if (slowRead) {
+        slowRead = false;
+        await new Promise(resolve => setTimeout(resolve, 5000));
+      }
       return JSON.parse(localStorage.getItem(storagePrefix + key) ?? "null");
     },
     async set(key, value) { localStorage.setItem(storagePrefix + key, JSON.stringify(value)); return true; },
@@ -71,7 +75,7 @@ export function call(action, input = {}) {
     const timer = setTimeout(() => {
       responses.delete(callId);
       reject(new Error("La acción agotó el tiempo de respuesta."));
-    }, 3000);
+    }, 30_000);
     responses.set(callId, result => {
       clearTimeout(timer);
       responses.delete(callId);

@@ -1,9 +1,11 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { card, scenarios, snapshot } from "./fixtures.js";
+import manifest from "../panel.json" with { type: "json" };
+import { failureAnswer, isActionAnswer } from "../state.js";
 
 // Keep test-only dependencies outside the folder Deska loads as its package.
 const require = createRequire(import.meta.url);
@@ -66,9 +68,13 @@ async function capture(scenario, width) {
   try {
     await open(page, scenario);
     await page.evaluate(() => document.fonts.ready);
-    if (await page.locator("video:visible").count()) {
+    const video = page.locator("video:visible");
+    if (await video.count()) {
       await page.getByText("0:05", { exact: true }).waitFor();
-      const bounds = await page.locator("video").boundingBox();
+      await page.waitForFunction(() => document.querySelector("video")?.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA);
+      // Chromium fades its native loading indicator after the first frame is ready.
+      await page.waitForTimeout(1000);
+      const bounds = await video.boundingBox();
       assert.ok(Math.abs(bounds.width / bounds.height - 9 / 16) < 0.002);
     }
     await page.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())));
@@ -79,6 +85,12 @@ async function capture(scenario, width) {
       await page.getByText("Desactivada", { exact: true }).waitFor();
     }
     if (scenario === "revision") {
+      const navRows = await page.locator("nav button").evaluateAll(buttons =>
+        new Set(buttons.map(button => button.getBoundingClientRect().top)).size);
+      assert.equal(navRows, 1, "navigation should fit in one row");
+      const back = await page.getByRole("button", { name: "Todo el contenido", exact: false }).boundingBox();
+      const heading = await page.getByRole("heading", { name: card.title }).boundingBox();
+      assert.ok(back.y + back.height <= heading.y, "review heading overlaps navigation");
       const approve = await page.getByRole("button", { name: "Aprobar versión 2" }).boundingBox();
       const request = await page.getByRole("button", { name: "Pedir cambios" }).boundingBox();
       assert.equal(approve.y, request.y);
@@ -103,6 +115,7 @@ async function capture(scenario, width) {
     });
     assert.deepEqual(violations, [], "WCAG A/AA");
     await page.screenshot({
+      animations: "disabled",
       path: fileURLToPath(new URL(`${scenario}-${width}.png`, screenshots)),
       fullPage: true,
     });
@@ -159,8 +172,40 @@ async function verifyReview(approve, learnRule = false) {
   }
 }
 
+async function verifyDeadline() {
+  const page = await browser.newPage();
+  try {
+    await open(page, "inventario");
+    const before = await action(page, "get_panel_state");
+    await page.clock.install();
+    await page.evaluate(() => {
+      const storage = window.deska.storage;
+      const read = storage.get;
+      storage.get = key => new Promise(resolve => {
+        window.releasePanelRead = () => {
+          storage.get = read;
+          resolve(read.call(storage, key));
+        };
+      });
+    });
+    const answer = action(page, "remove_content", {
+      businessId: snapshot.business.id, contentId: card.contentId,
+    });
+    await page.waitForFunction(() => typeof window.releasePanelRead === "function");
+    await page.clock.fastForward(27_001);
+    assert.deepEqual(await answer, { ok: false, error: "failed" });
+    await page.getByText("No se pudo completar la acción.", { exact: false }).waitFor();
+    await page.evaluate(() => window.releasePanelRead());
+    assert.deepEqual(await action(page, "get_panel_state"), before);
+    await page.getByRole("alert").waitFor({ state: "hidden" });
+  } finally {
+    await page.close();
+  }
+}
+
 try {
   assert.deepEqual(Object.keys(expected).sort(), Object.keys(scenarios).sort());
+  await verifyDeadline();
   await mkdir(screenshots, { recursive: true });
   for (const width of [360, 480, 1200]) {
     for (const scenario of Object.keys(scenarios)) await capture(scenario, width);
@@ -173,19 +218,25 @@ try {
   await open(page, "error-almacenamiento");
   await page.getByRole("button", { name: "Volver a consultar" }).click();
   await page.getByText("Aún no hay un negocio conectado").waitFor();
-  const invalid = await action(page, "set_snapshot", {});
-  assert.deepEqual(invalid, { ok: false, error: "invalid" });
-  await page.getByRole("alert").getByText("La acción recibió datos no válidos.", { exact: false }).waitFor();
   await action(page, "set_snapshot", snapshot);
-  await page.getByRole("heading", { name: snapshot.business.name }).waitFor();
-  assert.equal(await page.getByRole("alert").count(), 0);
+  const heading = page.getByRole("heading", { name: snapshot.business.name });
+  const before = await action(page, "get_panel_state");
+  for (const { name } of manifest.agent.actions) {
+    const invalid = await action(page, name, null);
+    assert.deepEqual(invalid, failureAnswer(name, "invalid"), name);
+    assert.ok(isActionAnswer(name, invalid), name);
+    await page.getByRole("alert").getByText("La acción recibió datos no válidos.", { exact: false }).waitFor();
+    assert.ok(await heading.isVisible(), name);
+  }
+  assert.deepEqual(await action(page, "get_panel_state"), before);
+  await page.getByRole("alert").waitFor({ state: "hidden" });
   await open(page, "error-video");
   await page.getByRole("button", { name: "Reintentar vídeo" }).click();
   await page.getByText(expected["error-video"], { exact: false }).waitFor();
   await action(page, "upsert_content", card);
   await page.getByText("0:05", { exact: true }).waitFor();
   await page.close();
-  console.log(`Captured ${Object.keys(scenarios).length * 3} layouts. Review, playback, storage recovery and action errors passed.`);
+  console.log(`Captured ${Object.keys(scenarios).length * 3} layouts. Review, playback, storage recovery, action errors and the deadline passed.`);
 } finally {
   await browser.close();
   server.close();
