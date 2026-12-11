@@ -1,6 +1,6 @@
 # Herramientas MCP
 
-Registra [`.mcp.json`](../.mcp.json) en tu cliente stdio desde la raíz. El comando de esa configuración es `pnpm --silent --filter @mos/mcp start`. El proceso mantiene stdout para MCP. Prueba `list_businesses` y luego `get_business` con `{"business":"fuoco-lento"}`.
+Registra [`.mcp.json`](../.mcp.json) en tu cliente stdio desde la raíz. El comando de esa configuración es `pnpm --silent --filter @mos/mcp start`. El proceso mantiene stdout para MCP. Si tu cliente de Windows no puede iniciar `pnpm` directamente, usa `cmd.exe` como comando y `["/d", "/c", "pnpm --silent --filter @mos/mcp start"]` como argumentos. Prueba `list_businesses` y luego `get_business` con `{"business":"fuoco-lento"}`.
 
 La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_business` y `check_hardware`, todas las herramientas aceptan `business?`, un slug o ID. Si se omite, se usa `MOS_DEFAULT_BUSINESS` o el único negocio local. Las respuestas JSON tienen `structuredContent`. Los fallos devuelven `isError` y un mensaje con `error.code` y `error.message`. [Registro y esquemas de entrada](../packages/mcp/src/server.ts).
 
