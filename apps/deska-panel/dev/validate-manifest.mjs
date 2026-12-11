@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { checkedInManifest, manifest } from "./manifest.mjs";
+
+const data = checkedInManifest();
+const plain = (value, max) => typeof value === "string" && value.trim().length > 0 &&
+  value.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
+const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const keys = (value, allowed, path) => {
+  assert(object(value), path + " must be an object");
+  for (const key of Object.keys(value)) assert(allowed.includes(key), path + ": unexpected " + key);
+};
+const int = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+
+function validateSchema(schema, path, depth = 1) {
+  assert(object(schema) && depth <= 4, path + ": invalid node or depth exceeds 4");
+  const byType = {
+    object: ["properties", "required", "additionalProperties"],
+    string: ["maxLength", "enum"],
+    number: ["minimum", "maximum"],
+    integer: ["minimum", "maximum"],
+    boolean: [],
+    array: ["items", "maxItems"],
+  };
+  assert(Object.hasOwn(byType, schema.type), path + ": invalid type");
+  assert(depth !== 1 || schema.type === "object", path + ": root must be an object");
+  keys(schema, ["type", "description", ...byType[schema.type]], path);
+  if ("description" in schema) assert(plain(schema.description, 200), path);
+  if (schema.type === "object") {
+    assert(schema.additionalProperties === undefined || schema.additionalProperties === false, path);
+    assert(object(schema.properties) && Object.keys(schema.properties).length <= 32, path);
+    const required = schema.required ?? [];
+    assert(Array.isArray(required) && new Set(required).size === required.length, path);
+    assert(required.every(key => typeof key === "string" && Object.hasOwn(schema.properties, key)), path);
+    for (const [key, property] of Object.entries(schema.properties)) {
+      assert(/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key), path + "." + key);
+      validateSchema(property, path + "." + key, depth + 1);
+    }
+  }
+  if (schema.type === "string") {
+    assert(int(schema.maxLength, 1, 4000), path);
+    if ("enum" in schema) {
+      assert(Array.isArray(schema.enum) && int(schema.enum.length, 1, 50), path);
+      assert(new Set(schema.enum).size === schema.enum.length, path);
+      assert(schema.enum.every(value => typeof value === "string" &&
+        /^[A-Za-z0-9 ._-]{1,64}$/.test(value) && value.length <= schema.maxLength), path);
+    }
+  }
+  if (schema.type === "array") {
+    assert(int(schema.maxItems, 1, 100), path);
+    validateSchema(schema.items, path + ".items", depth + 1);
+  }
+  if ("minimum" in schema) assert(Number.isFinite(schema.minimum), path);
+  if ("maximum" in schema) assert(Number.isFinite(schema.maximum), path);
+  if ("minimum" in schema && "maximum" in schema) assert(schema.minimum <= schema.maximum, path);
+}
+
+keys(data, ["schema", "id", "name", "version", "description", "author", "category",
+  "permissions", "sdk", "contributes", "agent"], "panel.json");
+assert(data.schema === 1 && data.sdk === 8);
+assert(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(data.id));
+assert(data.version.length <= 64 &&
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(data.version));
+assert(plain(data.name, 40) && plain(data.author, 40) && plain(data.description, 140));
+assert(["productivity", "media", "dev", "ambient", "other"].includes(data.category));
+assert(Array.isArray(data.permissions) && data.permissions.includes("agent") &&
+  data.permissions.every(value => ["agent", "notify"].includes(value)));
+keys(data.contributes, ["panel"], "contributes");
+const panel = data.contributes.panel;
+keys(panel, ["entry", "scope", "size"], "contributes.panel");
+assert(/^[a-zA-Z0-9_-]+\.html$/.test(panel.entry) && existsSync(new URL("../" + panel.entry, import.meta.url)));
+assert(["workspace", "global"].includes(panel.scope));
+keys(panel.size, ["width", "height"], "contributes.panel.size");
+assert(int(panel.size.width, 120, 4000) && int(panel.size.height, 120, 4000));
+keys(data.agent, ["summary", "actions"], "agent");
+assert(plain(data.agent.summary, 200));
+assert(Array.isArray(data.agent.actions) && int(data.agent.actions.length, 1, 16));
+const names = new Set();
+for (const action of data.agent.actions) {
+  keys(action, ["name", "description", "kind", "input", "output"], "agent.actions");
+  assert(/^[a-z][a-z0-9_]{0,39}$/.test(action.name) && !names.has(action.name), action.name);
+  names.add(action.name);
+  assert(plain(action.description, 300), action.name);
+  assert(["read", "write"].includes(action.kind), action.name);
+  validateSchema(action.input, action.name + ".input");
+  if (action.kind === "read") validateSchema(action.output, action.name + ".output");
+  else assert(!("output" in action), action.name);
+}
+assert.deepEqual(data, manifest, "Manifest drift. Run node apps/deska-panel/dev/manifest.mjs --write");
+console.log(`Validated ${names.size} Marketing OS actions against the Deska schema subset and shared contracts.`);

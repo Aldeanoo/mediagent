@@ -6,8 +6,682 @@
   "description": "Revisa avances, contenido y calendario de tu negocio.",
   "author": "Marketing OS team",
   "category": "productivity",
+  "permissions": [
+    "agent",
+    "notify"
+  ],
   "sdk": 8,
   "contributes": {
-    "panel": { "entry": "index.html", "scope": "global", "size": { "width": 480, "height": 720 } }
+    "panel": {
+      "entry": "index.html",
+      "scope": "global",
+      "size": {
+        "width": 480,
+        "height": 720
+      }
+    }
+  },
+  "agent": {
+    "summary": "Send workspace projections and read the decisions made by the user in the panel.",
+    "actions": [
+      {
+        "name": "set_snapshot",
+        "description": "Replace the workspace view. Omit storyboardFiles from contents and attach frames separately with upsert_content.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "business": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "isExample": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "isExample"
+              ]
+            },
+            "inventory": {
+              "type": "object",
+              "properties": {
+                "videos": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "photos": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "analyzed": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "totalMinutes": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "videos",
+                "photos",
+                "analyzed",
+                "totalMinutes"
+              ]
+            },
+            "contents": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "status": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "videoFile": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "posterFile": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "caption": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "qaSummary": {
+                    "type": "string",
+                    "maxLength": 500
+                  },
+                  "updatedAt": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                },
+                "required": [
+                  "contentId",
+                  "title",
+                  "status",
+                  "revision",
+                  "updatedAt"
+                ]
+              }
+            },
+            "jobs": {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "jobId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "type": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "status": {
+                    "type": "string",
+                    "maxLength": 30
+                  },
+                  "progress": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "jobId",
+                  "type",
+                  "status",
+                  "progress"
+                ]
+              }
+            },
+            "rules": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "source"
+                ]
+              }
+            },
+            "calendar": {
+              "maxItems": 60,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "platform": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "status": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "date",
+                  "contentId",
+                  "platform",
+                  "status"
+                ]
+              }
+            },
+            "updatedAt": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "business",
+            "inventory",
+            "contents",
+            "jobs",
+            "rules",
+            "calendar",
+            "updatedAt"
+          ]
+        }
+      },
+      {
+        "name": "upsert_content",
+        "description": "Add or replace a content card, including local preview paths and optional storyboardFiles.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "contentId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            },
+            "videoFile": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "posterFile": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "storyboardFiles": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "caption": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "qaSummary": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "updatedAt": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "contentId",
+            "title",
+            "status",
+            "revision",
+            "updatedAt"
+          ]
+        }
+      },
+      {
+        "name": "remove_content",
+        "description": "Remove a card by its content ID.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "contentId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "contentId"
+          ]
+        }
+      },
+      {
+        "name": "set_job",
+        "description": "Add or update a job. Completed and failed jobs remain visible for five minutes.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "jobId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "type": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "jobId",
+            "type",
+            "status",
+            "progress"
+          ]
+        }
+      },
+      {
+        "name": "set_rules",
+        "description": "Replace all displayed business rules.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "rules": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "source"
+                ]
+              }
+            }
+          },
+          "required": [
+            "rules"
+          ]
+        }
+      },
+      {
+        "name": "set_calendar",
+        "description": "Replace all displayed calendar entries.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "maxItems": 60,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "platform": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "status": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "date",
+                  "contentId",
+                  "platform",
+                  "status"
+                ]
+              }
+            }
+          },
+          "required": [
+            "entries"
+          ]
+        }
+      },
+      {
+        "name": "focus_content",
+        "description": "Open a card in Contenido. If autoplay is true, try to play its preview when the panel is visible.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "contentId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "autoplay": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "contentId",
+            "autoplay"
+          ]
+        }
+      },
+      {
+        "name": "get_panel_state",
+        "description": "Read counts and content revisions in the workspace view, plus the focused card if any.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "counts": {
+              "type": "object",
+              "properties": {
+                "videos": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "photos": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "analyzed": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "contents": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "jobs": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "rules": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "calendar": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pendingDecisions": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "videos",
+                "photos",
+                "analyzed",
+                "contents",
+                "jobs",
+                "rules",
+                "calendar",
+                "pendingDecisions"
+              ]
+            },
+            "contents": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "contentId",
+                  "revision"
+                ]
+              },
+              "maxItems": 50
+            },
+            "focusedContent": {
+              "type": "object",
+              "properties": {
+                "contentId": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "contentId",
+                "revision"
+              ]
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 6,
+              "enum": [
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "counts",
+            "contents"
+          ]
+        }
+      },
+      {
+        "name": "get_pending_decisions",
+        "description": "Read the oldest four pending user decisions. Apply them through the workspace tools, acknowledge successes, then read the next batch if hasMore is true.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "decisions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "approve",
+                      "request_changes"
+                    ]
+                  },
+                  "feedback": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "at": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "learnRule": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "contentId",
+                  "revision",
+                  "decision",
+                  "at"
+                ]
+              },
+              "maxItems": 4
+            },
+            "hasMore": {
+              "type": "boolean"
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 6,
+              "enum": [
+                "failed"
+              ]
+            }
+          },
+          "required": [
+            "decisions",
+            "hasMore"
+          ]
+        }
+      },
+      {
+        "name": "ack_decisions",
+        "description": "Acknowledge applied decisions by content ID and revision. A matching current card displays Procesando until the agent updates it.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "decisions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "contentId",
+                  "revision"
+                ]
+              },
+              "maxItems": 100
+            }
+          },
+          "required": [
+            "decisions"
+          ]
+        }
+      }
+    ]
   }
 }
