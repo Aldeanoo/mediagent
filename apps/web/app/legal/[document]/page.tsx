@@ -45,7 +45,8 @@ export default async function Page({ params }: Props) {
           <dl>
             <dt>Responsable</dt><dd>{legalConfig.controller}</dd>
             <dt>Domicilio</dt><dd>{legalConfig.address}</dd>
-            <dt>Correo electrónico</dt><dd>{legalConfig.contact ? <a href={`mailto:${legalConfig.contact}`}>{legalConfig.contact}</a> : "[Correo de contacto pendiente]"}</dd>
+            <dt>Correo electrónico</dt>
+            <dd>{legalConfig.contact.href ? <a href={legalConfig.contact.href}>{legalConfig.contact.label}</a> : legalConfig.contact.label}</dd>
           </dl>
           <p>Consulta también la <Link href="/legal/privacidad" prefetch={false}>política de privacidad</Link> y la <Link href="/legal/cookies" prefetch={false}>política de cookies</Link>.</p>
         </section>

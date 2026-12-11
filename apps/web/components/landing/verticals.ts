@@ -35,7 +35,7 @@ export const verticals = [
     intro: "Monta reels con el diagnóstico, la intervención y la comprobación final de tu taller.",
     problems: ["El antes y el después quedan en conversaciones y móviles diferentes.", "En los planos del coche pueden aparecer matrículas o datos del cliente."],
     reels: ["Así detectamos el desgaste", "Antes y después de la reparación"],
-    shots: ["Inspección", "Pieza desmontada", "Comprobación"],
+    shots: ["Inspección", "Pieza desmontada", "Prueba final"],
     rules: ["Descarta tomas donde se lean matrículas o datos del cliente.", "Mantén el orden diagnóstico, reparación y comprobación."],
     chat: "Cambia el primer plano por el detalle de la pieza sin matrícula.",
   },
