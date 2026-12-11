@@ -2,6 +2,7 @@ import { z } from "zod";
 import { BusinessId, IsoDate, SnapshotId } from "./ids.ts";
 
 export const ANALYTICS_EXTENSION_NAME = "Extensión de Marketing OS";
+export const ANALYTICS_EXTENSION_ID = "boaceooedcmicgcmfklgcomgafdhddbc" as const;
 
 export const AnalyticsPlatform = z.enum(["instagram", "tiktok", "youtube", "facebook"]);
 export type AnalyticsPlatform = z.infer<typeof AnalyticsPlatform>;
@@ -104,6 +105,26 @@ export const ExtensionExternalRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("mos.status") }),
 ]);
 export type ExtensionExternalRequest = z.infer<typeof ExtensionExternalRequest>;
+
+export const ExtensionExternalNetworkResult = z.object({
+  platform: AnalyticsPlatform,
+  status: z.union([AnalyticsCollectionStatus, z.literal("skipped")]),
+  profiles: Count,
+});
+export type ExtensionExternalNetworkResult = z.infer<typeof ExtensionExternalNetworkResult>;
+
+export const ExtensionExternalStatus = z.object({
+  paired: z.boolean(),
+  lastRunAt: IsoDate.nullable(),
+  lastResults: z.array(ExtensionExternalNetworkResult),
+});
+export type ExtensionExternalStatus = z.infer<typeof ExtensionExternalStatus>;
+
+export const ExtensionExternalSyncResponse = z.object({
+  started: z.boolean(),
+  reason: z.string().optional(),
+});
+export type ExtensionExternalSyncResponse = z.infer<typeof ExtensionExternalSyncResponse>;
 
 export const AnalyticsReading = AnalyticsIngestItem.omit({ posts: true }).extend({
   source: AnalyticsIngestSource,

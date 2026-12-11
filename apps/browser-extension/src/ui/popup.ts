@@ -1,6 +1,8 @@
 import { platformNames, platforms, statusNames } from "../state.ts";
 import type { CommandResponse, SyncResponse } from "../state.ts";
-import { connectionLabel, element, friendlyDate, get, observeState, runCommand, send } from "./common.ts";
+import { connectionLabel, element, friendlyDate, get, observeState, runCommand, send, showVersion } from "./common.ts";
+
+showVersion();
 
 const sync = get<HTMLButtonElement>("sync");
 const feedback = get("feedback");

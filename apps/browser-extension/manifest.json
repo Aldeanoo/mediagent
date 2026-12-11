@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "Marketing OS",
   "description": "Recoge estadísticas de redes y las envía a tu Marketing OS local.",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3VDfb+IKOiUaYycD3TB/jb9tr0f2H+ybdZPovsgKaEZsv/TuPbDTKaD8RuqsASvf41UzWuSvQJj5LzRkcQQ65akLhdXqo5LH/7o9QWvKFAwdc3dE0BPDAFp7unmNbWf/QYdzKKm2rx6kQAaEO6v3PkSDNMfKn55vXUBHJQOz2sH8kY0xmssQ0vP0JKQR38Gmc3Qh4WNKShzt4P/95+Qf+N+LuiMuiwU/NhufmPU8jApzAWpjNyffTYudhbnwt8W/WdhnVvvFRcvVPtftZ+eqMZdqQ8MBtqIQl7KgunPSMrFNtvX0JHGY5pnWb3ZHIXWGZK/lmxHlncKYAssVJw3ziwIDAQAB",
   "minimum_chrome_version": "120",
   "permissions": ["storage", "alarms", "tabs", "scripting", "notifications"],
   "host_permissions": [

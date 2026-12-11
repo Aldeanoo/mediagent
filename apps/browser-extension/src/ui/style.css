@@ -111,7 +111,9 @@ body.popup { width: 360px; min-width: 360px; }
 .switch:disabled { opacity: .58; cursor: default; }
 .popup-actions { margin-top: 14px; }
 .popup-actions button { width: 100%; }
-.popup-footer { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 11px 18px; font-size: 12px; font-weight: 650; }
+.popup-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding: 11px 18px; font-size: 12px; font-weight: 650; }
+.popup-links { display: flex; gap: 14px; }
+.version { color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .options { background: #fdfaf7; }
 .page-width { width: min(920px, calc(100% - 48px)); margin-inline: auto; }

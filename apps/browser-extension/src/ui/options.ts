@@ -1,6 +1,8 @@
 import type { CommandResponse, RunLog } from "../state.ts";
 import { pageNames, platformNames, statusNames } from "../state.ts";
-import { connectionLabel, element, friendlyDate, friendlyTime, get, observeState, runCommand, send } from "./common.ts";
+import { connectionLabel, element, friendlyDate, friendlyTime, get, observeState, runCommand, send, showVersion } from "./common.ts";
+
+showVersion();
 
 const url = get<HTMLInputElement>("api-url");
 const code = get<HTMLInputElement>("pair-code");

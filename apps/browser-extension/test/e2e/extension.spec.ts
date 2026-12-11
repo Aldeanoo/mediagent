@@ -10,10 +10,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect, test } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 import selfsigned from "selfsigned";
-import { AnalyticsIngestBatch, ExtensionConfig, ExtensionPairRequest, newId } from "@mos/schemas";
+import { ANALYTICS_EXTENSION_ID, AnalyticsIngestBatch, ExtensionConfig, ExtensionPairRequest, newId } from "@mos/schemas";
 import type { LocalState, NetworkResult } from "../../src/state.ts";
 
-const api = "http://127.0.0.1:8787";
+const api = "http://localhost:8787";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const temp = join(root, ".tmp");
 const screenshots = join(root, ".screenshots");
@@ -113,15 +113,19 @@ async function startMock() {
       return json(404, { error: "unknown_route" });
     })().catch(() => json(400, { error: "invalid_request" }));
   });
-  const close = await listenLoopback(server, 8787);
+  const close = await listenLoopback(server, 0);
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing mock API address");
   return {
+    port: address.port,
+    origin: `http://127.0.0.1:${address.port}`,
     ingested,
     configReads: () => configReads,
     close,
   };
 }
 
-async function startFixtureServer(onRequest: (url: string, known: boolean) => Promise<void>) {
+async function startFixtureServer(mockApiPort: number, onRequest: (url: string, known: boolean) => Promise<void>) {
   const hosts = [...new Set([...fixtures.keys()].map((address) => new URL(address).hostname))];
   const cert = await selfsigned.generate([{ name: "commonName", value: "Marketing OS test fixtures" }], {
     extensions: [{ name: "subjectAltName", altNames: hosts.map((value) => ({ type: 2, value })) }],
@@ -151,10 +155,13 @@ async function startFixtureServer(onRequest: (url: string, known: boolean) => Pr
   const close = await listenLoopback(server, 0);
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Missing HTTPS fixture address");
-  const rules = hosts.map((host) => `MAP ${host} 127.0.0.1:${address.port}`);
+  const rules = [
+    ...hosts.map((host) => `MAP ${host} 127.0.0.1:${address.port}`),
+    `MAP localhost 127.0.0.1:${mockApiPort}`,
+  ];
   return {
     args: [
-      `--host-resolver-rules=${[...rules, "MAP * ~NOTFOUND", "EXCLUDE 127.0.0.1", "EXCLUDE localhost"].join(", ")}`,
+      `--host-resolver-rules=${[...rules, "MAP * ~NOTFOUND", "EXCLUDE 127.0.0.1"].join(", ")}`,
       `--ignore-certificate-errors-spki-list=${fingerprint}`,
       "--no-proxy-server",
     ],
@@ -183,7 +190,7 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
   const concurrentTabs: number[] = [];
   try {
     const apiServer = mock = await startMock();
-    const fixtureServer = pages = await startFixtureServer(async (url, known) => {
+    const fixtureServer = pages = await startFixtureServer(apiServer.port, async (url, known) => {
       if (!known) {
         unexpected.push(url);
         return;
@@ -208,11 +215,12 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     context = await test.step("Launch Chromium with the unpacked extension", launchBrowser);
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     const extensionId = new URL(worker.url()).hostname;
+    expect(extensionId).toBe(ANALYTICS_EXTENSION_ID);
     await context.route(/^http:\/\//, async (route) => {
       const address = new URL(route.request().url());
       if (webOrigins.has(address.origin) || address.href === `${api}/web`) {
-        await route.fulfill({ response: await route.fetch({ url: `${api}/web` }) });
-      } else if (address.origin === api) {
+        await route.fulfill({ response: await route.fetch({ url: `${apiServer.origin}/web` }) });
+      } else if (address.origin === api || address.origin === apiServer.origin) {
         await route.continue();
       } else {
         if (route.request().isNavigationRequest()) unexpected.push(address.href);
@@ -223,12 +231,14 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     const options = await context.newPage();
     await options.goto(`chrome-extension://${extensionId}/options.html`);
     await expect(options.getByText("Sin emparejar", { exact: true })).toBeVisible();
+    await expect(options.getByText("v1.0.0", { exact: true })).toBeVisible();
     const web = await context.newPage();
     await web.goto("http://127.0.0.1:3000");
     await expect(external(web, extensionId, { type: "mos.status" })).resolves.toEqual({ paired: false, lastRunAt: null, lastResults: [] });
     await expect(external(web, extensionId, { type: "mos.sync_now" })).resolves.toEqual({ started: false, reason: "unpaired" });
     await expect(external(web, extensionId, { type: "mos.unpair" })).resolves.toMatchObject({ started: false, reason: "invalid_request" });
 
+    await options.getByLabel("URL de la API local").fill(api);
     await options.getByLabel("Código de emparejamiento").fill(invalidCode);
     await options.getByRole("button", { name: "Emparejar", exact: true }).click();
     await expect(options.getByRole("status").filter({ hasText: "La API rechazó el código" })).toBeVisible();
@@ -257,6 +267,7 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
       expect(scrollWidth).toBeGreaterThanOrEqual(340);
       expect(scrollHeight).toBeGreaterThan(1);
       await expect(popup.getByRole("heading", { name: "Marketing OS", exact: true })).toBeVisible();
+      await expect(popup.getByText("v1.0.0", { exact: true })).toBeVisible();
     });
     await popup.setViewportSize({ width: 360, height: 520 });
     await popup.getByRole("switch", { name: "Leer estadísticas de Facebook" }).focus();

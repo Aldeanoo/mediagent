@@ -23,6 +23,13 @@ export function connectionLabel(state: UiState): void {
   status.dataset.paired = String(state.paired);
 }
 
+export function showVersion(): void {
+  const target = document.getElementById("extension-version");
+  if (!target) return;
+  const version = chrome.runtime.getManifest().version;
+  target.textContent = `v${version}`;
+}
+
 const dateFormat = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 const timeFormat = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 export const friendlyDate = (date: string) => dateFormat.format(new Date(date));
