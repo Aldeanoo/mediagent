@@ -1,337 +1,247 @@
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
-import { BeforeAfterLoop } from "@/components/landing/before-after-loop";
-import { EntryPointsSwitcher } from "@/components/landing/entry-points-switcher";
-import { HeroReelPlayer } from "@/components/landing/hero-reel-player";
-import { StudioShowcase } from "@/components/landing/studio-showcase";
-import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+/* eslint-disable @next/next/no-img-element -- The landing serves pre-encoded WebP assets. */
+import type { Metadata } from "next";
+import { Fraunces } from "next/font/google";
+import { ArrowDown, ArrowRight, ArrowUpRight, Check, Clapperboard, Film, PanelsTopLeft, Terminal } from "lucide-react";
+import { DeviceGallery } from "@/components/landing/device-gallery";
+import { Laptop, LaptopCapture, Phone } from "@/components/landing/devices";
+import { OvenReveal, ReelPlayer } from "@/components/landing/footage";
 import { isMockMode } from "@/lib/env";
+import "@/components/landing/landing.css";
 
-const PIPELINE_STAGES = [
-  {
-    step: "01",
-    name: "Material",
-    detail: "Indexa tus vídeos 4K HLG y fotos sin copiar ni modificar los originales.",
+const italicFont = Fraunces({ subsets: ["latin"], style: "italic", weight: "500", variable: "--lp-font-italic", display: "swap" });
+
+const description =
+  "Convierte los vídeos de tu local en reels y una web. Revisa en 720p, pide cambios en español y guarda tu criterio para el siguiente montaje.";
+
+export const metadata: Metadata = {
+  title: "Marketing OS · Reels y web para tu negocio",
+  description,
+  openGraph: {
+    title: "Marketing OS · Reels y web para tu negocio",
+    description,
+    locale: "es_ES",
+    type: "website",
   },
-  {
-    step: "02",
-    name: "Preview 720p",
-    detail: "Genera un adelanto ligero con color BT.709, guion visual y karaoke.",
-  },
-  {
-    step: "03",
-    name: "Corrección",
-    detail: "Pides cambios en español natural sobre la revisión exacta.",
-  },
-  {
-    step: "04",
-    name: "Regla aprendida",
-    detail: "Tu criterio se guarda en preferences.json y guía el siguiente montaje.",
-  },
-  {
-    step: "05",
-    name: "Final desde 4K",
-    detail: "Al aprobar, el motor compila el máster directamente desde los originales.",
-  },
+  twitter: { card: "summary" },
+  other: { "page-type": "software", "site-kind": "software" },
+};
+
+const stages = [
+  ["Material", "Elige la carpeta de tus tomas. Los originales se quedan intactos."],
+  ["Preview 720p", "Revisa un primer montaje ligero antes de exportar."],
+  ["Corrección", "Pide el cambio en español sobre la versión que estás viendo."],
+  ["Regla aprendida", "Guarda esa indicación para que guíe los próximos montajes."],
+  ["Final 4K", "Aprueba la pieza para exportar desde los originales, hasta 4K."],
 ];
 
-const GUARANTEES = [
-  {
-    label: "Solo lectura",
-    title: "Originales intactos",
-    detail:
-      "Las carpetas grabadas nunca se alteran. Proxies, previews y renders viven aparte en workspaces/<slug>/.",
-  },
-  {
-    label: "Historial limpio",
-    title: "Revisiones inmutables",
-    detail:
-      "Cada cambio crea una nueva revisión numerada con su plan.json, storyboard y QA; ninguna versión pisa a otra.",
-  },
-  {
-    label: "Calidad de máster",
-    title: "Render final desde 4K",
-    detail:
-      "Revisas en 720p en minutos; al aprobar, el worker local exporta desde los archivos originales con mapeo HLG a BT.709.",
-  },
-  {
-    label: "Arquitectura abierta",
-    title: "Local-first y tipado",
-    detail:
-      "Contratos Zod compartidos (@mos/schemas) e IDs estables entre tu disco, la Web App y el panel de Deska.",
-  },
-];
+function Brand() {
+  return (
+    <a className="lp-brand" href="#inicio" translate="no">
+      <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="currentColor" />
+        <path d="M8 21.5V10.5l8 6.5 8-6.5v11M12 21.5V18m8 3.5V18" fill="none" stroke="#fff9f0" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span>Marketing OS</span>
+    </a>
+  );
+}
+
+function ExampleLabel() {
+  return (
+    <span className="lp-example">
+      <span>Ejemplo</span>
+      <span translate="no">Pizzeria Fuoco Lento</span>
+    </span>
+  );
+}
+
+function CraftSeal() {
+  return (
+    <div className="lp-seal" aria-hidden="true">
+      <svg viewBox="0 0 100 100" width="100" height="100">
+        <defs>
+          <path id="lp-seal-track" d="M 50,50 m -35,0 a 35,35 0 1,1 70,0 a 35,35 0 1,1 -70,0" />
+        </defs>
+        <circle cx="50" cy="50" r="48" fill="none" stroke="currentColor" strokeOpacity=".24" />
+        <circle cx="50" cy="50" r="27" fill="none" stroke="currentColor" strokeOpacity=".24" />
+        <text>
+          <textPath href="#lp-seal-track" textLength="213">
+            RODADO EN COCINA · METRAJE REAL ·
+          </textPath>
+        </text>
+      </svg>
+      <Clapperboard size={20} />
+    </div>
+  );
+}
 
 export default function LandingPage() {
   const mock = isMockMode();
 
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
-      >
-        Saltar al contenido principal
-      </a>
-
-      {/* Minimal top navigation */}
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-xs">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
-          <Link
-            href="/"
-            translate="no"
-            className="flex shrink-0 items-center gap-2.5 font-serif text-lg font-semibold tracking-tight text-foreground"
-          >
-            <span className="flex size-7 items-center justify-center rounded-sm bg-primary text-sm font-semibold text-primary-foreground">
-              M
-            </span>
-            <span>Marketing OS</span>
-          </Link>
-
-          <nav
-            aria-label="Navegación principal"
-            className="hidden items-center gap-8 text-sm text-muted-foreground md:flex"
-          >
-            <a
-              href="#flujo"
-              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
-            >
-              Flujo
-            </a>
-            <a
-              href="#revision"
-              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
-            >
-              Antes y después
-            </a>
-            <a
-              href="#accesos"
-              className="transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
-            >
-              Tres accesos
-            </a>
-          </nav>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/auth/login">Entrar</Link>
-            </Button>
-            <Button size="sm" asChild>
-              <Link href="/auth/register">Empezar</Link>
-            </Button>
-          </div>
-        </div>
+    <div className={`lp-root ${italicFont.variable}`}>
+      <a className="lp-skip" href="#main-content">Saltar al contenido principal</a>
+      <header id="inicio" className="lp-header lp-wrap">
+        <Brand />
+        <nav className="lp-nav" aria-label="Navegación principal">
+          <a href="#flujo">Cómo funciona</a>
+          <a href="#revision">El ejemplo</a>
+          <a href="#accesos">Accesos</a>
+        </nav>
+        <a className="lp-button lp-button-dark lp-header-action" href="/auth/login">
+          Entrar <ArrowUpRight size={15} aria-hidden="true" />
+        </a>
       </header>
 
-      <main id="main-content" tabIndex={-1} className="outline-none">
-        {/* Asymmetric Editorial Hero */}
-        <section className="mx-auto max-w-6xl px-5 pb-16 pt-10 sm:px-8 sm:pb-24 sm:pt-16 lg:pt-20">
-          <div className="grid gap-12 lg:grid-cols-12 lg:items-center lg:gap-10">
-            <div className="animate-hero-enter flex flex-col gap-6 lg:col-span-7">
-              <h1 className="type-hero text-foreground">
-                De tu cocina al reel final, sin perder tu oficio.
-              </h1>
-
-              <p className="type-lead max-w-[56ch] text-muted-foreground">
-                <span translate="no">Marketing&nbsp;OS</span> convierte los vídeos que ya grabas en
-                piezas revisadas, calendario editorial y web — recordando cada corrección para el
-                siguiente montaje.
-              </p>
-
-              <div className="flex flex-col gap-2.5 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-                <Button size="lg" className="w-full sm:w-auto" asChild>
-                  <Link href="/auth/register">
-                    Crear cuenta gratis
-                    <ArrowRight data-icon="inline-end" aria-hidden="true" />
-                  </Link>
-                </Button>
-                {mock ? (
-                  <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
-                    <Link href="/app">Explorar demo: Fuoco Lento</Link>
-                  </Button>
-                ) : (
-                  <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
-                    <Link href="/auth/login">Entrar al estudio</Link>
-                  </Button>
-                )}
-              </div>
-
-              <div className="flex flex-col gap-4 pt-2">
-                <Separator />
-                <p className="text-[13px] leading-relaxed text-muted-foreground">
-                  Originales en solo lectura · Revisiones inmutables · Núcleo compartido entre{" "}
-                  <span translate="no">MCP</span>, Web App y <span translate="no">Deska</span>.
-                  Ejemplo mostrado:{" "}
-                  <span translate="no" className="font-medium text-foreground">
-                    Pizzeria Fuoco Lento
-                  </span>{" "}
-                  (negocio ficticio).
-                </p>
-              </div>
+      <main id="main-content" tabIndex={-1}>
+        <section className="lp-hero lp-wrap" aria-labelledby="lp-title">
+          <div className="lp-hero-copy">
+            <h1 id="lp-title">De tu cocina al reel final, <em>sin perder tu oficio.</em></h1>
+            <p>Convierte los vídeos de tu local en reels y&nbsp;web que aprenden de cada corrección.</p>
+            <div className="lp-actions">
+              <a className="lp-button lp-button-dark" href="/auth/register">
+                Crear cuenta gratis <ArrowUpRight size={16} aria-hidden="true" />
+              </a>
+              <a className="lp-button lp-button-light" href={mock ? "/app" : "#revision"}>
+                {mock ? "Explorar demo: Fuoco Lento" : "Ver el ejemplo"}
+                {mock ? <ArrowUpRight size={16} aria-hidden="true" /> : <ArrowDown size={16} aria-hidden="true" />}
+              </a>
             </div>
+          </div>
 
-            <div className="animate-hero-enter-delayed lg:col-span-5">
-              <HeroReelPlayer />
+          <div className="lp-hero-stage">
+            <svg className="lp-connections" viewBox="0 0 1200 480" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M92 154C92 260 219 273 320 273M1091 341c-16 58-91 45-168 45" />
+              <circle cx="320" cy="273" r="3" />
+              <circle cx="923" cy="386" r="3" />
+            </svg>
+            <div className="lp-callout lp-callout-preview">
+              <span className="lp-callout-icon"><Film size={16} aria-hidden="true" /></span>
+              <div><strong>Preview 720p</strong><span>Lista para revisar</span></div>
             </div>
+            <CraftSeal />
+            <div className="lp-hero-laptop">
+              <Laptop kind="silver">
+                <LaptopCapture view="studio" alt="Estudio de Marketing OS con la segunda revisión del reel del ejemplo" hero />
+              </Laptop>
+            </div>
+            <div className="lp-hero-phone">
+              <Phone>
+                <ReelPlayer />
+              </Phone>
+            </div>
+            <div className="lp-callout lp-callout-final">
+              <span className="lp-callout-icon"><Check size={16} aria-hidden="true" /></span>
+              <div><strong>Versión 2 · Final listo</strong><span>Desde los originales</span></div>
+            </div>
+          </div>
+          <div className="lp-hero-index">
+            <ExampleLabel />
+            <span className="lp-index-reel"><span lang="it">Dal banco al forno</span> <span aria-hidden="true">/</span> Reel vertical</span>
           </div>
         </section>
 
-        {/* Product Showcase + Real Pipeline */}
-        <section id="flujo" className="border-y border-border bg-muted/45 py-16 sm:py-24">
-          <div className="mx-auto flex max-w-6xl flex-col gap-10 px-5 sm:px-8">
-            <div className="flex max-w-2xl flex-col gap-3">
-              <h2 className="type-display text-foreground">
-                El flujo completo en una sola pieza.
-              </h2>
-              <p className="type-lead text-muted-foreground">
-                Cada etapa produce archivos, guiones visuales y comprobaciones con el mismo
-                identificador en tu disco, en la web y en <span translate="no">Deska</span>.
-              </p>
+        <section id="flujo" className="lp-workflow lp-section" aria-labelledby="lp-flow-title">
+          <div className="lp-wrap">
+            <div className="lp-section-intro">
+              <h2 id="lp-flow-title">De la toma <em>al máster.</em></h2>
+              <p>Revisa, corrige y aprueba desde un portátil Windows, un MacBook o el móvil. Cada versión guarda su propio historial.</p>
             </div>
-
-            <StudioShowcase />
-
-            {/* 5-step hairline pipeline ledger */}
-            <ol className="grid gap-6 border-t border-border pt-8 sm:grid-cols-2 lg:grid-cols-5 lg:gap-5">
-              {PIPELINE_STAGES.map((stage) => (
-                <li key={stage.step} className="flex flex-col gap-1.5">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-mono text-xs font-medium text-primary tabular-nums">
-                      {stage.step}
-                    </span>
-                    <h3 className="font-sans text-base font-semibold text-foreground">
-                      {stage.name}
-                    </h3>
-                  </div>
-                  <p className="text-[13px] leading-relaxed text-muted-foreground">
-                    {stage.detail}
-                  </p>
+            <ol className="lp-stages">
+              {stages.map(([title, detail], index) => (
+                <li key={title}>
+                  <span className="lp-stage-number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+                  <h3>{title}</h3>
+                  <p>{detail}</p>
                 </li>
               ))}
             </ol>
+            <DeviceGallery />
           </div>
         </section>
 
-        {/* Real Before / After + Learned Rule */}
-        <section id="revision" className="mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-24">
-          <BeforeAfterLoop />
-        </section>
-
-        {/* Three Entry Points + Real Code Block */}
-        <section id="accesos" className="border-y border-border bg-card py-16 sm:py-24">
-          <div className="mx-auto flex max-w-6xl flex-col gap-10 px-5 sm:px-8">
-            <div className="flex max-w-2xl flex-col gap-3">
-              <h2 className="type-display text-foreground">
-                Un mismo núcleo. Tres formas de entrar.
-              </h2>
-              <p className="type-lead text-muted-foreground">
-                Usa tu propio agente en local si eres técnico, aprueba desde el navegador si llevas
-                el negocio o revisa junto a tu agente en <span translate="no">Deska</span>.
-              </p>
+        <section id="revision" className="lp-story lp-section" aria-labelledby="lp-story-title">
+          <div className="lp-wrap">
+            <div className="lp-section-intro">
+              <h2 id="lp-story-title">La próxima vez, <em>empieza por el horno.</em></h2>
+              <p>Una corrección sobre la primera versión cambió el arranque del reel y quedó guardada como regla para el siguiente.</p>
             </div>
-
-            <EntryPointsSwitcher />
-          </div>
-        </section>
-
-        {/* Concrete Engineering Guarantees */}
-        <section className="bg-muted/45 py-16 sm:py-20">
-          <div className="mx-auto flex max-w-6xl flex-col gap-8 px-5 sm:px-8">
-            <div className="max-w-xl">
-              <h2 className="type-section-title text-foreground">
-                Garantías de diseño, sin letra pequeña.
-              </h2>
+            <div className="lp-oven">
+              <OvenReveal />
+              <div className="lp-oven-copy">
+                <ExampleLabel />
+                <blockquote>«Empieza con la pizza entrando al horno.»</blockquote>
+                <p>Corrección sobre la versión 1</p>
+              </div>
             </div>
-
-            <dl className="grid gap-8 border-t border-border pt-8 sm:grid-cols-2 lg:grid-cols-4">
-              {GUARANTEES.map((item) => (
-                <div key={item.title} className="flex flex-col gap-2">
-                  <dt className="flex flex-col gap-1">
-                    <span className="font-mono text-xs text-muted-foreground">
-                      {item.label}
-                    </span>
-                    <span className="font-sans text-base font-semibold leading-snug text-foreground">
-                      {item.title}
-                    </span>
-                  </dt>
-                  <dd className="text-sm leading-relaxed text-muted-foreground">{item.detail}</dd>
+            <div className="lp-edit">
+              <div className="lp-edit-frames">
+                <figure>
+                  <img src="/landing/revision-1.webp" width="640" height="320" alt="Manos estirando la masa sobre el banco de cocina" loading="lazy" decoding="async" />
+                  <figcaption>V1 · Masa en el banco</figcaption>
+                </figure>
+                <figure>
+                  <img src="/landing/revision-2.webp" width="640" height="320" alt="Una pala lleva la pizza al horno de leña encendido" loading="lazy" decoding="async" />
+                  <figcaption>V2 · Pizza al horno</figcaption>
+                </figure>
+              </div>
+              <div className="lp-rule">
+                <span className="lp-rule-icon"><Check size={18} aria-hidden="true" /></span>
+                <div>
+                  <h3>Regla aprendida</h3>
+                  <p>Si el lote incluye ese plano, abre el reel de proceso con la pizza entrando al horno en los primeros 3 segundos.</p>
                 </div>
-              ))}
-            </dl>
+              </div>
+            </div>
           </div>
         </section>
 
-        {/* Quiet Closing CTA */}
-        <section className="border-t border-border bg-background py-16 sm:py-20">
-          <div className="mx-auto flex max-w-6xl flex-col gap-6 px-5 sm:px-8 md:flex-row md:items-end md:justify-between">
-            <div className="flex max-w-xl flex-col gap-2.5">
-              <h2 className="type-section-title text-foreground">
-                Empieza con el material que ya tienes grabado.
-              </h2>
-              <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Configura tu negocio en pocos minutos y vincula tu carpeta local cuando quieras
-                renderizar el máster.
-              </p>
+        <section id="accesos" className="lp-access lp-section" aria-labelledby="lp-access-title">
+          <div className="lp-wrap">
+            <div className="lp-section-intro">
+              <h2 id="lp-access-title">Tres formas de usar <em>Marketing OS.</em></h2>
+              <p>Tu material, tus revisiones y tus reglas comparten el mismo historial.</p>
             </div>
+            <div className="lp-entry-list">
+              <article className="lp-entry">
+                <div className="lp-entry-heading"><Terminal size={24} aria-hidden="true" /><h3>Repositorio con tu agente</h3></div>
+                <div><p>Conecta tu agente por MCP y usa la CLI para vincular el equipo que renderiza desde tus archivos.</p>
+                  <code translate="no">pnpm --filter @mos/mcp start</code></div>
+                <a className="lp-text-link" href="https://github.com/Aldeanoo/Deskathon-Marketing">Ver repositorio <ArrowUpRight size={16} aria-hidden="true" /></a>
+              </article>
+              <article className="lp-entry">
+                <div className="lp-entry-heading"><PanelsTopLeft size={24} aria-hidden="true" /><h3>Web App</h3></div>
+                <p>Abre el estudio en el navegador para revisar vídeos, gestionar el calendario o preparar la web de tu local.</p>
+                <a className="lp-text-link" href={mock ? "/app" : "/auth/login"}>Abrir Web App <ArrowUpRight size={16} aria-hidden="true" /></a>
+              </article>
+              <article className="lp-entry">
+                <div className="lp-entry-heading"><Clapperboard size={24} aria-hidden="true" /><h3>Panel de Deska</h3></div>
+                <div>
+                  <p>Revisa la pieza junto al agente de escritorio. El panel guarda tu decisión en local para que el agente la aplique.</p>
+                  <code translate="no">apps/deska-panel</code>
+                </div>
+                <a className="lp-text-link" href="https://www.deska.dev/docs/panel-debugging">Ver guía del panel <ArrowUpRight size={16} aria-hidden="true" /></a>
+              </article>
+            </div>
+          </div>
+        </section>
 
-            <div className="flex w-full shrink-0 flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center sm:gap-3">
-              <Button size="lg" className="w-full sm:w-auto" asChild>
-                <Link href="/auth/register">Crear cuenta</Link>
-              </Button>
-              <Button variant="outline" size="lg" className="w-full sm:w-auto" asChild>
-                <Link href={mock ? "/app" : "/auth/login"}>
-                  {mock ? "Abrir demo" : "Entrar"}
-                </Link>
-              </Button>
-            </div>
+        <section className="lp-close lp-section" aria-labelledby="lp-close-title">
+          <div className="lp-wrap">
+            <h2 id="lp-close-title">Empieza con lo <em>que ya grabas.</em></h2>
+            <a className="lp-button lp-button-dark" href="/auth/register">
+              Crear mi cuenta <ArrowRight size={16} aria-hidden="true" />
+            </a>
           </div>
         </section>
       </main>
 
-      {/* Sober Footer */}
-      <footer className="border-t border-border bg-background py-8">
-        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span translate="no" className="font-medium text-foreground">
-              Marketing OS
-            </span>
-            <span aria-hidden="true">·</span>
-            <span>
-              Ejemplo mostrado: <span translate="no">Pizzeria Fuoco Lento</span> (negocio ficticio)
-            </span>
-          </div>
-
-          <div className="flex shrink-0 flex-wrap items-center gap-5">
-            <a
-              href="#accesos"
-              className="inline-flex min-h-6 items-center whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
-            >
-              MCP y CLI
-            </a>
-            <Link
-              href="/auth/login"
-              className="inline-flex min-h-6 items-center whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
-            >
-              Entrar
-            </Link>
-            <Link
-              href="/auth/register"
-              className="inline-flex min-h-6 items-center whitespace-nowrap transition-colors duration-150 ease-[var(--ease-out)] hover:text-foreground"
-            >
-              Empezar
-            </Link>
-            {mock ? (
-              <Link
-                href="/app"
-                className="inline-flex min-h-6 items-center whitespace-nowrap font-medium text-primary transition-colors duration-150 ease-[var(--ease-out)] hover:text-primary-hover"
-              >
-                Abrir demo
-              </Link>
-            ) : null}
-          </div>
-        </div>
+      <footer className="lp-footer lp-wrap">
+        <Brand />
+        <p>Negocio ficticio, metraje real.</p>
+        <ExampleLabel />
       </footer>
+      <script src="/landing/footage.js" defer />
     </div>
   );
 }
