@@ -9,6 +9,7 @@
 | HDR HLG lavado, oscuro o sin color | Confirma con FFprobe que el original HLG conserve sus metadatos de color y que el FFmpeg elegido incluya zscale y libass. El motor convierte los medios HLG a SDR BT.709 en sus derivados de vídeo. Conserva intacto el original. |
 | Falla la transcripción o falta un modelo | Comprueba el intérprete de `MOS_PYTHON` y sus dependencias. En CPU se puede fijar `MOS_WHISPER_DEVICE=cpu`. La primera transcripción puede descargar el modelo. |
 | Epidemic Sound devuelve HTTP 401 | Omite el catálogo en la demo con `MOS_DEMO_NO_MUSIC=1`. Revisa autorización y licencia con el proveedor antes de usar una pista. |
+| Turbopack espera cambios de archivos continuamente en Windows | Si tarda en compilar en un worktree en uso, prueba el servidor de desarrollo con webpack mediante `pnpm --filter @mos/web dev --webpack`. |
 | La UI enseña fixtures al enlazar un equipo | Para usar Supabase Auth y la API, inicia la Web App con `NEXT_PUBLIC_API_MOCK=0`. La Web App de demostración se identifica en pantalla. |
 | La UI indica «Solo local» | Comprueba que el worker terminó y sincronizó la entrega. El límite de 50 MiB puede dejar el resultado en el equipo. Si hay objeto privado y la URL venció, solicita una nueva desde la UI. |
 | El panel muestra una revisión pero su vídeo falta | Recarga el paquete que contiene el MP4 y vuelve a enviar el snapshot correspondiente. Consulta las acciones y la rotación de medios. |

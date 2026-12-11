@@ -10,4 +10,5 @@ Estos documentos conservan el contexto de cada solicitud. Para instalar y operar
 | [Motor multimedia](media-engine.md) | Historial de integración. La API y las opciones actuales están en el [README del motor](../../packages/media-engine/README.md). |
 | [Panel](panel.md) | Historial de contratos y tratamiento de decisiones. Consulta la [guía del panel](../../apps/deska-panel/README.md). |
 | [Web](web.md) | Propuestas iniciales resueltas en los contratos compartidos. Las rutas y los filtros vigentes están en la [API HTTP](../api.md). |
+| [Verificación en Windows](docs.md) | Resultados de prueba y seguimiento de los fallos de lint y limpieza. |
 | [Website Studio](website.md) | Propuesta inicial y seguimiento de auditoría. La guía actual describe el [ZIP editable](../website-studio.md). |
