@@ -1,6 +1,7 @@
 alter table public.jobs
   add column status text generated always as (data->>'status') stored not null,
   add column type text generated always as (data->>'type') stored not null,
+  add column lease_seconds integer not null default 300 check (lease_seconds between 30 and 3600),
   add column idempotency_key text generated always as (data->>'idempotencyKey') stored not null,
   add unique (business_id, idempotency_key),
   add check (status in ('queued','analyzing','processing','review','approved','completed','failed','cancelled'));
@@ -44,8 +45,8 @@ begin
   stamp_iso := to_char(stamp at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
   lease_iso := to_char((stamp + make_interval(secs => lease_seconds)) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
 
-  for candidate in
-    select j.* from public.jobs j
+  loop
+    select j.* into candidate from public.jobs j
     where j.type = any(types)
       and (business_ids is null or j.business_id = any(business_ids))
       and j.data->>'compute' = compute_target
@@ -54,8 +55,9 @@ begin
         or (j.status = 'failed' and j.data#>>'{error,retryable}' = 'true'
           and (j.data->>'attempts')::int < (j.data->>'maxAttempts')::int))
     order by j.updated_at, j.id
-    for update skip locked
-  loop
+    limit 1
+    for update skip locked;
+    if not found then return; end if;
     if (candidate.data->>'attempts')::int >= (candidate.data->>'maxAttempts')::int then
       update public.jobs as j set version = j.version + 1,
         data = (j.data - array['claimedBy','leaseUntil']) || jsonb_build_object(
@@ -73,7 +75,7 @@ begin
       where j.id = candidate.id;
     end if;
     return query
-      update public.jobs as j set version = j.version + 1,
+      update public.jobs as j set version = j.version + 1, lease_seconds = claim_job.lease_seconds,
         data = (j.data - array['error','finishedAt','progressLabel']) || jsonb_build_object(
           'status','processing','progress',0,'claimedBy',worker,'leaseUntil',lease_iso,'updatedAt',stamp_iso,
           'attempts',(j.data->>'attempts')::int + 1)

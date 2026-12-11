@@ -1,11 +1,11 @@
 import {
-  Brand, Business, Calendar, ContentItem, FeedbackBody, Preferences, Revision, StyleRule, newId,
-  type BusinessBundle, type CreateBusinessBody,
+  Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, StyleRule, newId,
+  type BusinessBundle,
 } from "@mos/schemas";
 import { z } from "zod";
 import { type Actor, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { enqueue } from "./queue.ts";
+import { enqueue, transition } from "./queue.ts";
 import type { Entity, EntityData, Row, Transaction } from "./repo.ts";
 
 export const expectedVersion = z.number().int().nonnegative();
@@ -14,6 +14,9 @@ export const BusinessPatch = Business.omit({
 }).partial().extend({ expectedVersion }).strict();
 export const RuleBody = StyleRule.pick({ text: true, scope: true, active: true, check: true })
   .extend({ expectedVersion: expectedVersion.optional() });
+export const CreateBusinessInput = CreateBusinessBody.extend({
+  business: CreateBusinessBody.shape.business.extend({ id: BusinessId.optional() }),
+});
 type Feedback = z.output<typeof FeedbackBody>;
 
 export async function requireScope(tx: Transaction, actor: Actor, businessId: string) {
@@ -46,7 +49,7 @@ export async function bundle(tx: Transaction, actor: Actor, id: string): Promise
   return { business, brand, preferences };
 }
 
-export async function createBusiness(tx: Transaction, actor: Actor, body: z.output<typeof CreateBusinessBody>) {
+export async function createBusiness(tx: Transaction, actor: Actor, body: z.output<typeof CreateBusinessInput>) {
   if (actor.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
   const organizationId = body.business.organizationId ?? newId("organization");
   if (body.business.organizationId) {
@@ -54,7 +57,7 @@ export async function createBusiness(tx: Transaction, actor: Actor, body: z.outp
   } else {
     await tx.createOrganization(organizationId, body.business.name, actor.userId);
   }
-  const id = newId("business");
+  const id = body.business.id ?? newId("business");
   const now = await tx.now();
   const business = Business.parse({ ...body.business, id, organizationId, createdAt: now, updatedAt: now });
   if ((await tx.list("business", await scoped(tx, actor))).some((row) =>
@@ -62,7 +65,7 @@ export async function createBusiness(tx: Transaction, actor: Actor, body: z.outp
     throw new ApiFailure(409, "slug_conflict", "Ya existe ese identificador de negocio.");
   }
   if (!(await tx.put("business", id, id, business, null))) {
-    throw new ApiFailure(409, "slug_conflict", "Ya existe ese identificador de negocio.");
+    throw new ApiFailure(409, "business_exists", "Ya existe un negocio con esos datos.");
   }
   const brand = Brand.parse({ ...body.brand, businessId: id });
   const preferences = Preferences.parse({ ...body.preferences, businessId: id });
@@ -143,6 +146,14 @@ export async function approve(tx: Transaction, actor: Actor, contentId: string, 
   if (revision.data.preview?.qa?.passed === false) {
     throw new ApiFailure(409, "qa_failed", "La vista previa tiene controles de calidad pendientes.");
   }
+  const previewJobs = (await tx.list("job", [content.businessId])).filter(({ data }) =>
+    data.type === "render_preview" && data.status === "review" && data.result?.revisionId === revision.id);
+  for (const { id } of previewJobs) {
+    const row = await tx.get("job", id, true);
+    if (row?.data.status === "review") {
+      await compareAndPut(tx, "job", row, { ...transition(row.data, "approved"), updatedAt: await tx.now() });
+    }
+  }
   return compareAndPut(tx, "content", content, ContentItem.parse({
     ...content.data, updatedAt: await tx.now(), status: "approved", approvedRevisionId: revision.id,
   }));
@@ -155,7 +166,8 @@ export async function renderFinal(tx: Transaction, actor: Actor, revisionId: str
     throw new ApiFailure(409, "revision_not_approved", "Aprueba la revisión antes de solicitar el render final.");
   }
   const job = await enqueue(tx, {
-    type: "render_final", businessId: content.businessId, input: { contentId: content.id, revisionId },
+    type: "render_final", businessId: content.businessId,
+    input: { contentId: content.id, revisionId, plan: revision.data.editPlan },
     compute: "local", idempotencyKey: "render_final:" + content.businessId + ":" + hash(revisionId),
   });
   return { jobId: job.id, status: job.status };

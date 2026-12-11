@@ -2,18 +2,20 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { deviceLink } from "./link.ts";
 import { StorageInputError } from "@mos/storage";
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import {
-  API_ROUTES, AssetId, BusinessId, Calendar, CampaignId, ContentId, DeliverableId, DeviceId,
+  API_ROUTES, AssetId, BusinessId, Calendar, CampaignId, ContentId, DeliverableId,
   IsoDate, JobError, JobId, RevisionId, newId, type SignedUrl, type UploadRequestBody, type UploadTicket,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BusinessPatch, RuleBody, addRule, approve, bundle, createBusiness, feedback, getRow,
+import { BusinessPatch, CreateBusinessInput, RuleBody, addRule, approve, bundle, createBusiness, feedback, getRow,
   patchBusiness, renderFinal, requireScope, updatePreferences,
 } from "./operations.ts";
 import { assertLease, enqueue, finishJob } from "./queue.ts";
+import { publishRender } from "./render-result.ts";
 import { pullChanges, pushChanges } from "./sync-routes.ts";
 import type { Repo } from "./repo.ts";
 
@@ -42,7 +44,7 @@ export async function readBody<S extends z.ZodType>(context: AppContext, schema:
 }
 
 const ids = { businessId: BusinessId, campaignId: CampaignId, contentId: ContentId, revisionId: RevisionId,
-  jobId: JobId, deliverableId: DeliverableId, assetId: AssetId };
+  jobId: JobId, deliverableId: DeliverableId };
 const id = (c: AppContext, key: keyof typeof ids) => ids[key].parse(c.req.param(key));
 const actor = (c: AppContext) => c.get("actor");
 const unavailable = (code: string, message: string) => { throw new ApiFailure(503, code, message); };
@@ -61,7 +63,7 @@ export function createApp(options: AppOptions) {
   const { repo } = options;
   const app = new Hono<Env>();
   const r = API_ROUTES;
-  const link = deviceLink(repo, options.linkVerifyUrl ?? options.webOrigin ?? "http://localhost:3000");
+  const link = deviceLink(repo, options.linkVerifyUrl ?? new URL("/app/settings", options.webOrigin ?? "http://localhost:3000").href);
 
   app.use("/v1/*", cors({
     origin: options.webOrigin ? ["http://localhost:3000", options.webOrigin] : "http://localhost:3000",
@@ -75,6 +77,10 @@ export function createApp(options: AppOptions) {
     c.set("actor", await authenticate(repo, options.verifyUser, c.req.header("Authorization")));
     return next();
   });
+  app.use("/v1/*", (c, next) => bodyLimit({
+    maxSize: c.req.path === r.chat.path ? 512 * 1024 : 16 * 1024 ** 2,
+    onError: (ctx) => ctx.json({ error: { code: "body_too_large", message: "La solicitud supera el tamaño permitido." } }, 413),
+  })(c, next));
 
   app.onError((error, c) => {
     if (error instanceof StorageInputError) return c.json({ error: { code: "validation_error", message: error.message } }, 400);
@@ -105,7 +111,7 @@ export function createApp(options: AppOptions) {
   route("health", () => ({ ok: true }));
   route("listBusinesses", (c) => repo.run(async (tx) => (await tx.list("business", await scoped(tx, actor(c)))).map((row) => row.data)));
   route("createBusiness", async (c) => {
-    const body = await readBody(c, r.createBusiness.body);
+    const body = await readBody(c, CreateBusinessInput);
     return repo.run((tx) => createBusiness(tx, actor(c), body));
   }, 201);
   route("getBusiness", (c) => repo.run((tx) => bundle(tx, actor(c), id(c, "businessId"))));
@@ -216,6 +222,15 @@ export function createApp(options: AppOptions) {
         if (revision.businessId !== body.businessId) throw missing();
         return renderFinal(tx, actor(c), revisionId);
       }
+      if (body.type === "render_preview") {
+        const revision = await getRow(tx, actor(c), "revision", RevisionId.parse(body.input.revisionId));
+        if (revision.businessId !== body.businessId) throw missing();
+        const content = await getRow(tx, actor(c), "content", revision.data.contentId);
+        if (content.data.currentRevisionId !== revision.id || content.data.approvedRevisionId === revision.id) {
+          throw new ApiFailure(409, "stale_revision", "El render requiere una revisión actual pendiente de aprobación.");
+        }
+        body.input = { revisionId: revision.id, contentId: content.id, plan: revision.data.editPlan };
+      }
       const job = await enqueue(tx, body);
       return { jobId: job.id, status: job.status };
     });
@@ -247,7 +262,9 @@ export function createApp(options: AppOptions) {
     return repo.run(async (tx) => {
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
-      return finishJob(tx, row, now, { ...body, result: body.result });
+      const render = row.data.type === "render_preview" || row.data.type === "render_final";
+      const outcome = render ? await publishRender(tx, device, row.data, body.result) : { ...body, result: body.result };
+      return finishJob(tx, row, now, outcome);
     });
   });
   route("jobFail", async (c) => {
@@ -260,7 +277,11 @@ export function createApp(options: AppOptions) {
       return finishJob(tx, row, now, { status: "failed", error: error.error });
     });
   });
-  route("listNotifications", (c) => repo.run(async (tx) => (await tx.list("notification", await scoped(tx, actor(c)))).reverse().map(({ data }) => data)));
+  route("listNotifications", (c) => repo.run(async (tx) => {
+    const filter = BusinessId.optional().parse(c.req.query("businessId"));
+    if (filter) await requireScope(tx, actor(c), filter);
+    return (await tx.list("notification", filter ? [filter] : await scoped(tx, actor(c)))).reverse().map(({ data }) => data);
+  }));
 
   route("linkStart", async (c) => {
     const { businessId } = await readBody(c, r.linkStart.body);

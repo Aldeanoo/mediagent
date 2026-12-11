@@ -13,6 +13,7 @@ interface State {
 
 const key = (entity: Entity, id: string) => entity + ":" + id;
 const getOrganization = (row: AnyRow) => row.entity === "business" ? row.data.organizationId : undefined;
+const time = (stamp: string) => Date.parse(stamp) + Number("0." + (stamp.match(/\.\d{3}(\d+)/)?.[1] ?? "0"));
 
 class MemoryTransaction implements Transaction {
   constructor(private state: State, private clock: () => number) {}
@@ -40,21 +41,23 @@ class MemoryTransaction implements Transaction {
 
   async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string) {
     return [...this.state.rows.values()].filter((row) => row.entity === entity
-      && businessIds.includes(row.businessId) && (!since || row.updatedAt > since)
-      && (!until || row.updatedAt <= until)) as Row<E>[];
+      && businessIds.includes(row.businessId) && (!since || time(row.updatedAt) > time(since))
+      && (!until || time(row.updatedAt) <= time(until))) as Row<E>[];
   }
 
   async put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null) {
     const current = await this.get(entity, id);
     if ((current?.version ?? null) !== expectedVersion || (current && current.businessId !== businessId)) return;
+    const job = entity === "job" ? Job.parse(data) : undefined;
+    if (job && (await this.list("job", [businessId])).some((row) =>
+      row.id !== id && row.data.idempotencyKey === job.idempotencyKey)) return;
     const version = (expectedVersion ?? 0) + 1;
     const row = {
       entity, id, businessId, version, updatedAt: await this.now(),
       data: "version" in data ? { ...data, version } : data,
     } as Row<E>;
     this.state.rows.set(key(entity, id), row as AnyRow);
-    if (entity === "job") {
-      const job = Job.parse(data);
+    if (job) {
       const old = current && Job.parse(current.data);
       const titles = { completed: "Trabajo completado", failed: "Trabajo fallido", review: "Trabajo listo para revisión" };
       if (job.status !== old?.status && Object.hasOwn(titles, job.status)) {

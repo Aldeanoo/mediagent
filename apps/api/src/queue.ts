@@ -32,7 +32,9 @@ export async function finishJob(
 ): Promise<Job> {
   const data = Job.parse({
     ...transition(row.data, outcome.status),
-    ...outcome,
+    ...(outcome.status === "failed"
+      ? { error: { ...outcome.error, retryable: outcome.error.retryable && row.data.attempts < row.data.maxAttempts } }
+      : { result: outcome.result }),
     ...(outcome.status === "failed" ? {} : { progress: 1 }),
     updatedAt: now,
     finishedAt: now,

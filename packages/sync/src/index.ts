@@ -55,7 +55,9 @@ export class SyncClient {
 
   private async withQueue<T>(fn: (queue: Queue) => Promise<T>): Promise<T> {
     await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-    const unlock = await lockfile.lock(this.file, { realpath: false, stale: 60_000, retries: { retries: 5, maxTimeout: 500 } });
+    const unlock = await lockfile.lock(this.file, {
+      realpath: false, stale: 60_000, retries: { retries: 5, minTimeout: 100, maxTimeout: 500 },
+    });
     try {
       let queue: Queue = { businessId: this.businessId, baseUrl: this.baseUrl, pending: [] };
       try {

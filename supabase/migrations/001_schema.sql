@@ -1,6 +1,9 @@
 create function public.mos_touch() returns trigger
 language plpgsql set search_path = '' as $$
 begin
+  if tg_table_name = 'businesses' then
+    if new.data is not distinct from old.data and new.version = old.version then return new; end if;
+  end if;
   new.updated_at := clock_timestamp();
   return new;
 end;

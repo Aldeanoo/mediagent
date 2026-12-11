@@ -34,7 +34,10 @@ async function writeCheck(directory: string) {
   } catch {
     return { check: "Escritura", ok: false, detail: directory };
   } finally {
-    if (scratch) await rm(scratch, { force: true }).catch(() => undefined);
+    if (scratch) {
+      await rm(join(scratch, "probe"), { force: true }).catch(() => undefined);
+      await rm(scratch, { force: true }).catch(() => undefined);
+    }
   }
 }
 

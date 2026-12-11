@@ -164,7 +164,8 @@ export class PostgresRepo implements Repo {
   private pool: pg.Pool;
 
   constructor(connectionString: string) {
-    this.pool = new pg.Pool({ connectionString });
+    this.pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 8_000, max: 8 });
+    this.pool.on("error", (error: Error) => console.error("Conexión de Postgres inactiva", error.name));
   }
 
   async run<T>(operation: (tx: Transaction) => Promise<T>, options?: { pull?: boolean }): Promise<T> {

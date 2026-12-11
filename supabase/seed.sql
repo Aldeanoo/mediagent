@@ -4,7 +4,7 @@ begin;
 do $$
 declare owner uuid := nullif(current_setting('mos.seed_user_id', true), '')::uuid;
 declare org text := 'org_00000000000000000000000001';
-declare biz text := 'biz_00000000000000000000000001';
+declare biz text := 'biz_01M9HQREN1GJXM6N4VYRP7N9XB';
 declare stamp text := to_char(clock_timestamp() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
 begin
   if owner is null then

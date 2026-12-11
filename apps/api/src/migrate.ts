@@ -8,7 +8,7 @@ if (!connectionString) {
   console.error("Define SUPABASE_DB_URL en el .env de la raíz con la conexión directa o el pooler en modo sesión de Supabase. Luego ejecuta pnpm --filter @mos/api db:migrate.");
   process.exitCode = 1;
 } else {
-  const client = new pg.Client({ connectionString });
+  const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
   try {
     const directory = new URL("supabase/migrations/", root);
     const files = (await readdir(directory)).filter((name) => /^\d+_.*\.sql$/.test(name)).sort();

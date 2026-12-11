@@ -1,15 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { Job, JobType } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
+import { z } from "zod";
 import { workspaceModule } from "./modules.ts";
+import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps } from "./worker-context.ts";
 
 type Client = ReturnType<typeof createApiClient>;
-
-export interface WorkerDeps {
-  workspaceDir?: string;
-  signal: AbortSignal;
-  onProgress(progress: number, label?: string): void;
-}
 
 type Outcome = { status?: "review" | "completed"; result?: Record<string, unknown> };
 type RunJob = (job: Job, deps: WorkerDeps) => Promise<Outcome | Record<string, unknown> | void>;
@@ -47,30 +43,39 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
   })();
 
   let outcome: unknown;
-  let failed = false;
+  let failure: { code: string; message: string; retryable: boolean } | undefined;
   try {
-    outcome = await handler(job, {
+    const prepared = await prepareLocalJob(client, job, {
       workspaceDir: options.workspaceDir, signal,
       onProgress(value, message) {
         if (Number.isFinite(value)) progress = Math.max(0, Math.min(1, value));
         if (message) label = message.slice(0, 300);
       },
     });
-  } catch {
-    failed = true;
+    outcome = await handler(prepared.job, prepared.deps);
+    if (job.type === "render_preview" || job.type === "render_final") {
+      outcome = normalizeRenderResult(prepared.job, prepared.deps, outcome);
+    }
+  } catch (error) {
+    if (error instanceof JobSetupError) {
+      failure = { code: error.code, message: error.message, retryable: false };
+    } else if (error instanceof z.ZodError) {
+      failure = { code: "handler_validation", message: "La entrada o salida del ejecutor local no es válida.", retryable: false };
+    } else if (error instanceof Error && error.name === "UnsupportedLocalJobError") {
+      failure = { code: "handler_missing", message: "Falta un ejecutor local para " + job.type + ".", retryable: false };
+    } else {
+      failure = { code: "handler_failed", message: "El ejecutor local informó de un error.", retryable: true };
+    }
   }
   const active = !signal.aborted;
   controller.abort();
   await heartbeats;
   if (!active) return;
 
-  if (failed || outcome === undefined) {
-    await client("jobFail", { ...claim, body: { error: {
-      code: failed ? "handler_failed" : "handler_result_missing",
-      message: failed ? "El ejecutor local informó de un error." : "El ejecutor local no devolvió un resultado.",
-      retryable: failed,
-    } } });
-    console.error(job.id, failed ? "Falló el ejecutor local." : "El ejecutor local no devolvió un resultado.");
+  if (failure || outcome === undefined) {
+    const error = failure ?? { code: "handler_result_missing", message: "El ejecutor local no devolvió un resultado.", retryable: false };
+    await client("jobFail", { ...claim, body: { error } });
+    console.error(job.id, error.code, error.message);
     return;
   }
   if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
@@ -83,8 +88,14 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
   const structured = output.status === "review" || output.status === "completed";
   const status = structured ? output.status : job.type === "render_preview" ? "review" : "completed";
   const result = structured ? output.result : outcome;
-  const saved = await client("jobComplete", { ...claim, body: { status, result } });
-  console.log(saved.id, saved.status);
+  try {
+    const saved = await client("jobComplete", { ...claim, body: { status, result } });
+    console.log(saved.id, saved.status);
+  } catch (error) {
+    if (!(error instanceof ApiClientError) || !["validation_error", "qa_failed", "stale_revision"].includes(error.code)) throw error;
+    await client("jobFail", { ...claim, body: { error: { code: error.code, message: error.message, retryable: false } } });
+    console.error(job.id, error.code, error.message);
+  }
 }
 
 export async function workerLoop(client: Client, options: {
