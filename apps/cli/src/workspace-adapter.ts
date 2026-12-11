@@ -225,7 +225,8 @@ export function createSyncAdapter({ workspaceDir, stateFile }: { workspaceDir?: 
           if (remote.objectKey && remote.sha256 !== original.sha256) {
             throw new Error("El original remoto pertenece a otro archivo. Conserva ambos con identificadores distintos.");
           }
-          if (remote.objectKey && !await writeSnapshot(ws, entity, { ...remote, analysis: original.analysis }, current)) {
+          if (remote.objectKey && !await writeSnapshot(ws, entity, { ...original, objectKey: remote.objectKey, fileName: remote.fileName,
+            sizeBytes: remote.sizeBytes, kind: remote.kind, probe: remote.probe, location: remote.location }, current)) {
             throw new Error("El recurso local cambió durante la resolución.");
           }
         }

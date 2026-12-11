@@ -41,13 +41,18 @@ export interface Claim {
   leaseSeconds: number;
 }
 
+export interface ListPage {
+  after?: string;
+  limit: number;
+}
+
 export interface Transaction {
   now(): Promise<string>;
   businessIds(userId: string): Promise<string[]>;
   isMember(userId: string, organizationId: string): Promise<boolean>;
   createOrganization(id: string, name: string, userId: string): Promise<void>;
   get<E extends Entity>(entity: E, id: string, lock?: boolean): Promise<Row<E> | undefined>;
-  list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string): Promise<Row<E>[]>;
+  list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage): Promise<Row<E>[]>;
   put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null): Promise<Row<E> | undefined>;
   createJob(job: Job): Promise<Job>;
   claimJob(claim: Claim): Promise<Job | null>;

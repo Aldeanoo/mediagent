@@ -122,8 +122,24 @@ export class SyncClient {
     return result;
   }
 
+  private async readRemote(since?: string): Promise<PullResponse> {
+    const query = { businessId: this.businessId, since, limit: "250" };
+    let response = await this.call("syncPull", { query });
+    const { cursor, changes } = response;
+    const seen = new Set<string>();
+    while (response.nextPage) {
+      const page = response.nextPage;
+      if (seen.has(page)) throw new Error("La API repitió un cursor de página.");
+      seen.add(page);
+      response = await this.call("syncPull", { query: { ...query, page } });
+      if (response.cursor !== cursor) throw new Error("La API cambió el intervalo durante la sincronización.");
+      changes.push(...response.changes);
+    }
+    return { cursor, changes };
+  }
+
   private async pullQueue(queue: Queue, since?: string) {
-    const response = await this.call("syncPull", { query: { businessId: this.businessId, since: since ?? queue.cursor } });
+    const response = await this.readRemote(since ?? queue.cursor);
     const pending = new Set(queue.pending.map(reference));
     const applicable = response.changes.filter((change) => !pending.has(reference(change)));
     const conflicts: SyncConflict[] = response.changes.filter((change) => pending.has(reference(change))).map((change) => ({
@@ -148,7 +164,7 @@ export class SyncClient {
   resolve(target: { entity: LocalChange["entity"]; id: string; version: number; choice: SyncResolution }) {
     return this.withQueue(async (queue) => {
       if (!this.options.adapter.resolveConflict) throw new Error("Este adaptador no admite la resolución explícita.");
-      const { changes } = await this.call("syncPull", { query: { businessId: this.businessId } });
+      const { changes } = await this.readRemote();
       const remote = changes.find((change) => reference(change) === reference(target));
       if (!remote || remote.version !== target.version) {
         throw new Error("La versión remota cambió. Vuelve a sincronizar para revisar el conflicto.");

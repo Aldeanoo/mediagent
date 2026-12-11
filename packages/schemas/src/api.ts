@@ -70,7 +70,11 @@ export const SyncPushResponse = z.object({
   applied: z.array(z.object({ entity: z.string(), id: z.string(), version: z.number().int() })),
   conflicts: z.array(z.object({ entity: z.string(), id: z.string(), current: z.unknown() })),
 });
-export const SyncPullResponse = z.object({ cursor: IsoDate, changes: z.array(SyncChange.omit({ expectedVersion: true }).extend({ version: z.number().int() })) });
+export const SyncPullResponse = z.object({
+  cursor: IsoDate,
+  changes: z.array(SyncChange.omit({ expectedVersion: true }).extend({ version: z.number().int() })),
+  nextPage: z.string().optional(),
+});
 
 export const CreateJobBody = z.object({ businessId: BusinessId, type: JobType, input: z.record(z.string(), z.unknown()), idempotencyKey: z.string(), compute: z.enum(["local", "modal"]).default("local") });
 export const WorkerClaimBody = z.object({ deviceId: DeviceId.optional(), types: z.array(JobType), leaseSeconds: z.number().int().min(30).max(3600).default(300) });

@@ -1,6 +1,6 @@
 import { Device, Job, Notification, newId } from "@mos/schemas";
 import { addSeconds, transition } from "./queue.ts";
-import { type AnyRow, type Claim, type Entity, type EntityData, type LinkedDevice, type PendingLink,
+import { type AnyRow, type Claim, type Entity, type EntityData, type LinkedDevice, type ListPage, type PendingLink,
   type Repo, type Row, type Transaction } from "./repo.ts";
 
 interface State {
@@ -39,10 +39,11 @@ class MemoryTransaction implements Transaction {
     return this.state.rows.get(key(entity, id)) as Row<E> | undefined;
   }
 
-  async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string) {
-    return [...this.state.rows.values()].filter((row) => row.entity === entity
+  async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage) {
+    const rows = [...this.state.rows.values()].filter((row) => row.entity === entity
       && businessIds.includes(row.businessId) && (!since || time(row.updatedAt) > time(since))
-      && (!until || time(row.updatedAt) <= time(until))) as Row<E>[];
+      && (!until || time(row.updatedAt) <= time(until)) && (!page?.after || row.id > page.after)) as Row<E>[];
+    return page ? rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).slice(0, page.limit) : rows;
   }
 
   async put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null) {
@@ -151,7 +152,8 @@ class MemoryTransaction implements Transaction {
   async revokeDevice(id: string) {
     const item = [...this.state.devices.values()].find((device) => device.id === id);
     if (!item) return;
-    item.revokedAt ??= await this.now();
+    if (item.revokedAt) return this.deviceSchema(item);
+    item.revokedAt = await this.now();
     for (const row of await this.list("job", [item.businessId])) {
       if (row.data.status !== "processing" || row.data.claimedBy !== id) continue;
       await this.put("job", row.id, row.businessId, { ...row.data, leaseUntil: item.revokedAt, updatedAt: item.revokedAt }, row.version);

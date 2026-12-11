@@ -45,6 +45,10 @@ export function assetKeyParts(businessId: string, key: string) {
   return { id, file };
 }
 
+export function sharedAsset({ originalPath: _originalPath, ...asset }: MediaAsset): MediaAsset {
+  return { ...asset, derived: {}, location: asset.objectKey ? "remote-only" : "local" };
+}
+
 const metadata = z.object({
   streams: z.array(z.object({
     codec_type: z.string().optional(), codec_name: z.string().optional(),

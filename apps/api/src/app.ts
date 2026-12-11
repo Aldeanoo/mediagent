@@ -20,7 +20,7 @@ import { assertRenderObject, publishRender, renderAttemptFile } from "./render-r
 import { pullChanges, pushChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
-import { assetKeyParts, inspectAsset, uploadFormat } from "./asset-upload.ts";
+import { assetKeyParts, inspectAsset, sharedAsset, uploadFormat } from "./asset-upload.ts";
 
 export interface AppOptions {
   repo: Repo;
@@ -79,7 +79,9 @@ async function findDeliverable(tx: Transaction, who: Actor, deliverableId: strin
   const row = await tx.get("deliverable", deliverableId);
   if (row) {
     await requireScope(tx, who, row.businessId);
-    return { businessId: row.businessId, file: row.data };
+    const revision = await tx.get("revision", row.data.revisionId);
+    const embedded = revision?.data[row.data.kind];
+    return { businessId: row.businessId, file: embedded?.id === deliverableId ? embedded : row.data };
   }
   for (const revision of await tx.list("revision", await scoped(tx, who))) {
     const file = [revision.data.preview, revision.data.final].find((item) => item?.id === deliverableId);
@@ -177,7 +179,7 @@ export function createApp(options: AppOptions) {
   route("listAssets", (c) => repo.run(async (tx) => {
     const businessId = id(c, "businessId");
     await requireScope(tx, actor(c), businessId);
-    return (await tx.list("asset", [businessId])).map((row) => row.data);
+    return (await tx.list("asset", [businessId])).map((row) => sharedAsset(row.data));
   }));
   route("buildWebsite", async (c) => {
     const body = c.req.raw.body ? await readBody(c, BuildWebsiteBody) : {};
@@ -288,7 +290,7 @@ export function createApp(options: AppOptions) {
       if (upload.businessId !== businessId || upload.data.fileName !== file) throw missing();
       return { existing: await readRegistered(tx), upload: upload.data, now: await tx.now() };
     });
-    if (existing) return existing;
+    if (existing) return sharedAsset(existing);
     if (Date.parse(upload.expiresAt) <= Date.parse(now)) throw new ApiFailure(410, "upload_expired", "La reserva de subida ha caducado.");
     if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para registrar una subida.");
     const asset = await inspectAsset(options.storage, businessId, assetId, upload, now);
@@ -297,7 +299,7 @@ export function createApp(options: AppOptions) {
       const registered = await readRegistered(tx) ?? (await tx.put("asset", assetId, businessId, asset, null))?.data
         ?? await readRegistered(tx);
       if (!registered) throw conflict(null);
-      return registered;
+      return sharedAsset(registered);
     });
   });
   route("listCampaigns", (c) => repo.run(async (tx) => {
@@ -319,10 +321,8 @@ export function createApp(options: AppOptions) {
         const files = deliverables.filter(({ revisionId }) => revisionId === revision.id);
         return {
           ...revision,
-          preview: files.find((file) => file.id === revision.preview?.id)
-            ?? revision.preview ?? files.find((file) => file.kind === "preview"),
-          final: files.find((file) => file.id === revision.final?.id)
-            ?? revision.final ?? files.find((file) => file.kind === "final"),
+          preview: revision.preview ?? files.find((file) => file.kind === "preview"),
+          final: revision.final ?? files.find((file) => file.kind === "final"),
         };
       });
     return { content: row.data, revisions };
@@ -440,7 +440,7 @@ export function createApp(options: AppOptions) {
         ? EditPlan.parse(job.data.input.plan).clips.some((clip) => clip.assetId === assetId)
         : Object.hasOwn(assetJobInputs, job.data.type) && job.data.input.assetId === assetId;
       if (!permitted) throw missing();
-      const { data: asset } = await getRow(tx, device, "asset", assetId);
+      const asset = sharedAsset((await getRow(tx, device, "asset", assetId)).data);
       if (!asset.objectKey) return { asset, source: { location: "local" } };
       if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para descargar el original remoto.");
       const { file } = assetKeyParts(job.businessId, asset.objectKey);
@@ -549,11 +549,13 @@ export function createApp(options: AppOptions) {
   route("syncPull", (c) => {
     const businessId = BusinessId.parse(c.req.query("businessId"));
     const since = IsoDate.optional().parse(c.req.query("since"));
-    return repo.run((tx) => pullChanges(tx, actor(c), businessId, since), { pull: true });
+    const limit = z.coerce.number().int().min(1).max(500).optional().parse(c.req.query("limit"));
+    const page = z.string().max(512).regex(/^[\w-]+$/).optional().parse(c.req.query("page"));
+    return repo.run((tx) => pullChanges(tx, actor(c), businessId, since, limit, page), { pull: true });
   });
   route("syncPush", async (c) => {
     const body = await readBody(c, r.syncPush.body);
-    return repo.run((tx) => pushChanges(tx, actor(c), body));
+    return repo.run((tx) => pushChanges(tx, actor(c), body, options.storage));
   });
   route("chat", (c) => options.chat ? options.chat(c, options) : unavailable("minimax_unavailable", "Configura MINIMAX_API_KEY para habilitar el chat."));
   return app;

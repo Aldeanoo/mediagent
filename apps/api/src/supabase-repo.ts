@@ -3,7 +3,7 @@ import { Job } from "@mos/schemas";
 import { columns, decodeDevice, tables, type DeviceRow } from "./postgres-repo.ts";
 import { addSeconds } from "./queue.ts";
 import {
-  entities, type Claim, type Entity, type EntityData, type LinkedDevice, type PendingLink,
+  entities, type Claim, type Entity, type EntityData, type LinkedDevice, type ListPage, type PendingLink,
   type Repo, type Row, type Transaction,
 } from "./repo.ts";
 
@@ -82,24 +82,27 @@ class SupabaseTransaction implements Transaction {
     return row;
   }
 
-  async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string) {
+  async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, window?: ListPage) {
     if (!businessIds.length) return [];
-    const { scope, stamp } = columns(entity);
+    const { scope, stamp, component, version } = columns(entity);
     const rows = new Map<string, Row<E>>();
-    let after: string | undefined;
+    let after = window?.after;
     for (;;) {
       let query = this.client.from(tables[entity]).select("*").in(scope, businessIds);
       if (since) query = query.gt(stamp, since);
       if (until) query = query.lte(stamp, until);
       if (after) query = query.gt("id", after);
-      const page = unwrap(await query.order("id").limit(500)) as DbValue[] | null;
+      if (component) query = query.gt(version, 0);
+      const limit = window ? Math.min(500, window.limit - rows.size) : 500;
+      const page = unwrap(await query.order("id").limit(limit)) as DbValue[] | null;
       for (const raw of page ?? []) {
         const row = readRow(entity, raw);
         if (row) rows.set(row.id, row);
       }
-      if (!page?.length) break;
+      if (!page?.length || (window && rows.size >= window.limit)) break;
       after = page.at(-1)?.id;
     }
+    if (window) return [...rows.values()];
     for (const [identity, row] of this.staged) {
       if (identity.startsWith(entity + ":") && businessIds.includes(row.businessId)) rows.set(row.id, row as Row<E>);
     }
