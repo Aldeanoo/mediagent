@@ -1,3 +1,5 @@
+import { ANALYTICS_EXTENSION_ID } from "@mos/schemas";
+
 export function isMockMode(): boolean {
   return process.env.NEXT_PUBLIC_API_MOCK === "1";
 }
@@ -16,4 +18,8 @@ export function getSupabaseConfig(): { url: string; anonKey: string } | null {
 
 export function isSupabaseConfigured(): boolean {
   return getSupabaseConfig() !== null;
+}
+
+export function getExtensionId(): string {
+  return process.env.NEXT_PUBLIC_EXTENSION_ID?.trim() || ANALYTICS_EXTENSION_ID;
 }

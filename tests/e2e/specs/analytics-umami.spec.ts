@@ -39,6 +39,8 @@ test.describe("Social analytics, CSV import, and the Umami website studio (demo 
       await expect(page.getByText("Modo demostración · datos etiquetados como Ejemplo")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Importar estadísticas" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Extensión para Chrome/Edge" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Sincronizar ahora" })).toBeVisible();
+      await expect(page.getByText("Extensión no detectada en este navegador")).toBeVisible();
       await expect(page.getByRole("heading", { name: "Respaldo automático público" })).toBeVisible();
       await expectNoAxeViolations(makeAxeBuilder);
       await shot("redes");
@@ -70,6 +72,8 @@ test.describe("Social analytics, CSV import, and the Umami website studio (demo 
 
       await page.getByRole("link", { name: "Configuración de la extensión" }).click();
       await expect(page.getByRole("heading", { name: "Extensión del navegador" })).toBeVisible();
+      await expect(page.getByText("Extensión no detectada en este navegador")).toBeVisible();
+      await expect(page.getByText("boaceooedcmicgcmfklgcomgafdhddbc")).toBeVisible();
       await page.getByRole("button", { name: "Generar código" }).click();
       await expect(page.getByRole("status").filter({ hasText: "Código de ejemplo" })).toContainText(/[A-Z0-9]{8}/);
       await expectNoAxeViolations(makeAxeBuilder);

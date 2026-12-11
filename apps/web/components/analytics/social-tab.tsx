@@ -176,7 +176,7 @@ export function SocialAnalyticsTab({
     <PageBody>
       <div className="grid items-stretch gap-6 @5xl:grid-cols-2">
         <ImportStatistics businessId={business.id} onSaved={onReload} />
-        <ExtensionSettings businessId={business.id} readings={readings} isMock={isMock} />
+        <ExtensionSettings businessId={business.id} readings={readings} isMock={isMock} onSyncStarted={onReload} />
       </div>
       <div className="grid items-stretch gap-6 @5xl:grid-cols-2">
         <Card id="respaldo-publico" className="scroll-mt-20 min-w-0">

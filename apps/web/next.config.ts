@@ -54,7 +54,13 @@ const apiUrl =
 const apiMock =
   process.env.NEXT_PUBLIC_API_MOCK ?? rootEnv.NEXT_PUBLIC_API_MOCK ?? "0";
 
+const extensionId =
+  process.env.NEXT_PUBLIC_EXTENSION_ID ?? rootEnv.NEXT_PUBLIC_EXTENSION_ID ?? "";
+
+const nextDistDir = process.env.NEXT_DIST_DIR?.trim();
+
 const nextConfig: NextConfig = {
+  ...(nextDistDir ? { distDir: nextDistDir } : {}),
   agentRules: false,
   experimental: { agentUpgrade: false },
   devIndicators: false,
@@ -65,6 +71,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_SUPABASE_ANON_KEY: supabaseAnonKey,
     NEXT_PUBLIC_API_URL: apiUrl,
     NEXT_PUBLIC_API_MOCK: apiMock,
+    NEXT_PUBLIC_EXTENSION_ID: extensionId,
   },
   images: {
     unoptimized: true,
