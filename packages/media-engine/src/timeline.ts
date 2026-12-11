@@ -25,4 +25,3 @@ export function outputSize(plan: EditPlan, kind: RenderKind, ctx: RenderContext,
   });
   return ctx.editing.finalResolution === "2160p" && nativeUhd ? uhd : dimensions(1080);
 }
-

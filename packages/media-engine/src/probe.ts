@@ -16,6 +16,9 @@ type Stream = {
   avg_frame_rate?: string;
   r_frame_rate?: string;
   duration?: string;
+  color_range?: string;
+  color_space?: string;
+  color_primaries?: string;
   color_transfer?: string;
   disposition?: { attached_pic?: number };
   tags?: Record<string, string>;

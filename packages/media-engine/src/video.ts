@@ -120,7 +120,7 @@ export async function writeOutput<T>(path: string, write: (draft: string) => Pro
 export function frameArgs(input: string, time: number, output: string, filters?: string): string[] {
   return [
     ...ffmpegBase, "-abort_on", "empty_output", "-filter_threads", "2", ...videoThreads,
-    "-ss", time.toFixed(6), ...fileInput, "-i", input,
+    "-ss", (Math.floor(time * 1e6) / 1e6).toFixed(6), ...fileInput, "-i", input,
     "-map", "0:V:0", "-frames:v", "1",
     ...(filters ? ["-vf", filters] : []),
     "-q:v", "2", "-threads", "1", "-update", "1", output,

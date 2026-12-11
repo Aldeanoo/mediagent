@@ -83,7 +83,9 @@ export const verify: MediaEngine["verify"] = async (outputPath, inputPlan, ctx) 
     add("audio_stream", audio?.codec_name === "aac", audio?.codec_name ?? "Sin pista de audio.");
     add("audio_duration", Boolean(audio) && Math.abs(Number(audio?.duration ?? data.format?.duration) - expected) <= tolerance,
       audio?.duration ? audio.duration + " s de audio." : undefined);
-    add("sdr_bt709", !facts.hdr && video?.color_transfer === "bt709", video?.color_transfer);
+    add("sdr_bt709", video?.color_transfer === "bt709" && video.color_primaries === "bt709" &&
+      video.color_space === "bt709" && video.color_range === "tv",
+    [video?.color_space, video?.color_primaries, video?.color_transfer, video?.color_range].filter(Boolean).join(" / "));
   } catch (error) {
     ctx.signal?.throwIfAborted();
     add("probe", false, error instanceof Error ? error.message : String(error));
