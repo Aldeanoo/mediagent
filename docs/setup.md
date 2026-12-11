@@ -8,7 +8,7 @@ pnpm --version
 ffmpeg -version
 ffprobe -version
 pnpm install --frozen-lockfile
-Copy-Item .env.example .env
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
 Solo para transcribir y ejecutar los controles de voz, instala las dependencias con el mismo intérprete que va a usar el worker. [Adaptador Python](../workers/local/README.md#adaptador-de-python).

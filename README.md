@@ -43,7 +43,7 @@ flowchart LR
 
    ```powershell
    pnpm install --frozen-lockfile
-   Copy-Item .env.example .env
+   if (!(Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
 3. Para la **Web App conectada**, aplica las migraciones 001–004 en Supabase, conserva el bucket privado y rellena las variables de Auth y del servidor. Arranca estos comandos en dos terminales y abre `http://localhost:3000`. [Configuración de Supabase y enlace del worker](docs/setup.md).
@@ -79,6 +79,7 @@ En un espacio nuevo, `pnpm exec tsx scripts/seed-demo.ts "<ruta-absoluta-al-lote
 | [`@mos/storage`](packages/storage/README.md) | Claves y URLs firmadas para objetos privados. |
 | [`@mos/sync`](packages/sync/README.md) | Cliente HTTP, sincronización y resolución de conflictos. |
 | [`@mos/website`](packages/website/README.md) | Generación y previsualización de sitios Astro. |
+| [`@mos/web`](apps/web/README.md) | Interfaz Next.js para onboarding, revisión y gestión del negocio. |
 | [`@mos/api`](apps/api/README.md) | HTTP, autenticación, persistencia, chat y cola de dispositivos. |
 | [`@mos/cli`](apps/cli/README.md) | Enlace del dispositivo, sincronización y ejecución de trabajos. |
 | [`@mos/worker-local`](workers/local/README.md) | Adaptador de ejecución local y Python. |

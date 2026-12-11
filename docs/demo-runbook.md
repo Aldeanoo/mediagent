@@ -5,7 +5,7 @@ La pizzería es ficticia. El E2E local utiliza las tomas reales autorizadas del 
 ## Antes de presentar
 
 1. Arranca la [Web App de demostración](setup.md#web-app-con-fixtures) o prepara la cuenta, el negocio y la CLI enlazada si vas a demostrar el modo conectado. Conecta el MCP.
-2. Para la demo real, indica la ruta absoluta de la carpeta que contiene `IMG_1810.MOV` a `IMG_1821.MOV`. El script valida los hashes de las observaciones del lote. Los archivos renombrados de otro rodaje no sirven. Deja tiempo para generar y verificar los derivados, sobre todo la primera vez en CPU. Si no está autorizado el catálogo musical o devuelve 401, desactiva la búsqueda musical.
+2. Para la demo real, indica la ruta absoluta de la carpeta que contiene `IMG_1810.MOV` a `IMG_1821.MOV`. El script valida los hashes de las observaciones del lote. Los archivos renombrados de otro rodaje no sirven. Prepara los derivados antes de la sesión. La primera pasada en CPU puede tardar varios minutos solo en los clips largos. El E2E espera hasta 30 minutos por lote de trabajos. Si no está autorizado el catálogo musical o devuelve 401, desactiva la búsqueda musical.
 3. Ejecuta el seed y el E2E desde la raíz. El seed sin opciones prepara el negocio y autoriza la fuente. Con `--approve-preview` también prepara medios, registra la corrección y aprueba la segunda vista previa del negocio de ejemplo. `final` ejecuta su propio recorrido completo y genera otra pieza de demostración.
 
 ```powershell
