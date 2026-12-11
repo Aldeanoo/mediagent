@@ -1,9 +1,15 @@
 import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures/a11y.ts";
 
 const captures = fileURLToPath(new URL("../../../apps/web/.screenshots/intake/", import.meta.url));
 const panelPort = Number(process.env.E2E_PANEL_PORT || Number(process.env.E2E_PORT || 3105) + 1);
+async function capture(page: Page, name: string) {
+  if (process.env.MOS_CAPTURE_INTAKE !== "1") return;
+  await mkdir(captures, { recursive: true });
+  await page.screenshot({ path: captures + name + ".png", animations: "disabled" });
+}
 
 for (const width of [1440, 390]) {
   test(`intake and piece creation in the Fuoco Lento example at ${width}px`, async ({ page, makeAxeBuilder }) => {
@@ -17,11 +23,10 @@ for (const width of [1440, 390]) {
     await expect(dialog.getByRole("heading", { name: "Subir contenido" })).toBeVisible();
     await expect(dialog.getByText("Ejemplo", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "Desde este navegador" })).toHaveAttribute("aria-selected", "true");
-    await mkdir(captures, { recursive: true });
     expect((await makeAxeBuilder().include('[role="dialog"]').analyze()).violations).toEqual([]);
     await dialog.getByLabel("Archivos multimedia").setInputFiles({ name: "lote-demo.mp4", mimeType: "video/mp4", buffer: Buffer.from("demo only") });
     await expect(dialog.getByRole("list", { name: "Cola de subida" })).toContainText("lote-demo.mp4");
-    await page.screenshot({ path: captures + `navegador-${width}.png`, animations: "disabled" });
+    await capture(page, `navegador-${width}`);
     await dialog.getByRole("button", { name: "Subir archivos", exact: true }).click();
     await expect(dialog.getByRole("heading", { name: "Lote incorporado" })).toBeVisible();
     await dialog.getByRole("button", { name: "Cerrar" }).click();
@@ -35,7 +40,7 @@ for (const width of [1440, 390]) {
     await dialog.getByRole("button", { name: "Ver vista previa" }).click();
     await expect(dialog.getByRole("heading", { name: "Vista previa · 2 archivos" })).toBeVisible();
     await expect(dialog.getByRole("row")).toHaveCount(3);
-    await page.screenshot({ path: captures + `ruta-${width}.png`, animations: "disabled" });
+    await capture(page, `ruta-${width}`);
     expect((await makeAxeBuilder().include('[role="dialog"]').analyze()).violations).toEqual([]);
     await dialog.getByRole("button", { name: "Confirmar importación" }).click();
     await expect(dialog.getByRole("heading", { name: "Lote incorporado" })).toBeVisible();
@@ -45,7 +50,7 @@ for (const width of [1440, 390]) {
     await dialog.getByLabel("Título").fill("Pizza al horno");
     await dialog.getByLabel("Objetivo").fill("Mostrar la preparación y el horneado.");
     await dialog.getByLabel("Campaña", { exact: true }).selectOption({ index: 1 });
-    await page.screenshot({ path: captures + `pieza-${width}.png`, animations: "disabled" });
+    await capture(page, `pieza-${width}`);
     expect((await makeAxeBuilder().include('[role="dialog"]').analyze()).violations).toEqual([]);
     await dialog.getByRole("button", { name: "Crear pieza", exact: true }).click();
     await expect(dialog.getByRole("heading", { name: "Pieza en cola" })).toBeVisible();
@@ -55,7 +60,7 @@ for (const width of [1440, 390]) {
     const recent = page.getByRole("region", { name: "Lotes recientes" });
     await expect(recent.getByText("Lote de Fuoco Lento", { exact: true })).toBeVisible();
     await expect(recent.getByText("Subida desde el navegador", { exact: true })).toBeVisible();
-    await page.screenshot({ path: captures + `panel-${width}.png`, animations: "disabled" });
+    await capture(page, `panel-${width}`);
   });
 }
 
@@ -69,11 +74,12 @@ test("Deska panel previews a demo folder, displays its batch and offers piece cr
   await dialog.getByRole("button", { name: "Ver vista previa" }).click();
   await expect(dialog.getByRole("heading", { name: "Vista previa · 2 archivos" })).toBeVisible();
   expect((await makeAxeBuilder().include("dialog").analyze()).violations).toEqual([]);
-  await mkdir(captures, { recursive: true });
-  await page.screenshot({ path: captures + "deska-390.png", animations: "disabled" });
-  await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.screenshot({ path: captures + "deska-1440.png", animations: "disabled" });
-  await page.setViewportSize({ width: 390, height: 844 });
+  if (process.env.MOS_CAPTURE_INTAKE === "1") {
+    await capture(page, "deska-390");
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await capture(page, "deska-1440");
+    await page.setViewportSize({ width: 390, height: 844 });
+  }
   const confirm = dialog.getByRole("button", { name: "Confirmar importación" });
   await dialog.getByLabel("Ruta de la carpeta").fill("C:\\Users\\Demo\\Videos\\otro-lote");
   await expect(confirm).toBeDisabled();
