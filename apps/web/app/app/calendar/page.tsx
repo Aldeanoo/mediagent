@@ -1,379 +1,381 @@
 "use client";
 
-import * as React from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
-import type { Calendar } from "@mos/schemas";
+import { CalendarDays, CalendarRange, ChevronLeft, ChevronRight, Clock3, Plus, Trash2 } from "lucide-react";
+import { Platform, type Calendar, type ContentItem } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
-import {
-  EmptyStateCard,
-  EntityStatusBadge,
-  ErrorBanner,
-  LoadingSkeleton,
-  PageHeader,
-  ToneBadge,
-} from "@/components/studio/ui-primitives";
+import { EmptyStateCard, EntityStatusBadge, ErrorBanner, LoadingSkeleton } from "@/components/studio/ui-primitives";
+import { PageBody, PageHeader } from "@/components/workspace/page-layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  HoverCard,
-  HoverCardContent,
-  HoverCardTrigger,
-} from "@/components/ui/hover-card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { api } from "@/lib/api";
-import {
-  CALENDAR_STATUS_LABELS,
-  cn,
-  formatDayMonth,
-  PLATFORM_LABELS,
-} from "@/lib/utils";
+import { api, ApiClientError } from "@/lib/api";
+import { dateAtOffset, dateKey, dateRange, EventFields, localDateTime, readLocalEvents, timeKey, writeLocalEvent, type LocalEvent } from "@/lib/calendar-events";
+import { CALENDAR_STATUS_LABELS, cn, PLATFORM_LABELS } from "@/lib/utils";
 
-const WEEKDAYS = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+const fullDay = new Intl.DateTimeFormat("es", { dateStyle: "full" });
+const shortDay = new Intl.DateTimeFormat("es", { day: "numeric", month: "short" });
+const month = new Intl.DateTimeFormat("es", { month: "long", year: "numeric" });
+const selectClass = "h-10 min-w-0 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground";
 
-function capitalizeFirst(value: string): string {
-  return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
-}
-
-function dateKey(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
+type EventItem = EventFields & { key: string; position?: number };
+type Editor = { day: string; event?: EventItem };
 
 export default function CalendarPage() {
   const { activeBusinessId } = useWorkspace();
-  const [calendar, setCalendar] = React.useState<Calendar | null>(null);
-  const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [reloadTick, setReloadTick] = React.useState(0);
-  const [view, setView] = React.useState<"month" | "list">("month");
-  const [monthCursor, setMonthCursor] = React.useState<Date>(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), 1);
-  });
-
-  React.useEffect(() => {
-    if (!activeBusinessId) {
-      setCalendar(null);
-      setError(null);
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    void api
-      .getCalendar(activeBusinessId)
-      .then((cal) => {
-        if (!cancelled) setCalendar(cal);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setCalendar(null);
-          setError(
-            err instanceof Error ? err.message : "No se pudo cargar el calendario."
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeBusinessId, reloadTick]);
-
-  const entries = React.useMemo(
-    () =>
-      [...(calendar?.entries ?? [])].sort(
-        (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-      ),
-    [calendar]
+  return activeBusinessId ? <BusinessCalendar key={activeBusinessId} businessId={activeBusinessId} /> : (
+    <PageBody>
+      <PageHeader title="Calendario" icon={CalendarDays} />
+      <EmptyStateCard icon={CalendarDays} title="Sin negocio seleccionado" description="Selecciona un negocio para abrir su calendario." />
+    </PageBody>
   );
+}
 
-  const entriesByDay = React.useMemo(() => {
-    const map = new Map<string, Calendar["entries"]>();
-    for (const entry of entries) {
-      const k = dateKey(new Date(entry.date));
-      const existing = map.get(k) ?? [];
-      existing.push(entry);
-      map.set(k, existing);
+function BusinessCalendar({ businessId }: { businessId: string }) {
+  const [calendar, setCalendar] = useState<Calendar | null>(null);
+  const [local, setLocal] = useState<LocalEvent[]>([]);
+  const [contents, setContents] = useState<ContentItem[]>();
+  const [contentError, setContentError] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [writeError, setWriteError] = useState("");
+  const [reload, setReload] = useState(0);
+  const [cursor, setCursor] = useState(() => new Date());
+  const [view, setView] = useState<"month" | "week">("month");
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
+  const lock = useRef(false);
+  const focusOrigin = useRef<HTMLElement | null>(null);
+  const fallbackFocus = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void api.getCalendar(businessId).then((value) => {
+      if (!active) return;
+      setCalendar(value);
+      setLoadError("");
+    }, () => {
+      if (active) setLoadError("No se pudo cargar el calendario.");
+    });
+    return () => { active = false; };
+  }, [businessId, reload]);
+
+  useEffect(() => {
+    const loadLocal = () => setLocal(readLocalEvents(businessId));
+    loadLocal();
+    window.addEventListener("storage", loadLocal);
+    return () => window.removeEventListener("storage", loadLocal);
+  }, [businessId]);
+
+  function openEditor(next: Editor, origin: HTMLElement) {
+    focusOrigin.current = origin;
+    setWriteError("");
+    setEditor(next);
+    if (!contents && !contentError) {
+      void api.listCampaigns(businessId)
+        .then((campaigns) => Promise.all(campaigns.map(({ id }) => api.getCampaign(id))))
+        .then((campaigns) => setContents(campaigns.flatMap((campaign) => campaign.contents)), () => setContentError(true));
     }
-    return map;
-  }, [entries]);
+  }
 
-  const rawMonthLabel = new Intl.DateTimeFormat("es-ES", {
-    month: "long",
-    year: "numeric",
-  }).format(monthCursor);
-  const monthLabel = rawMonthLabel.charAt(0).toUpperCase() + rawMonthLabel.slice(1);
+  const weekly = view === "week";
+  const days = dateRange(cursor, weekly);
+  const todayKey = dateKey(new Date());
+  const linked: EventItem[] = (calendar?.entries ?? []).map((entry, position) => ({
+    ...entry,
+    title: entry.note || entry.format,
+    key: `linked-${position}`,
+    position,
+  }));
+  const items = [...linked, ...local.map((event) => ({ ...event, key: event.id }))]
+    .sort((left, right) => left.date.localeCompare(right.date));
+  const grouped = new Map<string, EventItem[]>();
+  for (const item of items) {
+    const key = dateKey(new Date(item.date));
+    const list = grouped.get(key);
+    if (list) list.push(item);
+    else grouped.set(key, [item]);
+  }
+  const visibleItems = days.flatMap((day) => grouped.get(dateKey(day)) ?? []);
 
-  const gridDays = React.useMemo(() => {
-    const year = monthCursor.getFullYear();
-    const month = monthCursor.getMonth();
-    const first = new Date(year, month, 1);
-    const startWeekday = (first.getDay() + 6) % 7; // Monday = 0
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const cells: Array<Date | null> = [];
-    for (let i = 0; i < startWeekday; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
-    while (cells.length % 7 !== 0) cells.push(null);
-    return cells;
-  }, [monthCursor]);
+  async function save(fields: EventFields | null, original?: EventItem) {
+    if (!calendar || lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setWriteError("");
+    try {
+      if (original?.position !== undefined || fields?.contentId) {
+        const entries = [...calendar.entries];
+        if (fields?.contentId) {
+          const previous = original?.position === undefined ? undefined : entries[original.position];
+          const next = {
+            date: fields.date,
+            contentId: fields.contentId,
+            platform: fields.platform,
+            status: fields.status,
+            format: contents?.find(({ id }) => id === fields.contentId)?.kind ?? previous?.format ?? "publicación",
+            note: fields.title,
+          };
+          if (original?.position === undefined) entries.push(next);
+          else entries[original.position] = next;
+        } else if (original?.position !== undefined) {
+          entries.splice(original.position, 1);
+        }
+        setCalendar(await api.saveCalendar({ ...calendar, entries }));
+        if (original && original.position === undefined) setLocal(writeLocalEvent(businessId, original.key, null));
+      } else {
+        setLocal(writeLocalEvent(businessId, original?.key ?? crypto.randomUUID(), fields));
+      }
+      setAnnouncement(fields ? "Evento guardado." : "Evento eliminado.");
+      setEditor(null);
+    } catch (error) {
+      const conflict = error instanceof ApiClientError && error.isVersionConflict;
+      setWriteError(conflict ? "El calendario cambió. Vuelve a abrir el evento desde la vista actualizada." : "No se pudo guardar el cambio. Inténtalo de nuevo.");
+      if (conflict) {
+        setEditor(null);
+        setReload((value) => value + 1);
+      }
+    } finally {
+      lock.current = false;
+      setBusy(false);
+    }
+  }
+
+  function navigate(step: number) {
+    setCursor(weekly ? dateAtOffset(cursor, step * 7) : new Date(cursor.getFullYear(), cursor.getMonth() + step, 1));
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageHeader
-        title="Calendario"
-        description="Planificación de salidas por canal, formato y estado de confirmación."
+    <PageBody className="workspace-view-enter">
+      <PageHeader title="Calendario" icon={CalendarDays} description="Planifica publicaciones y mueve eventos entre fechas."
         actions={
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            value={view}
-            onValueChange={(next) => {
-              if (next === "month" || next === "list") setView(next);
-            }}
-            aria-label="Cambiar vista del calendario"
-          >
-            <ToggleGroupItem value="month" className="text-xs px-3">
-              Mes
-            </ToggleGroupItem>
-            <ToggleGroupItem value="list" className="text-xs px-3 gap-1.5">
-              <span>Lista</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {entries.length}
-              </span>
-            </ToggleGroupItem>
+          <ToggleGroup type="single" variant="outline" aria-label="Vista del calendario" value={view}
+            onValueChange={(next) => { if (next === "month" || next === "week") setView(next); }}>
+            <ToggleGroupItem value="month"><CalendarDays aria-hidden="true" /> Mes</ToggleGroupItem>
+            <ToggleGroupItem value="week"><CalendarRange aria-hidden="true" /> Semana</ToggleGroupItem>
           </ToggleGroup>
         }
       />
-
-      {error ? (
-        <ErrorBanner
-          message={error}
-          onRetry={() => setReloadTick((t) => t + 1)}
-        />
-      ) : loading ? (
-        <LoadingSkeleton rows={3} />
-      ) : entries.length === 0 ? (
-        <EmptyStateCard
-          icon={CalendarDays}
-          title="Sin publicaciones programadas"
-          description="Cuando apruebes una pieza en el estudio de contenido podrás proponer o confirmar su fecha de salida aquí."
-          action={
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/app/studio">Ir al estudio de contenido</Link>
-            </Button>
-          }
-        />
-      ) : view === "list" ? (
-        <Card className="overflow-hidden py-0 gap-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="pl-4">Fecha</TableHead>
-                <TableHead>Canal y formato</TableHead>
-                <TableHead>Estado</TableHead>
-                <TableHead className="hidden md:table-cell">Nota</TableHead>
-                <TableHead className="pr-4 text-right">Pieza</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {entries.map((entry, idx) => (
-                <TableRow key={`${entry.contentId}-${entry.platform}-${idx}`}>
-                  <TableCell className="pl-4 font-medium text-foreground">
-                    {capitalizeFirst(formatDayMonth(entry.date))}
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <ToneBadge tone="neutral">
-                        {PLATFORM_LABELS[entry.platform] ?? entry.platform}
-                      </ToneBadge>
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {entry.format}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <EntityStatusBadge domain="calendar" status={entry.status} />
-                  </TableCell>
-                  <TableCell className="hidden md:table-cell whitespace-normal text-xs text-muted-foreground max-w-sm">
-                    {entry.note ?? "—"}
-                  </TableCell>
-                  <TableCell className="pr-4 text-right">
-                    <Button variant="outline" size="sm" asChild>
-                      <Link href={`/app/studio/${entry.contentId}`}>
-                        Ver pieza
-                        <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
-                      </Link>
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
-      ) : (
-        <Card className="overflow-hidden py-5 gap-4">
-          <CardHeader className="px-5 flex flex-row items-center justify-between gap-2">
-            <CardTitle className="font-sans text-base font-semibold">
-              {monthLabel}
-            </CardTitle>
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-8 px-2.5 text-xs"
-                onClick={() => {
-                  const now = new Date();
-                  setMonthCursor(new Date(now.getFullYear(), now.getMonth(), 1));
-                }}
-              >
-                Hoy
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-8"
-                aria-label="Mes anterior"
-                onClick={() =>
-                  setMonthCursor(
-                    (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
-                  )
-                }
-              >
-                <ChevronLeft aria-hidden="true" className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-8"
-                aria-label="Mes siguiente"
-                onClick={() =>
-                  setMonthCursor(
-                    (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
-                  )
-                }
-              >
-                <ChevronRight aria-hidden="true" className="size-4" />
-              </Button>
-            </div>
-          </CardHeader>
-
-          <CardContent className="px-5 pt-0">
-            <div className="overflow-x-auto -mx-2 px-2">
-              <div className="min-w-[580px]">
-                <div className="grid grid-cols-7 gap-1.5 mb-1.5">
-                  {WEEKDAYS.map((day) => (
-                    <div
-                      key={day}
-                      className="text-center text-[11px] font-medium uppercase tracking-[0.04em] text-muted-foreground py-1"
-                    >
-                      {day}
-                    </div>
-                  ))}
-                </div>
-                <div className="grid grid-cols-7 gap-1.5">
-                  {gridDays.map((day, i) => {
-                    if (!day) {
-                      return (
-                        <div
-                          key={`empty-${i}`}
-                          className="min-h-[92px] rounded-lg bg-muted/40"
-                        />
-                      );
-                    }
-                    const key = dateKey(day);
-                    const dayEntries = entriesByDay.get(key) ?? [];
-                    const isToday = key === dateKey(new Date());
-                    return (
-                      <div
-                        key={key}
-                        className={cn(
-                          "min-h-[92px] rounded-lg border p-2 flex flex-col gap-1.5",
-                          isToday
-                            ? "border-primary bg-primary/5"
-                            : "border-border bg-background/80"
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "inline-block font-mono text-xs tabular-nums",
-                            isToday
-                              ? "text-primary font-semibold"
-                              : "text-muted-foreground"
-                          )}
-                        >
-                          {day.getDate()}
-                        </span>
-
-                        <div className="flex flex-col gap-1">
-                          {dayEntries.map((entry, idx) => (
-                            <HoverCard key={`${entry.contentId}-${idx}`} openDelay={150}>
-                              <HoverCardTrigger asChild>
-                                <Link
-                                  href={`/app/studio/${entry.contentId}`}
-                                  className="block rounded-md border border-border bg-card p-1.5 text-[11px] transition-colors duration-150 ease-out hover:border-primary"
-                                >
-                                  <span className="font-medium text-foreground block truncate">
-                                    {PLATFORM_LABELS[entry.platform] ?? entry.platform}
-                                  </span>
-                                  <span className="text-muted-foreground block truncate">
-                                    {entry.format} ·{" "}
-                                    {CALENDAR_STATUS_LABELS[entry.status] ?? entry.status}
-                                  </span>
-                                </Link>
-                              </HoverCardTrigger>
-                              <HoverCardContent align="start" className="w-64 p-3.5">
-                                <div className="flex flex-col gap-2">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold text-foreground">
-                                      {capitalizeFirst(formatDayMonth(entry.date))}
-                                    </span>
-                                    <EntityStatusBadge domain="calendar" status={entry.status} />
-                                  </div>
-                                  <div className="flex items-center gap-1.5 text-xs">
-                                    <ToneBadge tone="neutral">
-                                      {PLATFORM_LABELS[entry.platform] ?? entry.platform}
-                                    </ToneBadge>
-                                    <span className="font-mono text-[11px] text-muted-foreground">
-                                      {entry.format}
-                                    </span>
-                                  </div>
-                                  {entry.note ? (
-                                    <p className="text-xs text-muted-foreground leading-relaxed">
-                                      {entry.note}
-                                    </p>
-                                  ) : null}
-                                </div>
-                              </HoverCardContent>
-                            </HoverCard>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+      <span className="sr-only" role="status">{announcement}</span>
+      {writeError && !editor ? <ErrorBanner message={writeError} /> : null}
+      {loadError ? <ErrorBanner message={loadError} onRetry={() => setReload((value) => value + 1)} /> : !calendar ? <LoadingSkeleton rows={3} /> : (
+        <>
+          <Card className="min-w-0 gap-0 overflow-hidden py-0">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3 border-b px-3 py-3 sm:px-5">
+              <CardTitle as="h2" className="text-base first-letter:uppercase" aria-live="polite">
+                {weekly ? `${shortDay.format(days[0]!)} – ${shortDay.format(days[6]!)} · ${cursor.getFullYear()}` : month.format(cursor)}
+              </CardTitle>
+              <div className="flex items-center gap-1">
+                <Button ref={fallbackFocus} variant="outline" size="icon" aria-label={weekly ? "Semana anterior" : "Mes anterior"} onClick={() => navigate(-1)}><ChevronLeft aria-hidden="true" /></Button>
+                <Button variant="outline" onClick={() => setCursor(new Date())}>Hoy</Button>
+                <Button variant="outline" size="icon" aria-label={weekly ? "Semana siguiente" : "Mes siguiente"} onClick={() => navigate(1)}><ChevronRight aria-hidden="true" /></Button>
               </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="grid grid-cols-7 border-b bg-muted/50 text-center text-xs text-muted-foreground" aria-hidden="true">
+                {weekdays.map((day) => <span className="py-2" key={day}>{day}</span>)}
+              </div>
+              <div className={cn("grid grid-cols-7", dragging && "select-none")}>
+                {days.map((day) => {
+                  const key = dateKey(day);
+                  const entries = grouped.get(key) ?? [];
+                  const today = key === todayKey;
+                  return (
+                    <div key={key} className={cn("group relative isolate flex min-h-14 min-w-0 flex-col gap-1 border-b border-e p-1 last:border-e-0 @2xl:min-h-27 @2xl:p-2",
+                      weekly && "@2xl:min-h-64",
+                      today ? "bg-primary-soft" : !weekly && day.getMonth() !== cursor.getMonth() ? "bg-muted/45" : "bg-card")}
+                      onDragOver={(event) => {
+                        if (dragging && !busy) {
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = "move";
+                        }
+                      }}
+                      onDrop={(event) => {
+                        if (!dragging || busy) return;
+                        event.preventDefault();
+                        setDragging(false);
+                        const original = items.find((item) => item.key === event.dataTransfer.getData("text/plain"));
+                        if (!original || dateKey(new Date(original.date)) === key) return;
+                        const date = localDateTime(key, timeKey(new Date(original.date)));
+                        if (date) void save({ ...original, date }, original);
+                        else setWriteError("Esa hora no existe en el día elegido. Cambia la hora desde Editar evento.");
+                      }}
+                    >
+                      <button type="button" className="absolute inset-0 z-0 rounded-sm transition-colors hover:bg-accent/70 focus-visible:-outline-offset-2"
+                        aria-label={`Crear evento el ${fullDay.format(day)}`} aria-current={today ? "date" : undefined}
+                        disabled={busy} onClick={(event) => openEditor({ day: key }, event.currentTarget)} />
+                      <div className="pointer-events-none relative flex items-center justify-between gap-0.5">
+                        <span className={cn("flex size-6 items-center justify-center rounded-full text-xs font-medium tabular-nums", today ? "bg-primary text-primary-foreground" : "text-foreground")}>{day.getDate()}</span>
+                        <Plus className="hidden size-4 text-primary opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 @2xl:block" aria-hidden="true" />
+                      </div>
+                      {entries.length ? <span className="pointer-events-none relative px-1 text-[11px] text-muted-foreground @2xl:hidden" aria-hidden="true">{entries.length} <span className="inline-block size-1.5 rounded-full bg-primary" /></span> : null}
+                      <div className="relative hidden min-w-0 flex-col gap-1 empty:hidden @2xl:flex">
+                        {entries.map((item) => (
+                          <EventButton key={item.key} item={item} disabled={busy}
+                            onOpen={(origin) => openEditor({ day: key, event: item }, origin)}
+                            onDrag={(next) => setDragging(next)} />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+          {visibleItems.length ? (
+            <section aria-label="Eventos de este periodo" className="flex min-w-0 flex-col gap-2 @2xl:hidden">
+              <h2 className="type-heading">Eventos del periodo</h2>
+              {visibleItems.map((item) => <EventButton key={item.key} item={item} showDay disabled={busy}
+                onOpen={(origin) => openEditor({ day: dateKey(new Date(item.date)), event: item }, origin)} />)}
+            </section>
+          ) : null}
+        </>
       )}
-    </div>
+
+      <Dialog open={Boolean(editor)} onOpenChange={(open) => {
+        if (!open && !busy) { setEditor(null); setWriteError(""); }
+      }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg" onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const target = focusOrigin.current?.isConnected ? focusOrigin.current : fallbackFocus.current;
+          target?.focus();
+        }}>
+          {editor ? <EventEditor editor={editor} contents={contents} contentError={contentError} busy={busy} error={writeError} onSave={save} /> : null}
+        </DialogContent>
+      </Dialog>
+    </PageBody>
+  );
+}
+
+function EventButton({ item, showDay, disabled, onOpen, onDrag }: {
+  item: EventItem;
+  showDay?: boolean;
+  disabled: boolean;
+  onOpen: (element: HTMLButtonElement) => void;
+  onDrag?: (dragging: boolean) => void;
+}) {
+  const date = new Date(item.date);
+  const detail = (showDay ? shortDay.format(date) + " · " : "") + timeKey(date) + " · " + (PLATFORM_LABELS[item.platform] ?? item.platform);
+  return (
+    <button type="button" disabled={disabled} draggable={Boolean(onDrag) && !disabled}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", item.key);
+        onDrag?.(true);
+      }}
+      onDragEnd={() => onDrag?.(false)}
+      onClick={(event) => onOpen(event.currentTarget)}
+      className="flex min-w-0 cursor-pointer flex-col gap-1 rounded-md border bg-background p-2 text-left transition-colors duration-150 hover:bg-accent"
+      aria-label={"Editar " + item.title + " " + detail + (showDay ? " " + CALENDAR_STATUS_LABELS[item.status] : "")}
+    >
+      <span className="truncate text-xs font-semibold">{item.title}</span>
+      <span className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+        <Clock3 aria-hidden="true" className="size-3 shrink-0" />
+        {detail}
+      </span>
+      {showDay ? <EntityStatusBadge domain="calendar" status={item.status} /> : null}
+    </button>
+  );
+}
+
+function EventEditor({ editor, contents, contentError, busy, error, onSave }: {
+  editor: Editor;
+  contents?: ContentItem[];
+  contentError: boolean;
+  busy: boolean;
+  error: string;
+  onSave: (fields: EventFields | null, original?: EventItem) => Promise<void>;
+}) {
+  const original = editor.event;
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [validation, setValidation] = useState("");
+  const [contentId, setContentId] = useState(original?.contentId ?? "");
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const date = localDateTime(String(data.get("day")), String(data.get("time")));
+    const parsed = EventFields.safeParse({ date, title: data.get("title"), platform: data.get("platform"), status: data.get("status"), contentId: contentId || undefined });
+    if (!parsed.success) {
+      setValidation(date ? "Revisa el título y los campos obligatorios." : "Elige una fecha y hora válidas.");
+      return;
+    }
+    setValidation("");
+    void onSave(parsed.data, original);
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{original ? "Editar evento" : "Nuevo evento"}</DialogTitle>
+        <DialogDescription>Define cuándo y dónde se publicará.</DialogDescription>
+      </DialogHeader>
+      {confirmDelete ? (
+        <div className="flex flex-col gap-4">
+          <p role="status" className="text-sm">¿Eliminar «{original?.title}» del calendario?</p>
+          {error ? <ErrorBanner message={error} /> : null}
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={() => setConfirmDelete(false)}>Volver</Button>
+            <Button variant="destructive" disabled={busy} onClick={() => void onSave(null, original)}>Confirmar eliminación</Button>
+          </DialogFooter>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="flex flex-col gap-5">
+          <FieldGroup className="gap-3">
+            <Field>
+              <FieldLabel htmlFor="event-title">Título</FieldLabel>
+              <Input id="event-title" name="title" autoComplete="off" maxLength={120} required defaultValue={original?.title} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="event-content">Pieza de contenido{original?.contentId ? "" : " (opcional)"}</FieldLabel>
+              <select id="event-content" className={selectClass} value={contentId} onChange={(event) => setContentId(event.target.value)} aria-describedby="event-storage">
+                <option value="" disabled={Boolean(original?.contentId)}>Sin pieza vinculada</option>
+                {original?.contentId && !contents?.some(({ id }) => id === original.contentId)
+                  ? <option value={original.contentId}>Pieza vinculada</option> : null}
+                {contents?.map(({ id, title }) => <option value={id} key={id}>{title}</option>)}
+              </select>
+              <p id="event-storage" className="text-xs text-muted-foreground">
+                {contentError ? "No se pudieron cargar las piezas. " : !contents ? "Cargando piezas… " : ""}
+                {contentId ? "Se guarda en el calendario del negocio." : "Sin pieza, el evento se guarda solo en este navegador."}
+              </p>
+              {original?.contentId ? <Link className="self-start text-sm text-primary underline" href={`/app/studio/${original.contentId}`}>Ver pieza vinculada</Link> : null}
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="event-day">Fecha</FieldLabel>
+                <Input id="event-day" name="day" type="date" min="0001-01-01" max="9999-12-31" required defaultValue={editor.day} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="event-time">Hora</FieldLabel>
+                <Input id="event-time" name="time" type="time" required defaultValue={original ? timeKey(new Date(original.date)) : "09:00"} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="event-platform">Red</FieldLabel>
+                <select id="event-platform" name="platform" className={selectClass} defaultValue={original?.platform ?? "instagram"}>
+                  {Platform.options.map((platform) => <option key={platform} value={platform}>{PLATFORM_LABELS[platform] ?? platform}</option>)}
+                </select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="event-status">Estado</FieldLabel>
+                <select id="event-status" name="status" className={selectClass} defaultValue={original?.status ?? "proposed"}>
+                  {Object.entries(CALENDAR_STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </Field>
+            </div>
+          </FieldGroup>
+          {validation || error ? <ErrorBanner message={validation || error} /> : null}
+          <DialogFooter>
+            {original ? <Button type="button" variant="outline" className="text-destructive" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 data-icon="inline-start" aria-hidden="true" /> Eliminar</Button> : null}
+            <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar evento"}</Button>
+          </DialogFooter>
+        </form>
+      )}
+    </>
   );
 }

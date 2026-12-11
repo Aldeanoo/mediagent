@@ -712,6 +712,26 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
+    async saveCalendar(input: Calendar): Promise<Calendar> {
+      const calendar = API_ROUTES.getCalendar.res.parse(input);
+      if (resolveMockMode()) {
+        requireVersion(calendar.version, mockStore.getCalendar(calendar.businessId).version);
+        return mockStore.saveCalendar(calendar);
+      }
+      const { businessId, version } = calendar;
+      const save = (expectedVersion: number | null) => request("syncPush", {
+        body: { businessId, changes: [{ entity: "calendar", id: businessId, expectedVersion, data: calendar }] },
+        bodySchema: API_ROUTES.syncPush.body,
+        resSchema: API_ROUTES.syncPush.res,
+      });
+      let result = await save(version);
+      // The GET endpoint also returns an empty version-one calendar for older workspaces without a row.
+      if (version === 1 && result.conflicts[0]?.current === null) result = await save(null);
+      const applied = result.applied.find((entry) => entry.id === businessId && entry.entity === "calendar");
+      if (!applied) throw new ApiClientError(409, "version_conflict", "El calendario cambió. Actualiza la vista y vuelve a intentarlo.");
+      return { ...calendar, version: applied.version };
+    },
+
     async getCalendar(businessId: string): Promise<Calendar> {
       if (resolveMockMode()) return mockStore.getCalendar(businessId);
       return request("getCalendar", {

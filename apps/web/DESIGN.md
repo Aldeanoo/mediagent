@@ -1,11 +1,11 @@
 # Marketing OS — Sistema visual y de componentes (`DESIGN.md`)
 
-Fuente de verdad del tema **shadcn/ui** (`style: new-york`, `base: radix`, `iconLibrary: lucide`, Tailwind CSS v4) definido en `apps/web/app/globals.css`. Compartido exactamente entre todas las vistas de trabajo `/app/*` y el Community Panel de Deska (`apps/deska-panel/panel.css`).
+Fuente de verdad del tema **shadcn/ui** (`style: new-york`, `base: radix`, `iconLibrary: lucide`, Tailwind CSS v4) definido en `apps/web/app/globals.css`. El Community Panel de Deska comparte los tokens semánticos base en su propia hoja CSS, cargada de forma local.
 
 **Dirección estética (modo Operar vs. modo Persuadir):**
 - **Área de trabajo (`/app/*` y panel de Deska):** precisión neutra de herramienta profesional sobre **blanco puro (`#FFFFFF`)** con barra lateral en gris cálido muy claro (`#FAFAF9`) y bordes hairline (`#E7E5E4`). Eliminar el tinte crema del espacio de trabajo evita sesgos de color al revisar reels HDR→BT.709 e imágenes de referencia («así sí» / «así no») y eleva la legibilidad en sesiones largas.
-- **Landing pública (`/`), `/auth/*` y `/onboarding`:** conservan el papel cálido editorial (`#F7F3EC`) de `:root`, sin tocar la landing. El blanco se activa solo en `/app/*`: `apps/web/app/app/layout.tsx` envuelve el shell en `.theme-workspace` (con `display: contents`) y `globals.css` aplica los tokens blancos con `:root:has(.theme-workspace)`, de modo que `<body>` y los overlays en portal (diálogos, menús, paleta Ctrl+K) también quedan en blanco. Justificación: la landing opera en modo *Persuade* presentando el oficio artesanal de *Pizzeria Fuoco Lento*, donde el papel cálido aporta personalidad diferenciada frente a SaaS genéricos; en cambio, el área de trabajo opera en modo *Operate* y prioriza neutralidad cromática y máxima densidad legible.
-- En ambas superficies se mantienen idénticos el rojo primario `#B83823`, la familia tipográfica (`Fraunces` + `Plus Jakarta Sans` + `JetBrains Mono`), el radio base (`10px`) y la política de cero degradados decorativos / cero «AI slop».
+- **Landing pública (`/`), `/auth/*` y `/onboarding`:** conservan el papel cálido editorial (`#F7F3EC`) de `:root`, sin tocar la landing. El tema de trabajo se activa en `/app/*`: `apps/web/app/app/layout.tsx` envuelve el shell en `.theme-workspace` (con `display: contents`) y `globals.css` aplica los tokens blancos con `:root:has(.theme-workspace)`, de modo que `<body>` y los overlays en portal (diálogos, menús, paleta Ctrl+K) también quedan en blanco. Justificación: la landing opera en modo *Persuade* presentando el oficio artesanal de *Pizzeria Fuoco Lento*, donde el papel cálido aporta personalidad diferenciada frente a SaaS genéricos; en cambio, el área de trabajo opera en modo *Operate* y prioriza neutralidad cromática y máxima densidad legible.
+- La interfaz conserva la densidad editorial y las superficies neutras. Fuoco es la paleta inicial del área de trabajo.
 
 ---
 
@@ -35,7 +35,7 @@ Todos los tokens se definen con su valor **Hex exacto** en el bloque `:root:has(
 | `--destructive-foreground` | `text-destructive-foreground` | `#FFFFFF` | `oklch(1.0000 0.0000 0.00)` | Texto sobre `--destructive` (**6.65:1**, AA). |
 | `--destructive-soft` | `bg-destructive-soft` | `#FEF2F2` | `oklch(0.9705 0.0129 17.38)` | Fondo de alertas de error y badges «Así no». |
 | `--border` | `border-border` | `#E7E5E4` | `oklch(0.9232 0.0026 48.72)` | Divisores hairline `1px` y bordes sutiles de tarjetas sobre blanco. |
-| `--input` | `border-input` | `#D6D3D1` | `oklch(0.8687 0.0043 56.37)` | Borde visible de campos de formulario y controles interactivos. |
+| `--input` | `border-input` | `#8A8179` | `oklch(0.8687 0.0043 56.37)` | Borde visible de campos de formulario y controles interactivos. |
 | `--ring` | `ring-ring` | `#B83823` | `oklch(0.5277 0.1680 31.95)` | Contorno de foco visible (`:focus-visible`, **5.86:1** sobre `#FFFFFF`). |
 | `--success` | `bg-success` / `text-success` | `#5A6B3A` | `oklch(0.5012 0.0747 124.68)` | Oliva editorial para aprobaciones, QA verificado, sincronía en tiempo real y etiquetas «Así sí» (**5.86:1** sobre `#FFFFFF`, **5.20:1** sobre `--success-soft`, AA). |
 | `--success-foreground` | `text-success-foreground` | `#FFFFFF` | `oklch(1.0000 0.0000 0.00)` | Texto sobre `--success` (**5.86:1**, AA). |
@@ -43,7 +43,7 @@ Todos los tokens se definen con su valor **Hex exacto** en el bloque `:root:has(
 | `--warning` | `bg-warning` / `text-warning` | `#B7791F` | `oklch(0.6264 0.1248 70.45)` | Ocre de aviso para iconos, bordes y estados gráficos (**3.40:1** sobre `#FFFFFF`, AA gráfico). |
 | `--warning-foreground` | `text-warning-foreground` | `#7D4F0E` | `oklch(0.4691 0.0963 68.83)` | Texto de aviso accesible sobre `--warning-soft` (**6.38:1**, AA). |
 | `--warning-soft` | `bg-warning-soft` | `#FEF7E6` | `oklch(0.9765 0.0221 88.20)` | Fondo de avisos, etiquetas «Ejemplo» y campos pendientes. |
-| `--chart-1..5` | `bg-chart-*` | `#B83823`, `#5A6B3A`, `#B7791F`, `#57534E`, `#A8A29E` | — | Paleta de gráficos (terracota, oliva, ocre, piedra oscura, piedra clara). |
+| `--chart-1..5` | `bg-chart-*` | `#B83823`, `#5A6B3A`, `#B7791F`, `#57534E`, `#6D668F` | — | Paleta de gráficos (terracota, oliva, ocre, piedra oscura, piedra clara). |
 | `--sidebar` | `bg-sidebar` | `#FAFAF9` | `oklch(0.9851 0.0011 106.42)` | Barra lateral en gris cálido muy claro separada con borde `1px`. |
 | `--sidebar-foreground` | `text-sidebar-foreground` | `#1C1917` | `oklch(0.2161 0.0061 56.04)` | Texto de barra lateral (**17.00:1**, AAA). |
 | `--sidebar-primary` | `bg-sidebar-primary` | `#B83823` | `oklch(0.5277 0.1680 31.95)` | Elemento activo principal en sidebar. |
@@ -59,9 +59,10 @@ Todos los tokens se definen con su valor **Hex exacto** en el bloque `:root:has(
 
 ## 2. Tipografía y escala estricta
 
-Se conservan las tres familias cargadas vía `next/font/google` con `display: "swap"` en `apps/web/app/layout.tsx` (y autoalojadas en WOFF2 dentro de `apps/deska-panel/fonts/`):
+Next.js autoaloja las fuentes con `next/font/google`. Geist se carga en el layout de `/app/*`. Deska usa Plus Jakarta Sans y JetBrains Mono desde sus archivos WOFF2 locales.
 
-- **`Fraunces` (`--font-serif` · pesos 500/600/700):** reservada **exclusivamente** para titulares de hero, página y grandes encabezados de sección (`.type-hero`, `.type-display`, `.type-page-title`, `.type-section-title` y `h1` de `PageHeader`). Nunca se usa en `CardTitle`, `DialogTitle`, `h3`, botones ni controles de formulario.
+- **Geist (600–700).** Titulares del área de trabajo con altura de x amplia, formas abiertas y tracking de −0,035 em en el título de página. La escala de títulos empieza en 28 px y llega a 39 px según el ancho.
+- **Fraunces (500–700).** Titulares de la experiencia pública.
 - **`Plus Jakarta Sans` (`--font-sans` · pesos 400/500/600/700):** toda la interfaz, `CardTitle`, subtítulos, cuerpo (`65ch` máx. con `text-wrap: pretty`), formularios y navegación.
 - **`JetBrains Mono` (`--font-mono` · pesos 400/500):** exclusivamente datos técnicos (IDs del contrato `cnt_…`/`rev_…`/`rul_…`/`att_…`, atajos `Ctrl K`, códigos de tiempo `00:00–00:02.6`, dimensiones `720×1280` y bloques de código reales), siempre con `tabular-nums`.
 
@@ -95,3 +96,11 @@ Instalados con la CLI oficial (`pnpm dlx shadcn@latest add …`, registro `@shad
 Capturas generadas y revisadas visualmente:
 - **Shell, búsqueda y reglas (`apps/web/.screenshots/shell/`):** `/app`, `/app/studio`, `/app/rules` (con adjuntos y visor ampliado abierto), paleta `Ctrl+K` con resultados para «forno» y menú de usuario del pie en `1440px` y `390px`.
 - **Panel de Deska en tema blanco (`apps/deska-panel/dev/screenshots/white/`):** escenarios de inicio, revisión y reglas con miniaturas locales verificados sin peticiones externas y sin violaciones WCAG A/AA.
+
+## 6. Layout compartido, movimiento y apariencia
+
+- Importa `PageHeader` y `PageBody` desde `@/components/workspace/page-layout`. La cabecera admite icono Lucide, descripción de hasta 72 caracteres de ancho tipográfico, badge y acciones. El cuerpo ofrece las variantes `stack`, `grid` y `cards`, con columnas adaptadas al ancho disponible. El shell aporta 16 px de margen en móvil, 24–40 px en escritorio.
+- Las vistas y tarjetas aparecen en 220 ms con desplazamiento de 5 px y un desfase de hasta 60 ms. El movimiento de entrada y pulsación responde a `prefers-reduced-motion`. Las aperturas respetan el foco de las primitivas Radix.
+- Claro, Oscuro y Sistema se guardan en la clave versionada `mos.workspace-theme.v1`. El script de la cabecera aplica el valor local antes del primer render visible y el selector CSS limita los tokens a las rutas de trabajo. Una sesión activa sincroniza el tema en los metadatos de usuario de Supabase.
+- Tema personalizado incluye Fuoco, Oliva, Océano, Grafito y Lavanda. Los colores se adaptan al esquema para mantener al menos 5,5:1 en el primario y su texto frente a las superficies base. El acento se mezcla al 18 % con el fondo. El radio se ajusta entre 4 y 20 px y la densidad cambia el espaciado de las tarjetas.
+- En oscuro, las superficies principales son `#161514`, `#1F1E1D` y `#242220`, con texto `#F5F5F4` y texto secundario `#C7C2BD`. Los estados y gráficos usan sus tokens semánticos. El panel Deska sigue la preferencia del sistema mediante CSS, con los mismos valores base y sin red.

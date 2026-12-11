@@ -47,6 +47,22 @@ describe("API client (real mode)", () => {
     );
   });
 
+  it("saves the calendar via sync with its expected version", async () => {
+    const calendar = createInitialMockState().calendars[0]!;
+    const ref = { entity: "calendar", id: calendar.businessId };
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ applied: [{ ...ref, version: 2 }], conflicts: [] }))
+      .mockResolvedValueOnce(Response.json({ applied: [], conflicts: [{ ...ref, current: { version: 2 } }] }));
+    const client = createApiClient({ mockMode: false, getAccessToken: () => "test-token", fetchImpl });
+    await expect(client.saveCalendar(calendar)).resolves.toEqual({ ...calendar, version: 2 });
+    expect(fetchImpl).toHaveBeenNthCalledWith(1, expect.stringContaining("/v1/sync/push"),
+      expect.objectContaining({ method: "POST", body: JSON.stringify({
+        businessId: calendar.businessId, changes: [{ ...ref, expectedVersion: 1, data: calendar }],
+      }) }));
+    await expect(client.saveCalendar(calendar)).rejects.toMatchObject({ status: 409 });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
   it("surfaces HTTP 409 version_conflict as ApiClientError", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
