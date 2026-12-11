@@ -3,6 +3,8 @@
 import * as React from "react";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const MUTED_SRC = "/demo/landing/fuoco-lento-reel-muted.mp4";
 const AUDIO_SRC = "/demo/landing/fuoco-lento-reel-audio.mp4";
@@ -16,21 +18,33 @@ function formatClock(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+function subscribeReducedMotion(callback: () => void) {
+  if (typeof window === "undefined") return () => {};
+  const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+}
+
+function getReducedMotionSnapshot() {
+  if (typeof window === "undefined") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 export function HeroReelPlayer() {
   const videoRef = React.useRef<HTMLVideoElement | null>(null);
   const [withAudio, setWithAudio] = React.useState(false);
   const [playing, setPlaying] = React.useState(false);
   const [currentTime, setCurrentTime] = React.useState(0);
   const [duration, setDuration] = React.useState(DURATION_FALLBACK);
-  const [reducedMotion, setReducedMotion] = React.useState(false);
+  const reducedMotion = React.useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  );
 
   React.useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const prefersReduced = mq.matches;
-    setReducedMotion(prefersReduced);
-
     const video = videoRef.current;
-    if (!video || prefersReduced) return;
+    if (!video || reducedMotion) return;
 
     video.muted = true;
     const playPromise = video.play();
@@ -39,7 +53,7 @@ export function HeroReelPlayer() {
         .then(() => setPlaying(true))
         .catch(() => setPlaying(false));
     }
-  }, []);
+  }, [reducedMotion]);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -81,13 +95,15 @@ export function HeroReelPlayer() {
   const progress = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
-    <div className="mx-auto w-full max-w-[336px] lg:ml-auto lg:mr-0">
-      <div className="rounded-[var(--radius-frame)] border border-border-strong/70 bg-code p-2 shadow-frame">
+    <div className="mx-auto flex w-full max-w-[336px] flex-col gap-3 lg:ml-auto lg:mr-0">
+      <div className="rounded-[var(--radius-frame)] border border-border-strong/80 bg-code p-2 shadow-frame">
         <div className="relative aspect-[9/16] w-full overflow-hidden rounded-[15px] bg-code">
           <video
             ref={videoRef}
             src={MUTED_SRC}
             poster={POSTER_SRC}
+            width={720}
+            height={1280}
             loop
             muted={!withAudio}
             playsInline
@@ -102,15 +118,15 @@ export function HeroReelPlayer() {
               }
             }}
             onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-            className="h-full w-full object-cover"
+            className="size-full object-cover"
           />
 
-          {/* Top subtle status bar inside frame */}
+          {/* Top subtle technical bar inside frame */}
           <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/65 via-black/25 to-transparent px-3.5 pb-6 pt-3">
-            <span className="font-mono text-[11px] font-medium text-white/95 tabular-nums">
+            <span translate="no" className="font-mono text-xs font-medium text-primary-foreground tabular-nums">
               rev 2 · final_ready
             </span>
-            <span className="rounded-full bg-black/55 px-2 py-0.5 font-mono text-[10px] text-white/90 backdrop-blur-xs">
+            <span className="rounded-full bg-black/55 px-2 py-0.5 font-mono text-xs text-primary-foreground/90 tabular-nums">
               9:16 · IT
             </span>
           </div>
@@ -121,60 +137,78 @@ export function HeroReelPlayer() {
               type="button"
               onClick={togglePlay}
               aria-label="Reproducir reel de ejemplo"
-              className="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors hover:bg-black/35 cursor-pointer"
+              className="absolute inset-0 flex cursor-pointer items-center justify-center bg-black/25 transition-colors duration-150 ease-[var(--ease-out)] hover:bg-black/35"
             >
-              <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/30 bg-code/85 text-white backdrop-blur-xs">
-                <Play className="h-5 w-5 translate-x-0.5 fill-current" />
+              <span className="flex size-14 items-center justify-center rounded-full border border-white/30 bg-code/85 text-primary-foreground transition-transform duration-150 ease-[var(--ease-out)] active:scale-95">
+                <Play aria-hidden="true" className="size-5 translate-x-0.5 fill-current" />
               </span>
             </button>
           ) : null}
 
           {/* Bottom interactive playback bar */}
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/45 to-transparent px-3 pb-3 pt-8">
-            <div className="mb-2.5 h-[2px] w-full overflow-hidden rounded-full bg-white/25">
+            <div
+              role="progressbar"
+              aria-label="Progreso de reproducción"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(duration)}
+              aria-valuenow={Math.round(currentTime)}
+              className="mb-2.5 h-[2px] w-full overflow-hidden rounded-full bg-white/25"
+            >
               <div
-                className="h-full bg-white transition-[width] duration-150"
+                className="h-full bg-primary-foreground transition-[width] duration-150"
                 style={{ width: `${progress}%` }}
               />
             </div>
 
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  aria-label={playing ? "Pausar reel" : "Reproducir reel"}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-white/20 bg-black/55 text-white transition-colors hover:bg-black/75 cursor-pointer"
-                >
-                  {playing ? (
-                    <Pause className="h-3.5 w-3.5" />
-                  ) : (
-                    <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />
-                  )}
-                </button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      onClick={togglePlay}
+                      aria-label={playing ? "Pausar reel" : "Reproducir reel"}
+                      className="border border-white/20 bg-black/55 text-primary-foreground hover:bg-black/75 hover:text-primary-foreground"
+                    >
+                      {playing ? (
+                        <Pause aria-hidden="true" />
+                      ) : (
+                        <Play aria-hidden="true" className="translate-x-[0.5px]" />
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {playing ? "Pausar vídeo" : "Reproducir vídeo"}
+                  </TooltipContent>
+                </Tooltip>
 
-                <button
+                <Button
                   type="button"
+                  size="sm"
+                  variant="ghost"
                   onClick={toggleAudio}
                   aria-pressed={withAudio}
                   aria-label={withAudio ? "Silenciar reel" : "Activar sonido italiano"}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] border border-white/20 bg-black/55 px-2.5 text-xs font-medium text-white transition-colors hover:bg-black/75 cursor-pointer"
+                  className="border border-white/20 bg-black/55 px-2.5 text-xs text-primary-foreground hover:bg-black/75 hover:text-primary-foreground"
                 >
                   {withAudio ? (
                     <>
-                      <Volume2 className="h-3.5 w-3.5" />
+                      <Volume2 data-icon="inline-start" aria-hidden="true" />
                       <span>Sonido</span>
                     </>
                   ) : (
                     <>
-                      <VolumeX className="h-3.5 w-3.5" />
+                      <VolumeX data-icon="inline-start" aria-hidden="true" />
                       <span>Activar audio</span>
                     </>
                   )}
-                </button>
+                </Button>
               </div>
 
-              <span className="font-mono text-[11px] text-white/90 tabular-nums">
+              <span className="font-mono text-xs text-primary-foreground/90 tabular-nums">
                 {formatClock(currentTime)} / {formatClock(duration)}
               </span>
             </div>
@@ -182,20 +216,20 @@ export function HeroReelPlayer() {
         </div>
       </div>
 
-      {/* Editorial caption strip */}
-      <div className="mt-3 flex items-center justify-between gap-3 px-1">
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium text-ink">
-            Pizzeria Fuoco Lento{" "}
-            <span className="font-normal text-ink-muted">· Dal banco al forno</span>
+      {/* Concise metadata strip */}
+      <div className="flex items-center justify-between gap-3 px-1">
+        <div className="min-w-0 flex flex-col gap-0.5">
+          <p className="truncate text-sm font-medium text-foreground">
+            <span translate="no">Pizzeria Fuoco Lento</span>{" "}
+            <span className="font-normal text-muted-foreground">· Dal banco al forno</span>
           </p>
-          <p className="font-mono text-[11px] text-ink-subtle tabular-nums">
+          <p className="font-mono text-xs text-muted-foreground tabular-nums">
             {reducedMotion
-              ? "Reproducción en pausa (movimiento reducido)"
+              ? "En pausa (movimiento reducido)"
               : "Reel real aprobado · Subtítulos karaoke IT"}
           </p>
         </div>
-        <Badge variant="warn" className="shrink-0">
+        <Badge variant="warning" className="shrink-0">
           Ejemplo
         </Badge>
       </div>
