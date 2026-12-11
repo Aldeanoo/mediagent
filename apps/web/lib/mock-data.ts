@@ -26,6 +26,8 @@ export interface MockState {
   devices: Device[];
   /** DeliverableId -> local demo URL for playable preview, or null if local-only */
   deliverablePlayableUrls: Record<string, string | null>;
+  /** AttachmentId -> demo path or data URL for rule image previews */
+  ruleAttachmentUrls?: Record<string, string>;
 }
 
 // Real IDs from workspaces/fuoco-lento (Crockford Base32 26-char IDs)
@@ -57,6 +59,8 @@ export const DEMO_IDS = {
   ruleOnboarding4: "rul_01M9HQREP0X16PPGK7EMMRFY9J",
   ruleOnboarding5: "rul_01M9HQREP2508QBS9WAHM4XM70",
   ruleLearned1: "rul_01M9HVV1WWDJ16CQW2SEX4CN5S",
+  ruleAttDoOven: "att_01M9HVV1WWDJ16CQW2SEX4CN01",
+  ruleAttDontCovered: "att_01M9HVV1WWDJ16CQW2SEX4CN02",
   jobProxy: "job_01M9HS07V40000000000000001",
   jobTranscribe: "job_01M9HS08V40000000000000002",
   jobRenderV1: "job_01M9HVTW6Q0000000000000003",
@@ -182,6 +186,28 @@ export function createInitialMockState(): MockState {
         revisionId: DEMO_IDS.revOven1,
         feedback: "El gancho es lento, empieza con la pizza entrando al horno.",
       },
+      attachments: [
+        {
+          id: DEMO_IDS.ruleAttDoOven,
+          kind: "do",
+          caption: "Plano de apertura ideal: la pala entrando al horno de leña en los primeros 3 s.",
+          localPath: "/demo/studio/asset-01.webp",
+          width: 720,
+          height: 1280,
+          mime: "image/webp",
+          createdAt: "2026-12-11T06:14:56.000Z",
+        },
+        {
+          id: DEMO_IDS.ruleAttDontCovered,
+          kind: "dont",
+          caption: "Evitar arrancar con el objetivo tapado o planos sin acción visible.",
+          localPath: "/demo/studio/asset-09.webp",
+          width: 720,
+          height: 960,
+          mime: "image/webp",
+          createdAt: "2026-12-11T06:14:57.000Z",
+        },
+      ],
       active: true,
       createdAt: "2026-12-11T06:14:55.132Z",
     }),
@@ -1195,6 +1221,10 @@ export function createInitialMockState(): MockState {
       [DEMO_IDS.dlvOven1Preview]: "/demo/studio/dal-banco-al-forno-v1.mp4",
       [DEMO_IDS.dlvOven2Preview]: "/demo/studio/dal-banco-al-forno-v2.mp4",
       [DEMO_IDS.dlvOven2Final]: "/demo/studio/dal-banco-al-forno-v2.mp4",
+    },
+    ruleAttachmentUrls: {
+      [DEMO_IDS.ruleAttDoOven]: "/demo/studio/asset-01.webp",
+      [DEMO_IDS.ruleAttDontCovered]: "/demo/studio/asset-09.webp",
     },
   };
 }

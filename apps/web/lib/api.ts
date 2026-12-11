@@ -25,12 +25,16 @@ import {
   type ManualPreparationReceipt,
   type Notification,
   type Preferences,
+  type RequestRuleAttachmentUploadBody,
   type Revision,
   type ReviseContentBody,
   type ReviseContentResult,
+  type RuleAttachment,
+  type RuleAttachmentKind,
   type SearchResponse,
   type StyleRule,
   type UpdateBusinessBody,
+  type UpdateRuleAttachmentBody,
   type UploadRequestBody,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -389,6 +393,110 @@ export function createApiClient(options: ApiClientOptions = {}) {
         body: { active, expectedVersion: version },
         bodySchema: versionedRuleToggle,
         resSchema: API_ROUTES.setRuleActive.res,
+      });
+    },
+
+    async requestRuleAttachmentUpload(
+      businessId: string,
+      ruleId: string,
+      body: RequestRuleAttachmentUploadBody
+    ): Promise<UploadTicketResult> {
+      return request("requestRuleAttachmentUpload", {
+        params: { businessId, ruleId },
+        body,
+        bodySchema: API_ROUTES.requestRuleAttachmentUpload.body,
+        resSchema: UploadTicket.extend({ uploadUrl: HttpUrl }),
+      });
+    },
+
+    async completeRuleAttachmentUpload(
+      businessId: string,
+      ruleId: string,
+      body: { objectKey: string; kind?: RuleAttachmentKind; caption?: string; width?: number; height?: number }
+    ): Promise<RuleAttachment> {
+      return request("completeRuleAttachmentUpload", {
+        params: { businessId, ruleId },
+        body,
+        bodySchema: API_ROUTES.completeRuleAttachmentUpload.body,
+        resSchema: API_ROUTES.completeRuleAttachmentUpload.res,
+      });
+    },
+
+    async addMockRuleAttachment(
+      businessId: string,
+      ruleId: string,
+      input: {
+        kind: RuleAttachmentKind;
+        caption?: string;
+        mime: RuleAttachment["mime"];
+        width?: number;
+        height?: number;
+        sizeBytes?: number;
+        previewUrl: string;
+      }
+    ): Promise<RuleAttachment> {
+      return mockStore.addRuleAttachment(businessId, ruleId, input);
+    },
+
+    async updateRuleAttachment(
+      businessId: string,
+      ruleId: string,
+      attachmentId: string,
+      body: UpdateRuleAttachmentBody
+    ): Promise<RuleAttachment> {
+      if (resolveMockMode()) {
+        requireVersion(body.expectedVersion, mockStore.getBusiness(businessId).preferences.version);
+        return mockStore.updateRuleAttachment(businessId, ruleId, attachmentId, body);
+      }
+      return request("updateRuleAttachment", {
+        params: { businessId, ruleId, attachmentId },
+        body,
+        bodySchema: API_ROUTES.updateRuleAttachment.body,
+        resSchema: API_ROUTES.updateRuleAttachment.res,
+      });
+    },
+
+    async deleteRuleAttachment(
+      businessId: string,
+      ruleId: string,
+      attachmentId: string,
+      expectedVersion?: number
+    ): Promise<StyleRule> {
+      if (resolveMockMode()) {
+        requireVersion(expectedVersion, mockStore.getBusiness(businessId).preferences.version);
+        return mockStore.deleteRuleAttachment(businessId, ruleId, attachmentId);
+      }
+      return request("deleteRuleAttachment", {
+        params: { businessId, ruleId, attachmentId },
+        query: expectedVersion !== undefined ? { expectedVersion: String(expectedVersion) } : undefined,
+        resSchema: API_ROUTES.deleteRuleAttachment.res,
+      });
+    },
+
+    async ruleAttachmentUrl(
+      businessId: string,
+      ruleId: string,
+      attachmentId: string
+    ): Promise<SignedUrlResult | { location: "data"; url: string }> {
+      if (resolveMockMode()) {
+        const mapped = mockStore.ruleAttachmentUrl(businessId, ruleId, attachmentId);
+        if (!mapped) return { location: "local" };
+        if (mapped.startsWith("data:")) return { location: "data", url: mapped };
+        const absoluteUrl =
+          mapped.startsWith("http://") || mapped.startsWith("https://")
+            ? mapped
+            : typeof window !== "undefined"
+              ? `${window.location.origin}${mapped}`
+              : `http://localhost:3000${mapped}`;
+        return {
+          location: "remote",
+          url: absoluteUrl,
+          expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        };
+      }
+      return request("ruleAttachmentUrl", {
+        params: { businessId, ruleId, attachmentId },
+        resSchema: remoteMediaSchema,
       });
     },
 

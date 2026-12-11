@@ -14,9 +14,11 @@ import {
   Notification,
   Preferences,
   Revision,
+  RuleAttachment,
   SearchResponse,
   SignedUrl,
   StyleRule,
+  type RuleAttachmentKind,
   UpdateBrandBody,
   UpdateBusinessBody,
   UploadRequestBody,
@@ -239,6 +241,117 @@ export const mockStore = {
     });
     persistState(state);
     return updated;
+  },
+
+  addRuleAttachment(
+    businessId: string,
+    ruleId: string,
+    input: {
+      kind: RuleAttachmentKind;
+      caption?: string;
+      mime: RuleAttachment["mime"];
+      width?: number;
+      height?: number;
+      sizeBytes?: number;
+      previewUrl: string;
+    }
+  ): RuleAttachment {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const existing = bundle.preferences.rules.find((r) => r.id === ruleId);
+    if (!existing) throw new Error(`Regla no encontrada: ${ruleId}`);
+    const id = newId("attachment");
+    const attachment = RuleAttachment.parse({
+      id,
+      kind: input.kind,
+      caption: input.caption?.trim() || undefined,
+      localPath: `rules/attachments/${id}`,
+      width: input.width,
+      height: input.height,
+      mime: input.mime,
+      sizeBytes: input.sizeBytes,
+      createdAt: nowIso(),
+    });
+    const updatedRule = StyleRule.parse({
+      ...existing,
+      attachments: [...(existing.attachments ?? []), attachment],
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: bundle.preferences.rules.map((r) => (r.id === ruleId ? updatedRule : r)),
+      version: bundle.preferences.version + 1,
+    });
+    state.ruleAttachmentUrls = {
+      ...(state.ruleAttachmentUrls ?? {}),
+      [id]: input.previewUrl,
+    };
+    persistState(state);
+    return attachment;
+  },
+
+  updateRuleAttachment(
+    businessId: string,
+    ruleId: string,
+    attachmentId: string,
+    patch: { kind?: RuleAttachmentKind; caption?: string }
+  ): RuleAttachment {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const rule = bundle.preferences.rules.find((r) => r.id === ruleId);
+    if (!rule) throw new Error(`Regla no encontrada: ${ruleId}`);
+    const current = (rule.attachments ?? []).find((a) => a.id === attachmentId);
+    if (!current) throw new Error(`Imagen adjunta no encontrada: ${attachmentId}`);
+    const updated = RuleAttachment.parse({
+      ...current,
+      ...(patch.kind !== undefined && { kind: patch.kind }),
+      ...(patch.caption !== undefined && { caption: patch.caption.trim() || undefined }),
+    });
+    const updatedRule = StyleRule.parse({
+      ...rule,
+      attachments: (rule.attachments ?? []).map((a) => (a.id === attachmentId ? updated : a)),
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: bundle.preferences.rules.map((r) => (r.id === ruleId ? updatedRule : r)),
+      version: bundle.preferences.version + 1,
+    });
+    persistState(state);
+    return updated;
+  },
+
+  deleteRuleAttachment(businessId: string, ruleId: string, attachmentId: string): StyleRule {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const rule = bundle.preferences.rules.find((r) => r.id === ruleId);
+    if (!rule) throw new Error(`Regla no encontrada: ${ruleId}`);
+    const updatedRule = StyleRule.parse({
+      ...rule,
+      attachments: (rule.attachments ?? []).filter((a) => a.id !== attachmentId),
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      rules: bundle.preferences.rules.map((r) => (r.id === ruleId ? updatedRule : r)),
+      version: bundle.preferences.version + 1,
+    });
+    if (state.ruleAttachmentUrls) {
+      delete state.ruleAttachmentUrls[attachmentId];
+    }
+    persistState(state);
+    return updatedRule;
+  },
+
+  ruleAttachmentUrl(businessId: string, ruleId: string, attachmentId: string): string | null {
+    const state = readState();
+    const mapped = state.ruleAttachmentUrls?.[attachmentId];
+    if (mapped) return mapped;
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    const rule = bundle?.preferences.rules.find((r) => r.id === ruleId);
+    const att = rule?.attachments?.find((a) => a.id === attachmentId);
+    if (att?.localPath?.startsWith("/demo/")) return att.localPath;
+    return null;
   },
 
   listAssets(businessId: string): MediaAsset[] {
