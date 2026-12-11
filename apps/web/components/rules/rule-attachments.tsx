@@ -550,15 +550,16 @@ export function RuleAttachmentsPanel({
               key={att.id}
               type="button"
               onClick={() => setViewerIndex(idx)}
-              aria-label={`Ver imagen ampliada (${meta.label})${att.caption ? `: ${att.caption}` : ""}`}
               className="group relative flex w-32 flex-col overflow-hidden rounded-lg border border-border bg-card text-left transition-[border-color,transform] duration-150 ease-[var(--ease-out)] hover:border-foreground/30 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
             >
+              {/* Name = hidden prefix + visible badge and caption (label-in-name). */}
+              <span className="sr-only">Ver imagen ampliada:</span>
               <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted">
                 {src ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={src}
-                    alt={att.caption ?? `${meta.label} · referencia visual`}
+                    alt=""
                     width={att.width ?? 160}
                     height={att.height ?? 120}
                     loading="lazy"

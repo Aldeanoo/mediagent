@@ -878,7 +878,6 @@ export function GlobalSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="Abrir buscador global (Ctrl+K)"
         aria-keyshortcuts="Control+K Meta+K /"
         className={cn(
           "inline-flex h-9 items-center gap-2 rounded-lg border border-input bg-secondary/50 px-2.5 sm:px-3 text-sm text-muted-foreground transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
@@ -887,7 +886,9 @@ export function GlobalSearch() {
       >
         <span className="inline-flex items-center gap-2 min-w-0">
           <Search aria-hidden="true" className="size-4 shrink-0" />
-          <span className="hidden sm:inline truncate text-[13px]">Buscar…</span>
+          {/* Visible label doubles as the accessible name (label-in-name); on
+              narrow screens it stays available to assistive tech only. */}
+          <span className="sr-only sm:not-sr-only sm:truncate sm:text-[13px]">Buscar…</span>
         </span>
         <kbd
           translate="no"

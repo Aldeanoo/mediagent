@@ -504,15 +504,18 @@ function AppSidebar({
           {userEmail || isMock ? (
             <SidebarMenu className={cn("min-w-0", !collapsed && "flex-1 order-1")}>
               <SidebarMenuItem>
-                <DropdownMenu>
+                {/* Non-modal: a modal menu aria-hides the whole app shell, which
+                    leaves focusable content under aria-hidden (axe aria-hidden-focus). */}
+                <DropdownMenu modal={false}>
                   <Tooltip open={collapsed ? undefined : false}>
                     <TooltipTrigger asChild>
                       <DropdownMenuTrigger asChild>
                         <SidebarMenuButton
                           size="lg"
-                          aria-label={`Menú de usuario: ${displayName}`}
                           className="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
                         >
+                          {/* Name = hidden prefix + visible text, so it satisfies label-in-name. */}
+                          <span className="sr-only">Menú de usuario:</span>
                           <Avatar className="size-8 rounded-lg shrink-0">
                             <AvatarFallback className="rounded-lg bg-secondary border border-border text-foreground text-xs font-semibold">
                               {displayInitials}
