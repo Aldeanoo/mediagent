@@ -198,21 +198,21 @@
 .lp-hero-stage {
   position: relative;
   isolation: isolate;
-  aspect-ratio: 1200 / 420;
+  aspect-ratio: 1200 / 433;
   margin-top: clamp(26px, 3vw, 39px);
 }
 
 .lp-hero-laptop {
   position: absolute;
   top: 0;
-  left: 12%;
-  width: 67%;
+  left: 14%;
+  width: 61%;
 }
 
 .lp-hero-phone {
   position: absolute;
   top: 5%;
-  left: 72%;
+  left: 71%;
   width: 15.1%;
   z-index: 1;
 }
@@ -313,7 +313,6 @@
   padding: 9px 12px;
   background: #fffdf5ed;
   box-shadow: 0 7px 22px #382a181a;
-  backdrop-filter: blur(12px);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -380,8 +379,7 @@
   left: 6%;
   height: 5%;
   border-radius: 50%;
-  background: #23170f55;
-  filter: blur(11px);
+  box-shadow: 0 7px 16px #23170f55;
 }
 
 .lp-laptop-lid {
@@ -1084,6 +1082,8 @@
   }
 
   .lp-actions {
+    display: grid;
+    width: min(100%, 300px);
     margin-top: 18px;
   }
 
@@ -1251,10 +1251,6 @@
     transition: none;
   }
 
-  .lp-root :hover,
-  .lp-root :active {
-    scroll-behavior: auto;
-  }
 }
 
 
