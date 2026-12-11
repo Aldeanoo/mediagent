@@ -1,14 +1,15 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { Job, JobType } from "@mos/schemas";
+import { Job, JobType, type MediaEngine } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
 import { z } from "zod";
 import { workspaceModule } from "./modules.ts";
+import { uploadRender } from "./upload.ts";
 import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps } from "./worker-context.ts";
 
 type Client = ReturnType<typeof createApiClient>;
 
 type Outcome = { status?: "review" | "completed"; result?: Record<string, unknown> };
-type RunJob = (job: Job, deps: WorkerDeps) => Promise<Outcome | Record<string, unknown> | void>;
+type RunJob = (job: Job, deps: WorkerDeps & { engine?: MediaEngine }) => Promise<Outcome | Record<string, unknown> | void>;
 const leaseSeconds = 120;
 
 async function executeClaim(client: Client, job: Job, handler: RunJob | undefined, options: {
@@ -52,13 +53,27 @@ async function executeClaim(client: Client, job: Job, handler: RunJob | undefine
         if (message) label = message.slice(0, 300);
       },
     });
-    outcome = await handler(prepared.job, prepared.deps);
     if (job.type === "render_preview" || job.type === "render_final") {
-      outcome = normalizeRenderResult(prepared.job, prepared.deps, outcome);
+      const core = await workspaceModule("@mos/core", "packages/core");
+      const getEngine = core?.getEngine as (() => Promise<MediaEngine>) | undefined;
+      if (!getEngine) throw new JobSetupError("engine_missing", "Falta el motor de render de @mos/core.");
+      const result = await handler(prepared.job, { ...prepared.deps, engine: await getEngine() });
+      const normalized = normalizeRenderResult(prepared.job, prepared.deps, result);
+      label = "Subiendo el render";
+      const deliverable = await uploadRender(client, {
+        businessId: job.businessId, workspaceDir: prepared.deps.workspaceDir, job, signal,
+        deliverable: normalized.deliverable, posterPath: normalized.posterPath,
+      }).catch((error: unknown) => {
+        const status = error instanceof ApiClientError ? " (" + error.code + ")" : "";
+        throw new JobSetupError("upload_failed", "No se pudo subir el render" + status + ".", true);
+      });
+      outcome = { ...normalized, deliverable };
+    } else {
+      outcome = await handler(prepared.job, prepared.deps);
     }
   } catch (error) {
     if (error instanceof JobSetupError) {
-      failure = { code: error.code, message: error.message, retryable: false };
+      failure = { code: error.code, message: error.message, retryable: error.retryable };
     } else if (error instanceof z.ZodError) {
       failure = { code: "handler_validation", message: "La entrada o salida del ejecutor local no es válida.", retryable: false };
     } else if (error instanceof Error && error.name === "UnsupportedLocalJobError") {

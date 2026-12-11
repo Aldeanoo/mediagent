@@ -14,7 +14,6 @@ interface LocalWorkspace {
   asset(id: string): Promise<MediaAsset>;
   sources(): Promise<SourceFolder[]>;
   transcript(id: string): Promise<Transcript | null>;
-  revisionDir(campaignId: string, contentId: string, n: number): string;
 }
 
 export interface WorkerDeps {
@@ -26,7 +25,7 @@ export interface WorkerDeps {
 }
 
 export class JobSetupError extends Error {
-  constructor(public readonly code: string, message: string) { super(message); }
+  constructor(public readonly code: string, message: string, public readonly retryable = false) { super(message); }
 }
 
 const isInside = (directory: string, file: string) => {
@@ -102,15 +101,18 @@ export async function prepareLocalJob(client: Client, job: Job, options: {
   }
   const plan = EditPlan.safeParse(revision.editPlan ?? job.input.plan);
   if (!plan.success) throw new JobSetupError("plan_missing", "La revisión no tiene un plan de edición válido.");
-  const revisionDir = workspace.revisionDir(content.campaignId, content.id, revision.number);
-  const outDir = resolve(workspaceDir, relative(workspace.dir, revisionDir), "jobs", job.id, String(job.attempts));
+  // Keep the staging path short for FFmpeg libraries that still use MAX_PATH on Windows.
+  const outDir = join(workspaceDir, "jobs", job.id, String(job.attempts));
   await assertOutputLocation(workspaceDir, outDir);
-  const closingCardPath = preferences.editing.closingCard.enabled
+  const closingCardPath = plan.data.closingCard.enabled
     ? await optionalLocalFile(workspaceDir, preferences.editing.closingCard.assetPath)
+    : undefined;
+  const musicPath = plan.data.music?.source === "local"
+    ? await optionalLocalFile(workspaceDir, plan.data.music.trackRef)
     : undefined;
   deps.getRenderContext = async () => ({
     workspaceDir, outDir, getAsset, getTranscript: (id) => workspace.transcript(id), editing: preferences.editing,
-    closingCardPath, onProgress: options.onProgress, signal: options.signal,
+    closingCardPath, musicPath, onProgress: options.onProgress, signal: options.signal,
   });
   return { job: { ...job, input: { ...job.input, plan: plan.data } }, deps };
 }

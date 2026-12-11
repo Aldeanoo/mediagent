@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { BusinessId, LinkCompleteBody } from "@mos/schemas";
 import { createApiClient, SyncClient } from "@mos/sync";
 import { Command } from "commander";
-import { apiOrigin, configDir, loadCredentials, loadEnv, loadSettings, saveCredentials, saveSettings } from "./config.ts";
+import { apiOrigin, configDir, loadCredentials, loadEnv, loadSettings, root, saveCredentials, saveSettings } from "./config.ts";
 import { doctor } from "./doctor.ts";
 import { loadAdapter } from "./modules.ts";
 import { workerLoop } from "./worker.ts";
@@ -65,20 +65,32 @@ program.command("link").alias("login").description("Enlaza el equipo con el cód
 program.command("sync").description("Envía cambios pendientes y descarga cambios del negocio.")
   .option("--adapter <file>", "Módulo del adaptador de sincronización")
   .action(async (options: { adapter?: string }) => {
-    const { credentials, apiUrl } = await session();
+    const { credentials, apiUrl, call } = await session();
     const stored = await loadSettings();
     const settings = stored?.apiUrl === apiUrl ? stored : undefined;
     const businessId = settings?.businessId ?? credentials.businessIds[0];
     if (!businessId || !credentials.businessIds.includes(businessId)) throw new Error("Selecciona un negocio enlazado con marketing-os init.");
-    const adapter = await loadAdapter(options.adapter ?? process.env.MOS_WORKSPACE_ADAPTER ?? settings?.adapter, { workspaceDir: settings?.workspaceDir });
-    const suffix = createHash("sha256").update(apiUrl).digest("hex").slice(0, 12);
+    const modulePath = options.adapter ?? process.env.MOS_WORKSPACE_ADAPTER ?? settings?.adapter;
+    const workspaceDir = settings?.workspaceDir ?? resolve(root, process.env.MOS_WORKSPACES_DIR || "workspaces");
+    const scope = modulePath ? apiUrl : JSON.stringify([apiUrl, workspaceDir]);
+    const suffix = createHash("sha256").update(scope).digest("hex").slice(0, 12);
+    const queueFile = join(configDir, "sync", businessId + "-" + suffix + ".json");
+    const adapter = await loadAdapter(modulePath, { workspaceDir, stateFile: queueFile + ".bases" });
     const sync = new SyncClient({
       baseUrl: apiUrl, token: credentials.deviceToken, businessId, adapter,
-      queueFile: join(configDir, "sync", businessId + "-" + suffix + ".json"),
+      queueFile, workspaceAuthoritative: !modulePath,
     });
     const result = await sync.sync();
     const conflicts = [...result.push.conflicts, ...result.pull.conflicts];
-    console.log(`Enviados ${result.push.applied.length}. Recibidos ${result.pull.changes.length}. Conflictos ${conflicts.length}.`);
+    let sent = result.push.applied.length;
+    let received = result.pull.changes.length;
+    if (!conflicts.length && await adapter.publishLocalRenders?.(businessId, call)) {
+      const files = await sync.sync();
+      sent += files.push.applied.length;
+      received += files.pull.changes.length;
+      conflicts.push(...files.push.conflicts, ...files.pull.conflicts);
+    }
+    console.log(`Enviados ${sent}. Recibidos ${received}. Conflictos ${conflicts.length}.`);
     if (conflicts.length) {
       console.table(conflicts.map(({ entity, id }) => ({ entity, id })));
       process.exitCode = 2;
