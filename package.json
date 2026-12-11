@@ -10,7 +10,9 @@
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
-    "lint": "pnpm -r --if-present lint"
+    "lint": "pnpm -r --if-present lint",
+    "skills": "node scripts/link-skills.mjs",
+    "mcp": "pnpm --filter @mos/mcp start"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
