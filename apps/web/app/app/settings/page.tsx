@@ -13,7 +13,7 @@ import {
   ShieldOff,
   Terminal,
 } from "lucide-react";
-import type { BusinessBundle, Device } from "@mos/schemas";
+import type { BusinessBundle, ComputeCapabilities, Device } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,7 @@ import { Input, Label, Textarea } from "@/components/ui/input";
 import { api, ApiClientError, type LinkStartResult } from "@/lib/api";
 import { isExpired } from "@/lib/signed-media";
 import { getApiBaseUrl } from "@/lib/env";
-import { formatDateShort, PENDING_FIELD_LABELS } from "@/lib/utils";
+import { formatDateShort, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
 
 export default function SettingsPage() {
   const { activeBusinessId, activeBundle, loading } = useWorkspace();
@@ -40,6 +40,51 @@ export default function SettingsPage() {
     </p>;
   }
   return <BusinessSettings key={activeBusinessId} initialBundle={activeBundle} />;
+}
+
+function ComputeSettings({ businessId }: { businessId: string }) {
+  const [capabilities, setCapabilities] = React.useState<ComputeCapabilities>();
+  const [failed, setFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    let active = true;
+    void api.computeCapabilities(businessId).then(
+      (result) => { if (active) setCapabilities(result); },
+      () => { if (active) setFailed(true); },
+    );
+    return () => { active = false; };
+  }, [businessId]);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Destinos de cómputo</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <p><strong>Equipo local</strong> · Predeterminado</p>
+        {capabilities && !capabilities.local.available ? (
+          <p>Equipo sin conexión. Los trabajos esperan en la cola local.</p>
+        ) : null}
+        {failed ? <p role="alert">No se pudo consultar la disponibilidad de los destinos remotos.</p> : null}
+        {!failed && !capabilities ? <p role="status">Consultando disponibilidad…</p> : null}
+        <ul className="space-y-3">
+          {(["modal", "colab"] as const).map((target) => {
+            const capability = capabilities?.[target];
+            const available = capability?.available === true;
+            const detail = available
+              ? capability.types.map((type) => JOB_TYPE_LABELS[type]).join(", ")
+              : capability?.reason ?? (capability ? "Sin proveedor de cómputo activo para este negocio." : "Disponibilidad sin confirmar.");
+            return (
+              <li key={target} aria-disabled={!available} className={available ? "text-ink" : "text-ink-muted"}>
+                <strong>{target === "modal" ? "Modal" : "Colab"}</strong> · {available ? "Disponible" : "Desactivado"}
+                <p>{detail}</p>
+              </li>
+            );
+          })}
+        </ul>
+      </CardContent>
+    </Card>
+  );
 }
 
 function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) {
@@ -317,9 +362,12 @@ function BusinessSettings({ initialBundle }: { initialBundle: BusinessBundle }) 
             { value: "profile", label: "Perfil del negocio" },
             { value: "repo", label: "Conectar repositorio" },
             { value: "devices", label: "Dispositivos", count: devices.length },
+            { value: "compute", label: "Cómputo" },
           ]}
         />
       </div>
+
+      {tab === "compute" ? <ComputeSettings businessId={businessId} /> : null}
 
       {/* TAB 1: PROFILE */}
       {tab === "profile" ? (

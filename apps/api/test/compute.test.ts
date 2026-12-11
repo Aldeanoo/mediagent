@@ -74,10 +74,12 @@ async function expectError(response: Response, status: number, code: string) {
 }
 
 test("reports disabled providers, rejects remote creation without a queue entry and still claims local work", async () => {
-  const { body, businessId, request, repo, linkDevice } = await setup();
+  const { body, businessId, request, repo, linkDevice, seedAsset } = await setup();
   const path = capabilitiesPath(businessId);
   expect(await (await request("GET", path)).json()).toEqual({
-    local: { available: false }, modal: { available: false, types: [] }, colab: { available: false, types: [] },
+    local: { available: false },
+    modal: { available: false, types: [], reason: expect.any(String) },
+    colab: { available: false, types: [], reason: expect.any(String) },
   });
   expect((await request("GET", path, undefined, otherUser)).status).toBe(404);
   await expectError(await request("POST", jobPath, body), 409, "modal_unavailable");
@@ -85,6 +87,8 @@ test("reports disabled providers, rejects remote creation without a queue entry 
   await expectError(await request("POST", jobPath, { ...body, compute: "colab" }), 409, "colab_unavailable");
   expect(await repo.run((tx) => tx.list("job", [businessId]))).toEqual([]);
 
+  await expectError(await request("POST", jobPath, { ...body, compute: undefined }), 404, "not_found");
+  await seedAsset("local");
   const local = await request("POST", jobPath, { ...body, compute: undefined });
   expect(local.status).toBe(202);
   const handle = JobHandle.parse(await local.json());

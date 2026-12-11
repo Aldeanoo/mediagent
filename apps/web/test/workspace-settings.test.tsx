@@ -21,6 +21,7 @@ vi.mock("@/lib/api", async (load) => ({
     listNotifications: vi.fn(),
     updateBusiness: vi.fn(),
     updateBrand: vi.fn(),
+    computeCapabilities: vi.fn(),
   },
 }));
 
@@ -92,6 +93,31 @@ it("clears forms on selection, ignores late profile and jobs, and saves the matc
   expect(api.updateBrand).toHaveBeenCalledWith(last.business.id,
     expect.objectContaining({ tone: "Tono Último", expectedVersion: last.brand.version }));
   await screen.findByText("Identidad de marca actualizada.");
+});
+
+it("shows only the active business's available compute destinations and keeps local as default", async () => {
+  const first = fixture("Primero");
+  const last = fixture("Último");
+  const late = Promise.withResolvers<Awaited<ReturnType<typeof api.computeCapabilities>>>();
+  const unavailable = {
+    local: { available: false },
+    modal: { available: false, types: [], reason: "Modal sin proveedor activo." },
+    colab: { available: false, types: [], reason: "Colab sin proveedor activo." },
+  };
+  vi.mocked(api.listBusinesses).mockResolvedValue([first.business, last.business]);
+  vi.mocked(api.getBusiness).mockImplementation(async (id) => id === first.business.id ? first : last);
+  vi.mocked(api.computeCapabilities).mockImplementation(async (id) => id === first.business.id ? late.promise : unavailable);
+  render(<WorkspaceProvider><Harness /></WorkspaceProvider>);
+  fireEvent.click(await screen.findByText("Cómputo"));
+  expect(api.computeCapabilities).toHaveBeenCalledWith(first.business.id);
+  fireEvent.change(screen.getByLabelText("Negocio"), { target: { value: last.business.id } });
+  await screen.findByDisplayValue("Último");
+  fireEvent.click(screen.getByText("Cómputo"));
+  expect((await screen.findByText("Modal sin proveedor activo.")).closest("li")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText("Colab sin proveedor activo.").closest("li")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText(/Predeterminado/)).toHaveTextContent("Equipo local");
+  await act(async () => late.resolve({ ...unavailable, modal: { available: true, types: ["contact_sheet"] } }));
+  expect(screen.getByText("Modal sin proveedor activo.")).toBeVisible();
 });
 
 it("keeps the edited snapshot after a passive refresh and requires explicit reload on conflict", async () => {

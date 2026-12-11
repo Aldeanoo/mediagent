@@ -20,6 +20,7 @@ const outputKind = "compute-output";
 const outputFile = "contact-sheet.jpg";
 const processingSeconds = 150;
 const queueSeconds = 600;
+const colabUnavailable = "Colab experimental no tiene un proveedor de cómputo configurado.";
 const errors = {
   source_unavailable: "La copia privada del vídeo ya no está disponible.",
   source_changed: "La copia privada no coincide con el vídeo registrado.",
@@ -70,15 +71,17 @@ export function createCompute(repo: Repo, modal?: Modal) {
     const available = actor.kind === "user" && !!modal?.businesses.has(businessId) && await modal.executor.ready();
     return {
       local: { available: devices.some((device) => device.workerOnline) },
-      modal: { available, types: available ? ["contact_sheet" as const] : [] },
-      colab: { available: false, types: [] },
+      modal: available
+        ? { available: true, types: ["contact_sheet" as const] }
+        : { available: false, types: [], reason: modalUnavailable().message },
+      colab: { available: false, types: [], reason: colabUnavailable },
     };
   }
 
   async function create(actor: Actor, body: z.output<typeof ComputeJobBody>): Promise<JobHandle> {
     await repo.run((tx) => requireScope(tx, actor, body.businessId));
     if (body.compute === "colab") {
-      throw new ApiFailure(409, "colab_unavailable", "Colab experimental no tiene un proveedor de cómputo configurado.");
+      throw new ApiFailure(409, "colab_unavailable", colabUnavailable);
     }
     if (actor.kind !== "user") throw new ApiFailure(403, "user_required", "El cómputo remoto requiere una cuenta de usuario.");
     if (!modal?.businesses.has(body.businessId) || !(await modal.executor.ready())) throw modalUnavailable();

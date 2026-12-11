@@ -282,7 +282,9 @@ test("claims once, renews custom leases, fences stale attempts and limits retrie
   }), null));
   const body = { businessId: id, type: "proxy", input: { assetId }, idempotencyKey: "test-key", compute: "local" };
   expect((await request("POST", api.createJob.path, { ...body, type: "report" })).status).toBe(422);
-  expect((await request("POST", api.createJob.path, { ...body, compute: "modal" })).status).toBe(422);
+  const unavailable = await request("POST", api.createJob.path, { ...body, compute: "modal" });
+  expect(unavailable.status).toBe(409);
+  expect(await unavailable.json()).toMatchObject({ error: { code: "modal_unavailable" } });
   const handles = await Promise.all([request("POST", api.createJob.path, body), request("POST", api.createJob.path, body)]);
   const [first, second] = await Promise.all(handles.map(async (response) => JobHandle.parse(await response.json())));
   expect(first).toEqual(second);

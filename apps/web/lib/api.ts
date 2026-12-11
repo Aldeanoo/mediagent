@@ -12,6 +12,7 @@ import {
   type BusinessBundle,
   type Calendar,
   type Campaign,
+  type ComputeCapabilities,
   type ContentItem,
   type ConfirmManualPreparationBody,
   type CreateBusinessBody,
@@ -63,20 +64,7 @@ export class ApiClientError extends Error {
   }
 }
 
-// The shared routes supplied by AUD-01 take precedence once integrated.
-const routes = Object.assign({
-  completeAssetUpload: {
-    method: "POST",
-    path: "/v1/businesses/:businessId/uploads/complete",
-    body: z.object({ objectKey: z.string().min(1).max(512) }).strict(),
-    res: MediaAsset,
-  },
-  websiteZipUrl: {
-    method: "GET",
-    path: "/v1/businesses/:businessId/website/builds/:jobId/zip-url",
-    res: SignedUrl,
-  },
-}, API_ROUTES);
+const routes = API_ROUTES;
 const remoteMediaSchema = SignedUrl.refine(
   (media) => media.location === "local" || HttpUrl.safeParse(media.url).success
 );
@@ -283,10 +271,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
       if (resolveMockMode()) return null;
       return request("latestWebsiteBuild", {
         params: { businessId },
-        resSchema: API_ROUTES.latestWebsiteBuild.res.refine((build) =>
-          build?.zip?.location !== "remote" || HttpUrl.safeParse(build.zip.url).success
-        ),
+        resSchema: API_ROUTES.latestWebsiteBuild.res,
       });
+    },
+
+    async computeCapabilities(businessId: string): Promise<ComputeCapabilities> {
+      if (resolveMockMode()) {
+        return {
+          local: { available: false },
+          modal: { available: false, types: [] },
+          colab: { available: false, types: [] },
+        };
+      }
+      return request("computeCapabilities", { params: { businessId }, resSchema: API_ROUTES.computeCapabilities.res });
     },
 
     async websiteZipUrl(businessId: string, jobId: string): Promise<SignedUrlResult> {

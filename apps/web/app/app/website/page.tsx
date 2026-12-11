@@ -101,7 +101,7 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
         setActionError("El ZIP está disponible en el equipo que generó el sitio.");
         return;
       }
-      const zip = latest.zip ?? await api.websiteZipUrl(businessId, latest.jobId);
+      const zip = await api.websiteZipUrl(businessId, latest.jobId);
       if (!mounted.current) return;
       if (zip.location !== "remote") {
         setActionError("El ZIP remoto no está disponible. Comprueba el archivo en el equipo que generó el sitio.");
@@ -209,6 +209,7 @@ function WebsiteBuilds({ businessId }: { businessId: string }) {
                 <div><dt className="text-ink-muted">Tamaño del sitio</dt><dd>{formatBytes(build.result.sizeBytes)}</dd></div>
                 <div><dt className="text-ink-muted">Compilado</dt><dd>{formatDateShort(build.result.builtAt)}</dd></div>
               </dl>
+              <p className="text-ink-muted">El ZIP incluye el proyecto Astro editable y el sitio compilado en <code>dist/</code>.</p>
               {build.result.warnings.length > 0 ? (
                 <ul className="list-disc space-y-1 pl-5 text-ink-muted">
                   {build.result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}

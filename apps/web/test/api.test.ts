@@ -110,6 +110,21 @@ describe("API client (real mode)", () => {
     );
   });
 
+  it("reads compute availability for the active business", async () => {
+    const capabilities = {
+      local: { available: true },
+      modal: { available: false, types: [], reason: "Sin proveedor activo." },
+      colab: { available: false, types: [] },
+    };
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json(capabilities));
+    const client = createApiClient({ mockMode: false, getAccessToken: () => "test-token", fetchImpl });
+    await expect(client.computeCapabilities(DEMO_IDS.business)).resolves.toEqual(capabilities);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      expect.stringContaining(`/v1/businesses/${DEMO_IDS.business}/compute/capabilities`),
+      expect.objectContaining({ method: "GET", headers: expect.objectContaining({ Authorization: "Bearer test-token" }) }),
+    );
+  });
+
   it("validates the MediaAsset registered for the exact uploaded object", async () => {
     const asset = { ...createInitialMockState().assets[0]!, objectKey: "fixture/clip", location: "synced" };
     const fetchImpl = vi.fn<typeof fetch>()

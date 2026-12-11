@@ -395,9 +395,9 @@ export function createApp(options: AppOptions) {
     return (await tx.get("calendar", businessId))?.data ?? Calendar.parse({ businessId });
   }));
 
-  app.get("/v1/businesses/:businessId/compute/capabilities", async (c) => {
+  app.get(r.computeCapabilities.path, async (c) => {
     const result = await compute.capabilities(actor(c), id(c, "businessId"));
-    return c.json(result, 200, { "Cache-Control": "no-store" });
+    return c.json(r.computeCapabilities.res.parse(result), 200, { "Cache-Control": "no-store" });
   });
   app.get("/v1/jobs/:jobId/compute/output", async (c) => {
     const result = await compute.output(actor(c), id(c, "jobId"));

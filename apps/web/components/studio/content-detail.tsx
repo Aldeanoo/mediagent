@@ -20,11 +20,12 @@ import type {
   EditPlan,
   Deliverable,
   Job,
+  JobHandle,
   JobStatus,
   Revision,
   StyleRule,
 } from "@mos/schemas";
-import { api } from "@/lib/api";
+import { api, ApiClientError } from "@/lib/api";
 import { useSignedMedia } from "@/hooks/use-signed-media";
 import { demoImagePath, isExpired } from "@/lib/signed-media";
 import {
@@ -51,6 +52,21 @@ import { RevisionRecovery } from "./revision-recovery.tsx";
 
 function isRenderInProgress(status: JobStatus) {
   return status === "queued" || status === "analyzing" || status === "processing";
+}
+
+function approvalBlocker(revision: Revision | null) {
+  const preview = revision?.preview;
+  if (!preview || preview.revisionId !== revision.id || preview.kind !== "preview" ||
+      preview.sizeBytes <= 0 || (!preview.path && !preview.objectKey)) {
+    return "Genera la vista previa antes de aprobar la revisión.";
+  }
+  if (!preview.qa) return "Falta el control de calidad de la vista previa.";
+  if (preview.qa.fileSha256 && preview.qa.fileSha256 !== preview.sha256) {
+    return "El control de calidad corresponde a otros bytes. Genera y revisa una vista previa nueva.";
+  }
+  if (!preview.qa.passed || preview.qa.checks.some((check) => !check.passed && check.severity === "blocker")) {
+    return "La vista previa tiene controles de calidad fallidos.";
+  }
 }
 
 function MasterDownload({ file }: { file: Deliverable }) {
@@ -140,6 +156,7 @@ export function ContentDetail({
   const [actionBusy, setActionBusy] = React.useState(false);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
+  const [submittedFinal, setSubmittedFinal] = React.useState<(JobHandle & { revisionId: string }) | null>(null);
 
   const contentRequest = React.useRef(0);
   const mutationInFlight = React.useRef(false);
@@ -175,7 +192,7 @@ export function ContentDetail({
     }
   }, [businessId, contentId]);
 
-  const jobVersion = jobs.filter((job) => job.input.contentId === contentId)
+  const jobVersion = jobs.filter((job) => job.input.contentId === contentId || job.id === submittedFinal?.jobId)
     .map((job) => `${job.id}:${job.status}`).sort().join(",");
 
   React.useEffect(() => {
@@ -229,16 +246,16 @@ export function ContentDetail({
   };
   const isCurrentRevision = Boolean(activeRevision && content?.currentRevisionId === activeRevision.id);
   const isApprovedRevision = Boolean(activeRevision && content?.approvedRevisionId === activeRevision.id);
-  const preview = activeRevision?.preview;
-  const qaPassed = preview?.qa?.passed === true &&
-    (!preview.qa.fileSha256 || preview.qa.fileSha256 === preview.sha256) &&
-    preview.qa.checks.every((check) => check.passed || check.severity !== "blocker");
-  const canApprove = isCurrentRevision && content?.status === "in_review" &&
-    Boolean(preview && preview.sizeBytes > 0 && (preview.path || preview.objectKey) && qaPassed);
+  const reviewBlocker = approvalBlocker(activeRevision);
+  const canApprove = isCurrentRevision && content?.status === "in_review" && !reviewBlocker;
   const canCorrect = isCurrentRevision && (content?.status === "in_review" || content?.status === "changes_requested");
-  const finalInProgress = relatedJobs.some((job) => job.type === "render_final" &&
-    job.input.revisionId === activeRevision?.id &&
-    isRenderInProgress(job.status));
+  const trackedFinal = submittedFinal && submittedFinal.revisionId === activeRevision?.id ? submittedFinal : null;
+  const trackedJob = trackedFinal && jobs.find((job) => job.id === trackedFinal.jobId);
+  const finalInProgress = trackedFinal
+    ? isRenderInProgress(trackedJob?.status ?? trackedFinal.status)
+    : relatedJobs.some((job) => job.type === "render_final" &&
+        job.input.revisionId === activeRevision?.id && isRenderInProgress(job.status));
+  const visibleJobs = trackedJob ? [trackedJob, ...relatedJobs.filter((job) => job.id !== trackedJob.id)] : relatedJobs;
   const canRenderFinal = isCurrentRevision && isApprovedRevision &&
     (content?.status === "approved" || content?.status === "final_ready");
 
@@ -260,9 +277,17 @@ export function ContentDetail({
       );
       if (mounted.current) onDataChanged?.();
     } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "No se pudo aprobar la revisión."
-      );
+      if (err instanceof ApiClientError && err.status === 409) {
+        const messages: Record<string, string> = {
+          preview_required: "Genera la vista previa antes de aprobar la revisión.",
+          qa_failed: "La vista previa requiere un control de calidad aprobado que corresponda a sus bytes.",
+          stale_revision: "La revisión seleccionada ya no es la actual.",
+        };
+        setActionError(messages[err.code] ?? err.message);
+        if (mounted.current) await loadContent(true);
+      } else {
+        setActionError(err instanceof Error ? err.message : "No se pudo aprobar la revisión.");
+      }
     } finally {
       mutationInFlight.current = false;
       setActionBusy(false);
@@ -277,6 +302,7 @@ export function ContentDetail({
     setActionError(null);
     try {
       const handle = await api.renderFinal(activeRevision.id);
+      setSubmittedFinal({ ...handle, revisionId: activeRevision.id });
       if (handle.status === "failed" || handle.status === "cancelled") {
         setActionError(`El render final no se reanudó. Estado del trabajo ${handle.jobId}: ${JOB_STATUS_LABELS[handle.status]}.`);
       } else {
@@ -580,17 +606,17 @@ export function ContentDetail({
                 {!isCurrentRevision ? (
                   <p className="text-xs text-ink-muted">Estás consultando una revisión del historial.</p>
                 ) : null}
-                {isCurrentRevision && content.status === "in_review" && !canApprove ? (
-                  <p className="text-xs text-ink-muted">La aprobación requiere una vista previa con el control de calidad superado.</p>
+                {isCurrentRevision && content.status === "in_review" && reviewBlocker ? (
+                  <p className="text-xs text-ink-muted">{reviewBlocker}</p>
                 ) : null}
 
                 {/* Live jobs linked to this content */}
-                {relatedJobs.length > 0 ? (
+                {visibleJobs.length > 0 ? (
                   <div className="space-y-2 pt-2 border-t border-border">
                     <p className="text-xs font-medium text-ink-muted">
                       Progreso de trabajos de esta pieza
                     </p>
-                    {relatedJobs.slice(0, 3).map((job) => (
+                    {visibleJobs.slice(0, 3).map((job) => (
                       <div
                         key={job.id}
                         className="rounded-lg border border-border bg-canvas p-3 space-y-1.5"

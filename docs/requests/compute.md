@@ -2,9 +2,9 @@
 
 ## Contrato para la Web App
 
-Consulta `GET /v1/businesses/:businessId/compute/capabilities` con el token del negocio activo. Cada destino tiene un campo `available`. En Modal y Colab, `types` enumera los trabajos admitidos. Sin un ejecutor autorizado, Modal devuelve `{ "available": false, "types": [] }`. El equipo local figura como disponible tras recibir actividad reciente de un worker vinculado. La cola local admite trabajos mientras el equipo está desconectado.
+Consulta `GET /v1/businesses/:businessId/compute/capabilities` con el token del negocio activo. Cada destino tiene un campo `available`. En Modal y Colab, `types` enumera los trabajos admitidos y `reason` explica la indisponibilidad cuando la API conoce el motivo. El equipo local figura como disponible tras recibir actividad reciente de un worker vinculado. La cola local admite trabajos mientras el equipo está desconectado.
 
-La Web App puede habilitar Modal cuando la respuesta indique que está disponible y que admite el tipo de trabajo elegido. El selector actual de ajustes debe consumir estas capacidades. Queda por añadir las rutas de capacidades y descarga a `API_ROUTES` y a sus clientes tipados.
+Configuración consulta `API_ROUTES.computeCapabilities` y muestra los destinos disponibles para el negocio activo. Para activar Modal en un flujo de trabajo, comprueba que la respuesta lo marque como disponible y que admita ese tipo de trabajo.
 
 `POST /v1/jobs` con `compute: "modal"` admite `type: "contact_sheet"` e `input: { assetId, frames? }`. El número de fotogramas va de 1 a 12 y el valor predeterminado es 12. Se requiere una cuenta de usuario y un vídeo MP4 o MOV registrado en el almacenamiento privado del mismo negocio. Se devuelve un `JobHandle` y el estado se consulta en `GET /v1/jobs/:jobId`. Tras completarse, `GET /v1/jobs/:jobId/compute/output` ofrece una URL firmada temporal para el JPEG. El registro del trabajo conserva la clave del objeto.
 

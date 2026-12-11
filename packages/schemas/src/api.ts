@@ -61,6 +61,14 @@ export const LatestWebsiteBuild = JobHandle.extend({
 }).nullable();
 export type LatestWebsiteBuild = z.infer<typeof LatestWebsiteBuild>;
 
+const RemoteComputeCapability = z.object({ available: z.boolean(), types: z.array(JobType), reason: z.string().optional() });
+export const ComputeCapabilities = z.object({
+  local: z.object({ available: z.boolean() }),
+  modal: RemoteComputeCapability,
+  colab: RemoteComputeCapability,
+});
+export type ComputeCapabilities = z.infer<typeof ComputeCapabilities>;
+
 const Count = z.int().nonnegative();
 export const WebsiteTrafficMetrics = z.object({
   pageviews: Count, visitors: Count, visits: Count, bounces: Count, totaltime: z.number().nonnegative(),
@@ -176,6 +184,7 @@ export const API_ROUTES = {
   confirmManualPreparation: { method: "POST", path: "/v1/businesses/:businessId/analytics/manual-preparation",
     body: ConfirmManualPreparationBody, res: ManualPreparationReceipt },
   websiteZipUrl: { method: "GET", path: "/v1/businesses/:businessId/website/builds/:jobId/zip-url", res: SignedUrl },
+  computeCapabilities: { method: "GET", path: "/v1/businesses/:businessId/compute/capabilities", res: ComputeCapabilities },
   addRule: { method: "POST", path: "/v1/businesses/:businessId/rules", body: AddRuleBody, res: StyleRule },
   setRuleActive: { method: "PATCH", path: "/v1/businesses/:businessId/rules/:ruleId", body: z.object({ active: z.boolean() }), res: StyleRule },
   listAssets: { method: "GET", path: "/v1/businesses/:businessId/assets", res: z.array(MediaAsset) },

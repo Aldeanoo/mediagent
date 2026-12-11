@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { newId, type Job, type MediaAsset } from "@mos/schemas";
+import { EditPlan, newId, type Job, type MediaAsset } from "@mos/schemas";
 import StudioPage from "../app/app/studio/page.tsx";
 import { ContentDetail } from "../components/studio/content-detail.tsx";
-import { api } from "../lib/api.ts";
+import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
 
 const { useWorkspace, query } = vi.hoisted(() => ({ useWorkspace: vi.fn(), query: new URLSearchParams() }));
@@ -24,6 +24,7 @@ vi.mock("@/lib/api", async (load) => ({
     sendFeedback: vi.fn(),
     approve: vi.fn(),
     renderFinal: vi.fn(),
+    reviseContent: vi.fn(),
   },
 }));
 
@@ -92,7 +93,7 @@ it("discards a late list for the old business and adds the verified upload after
     expect.objectContaining({ method: "PUT", referrerPolicy: "no-referrer" }));
 });
 
-it("reports a repeat of the failed master job and only confirms the status returned by a successful retry", async () => {
+it("follows the replacement master job returned by a retry", async () => {
   const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
   const revisions = fixtures.revisions.filter((revision) => revision.contentId === content.id);
   const approved = { ...content, status: "approved" as const, approvedRevisionId: DEMO_IDS.revOven2 };
@@ -103,14 +104,15 @@ it("reports a repeat of the failed master job and only confirms the status retur
     status: "failed",
     input: { contentId: content.id, revisionId: DEMO_IDS.revOven2 },
   };
+  const replacement: Job = { ...job, id: newId("job"), status: "processing", progressLabel: "Renderizando el nuevo trabajo" };
   vi.mocked(api.getContent).mockResolvedValueOnce({ content, revisions }).mockResolvedValue({ content: approved, revisions });
   vi.mocked(api.deliverableUrl).mockResolvedValue({ location: "local" });
   vi.mocked(api.approve).mockResolvedValue(approved);
   vi.mocked(api.renderFinal)
     .mockResolvedValueOnce({ jobId: job.id, status: job.status })
-    .mockResolvedValueOnce({ jobId: job.id, status: "queued" });
+    .mockResolvedValueOnce({ jobId: replacement.id, status: "queued" });
 
-  render(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[job]} rules={[]} />);
+  const { rerender } = render(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[job]} rules={[]} />);
   fireEvent.click(await screen.findByRole("button", { name: "Aprobar esta versión" }));
   expect(await screen.findByText(/aprobada\. Ya puedes lanzar el render/i)).toBeVisible();
   const renderButton = screen.getByRole("button", { name: "Renderizar versión final" });
@@ -119,8 +121,45 @@ it("reports a repeat of the failed master job and only confirms the status retur
   expect(screen.queryByText(/en marcha/i)).not.toBeInTheDocument();
   await waitFor(() => expect(renderButton).toBeEnabled());
   fireEvent.click(renderButton);
-  expect(await screen.findByRole("status")).toHaveTextContent(`trabajo ${job.id} con estado: En cola`);
+  expect(await screen.findByRole("status")).toHaveTextContent(`trabajo ${replacement.id} con estado: En cola`);
+  expect(screen.getByRole("button", { name: "Render final en curso" })).toBeDisabled();
+  rerender(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[job, replacement]} rules={[]} />);
+  expect(await screen.findByText(/Renderizando el nuevo trabajo/)).toBeVisible();
+  rerender(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[job, { ...replacement, status: "failed" }]} rules={[]} />);
+  expect(await screen.findByRole("button", { name: "Renderizar versión final" })).toBeEnabled();
   expect(api.renderFinal).toHaveBeenNthCalledWith(2, DEMO_IDS.revOven2);
+});
+
+it.each([
+  ["preview_required", /Genera la vista previa/],
+  ["qa_failed", /control de calidad aprobado que corresponda a sus bytes/],
+  ["stale_revision", /ya no es la actual/],
+] as const)("shows an approval conflict when the server returns %s", async (code, message) => {
+  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const revisions = fixtures.revisions.filter((revision) => revision.contentId === content.id);
+  vi.mocked(api.getContent).mockResolvedValue({ content, revisions });
+  vi.mocked(api.deliverableUrl).mockResolvedValue({ location: "local" });
+  vi.mocked(api.approve).mockRejectedValue(new ApiClientError(409, code, "Conflicto"));
+  render(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[]} rules={[]} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Aprobar esta versión" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(api.renderFinal).not.toHaveBeenCalled();
+});
+
+it.each(["no preview", "no QA", "failed QA", "wrong bytes"] as const)("blocks approval with %s", async (state) => {
+  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const current = fixtures.revisions.find((revision) => revision.id === content.currentRevisionId)!;
+  const preview = current.preview!;
+  const qa = preview.qa!;
+  const invalidPreview = state === "no preview" ? undefined : {
+    ...preview,
+    qa: state === "no QA" ? undefined : { ...qa, passed: state !== "failed QA", fileSha256: state === "wrong bytes" ? "f".repeat(64) : qa.fileSha256 },
+  };
+  vi.mocked(api.getContent).mockResolvedValue({ content, revisions: [{ ...current, preview: invalidPreview }] });
+  vi.mocked(api.deliverableUrl).mockResolvedValue({ location: "local" });
+  render(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[]} rules={[]} />);
+  expect(await screen.findByRole("button", { name: "Aprobar esta versión" })).toBeDisabled();
+  expect(api.approve).not.toHaveBeenCalled();
 });
 
 it("rejects a piece from a different business before requesting media or enabling mutations", async () => {
@@ -210,4 +249,25 @@ it("never uses an expired URL, recovers playback and shows pending execution aft
   expect(screen.getByText("Continuar revisión con el agente local")).toBeVisible();
   expect(api.sendFeedback).toHaveBeenCalledWith(content.id,
     expect.objectContaining({ revisionId: content.currentRevisionId, feedback: "Acorta el inicio" }));
+});
+
+it("prepares a new preview from the feedback saved on the current revision", async () => {
+  const content = fixtures.contents.find((item) => item.id === DEMO_IDS.contentOvenReel)!;
+  const revision = fixtures.revisions.find((item) => item.id === content.currentRevisionId)!;
+  const editPlan = EditPlan.parse({ title: "Reel de prueba", clips: [{ assetId: fixtures.assets[0]!.id, start: 0, end: 5 }] });
+  const initial = { ...revision, editPlan };
+  const next = { ...initial, id: newId("revision"), number: revision.number + 1, preview: undefined };
+  vi.mocked(api.getContent)
+    .mockResolvedValueOnce({ content, revisions: [initial] })
+    .mockResolvedValue({ content: { ...content, currentRevisionId: next.id, status: "rendering" }, revisions: [initial, next] });
+  vi.mocked(api.deliverableUrl).mockResolvedValue({ location: "local" });
+  vi.mocked(api.sendFeedback).mockResolvedValue({});
+  vi.mocked(api.reviseContent).mockResolvedValue({ revision: next, job: { jobId: newId("job"), status: "queued" } });
+
+  render(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[]} rules={[]} />);
+  fireEvent.change(await screen.findByLabelText(/pedir cambios sobre la revisión/i), { target: { value: "Acorta el inicio" } });
+  fireEvent.click(screen.getByRole("button", { name: "Pedir cambios" }));
+  expect(await screen.findByText(`Revisión v${next.number} creada. Consulta el estado del trabajo de vista previa.`)).toBeVisible();
+  expect(api.reviseContent).toHaveBeenCalledWith(content.id, { revisionId: revision.id, editPlan: undefined });
+  expect(api.sendFeedback).toHaveBeenCalledBefore(api.reviseContent);
 });
