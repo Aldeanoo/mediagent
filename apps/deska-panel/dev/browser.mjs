@@ -16,7 +16,7 @@ process.argv[2] = "0";
 const { server } = await import("./serve.mjs");
 if (!server.listening) await once(server, "listening");
 const origin = `http://127.0.0.1:${server.address().port}`;
-const screenshots = new URL("screenshots/", import.meta.url);
+const screenshots = new URL("screenshots/new-york/", import.meta.url);
 const browser = await chromium.launch({
   ...(process.env.MOS_PANEL_BROWSER ? { executablePath: process.env.MOS_PANEL_BROWSER } : { channel: "chrome" }),
 }).catch(error => {
@@ -31,7 +31,7 @@ const expected = {
   inventario: "El agente aún no ha enviado miniaturas del inventario.",
   miniaturas: "Inventario",
   contenido: "L’impasto riposa",
-  revision: "Aprobar versión 2",
+  revision: "Aprobar",
   aprobado: "Aprobado",
   final: "Entrega final",
   "trabajo-fallido": "No se pudo leer el archivo de origen",
@@ -58,7 +58,7 @@ async function action(page, name, input = {}) {
   }, { name, input });
 }
 
-async function capture(scenario, width) {
+async function capture(scenario, width, feedbackState) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, locale: "es-ES" });
   page.setDefaultTimeout(5000);
   page.on("pageerror", error => checks.push(`${scenario}/${width}: ${error.message}`));
@@ -67,6 +67,18 @@ async function capture(scenario, width) {
   });
   try {
     await open(page, scenario);
+    if (feedbackState) {
+      const request = page.getByRole("button", { name: "Pedir cambios" });
+      await request.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await request.getAttribute("aria-expanded"), "true");
+      const feedback = page.getByLabel("Cambios para esta versión");
+      assert.ok(await feedback.evaluate(field => field.matches(":focus-visible")));
+      if (feedbackState === "error") {
+        await page.getByRole("button", { name: "Enviar cambios" }).click();
+        assert.equal(await feedback.getAttribute("aria-invalid"), "true");
+      }
+    }
     await page.evaluate(() => document.fonts.ready);
     const video = page.locator("video:visible");
     if (await video.count()) {
@@ -78,11 +90,18 @@ async function capture(scenario, width) {
       assert.ok(Math.abs(bounds.width / bounds.height - 9 / 16) < 0.002);
     }
     await page.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())));
-    if (scenario === "miniaturas") assert.equal(await page.locator(".inventory-previews img").count(), 2);
+    if (scenario === "miniaturas") {
+      const images = page.locator(".inventory-previews img");
+      assert.equal(await images.count(), 2);
+      const [first, second] = await images.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
+      assert.equal(first, second, "inventory thumbnails should share a row");
+    }
     if (scenario === "error-video") assert.equal(await page.locator(".storyboard img").count(), 2);
     if (scenario === "reglas") {
-      await page.getByText("Activa", { exact: true }).waitFor();
+      assert.equal(await page.getByText("Activa", { exact: true }).count(), 2);
       await page.getByText("Desactivada", { exact: true }).waitFor();
+      await page.getByText("Aprendida", { exact: true }).waitFor();
+      await page.getByText("Onboarding", { exact: true }).waitFor();
     }
     if (scenario === "revision") {
       const navRows = await page.locator("nav button").evaluateAll(buttons =>
@@ -95,6 +114,12 @@ async function capture(scenario, width) {
       const request = await page.getByRole("button", { name: "Pedir cambios" }).boundingBox();
       assert.equal(approve.y, request.y);
       assert.equal(approve.height, request.height);
+      const player = await page.locator(".player").boundingBox();
+      const storyboard = await page.locator(".storyboard").boundingBox();
+      assert.equal(player.x, storyboard.x);
+      assert.equal(player.width, storyboard.width);
+      assert.ok(await page.locator(".technical code").isHidden());
+      assert.ok(await page.locator(".detail-heading .duration").isVisible());
     }
     const overflow = await page.locator("#panel").evaluate(panel => {
       const viewport = document.documentElement.clientWidth;
@@ -116,11 +141,11 @@ async function capture(scenario, width) {
     assert.deepEqual(violations, [], "WCAG A/AA");
     await page.screenshot({
       animations: "disabled",
-      path: fileURLToPath(new URL(`${scenario}-${width}.png`, screenshots)),
+      path: fileURLToPath(new URL(`${scenario}${feedbackState ? `-comentario-${feedbackState}` : ""}-${width}.png`, screenshots)),
       fullPage: true,
     });
   } catch (error) {
-    checks.push(`${scenario}/${width}: ${error.message}`);
+    checks.push(`${scenario}/${width}${feedbackState ? `/${feedbackState}` : ""}: ${error.message}`);
   } finally {
     await page.close();
   }
@@ -146,6 +171,7 @@ async function verifyReview(approve, learnRule = false) {
       await page.getByRole("button", { name: "Enviar cambios" }).click({ clickCount: 2 });
     }
     await page.getByText("Decisión guardada.", { exact: false }).waitFor();
+    assert.equal(await page.locator(".detail-heading .duration").textContent(), "0:05");
     const queue = await action(page, "get_pending_decisions");
     const [decision] = queue.decisions;
     assert.equal(queue.businessId, snapshot.business.id);
@@ -209,6 +235,8 @@ try {
   await mkdir(screenshots, { recursive: true });
   for (const width of [360, 480, 1200]) {
     for (const scenario of Object.keys(scenarios)) await capture(scenario, width);
+    await capture("revision", width, "abierto");
+    await capture("revision", width, "error");
   }
   assert.deepEqual(checks, []);
   await verifyReview(true);
@@ -236,7 +264,7 @@ try {
   await action(page, "upsert_content", card);
   await page.getByText("0:05", { exact: true }).waitFor();
   await page.close();
-  console.log(`Captured ${Object.keys(scenarios).length * 3} layouts. Review, playback, storage recovery, action errors and the deadline passed.`);
+  console.log(`Captured ${(Object.keys(scenarios).length + 2) * 3} layouts. Review, playback, storage recovery, action errors and the deadline passed.`);
 } finally {
   await browser.close();
   server.close();

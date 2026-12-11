@@ -12,6 +12,14 @@ Panel comunitario para consultar el inventario, seguir trabajos, revisar version
 
 **Try an action** ejecuta las mismas validaciones que una tarea. Para datos anidados como el snapshot usa una tarea. Si la lista de herramientas omite acciones (`withheld`), usa `panel_action` con el identificador de `panels_connected`. Los nombres de las herramientas directas llevan el prefijo `marketing_os__`. [Paneles locales en Deska](https://www.deska.dev/docs/panel-debugging) · [Acciones MCP](https://www.deska.dev/docs/panel-mcp)
 
+## Diseño
+
+El panel replica en CSS las primitivas de shadcn/ui **new-york**. Usa papel cálido `#F7F3EC`, tarjetas `#FFFDF8` y terracota `#B83823` para la acción principal y el foco. El radio base es `0.625rem`. Los controles usan alturas de 32, 36 o 40 px según su tamaño. Plus Jakarta Sans se usa en la interfaz, Fraunces en los nombres del negocio y la pieza, y JetBrains Mono en versiones, duraciones e identificadores. Las fuentes y sus licencias OFL están en `fonts/`.
+
+En la revisión, la cabecera muestra estado, versión y duración. El vídeo 9:16 usa póster y controles nativos, con los fotogramas alineados debajo. En escritorio, el bloque de revisión queda a su lado. En pantallas estrechas queda debajo. **Pedir cambios** abre el campo de texto y la casilla **Guardar como regla**. Los identificadores y las rutas quedan en detalles técnicos plegables.
+
+Las etiquetas de estado y sus tonos se definen en un solo mapa de [views.js](views.js). Las reglas muestran el origen y si están activas. Los trabajos usan el elemento nativo `progress` y el inventario agrupa recuentos y miniaturas. [panel.css](panel.css) incluye las variantes de botón, las piezas de tarjeta, las pestañas, los campos, el separador, el esqueleto, las alertas y los estilos de interruptor y tooltip. Las transiciones duran 150 ms y se desactivan con `prefers-reduced-motion`.
+
 ## Acciones
 
 Los ejemplos usan datos abreviados del banco local. El manifiesto declara los campos completos a partir de los contratos de `@mos/schemas`. Para cada escritura parcial con ámbito opcional, envía el `businessId` leído junto a la proyección. Así una llamada retrasada de otro negocio devuelve `conflict`.
@@ -78,7 +86,9 @@ pnpm --dir $panelBrowser --ignore-workspace install --frozen-lockfile
 node apps/deska-panel/dev/browser.mjs
 ```
 
-El ejecutor usa Chrome instalado o el Chromium de Playwright. Si necesitas instalar el segundo, ejecuta `pnpm --dir $panelBrowser --ignore-workspace exec playwright install chromium`. Usa `MOS_PANEL_BROWSER` para indicar otro ejecutable de Chromium. Las 54 capturas a 360, 480 y 1200 px se escriben en `dev/screenshots/`. Las que superan 300 KB se conservan solo en el worktree. Se comprueban desbordes, alineación de los controles, WCAG A/AA con axe, reproducción, recuperación de errores y reintentos de decisiones.
+El ejecutor usa Chrome instalado o el Chromium de Playwright. Si necesitas instalar el segundo, ejecuta `pnpm --dir $panelBrowser --ignore-workspace exec playwright install chromium`. Usa `MOS_PANEL_BROWSER` para indicar otro ejecutable de Chromium. Las 60 capturas a 360, 480 y 1200 px se escriben en `dev/screenshots/new-york/`. Incluyen los 18 escenarios y el formulario de cambios abierto y con error en cada ancho. Las capturas anteriores siguen en `dev/screenshots/`. El ejecutor comprueba desbordes, tamaño del reproductor, alineación de la tira y los botones, foco por teclado y reglas WCAG 2.1 A/AA de axe. También verifica la reproducción, las decisiones, los errores de acciones y almacenamiento y el límite de tiempo.
+
+Para preparar el banco de pruebas como página independiente, ejecuta `node apps/deska-panel/dev/export-harness.mjs`. El paquete queda en `dev/artifact/`, con los medios incluidos y un manifiesto de canvas para revisión, reglas e inventario.
 
 Para regenerar el manifiesto después de un cambio de contrato, ejecuta `pnpm exec tsx apps/deska-panel/dev/manifest.mjs --write`.
 

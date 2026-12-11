@@ -2,12 +2,11 @@
   margin: 0 auto;
   width: min(100% - 32px, 1024px);
   padding: 12px 0;
-  border-bottom: 1px solid var(--surface-border);
+  border-bottom: 1px solid var(--border);
 }
 .harness summary { font-weight: 700; }
 .harness p { margin: 8px 0; }
 .scenario { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 12px; }
-.scenario select { padding: 8px; color: var(--ink); background: white; border: 1px solid var(--control-border); border-radius: var(--radius-sm); font: inherit; max-width: 100%; }
+.scenario select { width: auto; max-width: 100%; background: var(--card); outline: 1px solid var(--control-outline); }
 .fixtures { display: flex; flex-wrap: wrap; gap: 8px; }
-.fixtures button { min-height: 32px; border-color: var(--control-border); background: var(--surface-panel); }
 .harness pre { max-height: 160px; margin-bottom: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

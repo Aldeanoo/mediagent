@@ -4,12 +4,13 @@ import { createStore, enqueueDecision } from "../state.js";
 const listeners = new Map();
 const responses = new Map();
 const params = new URLSearchParams(location.search);
-const scenario = Object.hasOwn(scenarios, params.get("caso")) ? params.get("caso") : "sin-snapshot";
+const requestedScenario = params.get("caso") ?? document.body.dataset.scenario;
+const scenario = Object.hasOwn(scenarios, requestedScenario) ? requestedScenario : "sin-snapshot";
 const storagePrefix = "mos-test:" + scenario + ":";
 const output = document.querySelector("#result");
 const fixtures = document.querySelector("#fixtures");
 const picker = document.querySelector("#scenario");
-document.querySelector(".harness").hidden = params.get("solo") === "1";
+document.querySelector(".harness").hidden = params.get("solo") === "1" || document.body.hasAttribute("data-panel-only");
 for (const [id, label] of Object.entries(scenarios)) picker.append(new Option(label, id));
 picker.value = scenario;
 picker.addEventListener("change", () => {
@@ -89,6 +90,7 @@ export function call(action, input = {}) {
 function exampleButton(label, run) {
   const button = document.createElement("button");
   button.type = "button";
+  button.className = "button button-outline button-sm";
   button.textContent = label;
   button.addEventListener("click", async () => {
     button.disabled = true;

@@ -31,6 +31,7 @@ export const snapshot = {
 export const rules = [
   ...snapshot.rules,
   { id: "rul_fuoco_02", text: "Cerrar con una toma fija del logotipo.", source: "manual", active: false },
+  { id: "rul_fuoco_03", text: "Mantener el audio ambiente de la cocina.", source: "onboarding" },
 ];
 
 export const website = {
