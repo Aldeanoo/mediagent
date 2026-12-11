@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { Deliverable, EditPlan, LinkCompleteResponse, MAX_UPLOAD_BYTES, websiteArchive } from "@mos/schemas";
+import { Deliverable, EditPlan, LinkCompleteResponse, MAX_UPLOAD_BYTES, newId, websiteArchive } from "@mos/schemas";
 import { Workspace, readJson } from "@mos/workspace";
 import { createApiClient } from "../packages/sync/src/index.ts";
 
@@ -32,6 +32,19 @@ const { createClient } = requireApi("@supabase/supabase-js");
 const auth = { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false };
 const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth });
 const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth });
+const bucket = admin.storage.from(SUPABASE_STORAGE_BUCKET || "marketing-os");
+
+async function fixtureObjects(prefix: string): Promise<string[]> {
+  const { data, error } = await bucket.list(prefix);
+  assert(!error, "No se pudieron enumerar los objetos de la prueba.");
+  const objects: string[] = [];
+  for (const entry of data) {
+    const path = `${prefix}/${entry.name}`;
+    if (entry.id) objects.push(path);
+    else objects.push(...await fixtureObjects(path));
+  }
+  return objects;
+}
 
 async function signInDemo() {
   const password = randomBytes(32).toString("base64url");
@@ -62,13 +75,17 @@ const workspaceDir = join(scratch, "workspaces");
 const configDir = join(scratch, "cli");
 const source = await Workspace.open("fuoco-lento", dirname(workspaceSource));
 assert.equal(resolve(source.dir), workspaceSource, "El espacio importado debe llamarse fuoco-lento.");
-const { business, brand, preferences } = await source.bundle();
-assert(business.isExample, "El script solo acepta el negocio de demostración.");
-const { organizationId, ...profile } = business;
-const ws = await Workspace.create({ business: profile, brand, preferences }, workspaceDir);
+const { business: sourceBusiness, brand, preferences } = await source.bundle();
+assert(sourceBusiness.isExample, "El script solo acepta el negocio de demostración.");
+const { organizationId: _, ...sourceProfile } = sourceBusiness;
+const business = { ...sourceProfile, id: newId("business") };
+const ws = await Workspace.create({ business, brand, preferences }, workspaceDir);
 const assets = await source.assets();
-const first = assets.find(({ fileName }) => fileName === "IMG_1810.MOV");
-const second = assets.find(({ fileName }) => fileName === "IMG_1811.MOV");
+const originalFirst = assets.find(({ fileName }) => fileName === "IMG_1810.MOV");
+const originalSecond = assets.find(({ fileName }) => fileName === "IMG_1811.MOV");
+assert(originalFirst && originalSecond, "Importa ambas tomas en el espacio de demostración.");
+const first = { ...originalFirst, id: newId("asset"), businessId: business.id };
+const second = { ...originalSecond, id: newId("asset"), businessId: business.id };
 assert(first?.originalPath && second?.originalPath, "Importa IMG_1810.MOV e IMG_1811.MOV en el espacio de demostración.");
 const originalPaths = [first.originalPath, second.originalPath];
 const before = await Promise.all(originalPaths.map(async (path) => {
@@ -77,10 +94,10 @@ const before = await Promise.all(originalPaths.map(async (path) => {
 }));
 for (const authorized of await source.sources()) await ws.addSource(authorized.path, authorized.label);
 await ws.upsertAssets([first, second]);
-for (const { id } of [first, second]) {
-  const transcript = await source.transcript(id);
+for (const [original, fixture] of [[originalFirst, first], [originalSecond, second]] as const) {
+  const transcript = await source.transcript(original.id);
   assert(transcript?.words.length, "Prepara las transcripciones locales del material de demostración.");
-  await writeFile(ws.p("inventory", "transcripts", id + ".json"), JSON.stringify(transcript));
+  await writeFile(ws.p("inventory", "transcripts", fixture.id + ".json"), JSON.stringify({ ...transcript, assetId: fixture.id }));
 }
 const card = preferences.editing.closingCard.assetPath;
 if (card) {
@@ -128,6 +145,7 @@ const cli = async (...args: string[]) => {
 };
 
 let revoke: (() => Promise<unknown>) | undefined;
+let fixtureOrganizationId: string | undefined;
 try {
   await Promise.race([
     once(api.stdout!, "data"),
@@ -138,9 +156,8 @@ try {
   assert(healthy.ok);
   assert.deepEqual(await healthy.json(), { ok: true });
   const call = createApiClient({ baseUrl: apiUrl, token: await signInDemo() });
-  if (!(await call("listBusinesses")).some(({ id }) => id === business.id)) {
-    await call("createBusiness", { body: { business: profile, brand, preferences } });
-  }
+  const registered = await call("createBusiness", { body: { business, brand, preferences } });
+  fixtureOrganizationId = registered.business.organizationId;
   console.log("Negocio registrado", business.id, email);
   const { code } = await call("linkStart", { body: { businessId: business.id } });
   await cli("link", "--name", "Demostración E2E remota", "--code", code);
@@ -197,8 +214,7 @@ try {
   const notifications = await call("listNotifications", { query: { businessId: business.id } });
   const notification = notifications.find(({ jobId }) => jobId === job.id);
   assert(notification, "Falta la notificación de revisión.");
-  const stored = await admin.storage.from(SUPABASE_STORAGE_BUCKET || "marketing-os")
-    .list(deliverable.objectKey.split("/").slice(0, -1).join("/"));
+  const stored = await bucket.list(deliverable.objectKey.split("/").slice(0, -1).join("/"));
   assert(!stored.error, "Error al verificar los objetos del render en el bucket.");
   const objects = stored.data.map(({ name }: { name: string }) => name).sort();
   assert.deepEqual(objects, ["poster.jpg", "preview.mp4"]);
@@ -303,8 +319,20 @@ try {
   try {
     if (revoke) await revoke();
   } finally {
-    await rm(join(configDir, "credentials.json"), { force: true });
-    api.kill();
-    await exit;
+    try {
+      if (fixtureOrganizationId) {
+        const objects = await fixtureObjects(business.id);
+        if (objects.length) {
+          const removed = await bucket.remove(objects);
+          assert(!removed.error, "No se pudieron retirar los objetos de la prueba.");
+        }
+        const deleted = await admin.from("organizations").delete().eq("id", fixtureOrganizationId);
+        assert(!deleted.error, "No se pudo retirar la organización de prueba.");
+      }
+    } finally {
+      await rm(join(configDir, "credentials.json"), { force: true });
+      api.kill();
+      await exit;
+    }
   }
 }

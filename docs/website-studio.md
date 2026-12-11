@@ -10,12 +10,12 @@
 
 `Business.website` y `Preferences.website` son opcionales. Se editan mediante `updateBusiness` (con `expectedVersion`) o `updatePreferences` (con `version`), respectivamente. Al poner el trabajo en cola, la API combina los ajustes del negocio, los de preferencias y las opciones de la solicitud, en ese orden. El worker genera a partir del contenido y la marca del espacio de trabajo local enlazado, por lo que primero hay que sincronizarlo. Cada `MenuItem` requiere `name` y puede incluir `description`, `category`, `price` y `featured`. Si falta el precio, el sitio lo marca como pendiente.
 
-El contrato ya conserva `whatsappPhone`, `reservationUrl` y `MenuItem.featured`. Su representación en el sitio requiere que `@mos/website` acepte esos valores en el generador y la plantilla. La UI puede guardarlos mediante los contratos existentes.
+El sitio usa `reservationUrl` como acción principal cuando está configurada, `whatsappPhone` para el enlace de WhatsApp y `MenuItem.featured` para ordenar primero los productos destacados. Los ajustes valen también al generar el sitio desde el MCP.
 
 Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Las migraciones 001–003 son suficientes.
 
 ## Prueba remota
 
-Ejecuta `pnpm exec tsx scripts/e2e-remote.ts` con `MOS_E2E_ENV_FILE` apuntando al archivo de entorno del proyecto. Usa `MOS_E2E_PORT` para elegir un puerto libre y `MOS_DEMO_WORKSPACE` si el espacio de demostración no está junto al archivo de entorno. La prueba necesita FFmpeg, FFprobe, tar, los originales autorizados y las transcripciones locales del negocio de ejemplo. Usa la cuenta de prueba marcada por el propio script y revoca el dispositivo temporal al terminar.
+Ejecuta `pnpm exec tsx scripts/e2e-remote.ts` con `MOS_E2E_ENV_FILE` apuntando al archivo de entorno del proyecto. Usa `MOS_E2E_PORT` para elegir un puerto libre y `MOS_DEMO_WORKSPACE` si el espacio de demostración no está junto al archivo de entorno. La prueba necesita FFmpeg, FFprobe, tar, los originales autorizados y las transcripciones locales del negocio de ejemplo. Usa una cuenta dedicada y crea una organización, negocio y archivos de prueba independientes por ejecución. Al terminar retira esos datos temporales y revoca el dispositivo.
 
 La prueba comprueba la revisión, la aprobación y el máster mediante la API, inspecciona el máster con FFprobe y verifica el ZIP de Astro y su descarga firmada. Registra los identificadores, tamaños y tiempos sin mostrar credenciales ni enlaces firmados.
