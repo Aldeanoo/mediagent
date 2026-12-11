@@ -60,7 +60,7 @@ const minimaxConfig = { apiKey: process.env.MINIMAX_API_KEY, baseURL: process.en
 const app = createApp({
   repo, verifyUser,
   analyticsService,
-  chat: minimaxChat(minimaxConfig),
+  chat: minimaxChat({ ...minimaxConfig, label: process.env.MINIMAX_MODEL_LABEL }),
   revisionPlanner: minimaxRevisionPlanner(minimaxConfig),
   storage, compute,
   webOrigin: process.env.MOS_WEB_ORIGIN || undefined,
