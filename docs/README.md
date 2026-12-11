@@ -12,6 +12,7 @@
 | [Diagnóstico](troubleshooting.md) | Windows, FFmpeg, HDR, NVENC y servicios externos. |
 | [Contribuir](contributing.md) | Ámbito, ramas, convenciones y pruebas. |
 | [Website Studio](website-studio.md) | Generación, ZIP reproducible y prueba remota. |
+| [Proveedores de analíticas y Umami](analytics-providers.md) | Vías gratuitas por red (APIs y CSV nativo), cuotas y configuración de Umami. |
 | [Contrato de integración](integration.md) | Propiedad de carpetas y contratos entre componentes. |
 | [Auditoría](audit-hardening.md) | Correcciones AUD-01 a AUD-08 y validaciones. |
 | [Solicitudes de integración](requests/README.md) | Historial de propuestas y pendientes. |
