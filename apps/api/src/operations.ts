@@ -1,0 +1,163 @@
+import {
+  Brand, Business, Calendar, ContentItem, FeedbackBody, Preferences, Revision, StyleRule, newId,
+  type BusinessBundle, type CreateBusinessBody,
+} from "@mos/schemas";
+import { z } from "zod";
+import { type Actor, hash, scoped } from "./auth.ts";
+import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
+import { enqueue } from "./queue.ts";
+import type { Entity, EntityData, Row, Transaction } from "./repo.ts";
+
+export const expectedVersion = z.number().int().nonnegative();
+export const BusinessPatch = Business.omit({
+  id: true, organizationId: true, createdAt: true, updatedAt: true, version: true,
+}).partial().extend({ expectedVersion }).strict();
+export const RuleBody = StyleRule.pick({ text: true, scope: true, active: true, check: true })
+  .extend({ expectedVersion: expectedVersion.optional() });
+type Feedback = z.output<typeof FeedbackBody>;
+
+export async function requireScope(tx: Transaction, actor: Actor, businessId: string) {
+  if (!(await scoped(tx, actor)).includes(businessId)) throw missing();
+}
+
+export async function getRow<E extends Entity>(tx: Transaction, actor: Actor, entity: E, id: string, lock = false) {
+  const row = await tx.get(entity, id);
+  if (!row) throw missing();
+  await requireScope(tx, actor, row.businessId);
+  if (!lock) return row;
+  const locked = await tx.get(entity, id, true);
+  if (!locked || locked.businessId !== row.businessId) throw missing();
+  return locked;
+}
+
+export async function compareAndPut<E extends Entity>(
+  tx: Transaction, entity: E, row: Row<E>, data: EntityData<E>, expected = row.version,
+) {
+  if (expected !== row.version) throw conflict(row.data);
+  const updated = await tx.put(entity, row.id, row.businessId, data, expected);
+  if (!updated) throw conflict((await tx.get(entity, row.id))?.data ?? null);
+  return updated.data;
+}
+
+export async function bundle(tx: Transaction, actor: Actor, id: string): Promise<BusinessBundle> {
+  const { data: business } = await getRow(tx, actor, "business", id);
+  const brand = (await tx.get("brand", id))?.data ?? Brand.parse({ businessId: id });
+  const preferences = (await tx.get("preferences", id))?.data ?? Preferences.parse({ businessId: id });
+  return { business, brand, preferences };
+}
+
+export async function createBusiness(tx: Transaction, actor: Actor, body: z.output<typeof CreateBusinessBody>) {
+  if (actor.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
+  const organizationId = body.business.organizationId ?? newId("organization");
+  if (body.business.organizationId) {
+    if (!(await tx.isMember(actor.userId, organizationId))) throw missing();
+  } else {
+    await tx.createOrganization(organizationId, body.business.name, actor.userId);
+  }
+  const id = newId("business");
+  const now = await tx.now();
+  const business = Business.parse({ ...body.business, id, organizationId, createdAt: now, updatedAt: now });
+  if ((await tx.list("business", await scoped(tx, actor))).some((row) =>
+    row.data.organizationId === organizationId && row.data.slug === business.slug)) {
+    throw new ApiFailure(409, "slug_conflict", "Ya existe ese identificador de negocio.");
+  }
+  if (!(await tx.put("business", id, id, business, null))) {
+    throw new ApiFailure(409, "slug_conflict", "Ya existe ese identificador de negocio.");
+  }
+  const brand = Brand.parse({ ...body.brand, businessId: id });
+  const preferences = Preferences.parse({ ...body.preferences, businessId: id });
+  await tx.put("brand", id, id, brand, null);
+  await tx.put("preferences", id, id, preferences, null);
+  await tx.put("calendar", id, id, Calendar.parse({ businessId: id }), null);
+  return { business, brand, preferences };
+}
+
+export async function patchBusiness(tx: Transaction, actor: Actor, id: string, body: z.output<typeof BusinessPatch>) {
+  const row = await getRow(tx, actor, "business", id, true);
+  const { expectedVersion: expected, ...patch } = body;
+  if (patch.slug && patch.slug !== row.data.slug && (await tx.list("business", await scoped(tx, actor))).some((other) =>
+    other.data.organizationId === row.data.organizationId && other.data.slug === patch.slug)) {
+    throw new ApiFailure(409, "slug_conflict", "Ya existe ese identificador de negocio.");
+  }
+  return compareAndPut(tx, "business", row, Business.parse({ ...row.data, ...patch, updatedAt: await tx.now() }), expected);
+}
+
+export async function updatePreferences(tx: Transaction, actor: Actor, id: string, body: Preferences, expected = body.version) {
+  const row = await getRow(tx, actor, "preferences", id, true);
+  if (body.businessId !== id) throw invalid("El identificador del negocio no coincide.");
+  return compareAndPut(tx, "preferences", row, body, expected);
+}
+
+export async function addRule(tx: Transaction, actor: Actor, id: string, input: z.output<typeof RuleBody>) {
+  const row = await getRow(tx, actor, "preferences", id, true);
+  const { expectedVersion: expected, ...fields } = input;
+  const rule = StyleRule.parse({ ...fields, id: newId("rule"), source: { kind: "manual" }, createdAt: await tx.now() });
+  await compareAndPut(tx, "preferences", row, { ...row.data, rules: [...row.data.rules, rule] }, expected);
+  return rule;
+}
+
+async function currentReview(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
+  const content = await getRow(tx, actor, "content", contentId, true);
+  const revision = await tx.get("revision", revisionId, true);
+  if (!revision || revision.businessId !== content.businessId || revision.data.contentId !== contentId) throw missing();
+  if (content.data.currentRevisionId !== revisionId) {
+    throw new ApiFailure(409, "stale_revision", "La revisión seleccionada ya no es la actual.");
+  }
+  return { content, revision };
+}
+
+export async function feedback(tx: Transaction, actor: Actor, contentId: string, body: Feedback) {
+  const { content, revision } = await currentReview(tx, actor, contentId, body.revisionId);
+  if (content.data.status !== "in_review" && content.data.status !== "changes_requested") {
+    throw new ApiFailure(409, "not_in_review", "El contenido no está pendiente de revisión.");
+  }
+  if (revision.data.feedback) {
+    if (revision.data.feedback !== body.feedback) throw new ApiFailure(409, "feedback_exists", "La revisión ya recibió una corrección.");
+    const prefs = (await tx.get("preferences", content.businessId))?.data;
+    const rule = prefs?.rules.find(({ id }) => revision.data.learnedRuleIds.includes(id));
+    return { rule };
+  }
+  const now = await tx.now();
+  const text = body.ruleText?.trim() || body.feedback.trim();
+  const rule = body.learnRule && text.length >= 3 ? StyleRule.parse({
+    id: newId("rule"), scope: "video", text: text.slice(0, 300), createdAt: now,
+    source: { kind: "correction", contentId, revisionId: revision.id, feedback: body.feedback },
+  }) : undefined;
+  if (rule) {
+    const prefs = await getRow(tx, actor, "preferences", content.businessId, true);
+    await compareAndPut(tx, "preferences", prefs, { ...prefs.data, rules: [...prefs.data.rules, rule] });
+  }
+  await compareAndPut(tx, "revision", revision, Revision.parse({
+    ...revision.data, feedback: body.feedback, learnedRuleIds: rule ? [...revision.data.learnedRuleIds, rule.id] : revision.data.learnedRuleIds,
+  }));
+  await compareAndPut(tx, "content", content, { ...content.data, status: "changes_requested", updatedAt: now });
+  return { rule };
+}
+
+export async function approve(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
+  const { content, revision } = await currentReview(tx, actor, contentId, revisionId);
+  if (content.data.approvedRevisionId === revision.id && content.data.status !== "in_review") return content.data;
+  if (content.data.status !== "in_review") {
+    throw new ApiFailure(409, "not_in_review", "El contenido no está pendiente de revisión.");
+  }
+  if (revision.data.preview?.qa?.passed === false) {
+    throw new ApiFailure(409, "qa_failed", "La vista previa tiene controles de calidad pendientes.");
+  }
+  return compareAndPut(tx, "content", content, ContentItem.parse({
+    ...content.data, updatedAt: await tx.now(), status: "approved", approvedRevisionId: revision.id,
+  }));
+}
+
+export async function renderFinal(tx: Transaction, actor: Actor, revisionId: string) {
+  const revision = await getRow(tx, actor, "revision", revisionId);
+  const content = await getRow(tx, actor, "content", revision.data.contentId, true);
+  if (content.data.approvedRevisionId !== revisionId || !["approved", "final_ready"].includes(content.data.status)) {
+    throw new ApiFailure(409, "revision_not_approved", "Aprueba la revisión antes de solicitar el render final.");
+  }
+  const job = await enqueue(tx, {
+    type: "render_final", businessId: content.businessId, input: { contentId: content.id, revisionId },
+    compute: "local", idempotencyKey: "render_final:" + content.businessId + ":" + hash(revisionId),
+  });
+  return { jobId: job.id, status: job.status };
+}
+
