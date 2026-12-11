@@ -1,28 +1,29 @@
 import { actionErrors, activeJobs, createStore, enqueueDecision, enqueueWebsiteBuild, execute, failureAnswer, isActionAnswer, matchesRevision, pendingForBusiness } from "./state.js";
-import { calendarView, contentDetail, contentList, el, emptyWorkspace, headerText, homeView, reviewState, rulesView, tabs, webView } from "./views.js";
+import { calendarView, contentDetail, contentList, el, emptyWorkspace, headerText, homeView, reviewState, rulesView, tabs, updatePreviewDuration, webView } from "./views.js";
 
 export function start(deska, shell, resolveAsset) {
   if (!deska) {
-    shell.replaceChildren(el("p", { class: "empty" }, "Abre este panel desde Deska para conectarlo con tu agente."));
+    shell.replaceChildren(el("p", { class: "alert empty" }, "Abre este panel desde Deska para conectarlo con tu agente."));
     return;
   }
   const store = createStore(deska.storage);
-  const title = el("h1", {}, "Conectando con Deska");
-  const brand = el("div", { class: "brand" }, "Marketing OS");
-  const business = el("div", { class: "line business" }, title);
+  const title = el("h1", { translate: "no" }, "Conectando con Deska");
+  const brand = el("div", { class: "brand", translate: "no" }, "Marketing OS");
+  const business = el("div", { class: "business" }, title);
   const timestamp = el("p", { class: "muted" });
-  const disconnected = el("p", { class: "notice", role: "status", hidden: "" },
+  const disconnected = el("p", { class: "alert", "data-tone": "warning", role: "status", hidden: "" },
     "El acceso de agentes está desactivado. Puedes seguir revisando el último estado guardado.");
-  const retryStorage = el("button", { type: "button", class: "secondary" }, "Volver a consultar");
+  const retryStorage = el("button", { type: "button", class: "button button-outline button-sm" }, "Volver a consultar");
   retryStorage.addEventListener("click", () => refresh());
-  const storageNotice = el("div", { class: "notice", hidden: "" },
+  const storageNotice = el("div", { class: "alert error", hidden: "" },
     el("p", { role: "status" }, "No se pudo consultar el estado guardado."), retryStorage);
-  const actionNotice = el("p", { class: "notice", role: "alert", hidden: "" });
-  const migrationNotice = el("p", { class: "notice", role: "status", hidden: "" },
+  const actionNotice = el("p", { class: "alert error", role: "alert", hidden: "" });
+  const migrationNotice = el("p", { class: "alert", "data-tone": "warning", role: "status", hidden: "" },
     "Hay decisiones de una versión anterior cuyo negocio no se pudo identificar. Revisa esas fichas desde el negocio correspondiente.");
-  const nav = el("nav", { "aria-label": "Secciones" });
+  const nav = el("nav", { class: "tabs", "aria-label": "Secciones" });
   const main = el("main", { class: "main", "aria-busy": "true" },
-    el("p", { class: "empty", role: "status" }, "Consultando el estado guardado…"));
+    el("div", { class: "alert empty loading", role: "status" },
+      "Consultando el estado guardado…", el("span", { class: "skeleton", "aria-hidden": "true" })));
   const controls = tabs.map(([id, name]) => {
     const button = el("button", { type: "button" }, name);
     button.addEventListener("click", () => selectTab(id));
@@ -125,7 +126,7 @@ export function start(deska, shell, resolveAsset) {
     } catch (error) {
       console.warn("Could not read panel storage", error?.code);
       if (init?.place !== "connector") {
-        if (!init) shell.replaceChildren(el("p", { class: "notice", role: "status" },
+        if (!init) shell.replaceChildren(el("p", { class: "alert error", role: "status" },
           "No se pudo conectar con Deska. Vuelve a abrir el panel."));
         else if (!state) main.replaceChildren();
         main.removeAttribute("aria-busy");
@@ -144,7 +145,7 @@ export function start(deska, shell, resolveAsset) {
     migrationNotice.hidden = !state.unassignedDecisions.length;
     title.textContent = state.business?.name ?? "Tu estudio de contenido";
     const example = business.querySelector(".example");
-    if (state.business?.isExample && !example) business.append(el("span", { class: "badge example" }, "Ejemplo"));
+    if (state.business?.isExample && !example) business.append(el("span", { class: "badge example", "data-tone": "warning" }, "Ejemplo"));
     if (!state.business?.isExample) example?.remove();
     timestamp.textContent = headerText(state);
     timestamp.hidden = !state.updatedAt;
@@ -195,6 +196,7 @@ export function start(deska, shell, resolveAsset) {
         currentVideo?.pause();
         main.replaceChildren(view);
       }
+      if (state.tab === "content" && card) updatePreviewDuration(view);
       if (state.tab === "content" && card &&
           (renderedTab !== "content" || renderedCard?.contentId !== card.contentId) && isVisible()) {
         main.querySelector("h2")?.focus({ preventScroll: true });

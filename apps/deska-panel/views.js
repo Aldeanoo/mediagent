@@ -1,12 +1,38 @@
 import { activeJobs, canReview, hasPendingDecision, mediaPath, outcomeForCard } from "./state.js";
 
+const statusLabels = new Map(Object.entries({
+  draft: ["Borrador"],
+  rendering: ["Renderizando", "warning"],
+  in_review: ["En revisión", "review"],
+  review: ["En revisión", "review"],
+  ready_for_review: ["En revisión", "review"],
+  changes_requested: ["Cambios solicitados", "warning"],
+  approved: ["Aprobado", "success"],
+  final_ready: ["Final listo", "success"],
+  scheduled: ["Programado"],
+  published: ["Publicado", "success"],
+  rejected: ["Rechazado", "error"],
+  queued: ["En cola"],
+  analyzing: ["Analizando", "warning"],
+  processing: ["Procesando", "warning"],
+  completed: ["Completado", "success"],
+  failed: ["Fallido", "error"],
+  cancelled: ["Cancelado"],
+  planned: ["Planificado"],
+  prepared: ["Preparado"],
+  awaiting_confirmation: ["Por confirmar", "warning"],
+  proposed: ["Propuesto"],
+  confirmed: ["Confirmado", "success"],
+  pending: ["Pendiente", "warning"],
+  applied: ["Aplicada", "success"],
+  stale: ["Desfasada", "warning"],
+  not_found: ["No disponible", "error"],
+  decision_rejected: ["No aplicada", "error"],
+  active: ["Activa", "success"],
+  inactive: ["Desactivada"],
+}));
 const labels = new Map(Object.entries({
-  draft: "Borrador", rendering: "Renderizando", in_review: "En revisión", review: "En revisión",
-  ready_for_review: "En revisión", changes_requested: "Cambios solicitados", approved: "Aprobado",
-  final_ready: "Final listo", scheduled: "Programado", published: "Publicado", rejected: "Rechazado",
-  queued: "En cola", analyzing: "Analizando", processing: "Procesando", completed: "Completado",
-  failed: "Fallido", cancelled: "Cancelado", planned: "Planificado", pending: "Pendiente",
-  correction: "Corrección", onboarding: "Configuración inicial", manual: "Añadida manualmente", example: "Ejemplo",
+  correction: "Aprendida", onboarding: "Onboarding", manual: "Manual", example: "Ejemplo",
   render_preview: "Generar previsualización", render_final: "Renderizar versión final",
   analyze: "Analizar material", build_website: "Generar sitio web",
   import: "Importar material", proxy: "Preparar copias de revisión", contact_sheet: "Preparar fotogramas",
@@ -14,20 +40,18 @@ const labels = new Map(Object.entries({
   reel: "Reel", photo: "Foto", carousel: "Carrusel", story: "Historia", post: "Publicación",
   instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube",
   website: "Sitio web", google_business: "Perfil de Empresa en Google",
-  prepared: "Preparado", awaiting_confirmation: "Por confirmar", proposed: "Propuesto", confirmed: "Confirmado",
 }));
-const label = value => labels.get(value) ?? "Estado desconocido";
 const titles = card => card.title.trim() || "Contenido sin título";
 const resolveLocalAsset = path => new URL(path, import.meta.url).href;
 const decimal = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
 const dateTime = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "short" });
 const dateOnly = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeZone: "UTC" });
 const reviewNotices = {
-  pending: ["Pendiente", "Decisión guardada. Pídele a tu agente que la procese."],
-  applied: ["Aplicada", "El agente confirmó la decisión. Falta actualizar la ficha desde Marketing OS."],
-  stale: ["Desfasada", "La versión ya no admite esta decisión. Pídele a tu agente que actualice la ficha."],
-  not_found: ["No disponible", "El agente no encontró este contenido. Pídele que actualice la ficha."],
-  rejected: ["No aplicada", "El agente rechazó esta decisión. Puedes enviar una nueva cuando corresponda."],
+  pending: "Decisión guardada. Pídele a tu agente que la procese.",
+  applied: "El agente confirmó la decisión. Falta actualizar la ficha desde Marketing OS.",
+  stale: "La versión ya no admite esta decisión. Pídele a tu agente que actualice la ficha.",
+  not_found: "El agente no encontró este contenido. Pídele que actualice la ficha.",
+  rejected: "El agente rechazó esta decisión. Puedes enviar una nueva cuando corresponda.",
 };
 
 export const tabs = [
@@ -43,9 +67,13 @@ export function el(tag, attrs, ...children) {
 }
 
 const muted = text => el("p", { class: "muted" }, text);
-const empty = text => el("p", { class: "empty" }, text);
-const badge = (text, kind = "") => el("span", { class: "badge " + kind }, text);
-function button(text, onClick, className = "") {
+const empty = text => el("p", { class: "alert empty" }, text);
+const badge = (text, tone = "neutral") => el("span", { class: "badge", "data-tone": tone }, text);
+const status = value => statusLabels.get(value) ?? ["Estado desconocido"];
+const statusBadge = value => badge(...status(value));
+const listCard = rows => el("div", { class: "card list-card" }, rows);
+
+function button(text, onClick, className = "button") {
   const node = el("button", { type: "button", class: className }, text);
   node.addEventListener("click", onClick);
   return node;
@@ -60,20 +88,20 @@ function formatDate(value) {
 function jobRows(state) {
   const jobs = activeJobs(state);
   if (!jobs.length) return empty("No hay trabajos recientes.");
-  return el("ul", { class: "rows" }, ...jobs.map(job => {
+  return listCard(el("ul", { class: "rows" }, ...jobs.map(job => {
     const title = labels.get(job.type) ?? "Trabajo de Marketing OS";
     const progress = Math.round(job.progress * 100);
     return el("li", { class: "row job" },
-      el("div", { class: "line" }, el("strong", {}, title), badge(label(job.status), job.status === "failed" ? "error" : "")),
+      el("div", { class: "line" }, el("strong", {}, title), statusBadge(job.status)),
       ...(job.label ? [muted(job.label)] : []),
-      ...(job.status === "failed" ? [] : [el("div", { class: "line progress" },
+      ...(job.status === "failed" ? [] : [el("div", { class: "progress" },
         el("progress", { value: job.progress, max: "1", "aria-label": title }),
-        el("span", {}, progress + "%"))]));
-  }));
+        el("output", { "aria-hidden": "true" }, progress + "%"))]));
+  })));
 }
 
 export function emptyWorkspace() {
-  return el("section", { class: "stack empty empty-workspace" },
+  return el("section", { class: "alert empty empty-workspace" },
     el("h2", {}, "Aún no hay un negocio conectado"),
     el("p", {}, "Abre una tarea de Marketing OS en Deska y permite el acceso al MCP del panel. Pide a tu agente que envíe el estado del negocio."),
     el("details", { class: "technical" }, el("summary", {}, "Acciones para el agente"),
@@ -86,7 +114,7 @@ function inventoryPreviews(files, resolveAsset) {
   for (const [index, file] of files.entries()) {
     const path = mediaPath(file, "image");
     if (!path) continue;
-    const image = el("img", { alt: `Miniatura ${index + 1} del inventario`, src: resolveAsset(path) });
+    const image = el("img", { alt: `Miniatura ${index + 1} del inventario`, width: "80", height: "80", loading: "lazy", src: resolveAsset(path) });
     image.addEventListener("error", () => {
       image.remove();
       fallback.hidden = strip.children.length > 0;
@@ -100,20 +128,21 @@ function inventoryPreviews(files, resolveAsset) {
 
 export function homeView(state, resolveAsset = resolveLocalAsset, pending, openContent) {
   const view = el("section", { class: "stack" });
-  if (pending) view.append(el("section", { class: "line notice" },
+  if (pending) view.append(el("section", { class: "alert", "data-tone": "warning" },
     el("p", {}, pending === 1 ? "1 decisión pendiente de procesar" : `${pending} decisiones pendientes de procesar`),
-    button("Ver contenido", openContent, "secondary")));
+    button("Ver contenido", openContent, "button button-outline button-sm")));
   if (state.inventory) {
-    view.append(el("section", { class: "stack" },
-      el("h2", {}, "Inventario"),
-      el("dl", { class: "metrics" },
-        ...[
-          ["Vídeos", state.inventory.videos], ["Fotos", state.inventory.photos],
-          ["Analizados", state.inventory.analyzed], ["Minutos", state.inventory.totalMinutes],
-        ].map(([name, value]) => el("div", {},
-          el("dt", {}, name), el("dd", {}, decimal.format(value)))),
-      ),
-      inventoryPreviews(state.inventory.thumbnailFiles ?? [], resolveAsset)));
+    view.append(el("section", { class: "card" },
+      el("header", { class: "card-header" }, el("h2", {}, "Inventario")),
+      el("div", { class: "card-content" },
+        el("dl", { class: "metrics" },
+          ...[
+            ["Vídeos", state.inventory.videos], ["Fotos", state.inventory.photos],
+            ["Analizados", state.inventory.analyzed], ["Minutos", state.inventory.totalMinutes],
+          ].map(([name, value]) => el("div", {},
+            el("dt", {}, name), el("dd", {}, decimal.format(value)))),
+        )),
+      el("div", { class: "card-footer" }, inventoryPreviews(state.inventory.thumbnailFiles ?? [], resolveAsset))));
   } else {
     view.append(empty("El inventario aparecerá cuando tu agente envíe el estado del negocio."));
   }
@@ -127,8 +156,23 @@ export function reviewState(state, card) {
 }
 
 function reviewStatus(card, review) {
-  if (review) return [reviewNotices[review][0], ["pending", "applied"].includes(review) ? "pending" : ""];
-  return [label(card.status), canReview(card) ? "review" : ["approved", "final_ready"].includes(card.status) ? "positive" : ""];
+  return review === "rejected" ? "decision_rejected" : review ?? card.status;
+}
+
+function chevron(direction) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  svg.setAttribute("class", "chevron");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  path.setAttribute("d", direction === "left" ? "M10 4 6 8l4 4" : "m6 4 4 4-4 4");
+  path.setAttribute("fill", "none");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "1.5");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
 }
 
 export function contentList(state, select) {
@@ -136,13 +180,24 @@ export function contentList(state, select) {
   if (!state.contents.length) return el("section", { class: "stack" }, title,
     empty("Tu agente puede enviar aquí contenido para revisar."));
   const list = el("ul", { class: "rows" }, ...state.contents.map(card => {
-    const control = button("", () => select(card.contentId), "card");
-    control.append(el("span", { class: "line" }, el("strong", {}, titles(card)),
-      el("span", { class: "arrow", "aria-hidden": "true" }, "›")),
-      el("span", { class: "card-meta" }, badge(...reviewStatus(card, reviewState(state, card))), "Versión " + card.revision));
+    const control = button("", () => select(card.contentId), "item-button");
+    control.append(el("span", { class: "line" }, el("strong", { translate: "no" }, titles(card)), chevron("right")),
+      el("span", { class: "card-meta" }, statusBadge(reviewStatus(card, reviewState(state, card))),
+        el("span", { class: "version" }, "Versión " + card.revision)));
     return el("li", {}, control);
   }));
-  return el("section", { class: "stack" }, title, list);
+  return el("section", { class: "stack" }, title, listCard(list));
+}
+
+export function updatePreviewDuration(view) {
+  const duration = view?.querySelector(".duration");
+  if (!duration) return;
+  const video = view.querySelector("video");
+  duration.hidden = !video || video.error !== null || !Number.isFinite(video.duration);
+  if (!duration.hidden) {
+    const seconds = Math.round(video.duration);
+    duration.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  }
 }
 
 function media(card, resolveAsset = resolveLocalAsset) {
@@ -154,7 +209,7 @@ function media(card, resolveAsset = resolveLocalAsset) {
   const poster = asset(card.posterFile, "image");
   const strip = el("div", { class: "storyboard", "aria-label": "Fotogramas" });
   const frames = el("section", { class: "stack frames", hidden: "" }, el("h3", {}, "Fotogramas"), strip);
-  const message = muted("El agente aún no ha enviado una previsualización.");
+  const message = empty("El agente aún no ha enviado una previsualización.");
   message.setAttribute("role", "status");
   message.hidden = Boolean(src);
   const container = el("section", { class: "stack media", "aria-label": card.status === "final_ready" ? "Vídeo final" : "Previsualización" }, message, frames);
@@ -162,13 +217,14 @@ function media(card, resolveAsset = resolveLocalAsset) {
     message.textContent = strip.children.length
       ? "No se pudo reproducir el vídeo. Puedes revisar los fotogramas disponibles."
       : "No se pudo reproducir el vídeo. Pide a tu agente que vuelva a copiar la previsualización.";
+    message.className = "alert error";
     message.hidden = false;
   }
   const imagePaths = card.storyboardFiles?.length ? card.storyboardFiles : poster ? [card.posterFile] : [];
   imagePaths.forEach((frame, index) => {
     const path = asset(frame, "image");
     if (!path) return;
-    const image = el("img", { alt: `Fotograma ${index + 1}`, loading: "lazy", src: path });
+    const image = el("img", { alt: `Fotograma ${index + 1}`, width: "90", height: "160", loading: "lazy", src: path });
     image.addEventListener("error", () => {
       image.remove();
       frames.hidden = !strip.children.length;
@@ -183,25 +239,21 @@ function media(card, resolveAsset = resolveLocalAsset) {
       "aria-label": card.status === "final_ready" ? "Vídeo final" : "Previsualización de vídeo",
       ...(poster && { poster }),
     });
-    const duration = el("span", { class: "duration", hidden: "" });
-    const player = el("figure", { class: "player" }, video,
-      el("figcaption", { class: "line" }, card.status === "final_ready" ? "Entrega final" : "Previsualización", duration));
-    video.addEventListener("loadedmetadata", () => {
-      if (!Number.isFinite(video.duration)) return;
-      const seconds = Math.round(video.duration);
-      duration.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-      duration.hidden = false;
-    });
+    const player = el("figure", { class: "card player" }, video,
+      el("figcaption", {}, card.status === "final_ready" ? "Entrega final" : "Previsualización"));
+    const syncDuration = () => updatePreviewDuration(video.closest(".review-detail"));
+    video.addEventListener("loadedmetadata", syncDuration);
+    video.addEventListener("emptied", syncDuration);
     const retry = button("Reintentar vídeo", () => {
       retry.hidden = true;
       message.hidden = true;
       player.hidden = false;
-      duration.hidden = true;
       video.load();
-    }, "secondary");
+    }, "button button-outline");
     retry.hidden = true;
     video.addEventListener("error", () => {
       showPlaybackError();
+      syncDuration();
       player.hidden = true;
       retry.hidden = false;
     });
@@ -214,35 +266,51 @@ function media(card, resolveAsset = resolveLocalAsset) {
 
 export function contentDetail(state, card, back, submit, resolveAsset) {
   const review = reviewState(state, card);
-  const [status, kind] = reviewStatus(card, review);
+  const [label, tone] = status(reviewStatus(card, review));
+  const backButton = button("Todo el contenido", back, "button button-ghost button-sm back");
+  backButton.prepend(chevron("left"));
   const view = el("article", { class: "stack review-detail" },
-    button("‹ Todo el contenido", back, "back"),
-    el("div", { class: "stack detail-heading" },
-      el("h2", { tabindex: "-1" }, titles(card)),
-      el("div", { class: "card-meta" }, badge(status, kind),
-        el("span", {}, "Versión ", el("span", { class: "version" }, String(card.revision))))));
+    backButton,
+    el("header", { class: "stack detail-heading" },
+      el("h2", { class: "piece-title", tabindex: "-1", translate: "no" }, titles(card)),
+      el("div", { class: "card-meta" }, badge(label, tone),
+        el("span", { class: "version" }, "Versión " + card.revision),
+        el("span", { class: "duration", hidden: "" }))));
   const notes = el("div", { class: "stack review-notes" });
-  const decision = el("section", { class: "stack", "aria-label": "Revisión" });
-  if (review) decision.append(el("p", { class: "notice", role: "status" }, reviewNotices[review][1]));
+  const decision = el("section", { class: "card decision", "aria-labelledby": "decision-title" },
+    el("header", { class: "card-header" }, el("h3", { id: "decision-title" }, "Revisión")));
+  const decisionBody = el("div", { class: "card-content stack" });
+  if (review) decisionBody.append(el("p", { class: "alert", "data-tone": tone, role: "status" }, reviewNotices[review]));
   if (canReview(card) && (!review || review === "rejected")) {
-    const feedback = el("textarea", { maxlength: "2000", rows: "3" });
+    const feedback = el("textarea", { class: "field", maxlength: "2000", rows: "3" });
     const checkbox = el("input", { type: "checkbox" });
-    const changeBox = el("form", { class: "stack note", hidden: "" },
-      el("label", { class: "stack" }, "Cambios para esta versión", feedback),
-      el("label", { class: "checkbox" }, checkbox, "Guardar como regla"));
-    const approve = button("Aprobar versión " + card.revision, () => send("approve"), "primary");
+    const error = el("p", { id: "feedback-error", class: "alert error", role: "alert", hidden: "" });
+    const changeBox = el("form", { id: "review-feedback", class: "stack change-form", hidden: "" },
+      el("hr", { class: "separator" }),
+      el("label", { class: "field-label" }, "Cambios para esta versión", feedback),
+      error, el("label", { class: "checkbox" }, checkbox, "Guardar como regla"));
+    const approve = button("Aprobar", () => send("approve"), "button");
+    approve.setAttribute("aria-label", "Aprobar versión " + card.revision);
     const request = button("Pedir cambios", () => {
       changeBox.hidden = !changeBox.hidden;
       request.setAttribute("aria-expanded", String(!changeBox.hidden));
       if (!changeBox.hidden) feedback.focus();
-    }, "secondary");
+    }, "button button-outline");
     request.setAttribute("aria-expanded", "false");
-    const error = el("p", { class: "notice error", role: "alert", hidden: "" });
-    const save = el("button", { class: "primary", type: "submit" }, "Enviar cambios");
+    request.setAttribute("aria-controls", changeBox.id);
+    const save = el("button", { class: "button", type: "submit" }, "Enviar cambios");
+    function clearError() {
+      error.hidden = true;
+      feedback.removeAttribute("aria-invalid");
+      feedback.removeAttribute("aria-describedby");
+    }
+    feedback.addEventListener("input", clearError);
     const controls = [approve, request, save];
     async function send(choice) {
-      error.hidden = true;
+      clearError();
       if (choice === "request_changes" && !feedback.value.trim()) {
+        feedback.setAttribute("aria-invalid", "true");
+        feedback.setAttribute("aria-describedby", error.id);
         error.textContent = "Describe los cambios antes de enviarlos.";
         error.hidden = false;
         feedback.focus();
@@ -257,14 +325,18 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
       event.preventDefault();
       send("request_changes");
     });
-    decision.append(el("div", { class: "actions" }, approve, request), changeBox, error);
+    decisionBody.append(el("div", { class: "actions" }, approve, request), changeBox);
   }
-  if (decision.children.length) notes.append(decision);
-  if (card.caption) notes.append(el("section", { class: "stack note" },
-    el("h3", {}, "Texto de la publicación"), el("p", { class: "copy" }, card.caption)));
-  if (card.qaSummary) notes.append(el("section", { class: "stack note" },
+  if (decisionBody.children.length) {
+    decision.append(decisionBody);
+    notes.append(decision);
+  }
+  if (card.caption) notes.append(el("section", { class: "stack" },
+    el("h3", {}, "Texto de la publicación"), el("p", { class: "copy", translate: "no" }, card.caption)));
+  if (card.qaSummary) notes.append(el("section", { class: "stack" },
     el("h3", {}, "Control de calidad"), el("p", { class: "copy" }, card.qaSummary)));
-  notes.append(el("details", { class: "technical" }, el("summary", {}, "Detalle técnico"), el("code", {}, card.contentId)));
+  notes.append(el("details", { class: "technical" }, el("summary", {}, "Detalle técnico"),
+    el("code", { translate: "no" }, card.contentId)));
   view.append(el("div", { class: "review-layout" }, media(card, resolveAsset), notes));
   return view;
 }
@@ -275,24 +347,24 @@ export function calendarView(state, select) {
   const sorted = [...state.calendar].sort((a, b) => a.date.localeCompare(b.date));
   if (!sorted.length) return el("section", { class: "stack" }, el("h2", {}, "Calendario"),
     empty("No hay publicaciones en el calendario."));
-  view.append(el("ul", { class: "rows" }, ...sorted.map(entry => {
+  view.append(listCard(el("ul", { class: "rows" }, ...sorted.map(entry => {
     const card = cards.get(entry.contentId);
     return el("li", { class: "row stack" },
       el("div", { class: "line" }, el("time", { datetime: entry.date }, formatDate(entry.date)),
-        badge(label(entry.status))),
-      el("div", { class: "line" }, card ? button(titles(card), () => select(card.contentId), "link")
+        statusBadge(entry.status)),
+      el("div", { class: "line" }, card ? button(titles(card), () => select(card.contentId), "button button-ghost button-sm link")
         : el("span", {}, "Publicación sin ficha"), el("span", { class: "muted" }, labels.get(entry.platform.toLowerCase()) ?? "Otra plataforma")),
-      ...(!card ? [el("details", { class: "technical" }, el("summary", {}, "Detalle técnico"), el("code", {}, entry.contentId))] : []));
-  })));
+      ...(!card ? [el("details", { class: "technical" }, el("summary", {}, "Detalle técnico"), el("code", { translate: "no" }, entry.contentId))] : []));
+  }))));
   return view;
 }
 
 export function rulesView(state) {
   const view = el("section", { class: "stack" }, el("h2", {}, "Reglas"));
-  view.append(state.rules.length ? el("ul", { class: "rows" }, ...state.rules.map(rule =>
+  view.append(state.rules.length ? listCard(el("ul", { class: "rows" }, ...state.rules.map(rule =>
     el("li", { class: "row stack" }, el("p", { class: "copy" }, rule.text),
-      el("div", { class: "line" }, muted(labels.get(rule.source) ?? "Origen sin especificar"),
-        rule.active === false ? badge("Desactivada") : badge("Activa", "positive"))))) : empty("El agente aún no ha enviado reglas para este negocio."));
+      el("div", { class: "line" }, badge(labels.get(rule.source) ?? "Origen sin especificar"),
+        statusBadge(rule.active === false ? "inactive" : "active")))))) : empty("El agente aún no ha enviado reglas para este negocio."));
   return view;
 }
 
@@ -304,14 +376,14 @@ export function webView(state, onBuild, resolveAsset = resolveLocalAsset) {
   }
   const { website, websiteRequest } = state;
   const building = website && !["completed", "failed", "cancelled"].includes(website.status);
-  const build = button(website?.status === "completed" ? "Volver a generar" : "Generar sitio web", onBuild, "primary");
+  const build = button(website?.status === "completed" ? "Volver a generar" : "Generar sitio web", onBuild, "button");
   build.disabled = Boolean(websiteRequest || building);
   view.append(build);
-  if (websiteRequest) view.append(el("p", { role: "status", class: "notice" }, "Solicitud guardada. Pídele a tu agente que genere el sitio web."));
+  if (websiteRequest) view.append(el("p", { role: "status", class: "alert", "data-tone": "warning" }, "Solicitud guardada. Pídele a tu agente que genere el sitio web."));
   if (!website) return view;
 
-  view.append(el("p", { role: "status" }, label(website.status)));
-  if (website.error) view.append(el("p", { class: "notice error" }, website.error));
+  view.append(el("div", { class: "card-meta", role: "status" }, statusBadge(website.status)));
+  if (website.error) view.append(el("p", { class: "alert error" }, website.error));
   if (website.sizeBytes !== undefined) view.append(muted(`${decimal.format(website.sizeBytes / 1_000_000)} MB`));
   const poster = mediaPath(website.posterFile, "image");
   if (poster) {
@@ -322,7 +394,7 @@ export function webView(state, onBuild, resolveAsset = resolveLocalAsset) {
     view.append(muted("Captura no disponible."));
   }
   if (website.localPath) view.append(el("details", { class: "technical" },
-    el("summary", {}, "Ruta local"), el("code", {}, website.localPath)));
+    el("summary", {}, "Ruta local"), el("code", { translate: "no" }, website.localPath)));
   return view;
 }
 
