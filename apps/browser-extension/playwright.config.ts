@@ -5,7 +5,7 @@ export default defineConfig({
   outputDir: "./test-results",
   fullyParallel: false,
   workers: 1,
-  timeout: 100_000,
+  timeout: 120_000,
   expect: { timeout: 7_000 },
   reporter: "list",
 });

@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { IncomingMessage } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { createHash, X509Certificate } from "node:crypto";
+import type { Server, Socket } from "node:net";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +54,22 @@ async function body(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
+async function listenLoopback(server: Server, port: number) {
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  return () => new Promise<void>((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+    for (const socket of sockets) socket.destroy();
+  });
+}
+
 async function startMock() {
   const ingested: Array<{ businessId: string; batch: ReturnType<typeof AnalyticsIngestBatch.parse> }> = [];
   let configReads = 0;
@@ -87,14 +104,11 @@ async function startMock() {
       return json(404, { error: "unknown_route" });
     })().catch(() => json(400, { error: "invalid_request" }));
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(8787, "127.0.0.1", resolve);
-  });
+  const close = await listenLoopback(server, 8787);
   return {
     ingested,
     configReads: () => configReads,
-    close: () => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+    close,
   };
 }
 
@@ -105,7 +119,7 @@ async function startFixtureServer(onRequest: (url: string, known: boolean) => Pr
   });
   const key = new X509Certificate(cert.cert).publicKey.export({ type: "spki", format: "der" });
   const fingerprint = createHash("sha256").update(key).digest("base64");
-  const server = createHttpsServer({ key: cert.private, cert: cert.cert }, (request, response) => {
+  const server = createHttpsServer({ key: cert.private, cert: cert.cert, handshakeTimeout: 5_000 }, (request, response) => {
     void (async () => {
       if (request.url === "/favicon.ico") {
         response.writeHead(204).end();
@@ -122,10 +136,7 @@ async function startFixtureServer(onRequest: (url: string, known: boolean) => Pr
       response.end(await readFile(new URL(`../fixtures/${fixture}.html`, import.meta.url)));
     })().catch(() => response.writeHead(500).end());
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
+  const close = await listenLoopback(server, 0);
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Missing HTTPS fixture address");
   const rules = hosts.map((host) => `MAP ${host} 127.0.0.1:${address.port}`);
@@ -135,7 +146,7 @@ async function startFixtureServer(onRequest: (url: string, known: boolean) => Pr
       `--ignore-certificate-errors-spki-list=${fingerprint}`,
       "--no-proxy-server",
     ],
-    close: () => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+    close,
   };
 }
 
@@ -151,26 +162,27 @@ function external<T>(page: Page, id: string, message: object): Promise<T> {
 test("pairs and syncs through the local web bridge in Chromium", async () => {
   await mkdir(temp, { recursive: true });
   const userDataDir = await mkdtemp(join(temp, "profile-"));
-  const mock = await startMock();
+  let mock: Awaited<ReturnType<typeof startMock>> | undefined;
+  let pages: Awaited<ReturnType<typeof startFixtureServer>> | undefined;
   let context: BrowserContext | undefined;
   const visited: string[] = [];
   const unexpected: string[] = [];
   const foreground: boolean[] = [];
   const concurrentTabs: number[] = [];
-  const pages = await startFixtureServer(async (url, known) => {
-    if (!known) {
-      unexpected.push(url);
-      return;
-    }
-    visited.push(url);
-    const worker = context?.serviceWorkers()[0];
-    if (!worker) return;
-    const tabs = await worker.evaluate(async () => (await chrome.tabs.query({})).filter((tab) => tab.url?.startsWith("https:") || tab.pendingUrl?.startsWith("https:")));
-    foreground.push(tabs.some((tab) => tab.active));
-    concurrentTabs.push(tabs.length);
-  });
-
   try {
+    const apiServer = mock = await startMock();
+    const fixtureServer = pages = await startFixtureServer(async (url, known) => {
+      if (!known) {
+        unexpected.push(url);
+        return;
+      }
+      visited.push(url);
+      const worker = context?.serviceWorkers()[0];
+      if (!worker) return;
+      const tabs = await worker.evaluate(async () => (await chrome.tabs.query({})).filter((tab) => tab.url?.startsWith("https:") || tab.pendingUrl?.startsWith("https:")));
+      foreground.push(tabs.some((tab) => tab.active));
+      concurrentTabs.push(tabs.length);
+    });
     const extension = join(root, "dist");
     const launchBrowser = () => chromium.launchPersistentContext(userDataDir, {
       headless: true,
@@ -178,10 +190,10 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
       args: [
         `--disable-extensions-except=${extension}`,
         `--load-extension=${extension}`,
-        ...pages.args,
+        ...fixtureServer.args,
       ],
     });
-    context = await launchBrowser();
+    context = await test.step("Launch Chromium with the unpacked extension", launchBrowser);
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent("serviceworker");
     const extensionId = new URL(worker.url()).hostname;
     await context.route(/^http:\/\//, async (route) => {
@@ -238,6 +250,8 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     expect(await otherOrigin.evaluate(() => typeof globalThis.chrome?.runtime?.sendMessage)).toBe("undefined");
 
     await worker.evaluate(() => {
+      // Exercise the real lower bound of the inter-page delay without random test duration.
+      Math.random = () => 0;
       const observed: string[] = [];
       (globalThis as typeof globalThis & { observedNotifications: string[] }).observedNotifications = observed;
       chrome.notifications.create = new Proxy(chrome.notifications.create, {
@@ -250,13 +264,13 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     await expect(external(web, extensionId, { type: "mos.sync_now", businessId: "biz_fixture" })).resolves.toEqual({ started: true });
     await expect(external(web, extensionId, { type: "mos.sync_now" })).resolves.toEqual({ started: false, reason: "busy" });
     await expect(popup.getByRole("button", { name: /Actualizando/ })).toBeDisabled();
-    await expect.poll(() => mock.ingested.length, { timeout: 75_000 }).toBe(1);
+    await expect.poll(() => apiServer.ingested.length, { timeout: 65_000 }).toBe(1);
     await expect(popup.getByRole("button", { name: "Actualizar ahora" })).toBeEnabled();
     await expect(popup.getByText("Requiere verificación")).toBeVisible();
     await expect(popup.getByText("✓ Correcto")).toHaveCount(2);
     await expect(options.getByText(/4 perfiles recibidos/)).toBeVisible();
-    expect(mock.configReads()).toBe(2);
-    expect(mock.ingested[0]).toMatchObject({
+    expect(apiServer.configReads()).toBe(2);
+    expect(apiServer.ingested[0]).toMatchObject({
       businessId: "biz_fixture",
       batch: {
         source: "extension",
@@ -316,12 +330,12 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
         preferences: { ...state.preferences, enabled: { facebook: false, instagram: false, tiktok: false, youtube: false } },
       });
     });
-    await context.close();
-    context = await launchBrowser();
+    await test.step("Close Chromium before simulating a browser restart", async () => context?.close());
+    context = await test.step("Reopen Chromium with the same profile disk state", launchBrowser);
     const restartedOptions = await context.newPage();
     await restartedOptions.goto(`chrome-extension://${extensionId}/options.html`);
     await expect(restartedOptions.getByText("Al abrir el navegador · 0 perfiles recibidos")).toBeVisible({ timeout: 12_000 });
-    expect(mock.configReads()).toBe(3);
+    expect(apiServer.configReads()).toBe(3);
 
     await restartedOptions.getByRole("button", { name: "Desemparejar", exact: true }).click();
     await expect(restartedOptions.getByText("Sin emparejar", { exact: true })).toBeVisible();
@@ -333,11 +347,15 @@ test("pairs and syncs through the local web bridge in Chromium", async () => {
     }));
     expect(cleanup).toEqual({ paired: false, alarm: false, history: undefined });
   } finally {
-    await context?.close();
-    await Promise.all([mock.close(), pages.close()]);
-    const directory = relative(temp, userDataDir);
-    if (directory.startsWith("profile-") && !directory.includes(sep)) {
-      await rm(userDataDir, { recursive: true, force: true, maxRetries: 3 });
-    }
+    await test.step("Close the fixture servers and Chromium profile", async () => {
+      try {
+        await Promise.all([mock?.close(), pages?.close(), context?.close()]);
+      } finally {
+        const directory = relative(temp, userDataDir);
+        if (directory.startsWith("profile-") && !directory.includes(sep)) {
+          await rm(userDataDir, { recursive: true, force: true, maxRetries: 3 });
+        }
+      }
+    });
   }
 });
