@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import {
   CalendarCheck2,
@@ -23,13 +23,18 @@ import { Platform, type Calendar, type ContentItem } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { EmptyStateCard, EntityStatusBadge, ErrorBanner, LoadingSkeleton } from "@/components/studio/ui-primitives";
 import { PageBody, PageHeader } from "@/components/workspace/page-layout";
+import {
+  PageSubnav,
+  PageSubview,
+  usePageTabs,
+  type PageTabList,
+} from "@/components/workspace/page-subnav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { api, ApiClientError } from "@/lib/api";
 import {
   dateAtOffset,
@@ -54,7 +59,12 @@ const selectClass =
 const filterSelectClass =
   "h-8 rounded-md border border-input bg-card px-2.5 text-xs text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
-type CalendarView = "month" | "week" | "agenda";
+const CALENDAR_TABS = [
+  { id: "month", label: "Mes", icon: CalendarDays },
+  { id: "week", label: "Semana", icon: CalendarRange },
+  { id: "agenda", label: "Agenda", icon: List },
+] as const satisfies PageTabList<string>;
+
 type EventStatus = keyof typeof CALENDAR_STATUS_LABELS;
 type EventItem = EventFields & { key: string; position?: number };
 type Editor = { day: string; event?: EventItem };
@@ -112,7 +122,9 @@ function StatusGlyph({ status, className }: { status: string; className?: string
 export default function CalendarPage() {
   const { activeBusinessId } = useWorkspace();
   return activeBusinessId ? (
-    <BusinessCalendar key={activeBusinessId} businessId={activeBusinessId} />
+    <Suspense fallback={<LoadingSkeleton rows={3} />}>
+      <BusinessCalendar key={activeBusinessId} businessId={activeBusinessId} />
+    </Suspense>
   ) : (
     <PageBody>
       <PageHeader title="Calendario" icon={CalendarDays} />
@@ -126,6 +138,8 @@ export default function CalendarPage() {
 }
 
 function BusinessCalendar({ businessId }: { businessId: string }) {
+  const nav = usePageTabs(CALENDAR_TABS);
+  const view = nav.active;
   const [calendar, setCalendar] = useState<Calendar | null>(null);
   const [local, setLocal] = useState<LocalEvent[]>([]);
   const [contents, setContents] = useState<ContentItem[]>();
@@ -134,7 +148,6 @@ function BusinessCalendar({ businessId }: { businessId: string }) {
   const [writeError, setWriteError] = useState("");
   const [reload, setReload] = useState(0);
   const [cursor, setCursor] = useState(() => new Date());
-  const [view, setView] = useState<CalendarView>("month");
   const [platformFilter, setPlatformFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -333,41 +346,22 @@ function BusinessCalendar({ businessId }: { businessId: string }) {
 
   return (
     <PageBody className="workspace-view-enter">
+      <PageSubnav nav={nav} label="Vistas del calendario" />
+
       <PageHeader
         title="Calendario"
         icon={CalendarDays}
         description="Planifica publicaciones por red social, arrastra eventos entre fechas o revisa la agenda cronológica."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              aria-label="Vista del calendario"
-              value={view}
-              onValueChange={(next) => {
-                if (next === "month" || next === "week" || next === "agenda") setView(next);
-              }}
-            >
-              <ToggleGroupItem value="month" size="sm">
-                <CalendarDays aria-hidden="true" /> Mes
-              </ToggleGroupItem>
-              <ToggleGroupItem value="week" size="sm">
-                <CalendarRange aria-hidden="true" /> Semana
-              </ToggleGroupItem>
-              <ToggleGroupItem value="agenda" size="sm">
-                <List aria-hidden="true" /> Agenda
-              </ToggleGroupItem>
-            </ToggleGroup>
-            <Button
-              type="button"
-              size="sm"
-              disabled={!calendar || busy}
-              onClick={(event) => openEditor({ day: todayKey }, event.currentTarget)}
-            >
-              <Plus aria-hidden="true" data-icon="inline-start" />
-              Nuevo evento
-            </Button>
-          </div>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!calendar || busy}
+            onClick={(event) => openEditor({ day: todayKey }, event.currentTarget)}
+          >
+            <Plus aria-hidden="true" data-icon="inline-start" />
+            Nuevo evento
+          </Button>
         }
       />
 
@@ -376,448 +370,450 @@ function BusinessCalendar({ businessId }: { businessId: string }) {
       </span>
       {writeError && !editor ? <ErrorBanner message={writeError} /> : null}
 
-      {loadError ? (
-        <ErrorBanner message={loadError} onRetry={() => setReload((value) => value + 1)} />
-      ) : !calendar ? (
-        <LoadingSkeleton rows={3} />
-      ) : (
-        <>
-          <Card className="min-w-0 gap-0 overflow-hidden py-0">
-            <CardHeader className="flex flex-col gap-3 border-b px-3 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="flex items-center gap-1">
-                  <Button
-                    ref={fallbackFocus}
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label={weekly ? "Semana anterior" : "Mes anterior"}
-                    onClick={() => navigate(-1)}
-                  >
-                    <ChevronLeft aria-hidden="true" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 px-2.5 text-xs"
-                    onClick={() => setCursor(new Date())}
-                  >
-                    Hoy
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon-sm"
-                    aria-label={weekly ? "Semana siguiente" : "Mes siguiente"}
-                    onClick={() => navigate(1)}
-                  >
-                    <ChevronRight aria-hidden="true" />
-                  </Button>
+      <PageSubview key={view} nav={nav} id={view} className="workspace-view-enter flex flex-col gap-(--page-gap)">
+        {loadError ? (
+          <ErrorBanner message={loadError} onRetry={() => setReload((value) => value + 1)} />
+        ) : !calendar ? (
+          <LoadingSkeleton rows={3} />
+        ) : (
+          <>
+            <Card className="min-w-0 gap-0 overflow-hidden py-0">
+              <CardHeader className="flex flex-col gap-3 border-b px-3 py-3 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex items-center gap-1">
+                    <Button
+                      ref={fallbackFocus}
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={weekly ? "Semana anterior" : "Mes anterior"}
+                      onClick={() => navigate(-1)}
+                    >
+                      <ChevronLeft aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-8 px-2.5 text-xs"
+                      onClick={() => setCursor(new Date())}
+                    >
+                      Hoy
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label={weekly ? "Semana siguiente" : "Mes siguiente"}
+                      onClick={() => navigate(1)}
+                    >
+                      <ChevronRight aria-hidden="true" />
+                    </Button>
+                  </div>
+
+                  <CardTitle as="h2" className="text-base font-semibold first-letter:uppercase" aria-live="polite">
+                    {periodHeading}
+                  </CardTitle>
+
+                  <Badge variant="secondary" className="font-mono text-[11px] font-normal tabular-nums">
+                    {visibleCount} {visibleCount === 1 ? "evento" : "eventos"}
+                  </Badge>
                 </div>
 
-                <CardTitle as="h2" className="text-base font-semibold first-letter:uppercase" aria-live="polite">
-                  {periodHeading}
-                </CardTitle>
-
-                <Badge variant="secondary" className="font-mono text-[11px] font-normal tabular-nums">
-                  {visibleCount} {visibleCount === 1 ? "evento" : "eventos"}
-                </Badge>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  aria-label="Filtrar por red social"
-                  className={filterSelectClass}
-                  value={platformFilter}
-                  onChange={(e) => setPlatformFilter(e.target.value)}
-                >
-                  <option value="all">Todas las redes</option>
-                  {Platform.options.map((platform) => (
-                    <option key={platform} value={platform}>
-                      {PLATFORM_LABELS[platform] ?? platform}
-                    </option>
-                  ))}
-                </select>
-
-                <select
-                  aria-label="Filtrar por estado"
-                  className={filterSelectClass}
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <option value="all">Todos los estados</option>
-                  {Object.entries(CALENDAR_STATUS_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-
-                {hasFilters ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 text-xs text-muted-foreground"
-                    onClick={resetFilters}
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Filtrar por red social"
+                    className={filterSelectClass}
+                    value={platformFilter}
+                    onChange={(e) => setPlatformFilter(e.target.value)}
                   >
-                    <RotateCcw aria-hidden="true" data-icon="inline-start" />
-                    Limpiar
-                  </Button>
-                ) : null}
-              </div>
-            </CardHeader>
+                    <option value="all">Todas las redes</option>
+                    {Platform.options.map((platform) => (
+                      <option key={platform} value={platform}>
+                        {PLATFORM_LABELS[platform] ?? platform}
+                      </option>
+                    ))}
+                  </select>
 
-            <CardContent className="p-0">
-              {view === "agenda" ? (
-                <div className="p-4 sm:p-5">
-                  {agendaGroups.length === 0 ? (
-                    <EmptyStateCard
-                      icon={CalendarDays}
-                      title={
-                        hasFilters
-                          ? "Ningún evento coincide con el filtro actual"
-                          : "No hay publicaciones programadas este mes"
-                      }
-                      description={
-                        hasFilters
-                          ? "Prueba a cambiar la red social o el estado para ver el resto de eventos."
-                          : "Programa tu primera publicación para organizar entregas, fechas y redes en un solo lugar."
-                      }
-                      action={
-                        hasFilters ? (
-                          <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                  <select
+                    aria-label="Filtrar por estado"
+                    className={filterSelectClass}
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                  >
+                    <option value="all">Todos los estados</option>
+                    {Object.entries(CALENDAR_STATUS_LABELS).map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {hasFilters ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 px-2 text-xs text-muted-foreground"
+                      onClick={resetFilters}
+                    >
+                      <RotateCcw aria-hidden="true" data-icon="inline-start" />
+                      Limpiar
+                    </Button>
+                  ) : null}
+                </div>
+              </CardHeader>
+
+              <CardContent className="p-0">
+                {view === "agenda" ? (
+                  <div className="p-4 sm:p-5">
+                    {agendaGroups.length === 0 ? (
+                      <EmptyStateCard
+                        icon={CalendarDays}
+                        title={
+                          hasFilters
+                            ? "Ningún evento coincide con el filtro actual"
+                            : "No hay publicaciones programadas este mes"
+                        }
+                        description={
+                          hasFilters
+                            ? "Prueba a cambiar la red social o el estado para ver el resto de eventos."
+                            : "Programa tu primera publicación para organizar entregas, fechas y redes en un solo lugar."
+                        }
+                        action={
+                          hasFilters ? (
+                            <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                              <RotateCcw aria-hidden="true" data-icon="inline-start" />
+                              Limpiar filtros
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={(event) => openEditor({ day: todayKey }, event.currentTarget)}
+                            >
+                              <Plus aria-hidden="true" data-icon="inline-start" />
+                              Programar publicación
+                            </Button>
+                          )
+                        }
+                      />
+                    ) : (
+                      <div className="flex flex-col divide-y divide-border">
+                        {agendaGroups.map(({ day, key, entries }) => {
+                          const isToday = key === todayKey;
+                          return (
+                            <section
+                              key={key}
+                              aria-label={fullDay.format(day)}
+                              className={cn(
+                                "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-5",
+                                isToday && "rounded-lg bg-primary-soft/45 px-3 -mx-3",
+                              )}
+                            >
+                              <div className="flex shrink-0 items-center gap-2.5 sm:w-36 sm:flex-col sm:items-start sm:gap-1">
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={cn(
+                                      "flex size-8 items-center justify-center rounded-full font-mono text-sm font-semibold tabular-nums",
+                                      isToday
+                                        ? "bg-primary text-primary-foreground"
+                                        : "bg-secondary text-foreground",
+                                    )}
+                                  >
+                                    {day.getDate()}
+                                  </span>
+                                  <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                                    {weekdayShort.format(day)}
+                                  </span>
+                                  {isToday ? (
+                                    <Badge variant="default" className="h-5 px-1.5 text-[10px]">
+                                      Hoy
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                                <span className="text-xs text-muted-foreground first-letter:uppercase">
+                                  {shortDay.format(day)}
+                                </span>
+                              </div>
+
+                              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                                {entries.map((item) => (
+                                  <EventButton
+                                    key={item.key}
+                                    item={item}
+                                    variant="agenda"
+                                    disabled={busy}
+                                    onOpen={(origin) => openEditor({ day: key, event: item }, origin)}
+                                  />
+                                ))}
+                              </div>
+                            </section>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <div
+                      className="grid grid-cols-7 border-b bg-muted/50 text-center text-xs font-medium text-muted-foreground"
+                      aria-hidden="true"
+                    >
+                      {weekly
+                        ? days.map((day, idx) => {
+                            const isToday = dateKey(day) === todayKey;
+                            return (
+                              <span
+                                key={dateKey(day)}
+                                className={cn(
+                                  "flex flex-col items-center gap-0.5 py-2 sm:flex-row sm:justify-center sm:gap-1.5",
+                                  isToday && "bg-primary-soft/70 text-primary font-semibold",
+                                )}
+                              >
+                                <span>{weekdays[idx]}</span>
+                                <span className="font-mono text-[11px] tabular-nums">{day.getDate()}</span>
+                              </span>
+                            );
+                          })
+                        : weekdays.map((day) => (
+                            <span className="py-2" key={day}>
+                              {day}
+                            </span>
+                          ))}
+                    </div>
+
+                    <div className={cn("grid grid-cols-7", dragging && "select-none")}>
+                      {days.map((day, index) => {
+                        const key = dateKey(day);
+                        const entries = grouped.get(key) ?? [];
+                        const isToday = key === todayKey;
+                        const outsideMonth = !weekly && day.getMonth() !== cursor.getMonth();
+                        const isDropTarget = dragging && dragOverDay === key;
+                        const isLastCol = index % 7 === 6;
+
+                        return (
+                          <div
+                            key={key}
+                            className={cn(
+                              "group relative isolate flex min-h-16 min-w-0 flex-col gap-1.5 border-b border-border p-1.5 transition-colors duration-150 @2xl:min-h-30 @2xl:p-2",
+                              !isLastCol && "border-e",
+                              weekly && "@2xl:min-h-72",
+                              isToday
+                                ? "bg-primary-soft/55 ring-1 ring-inset ring-primary/35"
+                                : outsideMonth
+                                  ? "bg-muted/35"
+                                  : "bg-card",
+                              isDropTarget && "bg-primary-soft ring-2 ring-inset ring-primary",
+                            )}
+                            onDragOver={(event) => {
+                              if (dragging && !busy) {
+                                event.preventDefault();
+                                event.dataTransfer.dropEffect = "move";
+                                if (dragOverDay !== key) setDragOverDay(key);
+                              }
+                            }}
+                            onDragLeave={(event) => {
+                              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                                setDragOverDay((current) => (current === key ? null : current));
+                              }
+                            }}
+                            onDrop={(event) => {
+                              if (!dragging || busy) return;
+                              event.preventDefault();
+                              setDraggingKey(null);
+                              setDragOverDay(null);
+                              const original = allItems.find(
+                                (item) => item.key === event.dataTransfer.getData("text/plain"),
+                              );
+                              if (!original || dateKey(new Date(original.date)) === key) return;
+                              const nextDate = localDateTime(key, timeKey(new Date(original.date)));
+                              if (nextDate) {
+                                void save(
+                                  { ...original, date: nextDate },
+                                  original,
+                                  `«${original.title}» movido al ${shortDay.format(day)}.`,
+                                );
+                              } else {
+                                setWriteError(
+                                  "Esa hora no existe en el día elegido. Cambia la hora desde Editar evento.",
+                                );
+                              }
+                            }}
+                          >
+                            <button
+                              ref={(el) => {
+                                if (el) dayButtonRefs.current.set(key, el);
+                                else dayButtonRefs.current.delete(key);
+                              }}
+                              type="button"
+                              className="absolute inset-0 z-0 rounded-xs transition-colors hover:bg-accent/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              aria-label={`Crear evento el ${fullDay.format(day)}`}
+                              aria-current={isToday ? "date" : undefined}
+                              disabled={busy}
+                              onKeyDown={(event) => handleDayKeyDown(event, index)}
+                              onClick={(event) => openEditor({ day: key }, event.currentTarget)}
+                            />
+
+                            <div className="pointer-events-none relative z-10 flex items-center justify-between gap-1">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    "flex size-6 items-center justify-center rounded-full font-mono text-xs font-medium tabular-nums",
+                                    isToday
+                                      ? "bg-primary font-semibold text-primary-foreground"
+                                      : outsideMonth
+                                        ? "text-muted-foreground"
+                                        : "text-foreground",
+                                  )}
+                                >
+                                  {day.getDate()}
+                                </span>
+                                {isToday ? (
+                                  <span className="hidden rounded-full border border-primary/35 bg-card px-1.5 py-0.5 text-[10px] font-semibold text-primary @2xl:inline">
+                                    Hoy
+                                  </span>
+                                ) : null}
+                              </div>
+                              <Plus
+                                className="hidden size-3.5 text-primary opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 @2xl:block"
+                                aria-hidden="true"
+                              />
+                            </div>
+
+                            {isDropTarget ? (
+                              <span className="pointer-events-none relative z-10 hidden rounded border border-dashed border-primary/60 bg-background/85 px-1.5 py-0.5 text-center text-[10px] font-medium text-primary @2xl:block">
+                                Soltar aquí
+                              </span>
+                            ) : null}
+
+                            {/* Compact mobile indicators (colored dots by platform) */}
+                            {entries.length > 0 ? (
+                              <div
+                                className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1 px-0.5 @2xl:hidden"
+                                aria-hidden="true"
+                              >
+                                {entries.slice(0, 3).map((item) => (
+                                  <span
+                                    key={item.key}
+                                    className={cn(
+                                      "size-2 rounded-full",
+                                      (PLATFORM_STYLES[item.platform] ?? PLATFORM_STYLES.other)!.dot,
+                                    )}
+                                  />
+                                ))}
+                                {entries.length > 3 ? (
+                                  <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                                    +{entries.length - 3}
+                                  </span>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            {/* Desktop event chips */}
+                            <div className="relative z-10 hidden min-w-0 flex-col gap-1.5 empty:hidden @2xl:flex">
+                              {entries.map((item) => (
+                                <EventButton
+                                  key={item.key}
+                                  item={item}
+                                  variant={weekly ? "week" : "month"}
+                                  dragging={draggingKey === item.key}
+                                  disabled={busy}
+                                  onOpen={(origin) => openEditor({ day: key, event: item }, origin)}
+                                  onDrag={(active) => {
+                                    setDraggingKey(active ? item.key : null);
+                                    if (!active) setDragOverDay(null);
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {visibleItems.length === 0 ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-secondary/25 px-4 py-3.5 text-xs">
+                        <p className="text-muted-foreground">
+                          {hasFilters
+                            ? "Ningún evento coincide con los filtros en este periodo."
+                            : "Sin publicaciones programadas en este periodo. Pulsa cualquier día o crea un evento."}
+                        </p>
+                        {hasFilters ? (
+                          <Button type="button" variant="outline" size="xs" onClick={resetFilters}>
                             <RotateCcw aria-hidden="true" data-icon="inline-start" />
                             Limpiar filtros
                           </Button>
                         ) : (
                           <Button
                             type="button"
-                            size="sm"
+                            variant="outline"
+                            size="xs"
                             onClick={(event) => openEditor({ day: todayKey }, event.currentTarget)}
                           >
                             <Plus aria-hidden="true" data-icon="inline-start" />
                             Programar publicación
                           </Button>
-                        )
-                      }
-                    />
-                  ) : (
-                    <div className="flex flex-col divide-y divide-border">
-                      {agendaGroups.map(({ day, key, entries }) => {
-                        const isToday = key === todayKey;
-                        return (
-                          <section
-                            key={key}
-                            aria-label={fullDay.format(day)}
-                            className={cn(
-                              "flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:gap-5",
-                              isToday && "rounded-lg bg-primary-soft/45 px-3 -mx-3",
-                            )}
-                          >
-                            <div className="flex shrink-0 items-center gap-2.5 sm:w-36 sm:flex-col sm:items-start sm:gap-1">
-                              <div className="flex items-center gap-2">
-                                <span
-                                  className={cn(
-                                    "flex size-8 items-center justify-center rounded-full font-mono text-sm font-semibold tabular-nums",
-                                    isToday
-                                      ? "bg-primary text-primary-foreground"
-                                      : "bg-secondary text-foreground",
-                                  )}
-                                >
-                                  {day.getDate()}
-                                </span>
-                                <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                                  {weekdayShort.format(day)}
-                                </span>
-                                {isToday ? (
-                                  <Badge variant="default" className="h-5 px-1.5 text-[10px]">
-                                    Hoy
-                                  </Badge>
-                                ) : null}
-                              </div>
-                              <span className="text-xs text-muted-foreground first-letter:uppercase">
-                                {shortDay.format(day)}
-                              </span>
-                            </div>
+                        )}
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </CardContent>
 
-                            <div className="flex min-w-0 flex-1 flex-col gap-2">
-                              {entries.map((item) => (
-                                <EventButton
-                                  key={item.key}
-                                  item={item}
-                                  variant="agenda"
-                                  disabled={busy}
-                                  onOpen={(origin) => openEditor({ day: key, event: item }, origin)}
-                                />
-                              ))}
-                            </div>
-                          </section>
-                        );
-                      })}
-                    </div>
-                  )}
+              <CardFooter className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-border bg-secondary/20 px-4 py-2.5 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-1.5" aria-label="Leyenda de redes sociales">
+                  <span className="font-medium text-foreground mr-1">Redes:</span>
+                  {LEGEND_PLATFORMS.map((platform) => {
+                    const style = PLATFORM_STYLES[platform]!;
+                    const active = platformFilter === platform;
+                    return (
+                      <button
+                        key={platform}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setPlatformFilter(active ? "all" : platform)}
+                        className={cn(
+                          "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active
+                            ? "border-primary bg-primary-soft text-foreground font-medium"
+                            : "border-transparent bg-card/80 text-muted-foreground hover:border-border hover:text-foreground",
+                        )}
+                      >
+                        <span aria-hidden="true" className={cn("size-2 rounded-full shrink-0", style.dot)} />
+                        {PLATFORM_LABELS[platform] ?? platform}
+                      </button>
+                    );
+                  })}
                 </div>
-              ) : (
-                <>
-                  <div
-                    className="grid grid-cols-7 border-b bg-muted/50 text-center text-xs font-medium text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    {weekly
-                      ? days.map((day, idx) => {
-                          const isToday = dateKey(day) === todayKey;
-                          return (
-                            <span
-                              key={dateKey(day)}
-                              className={cn(
-                                "flex flex-col items-center gap-0.5 py-2 sm:flex-row sm:justify-center sm:gap-1.5",
-                                isToday && "bg-primary-soft/70 text-primary font-semibold",
-                              )}
-                            >
-                              <span>{weekdays[idx]}</span>
-                              <span className="font-mono text-[11px] tabular-nums">{day.getDate()}</span>
-                            </span>
-                          );
-                        })
-                      : weekdays.map((day) => (
-                          <span className="py-2" key={day}>
-                            {day}
-                          </span>
-                        ))}
-                  </div>
 
-                  <div className={cn("grid grid-cols-7", dragging && "select-none")}>
-                    {days.map((day, index) => {
-                      const key = dateKey(day);
-                      const entries = grouped.get(key) ?? [];
-                      const isToday = key === todayKey;
-                      const outsideMonth = !weekly && day.getMonth() !== cursor.getMonth();
-                      const isDropTarget = dragging && dragOverDay === key;
-                      const isLastCol = index % 7 === 6;
+                <div className="flex flex-wrap items-center gap-3" aria-label="Leyenda de estados">
+                  <span className="font-medium text-foreground">Estado:</span>
+                  {(["proposed", "confirmed", "published"] as EventStatus[]).map((st) => (
+                    <span key={st} className="inline-flex items-center gap-1 text-[11px]">
+                      <StatusGlyph status={st} />
+                      {CALENDAR_STATUS_LABELS[st]}
+                    </span>
+                  ))}
+                </div>
+              </CardFooter>
+            </Card>
 
-                      return (
-                        <div
-                          key={key}
-                          className={cn(
-                            "group relative isolate flex min-h-16 min-w-0 flex-col gap-1.5 border-b border-border p-1.5 transition-colors duration-150 @2xl:min-h-30 @2xl:p-2",
-                            !isLastCol && "border-e",
-                            weekly && "@2xl:min-h-72",
-                            isToday
-                              ? "bg-primary-soft/55 ring-1 ring-inset ring-primary/35"
-                              : outsideMonth
-                                ? "bg-muted/35"
-                                : "bg-card",
-                            isDropTarget && "bg-primary-soft ring-2 ring-inset ring-primary",
-                          )}
-                          onDragOver={(event) => {
-                            if (dragging && !busy) {
-                              event.preventDefault();
-                              event.dataTransfer.dropEffect = "move";
-                              if (dragOverDay !== key) setDragOverDay(key);
-                            }
-                          }}
-                          onDragLeave={(event) => {
-                            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                              setDragOverDay((current) => (current === key ? null : current));
-                            }
-                          }}
-                          onDrop={(event) => {
-                            if (!dragging || busy) return;
-                            event.preventDefault();
-                            setDraggingKey(null);
-                            setDragOverDay(null);
-                            const original = allItems.find(
-                              (item) => item.key === event.dataTransfer.getData("text/plain"),
-                            );
-                            if (!original || dateKey(new Date(original.date)) === key) return;
-                            const nextDate = localDateTime(key, timeKey(new Date(original.date)));
-                            if (nextDate) {
-                              void save(
-                                { ...original, date: nextDate },
-                                original,
-                                `«${original.title}» movido al ${shortDay.format(day)}.`,
-                              );
-                            } else {
-                              setWriteError(
-                                "Esa hora no existe en el día elegido. Cambia la hora desde Editar evento.",
-                              );
-                            }
-                          }}
-                        >
-                          <button
-                            ref={(el) => {
-                              if (el) dayButtonRefs.current.set(key, el);
-                              else dayButtonRefs.current.delete(key);
-                            }}
-                            type="button"
-                            className="absolute inset-0 z-0 rounded-xs transition-colors hover:bg-accent/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                            aria-label={`Crear evento el ${fullDay.format(day)}`}
-                            aria-current={isToday ? "date" : undefined}
-                            disabled={busy}
-                            onKeyDown={(event) => handleDayKeyDown(event, index)}
-                            onClick={(event) => openEditor({ day: key }, event.currentTarget)}
-                          />
-
-                          <div className="pointer-events-none relative z-10 flex items-center justify-between gap-1">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className={cn(
-                                  "flex size-6 items-center justify-center rounded-full font-mono text-xs font-medium tabular-nums",
-                                  isToday
-                                    ? "bg-primary font-semibold text-primary-foreground"
-                                    : outsideMonth
-                                      ? "text-muted-foreground"
-                                      : "text-foreground",
-                                )}
-                              >
-                                {day.getDate()}
-                              </span>
-                              {isToday ? (
-                                <span className="hidden rounded-full border border-primary/35 bg-card px-1.5 py-0.5 text-[10px] font-semibold text-primary @2xl:inline">
-                                  Hoy
-                                </span>
-                              ) : null}
-                            </div>
-                            <Plus
-                              className="hidden size-3.5 text-primary opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 @2xl:block"
-                              aria-hidden="true"
-                            />
-                          </div>
-
-                          {isDropTarget ? (
-                            <span className="pointer-events-none relative z-10 hidden rounded border border-dashed border-primary/60 bg-background/85 px-1.5 py-0.5 text-center text-[10px] font-medium text-primary @2xl:block">
-                              Soltar aquí
-                            </span>
-                          ) : null}
-
-                          {/* Compact mobile indicators (colored dots by platform) */}
-                          {entries.length > 0 ? (
-                            <div
-                              className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1 px-0.5 @2xl:hidden"
-                              aria-hidden="true"
-                            >
-                              {entries.slice(0, 3).map((item) => (
-                                <span
-                                  key={item.key}
-                                  className={cn(
-                                    "size-2 rounded-full",
-                                    (PLATFORM_STYLES[item.platform] ?? PLATFORM_STYLES.other)!.dot,
-                                  )}
-                                />
-                              ))}
-                              {entries.length > 3 ? (
-                                <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
-                                  +{entries.length - 3}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : null}
-
-                          {/* Desktop event chips */}
-                          <div className="relative z-10 hidden min-w-0 flex-col gap-1.5 empty:hidden @2xl:flex">
-                            {entries.map((item) => (
-                              <EventButton
-                                key={item.key}
-                                item={item}
-                                variant={weekly ? "week" : "month"}
-                                dragging={draggingKey === item.key}
-                                disabled={busy}
-                                onOpen={(origin) => openEditor({ day: key, event: item }, origin)}
-                                onDrag={(active) => {
-                                  setDraggingKey(active ? item.key : null);
-                                  if (!active) setDragOverDay(null);
-                                }}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {visibleItems.length === 0 ? (
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-secondary/25 px-4 py-3.5 text-xs">
-                      <p className="text-muted-foreground">
-                        {hasFilters
-                          ? "Ningún evento coincide con los filtros en este periodo."
-                          : "Sin publicaciones programadas en este periodo. Pulsa cualquier día o crea un evento."}
-                      </p>
-                      {hasFilters ? (
-                        <Button type="button" variant="outline" size="xs" onClick={resetFilters}>
-                          <RotateCcw aria-hidden="true" data-icon="inline-start" />
-                          Limpiar filtros
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          onClick={(event) => openEditor({ day: todayKey }, event.currentTarget)}
-                        >
-                          <Plus aria-hidden="true" data-icon="inline-start" />
-                          Programar publicación
-                        </Button>
-                      )}
-                    </div>
-                  ) : null}
-                </>
-              )}
-            </CardContent>
-
-            <CardFooter className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 border-t border-border bg-secondary/20 px-4 py-2.5 text-xs text-muted-foreground">
-              <div className="flex flex-wrap items-center gap-1.5" aria-label="Leyenda de redes sociales">
-                <span className="font-medium text-foreground mr-1">Redes:</span>
-                {LEGEND_PLATFORMS.map((platform) => {
-                  const style = PLATFORM_STYLES[platform]!;
-                  const active = platformFilter === platform;
-                  return (
-                    <button
-                      key={platform}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setPlatformFilter(active ? "all" : platform)}
-                      className={cn(
-                        "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        active
-                          ? "border-primary bg-primary-soft text-foreground font-medium"
-                          : "border-transparent bg-card/80 text-muted-foreground hover:border-border hover:text-foreground",
-                      )}
-                    >
-                      <span aria-hidden="true" className={cn("size-2 rounded-full shrink-0", style.dot)} />
-                      {PLATFORM_LABELS[platform] ?? platform}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3" aria-label="Leyenda de estados">
-                <span className="font-medium text-foreground">Estado:</span>
-                {(["proposed", "confirmed", "published"] as EventStatus[]).map((st) => (
-                  <span key={st} className="inline-flex items-center gap-1 text-[11px]">
-                    <StatusGlyph status={st} />
-                    {CALENDAR_STATUS_LABELS[st]}
-                  </span>
+            {/* Mobile list of visible events for Month/Week */}
+            {view !== "agenda" && visibleItems.length > 0 ? (
+              <section aria-label="Eventos de este periodo" className="flex min-w-0 flex-col gap-2 @2xl:hidden">
+                <h2 className="type-heading">Eventos del periodo</h2>
+                {visibleItems.map((item) => (
+                  <EventButton
+                    key={item.key}
+                    item={item}
+                    variant="agenda"
+                    disabled={busy}
+                    onOpen={(origin) => openEditor({ day: dateKey(new Date(item.date)), event: item }, origin)}
+                  />
                 ))}
-              </div>
-            </CardFooter>
-          </Card>
-
-          {/* Mobile list of visible events for Month/Week */}
-          {view !== "agenda" && visibleItems.length > 0 ? (
-            <section aria-label="Eventos de este periodo" className="flex min-w-0 flex-col gap-2 @2xl:hidden">
-              <h2 className="type-heading">Eventos del periodo</h2>
-              {visibleItems.map((item) => (
-                <EventButton
-                  key={item.key}
-                  item={item}
-                  variant="agenda"
-                  disabled={busy}
-                  onOpen={(origin) => openEditor({ day: dateKey(new Date(item.date)), event: item }, origin)}
-                />
-              ))}
-            </section>
-          ) : null}
-        </>
-      )}
+              </section>
+            ) : null}
+          </>
+        )}
+      </PageSubview>
 
       <Dialog
         open={Boolean(editor)}

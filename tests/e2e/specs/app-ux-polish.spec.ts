@@ -144,9 +144,9 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await page.goto("/app/calendar");
 
     await expect(page.getByRole("heading", { level: 1, name: "Calendario" })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /Mes/ })).toBeChecked();
-    await expect(page.getByRole("radio", { name: /Semana/ })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /Agenda/ })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Mes" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Semana" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Agenda" })).toBeVisible();
 
     // Create event via day cell and move it by drag-and-drop
     const source = page.getByRole("button", { name: /Crear evento el/ }).nth(10);
@@ -164,14 +164,14 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await expect(target.locator("..").getByRole("button", { name: /Editar Reel horno 480 grados/ })).toBeVisible();
 
     // Switch to Week and Agenda views
-    await page.getByRole("radio", { name: /Semana/ }).click();
+    await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Semana" }).click();
     await expectNoAxeViolations(makeAxeBuilder);
-    await page.getByRole("radio", { name: /Agenda/ }).click();
+    await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Agenda" }).click();
     await expect(page.getByRole("button", { name: /Editar Reel horno 480 grados/ })).toBeVisible();
     await expectNoAxeViolations(makeAxeBuilder);
 
     // Keyboard navigation on Month grid
-    await page.getByRole("radio", { name: /Mes/ }).click();
+    await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Mes" }).click();
     const firstCell = page.getByRole("button", { name: /Crear evento el/ }).first();
     const secondCell = page.getByRole("button", { name: /Crear evento el/ }).nth(1);
     await firstCell.focus();
@@ -268,7 +268,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
 
           // 4. Desktop-only extras: Calendar Agenda + Sidebar with pinned assistant
           if (width === 1440) {
-            await page.getByRole("radio", { name: /Agenda/ }).click();
+            await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Agenda" }).click();
             await expectNoAxeViolations(makeAxeBuilder);
             await page.screenshot({
               path: path.join(screenshotsDir, `calendar-agenda-${width}-${colorScheme}.png`),
