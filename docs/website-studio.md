@@ -16,7 +16,7 @@ Si falta `locale`, la web usa `business.languages.content` cuando hay traducció
 
 ## Medios y compilación
 
-La web solo toma medios de la versión en uso de cada pieza (`inUseRevisionId`). La versión actual, una versión pendiente de uso y el estado de la pieza no cuentan. El vídeo de portada requiere el máster local en alta calidad de esa versión. La galería puede usar fotos, pósteres y fotogramas de la misma versión. Se descartan los archivos de un render con QA fallido, las rutas fuera de la versión y los enlaces simbólicos. El logotipo configurado se transforma en una imagen dentro del proyecto.
+La web solo toma medios de la versión en uso de cada pieza (`inUseRevisionId`). La versión actual, una versión pendiente de uso y el estado de la pieza no cuentan. El vídeo de portada requiere el máster local en alta calidad de esa versión. En una versión subida, ese máster es el vídeo subido o su conversión a H.264. La galería puede usar fotos, pósteres y fotogramas de la misma versión. Se descartan los archivos de un render con QA fallido, las rutas fuera de la versión y los enlaces simbólicos. El logotipo configurado se transforma en una imagen dentro del proyecto.
 
 Si ninguna pieza tiene una versión en uso con medios disponibles, la portada usa el nombre y el monograma del negocio, y la imagen Open Graph se genera con su identidad visual. Los proxies, las hojas de contacto y la tarjeta de cierre del inventario quedan en el espacio de trabajo. El sitio incorpora un vídeo de hasta 8 MB y hasta seis imágenes de galería con un máximo de 1600 píxeles por lado y 1 MB por imagen.
 

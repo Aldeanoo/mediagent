@@ -1,6 +1,6 @@
 # Marketing OS
 
-Marketing OS convierte material grabado en campañas, reels revisados, fotos, calendarios, sitios Astro e informes. El equipo revisa cada vista previa, puede convertir una corrección en una regla editorial y aprueba una revisión concreta antes del máster. Puedes usarlo con tu agente por MCP y la CLI, desde la Web App o desde un Community Panel de Deska.
+Marketing OS convierte material grabado en campañas, reels revisados, fotos, calendarios, sitios Astro e informes. El equipo revisa cada vista previa, puede convertir una corrección en una regla editorial y aprueba una revisión concreta antes del máster. También puede subir un vídeo ya editado como versión nueva de una pieza. Puedes usarlo con tu agente por MCP y la CLI, desde la Web App o desde un Community Panel de Deska.
 
 | Interfaz | Para qué sirve |
 | --- | --- |
@@ -47,7 +47,7 @@ flowchart LR
    if (!(Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
-3. Para la **Web App conectada**, aplica las migraciones `001`–`009` en Supabase, conserva el bucket privado y rellena las variables de Auth (`NEXT_PUBLIC_AUTH_PROVIDERS` si activas OAuth social) y del servidor. Arranca estos comandos en dos terminales y abre `http://localhost:3000`. [Configuración de Supabase y enlace del worker](docs/setup.md) · [Proveedores de acceso](docs/auth-providers.md).
+3. Para la **Web App conectada**, aplica las migraciones `001`–`009` en Supabase, crea el bucket privado con límite de 500 MiB por archivo y rellena las variables de Auth (`NEXT_PUBLIC_AUTH_PROVIDERS` si activas OAuth social) y del servidor. Arranca estos comandos en dos terminales y abre `http://localhost:3000`. [Configuración de Supabase y enlace del worker](docs/setup.md) · [Proveedores de acceso](docs/auth-providers.md).
 
    ```bash
    pnpm --filter @mos/api start

@@ -23,7 +23,7 @@ Invoke-RestMethod http://127.0.0.1:8787/v1/health
 | `SUPABASE_DB_URL` | URI opcional para ejecutar el comando de migración por Postgres. |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | Verificación de tokens de usuario mediante Supabase Auth. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Credencial exclusiva del servidor para PostgREST y el bucket privado. |
-| `STORAGE_PROVIDER`, `SUPABASE_STORAGE_BUCKET` | Valores predeterminados `supabase` y `marketing-os`. El bucket privado tiene un límite de 50 MB por archivo. |
+| `STORAGE_PROVIDER`, `SUPABASE_STORAGE_BUCKET` | Valores predeterminados `supabase` y `marketing-os`. El bucket privado admite 500 MiB por archivo, el máximo de un vídeo subido como versión. El resto de subidas sigue limitado a 50 MiB. |
 | `MOS_FFPROBE` | Ejecutable opcional. Por defecto usa `ffprobe` del PATH del servidor para validar subidas. |
 | `MINIMAX_API_KEY` | Habilita el chat. La ruta devuelve `503 minimax_unavailable` si falta. |
 | `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto `https://api.minimax.io/v1` y `MiniMax-M3.1-Flash`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
@@ -36,7 +36,7 @@ Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsa
 ## Migraciones y seed
 
 1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `009_device_capabilities.sql` inclusive.
-2. Crea el bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
+2. Crea el bucket privado `marketing-os` en Storage, con límite de 500 MiB por archivo. El límite global de subida del proyecto debe admitir ese tamaño ([Supabase](../../supabase/README.md)).
 3. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
 4. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.
 
@@ -78,7 +78,7 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 - `PATCH /v1/businesses/:businessId` recibe `expectedVersion`. En el PUT de preferencias, `version` actúa como versión esperada si el cliente omite `expectedVersion`. Un conflicto individual devuelve HTTP 409 y `error.details.current`. Al registrar un negocio local en la web, `POST /v1/businesses` admite `business.id` para conservar su ID.
 - El primer sync descarga las versiones del servidor antes de enviar cambios. Si hay diferencias con un negocio precargado como Fuoco Lento, conserva las dos copias y devuelve los conflictos con sus versiones.
 - Ante un conflicto, revisa el registro y usa `marketing-os sync --resolve local|remote --entity <tipo> --id <id> --remote-version <versión>`. `local` usa esa versión remota como base para enviar la edición local. `remote` aplica la copia del servidor y conserva los originales autorizados y sus derivados cuando el hash coincide. Si el mismo ID apunta a bytes distintos y existe un original local, conserva los archivos con IDs distintos. Los planes históricos requieren una revisión nueva.
-- Para un entregable registrado usa `POST /v1/businesses/:businessId/uploads?kind=deliverable&id=dlv_…`. Tras el PUT, sincroniza su clave `objectKey`. Las lecturas expiran en dos minutos. Los archivos mayores de 50 MB quedan en local.
+- Para un entregable registrado usa `POST /v1/businesses/:businessId/uploads?kind=deliverable&id=dlv_…`. Tras el PUT, sincroniza su clave `objectKey`. Las lecturas expiran en dos minutos. Los archivos mayores de 50 MB quedan en local, salvo el archivo final de un vídeo subido como versión, que llega a 500 MiB.
 - Las imágenes usan `?kind=asset-poster&id=ast_…` con `poster.jpg`, o `?kind=revision-image&id=rev_…` con `poster.jpg` o `storyboard-01.jpg` a `storyboard-10.jpg`. Las rutas de lectura comprueban si el objeto existe y devuelven `{location:"local"}` cuando solo está en el equipo.
 
 ### Registrar material subido desde la web
@@ -99,9 +99,21 @@ Para una carpeta local, `POST /v1/businesses/:businessId/intake/preview` crea un
 | Foto | JPG, JPEG, PNG, WebP, HEIC y HEIF |
 | Audio | MP3, M4A y WAV |
 
-Cada subida admite hasta 50 MB, con el MIME de su formato o `application/octet-stream` cuando el navegador no identifica el tipo. Los errores principales son `400 validation_error` para un cuerpo, nombre o tamaño de reserva inválido, `404 not_found` para una reserva ajena o desconocida, `409 upload_incomplete` si falta el PUT, `410 upload_expired`, `415 unsupported_media`, `422 upload_size_mismatch` o `422 invalid_media`, y `503 storage_unavailable` o `503 probe_unavailable`.
+Cada subida de material admite hasta 50 MB, con el MIME de su formato o `application/octet-stream` cuando el navegador no identifica el tipo. Los errores principales son `400 validation_error` para un cuerpo, nombre o tamaño de reserva inválido, `404 not_found` para una reserva ajena o desconocida, `409 upload_incomplete` si falta el PUT, `410 upload_expired`, `415 unsupported_media`, `422 upload_size_mismatch` o `422 invalid_media`, y `503 storage_unavailable` o `503 probe_unavailable`.
 
 El recurso aparece en inventario y se descarga como metadatos al sincronizar. El worker obtiene una URL firmada para un original remoto cuando su intento activo referencia ese recurso. Comprueba tamaño y SHA-256 antes de usar la copia de trabajo y la elimina al cerrar el intento.
+
+### Subir un vídeo como versión
+
+Un vídeo ya editado, MP4 o MOV de hasta 500 MiB, puede ser la versión siguiente de una pieza. Las rutas y sus errores están en la [referencia HTTP](../../docs/api.md).
+
+1. `POST /v1/contents/:contentId/version-upload` con `{fileName, sizeBytes, mime}` devuelve el ticket. Requiere una cuenta de usuario.
+2. Envía los bytes con `PUT` o TUS a ese ticket, igual que el material.
+3. `POST /v1/contents/:contentId/version-upload/complete` con `{"objectKey":"…"}` lee el objeto, calcula su SHA-256 y ejecuta ffprobe. Un vídeo que no se puede usar devuelve `422 upload_rejected` sin crear versión ni trabajo. Si no, la pieza pasa a `rendering`, se encola `import_version` y la respuesta trae el trabajo y los avisos.
+4. El worker de un equipo enlazado reclama el trabajo y descarga el vídeo con `GET /v1/jobs/:jobId/version-source`. Lo decodifica entero, crea la vista previa de 720p y lo convierte a H.264 SDR solo cuando hace falta. Después sube la vista previa (y el archivo convertido) y cierra el trabajo. Si no hubo conversión, el archivo final es el mismo objeto que subió el navegador.
+5. La API comprueba los objetos y crea la versión con `origin: "upload"`, su archivo final y su vista previa en el mismo paso. Si algo falla, la pieza se libera y no queda versión.
+
+La API no transcodifica, pero lee el vídeo entero para comprobarlo. Necesita `ffprobe` y espacio temporal para una copia de 500 MiB. Las reglas de bloqueos y avisos están en [Arquitectura](../../docs/architecture.md#del-inventario-al-máster).
 
 ## Chat
 

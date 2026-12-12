@@ -31,4 +31,6 @@ Para ensayar por etapas, `e2e-demo.ts` admite `prepare`, `preview`, `correction`
 | 2:45–3:45 | Agente y Deska | Enseña la elección explícita con «Usar esta versión», el ID de la versión en uso (`inUseRevisionId`), su máster en alta calidad y la QA. En el recorrido real la vista previa es 720 × 1280 y el máster 1080 × 1920. |
 | 3:45–5:00 | Web App y Astro | Enseña calendario, analítica y Website Studio. En modo conectado, muestra el estado del build y, si ya terminó, descarga el ZIP privado. Con MCP puedes preparar un build con `generate_website` y abrir el resultado con `preview_website`. |
 
+Si sobra tiempo en el bloque de versiones, enseña **Subir vídeo**. En la Web App de demostración, elige cualquier MP4 o MOV de hasta 500 MiB: la subida se simula y la versión nueva aparece con la marca **Subida** y se puede usar al momento. En el recorrido real con MCP o Deska, prepara un MP4 vertical de al menos 720 × 1280 en una carpeta autorizada con `add_source_folder` y pasa su ruta a `upload_version`.
+
 La presentación cabe en cinco minutos con resultados ya generados. El recorrido local escribe archivos y ejerce la cola MCP real. El modo mock y el banco de pruebas del panel usan fixtures. La prueba de Supabase requiere un proyecto independiente y credenciales, según [Website Studio](website-studio.md#prueba-remota).

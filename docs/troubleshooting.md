@@ -11,9 +11,12 @@
 | Epidemic Sound devuelve HTTP 401 | Omite el catálogo en la demo con `MOS_DEMO_NO_MUSIC=1`. Revisa autorización y licencia con el proveedor antes de usar una pista. |
 | Turbopack espera cambios de archivos continuamente en Windows | Si tarda en compilar en un worktree en uso, prueba el servidor de desarrollo con webpack mediante `pnpm --filter @mos/web dev --webpack`. |
 | La UI enseña fixtures al enlazar un equipo | Para usar Supabase Auth y la API, inicia la Web App con `NEXT_PUBLIC_API_MOCK=0`. La Web App de demostración se identifica en pantalla. |
-| La UI indica «Solo local» | Comprueba que el worker terminó y sincronizó la entrega. El límite de 50 MiB puede dejar el resultado en el equipo. Si hay objeto privado y la URL venció, solicita una nueva desde la UI. |
+| La UI indica «Solo local» | Comprueba que el worker terminó y sincronizó la entrega. Un render de más de 50 MiB se queda en el equipo. Solo un vídeo subido como versión llega a 500 MiB. Si hay objeto privado y la URL venció, solicita una nueva desde la UI. |
+| «Subir vídeo» falla al enviar un vídeo de más de 50 MB | El bucket `marketing-os` y el límite global de subida del proyecto de Supabase deben admitir 500 MiB por archivo. En el plan gratuito el límite global es de 50 MB. [Supabase](../supabase/README.md). |
+| «Subir vídeo» devuelve `upload_rejected` | El mensaje indica qué bloqueo no cumple el vídeo. Exporta otra vez el vídeo y súbelo. Los avisos no impiden la subida. [Reglas de la subida](architecture.md#del-inventario-al-máster). |
+| La pieza sigue en **Procesando vídeo** | En la Web App, el trabajo `import_version` lo ejecuta el worker de un equipo enlazado (`marketing-os worker`). Comprueba que esté en marcha y consulta el trabajo. En MCP, sigue el `jobId` con `wait_for_jobs`. Si el trabajo falla, la pieza se libera y no queda versión. |
 | El panel muestra una revisión pero su vídeo falta | Recarga el paquete que contiene el MP4 y vuelve a enviar el snapshot correspondiente. Consulta las acciones y la rotación de medios. |
-| Versión desfasada, `version_in_use` o HTTP 409 | Vuelve a leer la pieza o el registro antes de usar una versión o guardar. Una versión en uso o pendiente de uso no se rehace: crea otra versión. Para sincronización, identifica las dos versiones y resuelve con el comando de la CLI. |
+| Versión desfasada, `version_in_use` o HTTP 409 | Vuelve a leer la pieza o el registro antes de usar una versión o guardar. Una versión en uso o pendiente de uso no se rehace: crea otra versión. Una versión subida tampoco (`uploaded_version`): crea otra versión o sube otro vídeo. `no_generated_version` indica que la pieza solo tiene vídeos subidos y no hay plan del que partir. Para sincronización, identifica las dos versiones y resuelve con el comando de la CLI. |
 
 ```powershell
 Get-Command tar, ffmpeg, ffprobe

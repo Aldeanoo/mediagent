@@ -11,7 +11,7 @@
 | `rules/attachments/` | Imágenes de referencia adjuntas a reglas (`att_<26>.<ext>`), copiadas sin modificar originales. |
 | `sources.json`, `inventory/assets.json` | Carpetas autorizadas y metadatos con hashes y rutas de los medios. |
 | `inventory/proxies/`, `inventory/contact-sheets/`, `inventory/transcripts/` | Derivados. Las transcripciones distinguen idioma y modelo. |
-| `campaigns/<campaignId>/contents/<contentId>/revisions/<n>/` | `revision.json`, `plan.json`, `preview.mp4`, `poster.jpg`, `storyboard/`, `final.mp4` y metadatos de QA y render. |
+| `campaigns/<campaignId>/contents/<contentId>/revisions/<n>/` | `revision.json`, `plan.json`, `preview.mp4`, `poster.jpg`, `storyboard/`, `final.mp4` y metadatos de QA y render. Una versión subida (`origin: "upload"`) no tiene `plan.json`: guarda la copia del vídeo como `final.mp4` (o su conversión a H.264) y `upload.json` con sus avisos y comandos. |
 | `jobs/`, `calendar.json`, `reports/`, `website/`, `analytics/` | Cola local, calendario, informes, proyectos Astro generados e instantáneas/integraciones de analíticas (`integrations.json`, `integrations.secret.json`, `snapshots.json`). |
 
 [`Workspace`](../packages/workspace/README.md) valida JSON, delimita rutas y usa escrituras atómicas y bloqueos para operaciones concurrentes.
@@ -33,4 +33,4 @@ La extensión reutiliza `devices` y `link_codes`. Se guardan los hashes del toke
 
 Los registros del dominio conservan el esquema de datos en JSONB con propiedad, versión y marcas de tiempo relacionales. La campaña, pieza, revisión y entrega se enlazan mediante claves que incluyen el negocio. RLS concede lecturas a miembros de la organización. Las escrituras pasan por la API. Realtime publica `jobs`, `contents`, `revisions` y `notifications`.
 
-El bucket `marketing-os` es privado y limita los archivos a 50 MiB. Las claves siguen `businessId/kind/id/file`. La API comprueba el alcance del solicitante antes de expedir URLs temporales. Puede devolver `{ location: "local" }` si el entregable carece de copia remota. [Seguridad](security.md).
+El bucket `marketing-os` es privado y limita los archivos a 500 MiB, el máximo de un vídeo subido como versión. La API limita el resto de subidas a 50 MiB. Las claves siguen `businessId/kind/id/file`. La API comprueba el alcance del solicitante antes de expedir URLs temporales. Puede devolver `{ location: "local" }` si el entregable carece de copia remota. [Seguridad](security.md).
