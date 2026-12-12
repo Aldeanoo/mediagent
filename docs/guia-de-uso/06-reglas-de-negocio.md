@@ -47,7 +47,7 @@ A veces una foto explica mejor el criterio que tres párrafos (por ejemplo, el e
 2. En el lado derecho de cada regla tienes el interruptor **Activa** / **Pausada**:
    - Desactívalo para pausar temporalmente una regla sin borrarla (útil en campañas estacionales o pruebas).
    - Vuelve a activarlo cuando quieras que vuelva a influir en el planificador y el control de calidad.
-3. En la ficha de cualquier pieza (`/app/studio/<contentId>`), abre la pestaña **Reglas aplicadas** para comprobar qué reglas concretas se tuvieron en cuenta en esa revisión y su origen (**Aprendida**, **Configuración inicial** o **Manual**).
+3. En la ficha de una pieza (`/app/studio/<contentId>`), elige **Reglas aplicadas** en la barra superior (`?tab=rules`) para comprobar qué reglas se tuvieron en cuenta en esa revisión y su origen (**Aprendida**, **Configuración inicial** o **Manual**).
 
 *(Desde MCP puedes alternar el estado de cualquier regla con `set_rule_active` indicando `ruleId` y `active`.)*
 

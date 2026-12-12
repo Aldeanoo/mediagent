@@ -13,11 +13,11 @@ El corazón de Marketing OS es el ciclo editorial verificable: cada reel pasa po
 3. El trabajador local renderiza la vista previa en **`720 × 1280`** (para 9:16), convierte cualquier toma HDR (HLG o PQ) a **SDR BT.709**, masteriza el audio hacia **`-14 LUFS`** y genera un póster más un storyboard de hasta **10 fotogramas**.
 4. Cada revisión recibe un número consecutivo (`v1`, `v2`, …) y un identificador inmutable (`rev_…`) vinculado al hash SHA-256 del archivo generado.
 
-**Qué deberías ver:** el reproductor vertical 9:16 con la vista previa, el texto sugerido de la publicación, el selector de **Versiones** (`v1`, `v2`…) y cuatro pestañas de inspección: **Control QA**, **Reglas aplicadas**, **Fotogramas** y **Plan de edición**.
+**Qué deberías ver.** La ficha se abre en **Revisión**, con el reproductor vertical 9:16, el texto sugerido de la publicación y el selector de **Versiones** (`v1`, `v2`…). En la barra superior de la ficha puedes abrir **Control QA** (`?tab=qa`), **Reglas aplicadas** (`?tab=rules`), **Fotogramas** (`?tab=storyboard`) y **Plan de edición** (`?tab=plan`). En la lista de Estudio, las pestañas de inspección siguen junto a la decisión.
 
 ### Paso 2. Revisar, comparar versiones y pedir cambios
 
-1. Reproduce la vista previa y abre la pestaña **Fotogramas** (puedes ampliar cada fotograma en pantalla completa) para revisar el arranque en el fotograma 0, la legibilidad de subtítulos y el cierre.
+1. Reproduce la vista previa y abre **Fotogramas** en la barra superior. Puedes ampliar cada fotograma en pantalla completa para revisar el arranque en el fotograma 0, la legibilidad de los subtítulos y el cierre.
 2. Si ya existen varias versiones, pulsa **Comparar v1 y vN** para contrastar qué cambió entre revisiones.
 
 ![Comparativa visual de revisión 1](../../apps/web/public/landing/revision-1.webp)
@@ -55,7 +55,7 @@ El corazón de Marketing OS es el ciclo editorial verificable: cada reel pasa po
 
 ## Controles de calidad (QA) automáticos y visuales
 
-La pestaña **Control QA** muestra el resultado real de las verificaciones del motor (`@mos/media-engine` + `mos_worker guard`).
+La vista **Control QA** de la ficha muestra el resultado real de las verificaciones del motor (`@mos/media-engine` + `mos_worker guard`).
 
 ### Controles automáticos ejecutados por el motor
 
@@ -76,7 +76,7 @@ La pestaña **Control QA** muestra el resultado real de las verificaciones del m
 
 ### Revisión visual de storyboard (agente y persona)
 
-Los controles de **fotogramas negros o congelados**, **ritmo visual**, **gancho en el fotograma 0** y **solapamiento visual con la interfaz de Reels/TikTok** no se detectan por código automático: se revisan en la pestaña **Fotogramas** (y con la skill [`quality-control`](../../skills/quality-control/SKILL.md) cuando trabajas con agente).
+Revisa manualmente los **fotogramas negros o congelados**, el **ritmo visual**, el **gancho en el fotograma 0** y el **solapamiento visual con la interfaz de Reels/TikTok** en la vista **Fotogramas**. Si trabajas con un agente, usa la skill [`quality-control`](../../skills/quality-control/SKILL.md).
 
 ![Storyboard de prueba de reel v2](../../docs/skill-trials/assets/storyboard-v2.webp)
 
