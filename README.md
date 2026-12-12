@@ -72,7 +72,7 @@ flowchart LR
    pnpm --filter @mos/web dev
    ```
 
-   [Guía detallada de instalación](docs/guia-de-uso/02-instalacion.md) · [Configuración técnica](docs/setup.md) · [Proveedores de acceso](docs/auth-providers.md).
+   [Guía detallada de instalación](docs/guia-de-uso/02-instalacion.md) · [Configuración técnica](docs/setup.md) · [Proveedores de acceso](docs/auth-providers.md) · [Despliegue gratuito (Vercel + Worker)](docs/despliegue.md).
 
 4. Para **MCP**, registra [`.mcp.json`](.mcp.json) con la raíz del repo como directorio de trabajo y comprueba con `list_businesses`. [Herramientas MCP](docs/mcp-tools.md).
 5. Para la **Extensión del navegador (Chrome/Edge)** (ID fijo `boaceooedcmicgcmfklgcomgafdhddbc`):

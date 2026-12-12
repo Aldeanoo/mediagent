@@ -274,8 +274,8 @@ class PostgresTransaction implements Transaction {
 export class PostgresRepo implements Repo {
   private pool: pg.Pool;
 
-  constructor(connectionString: string) {
-    this.pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 8_000, max: 8 });
+  constructor(connectionString: string, options?: { max?: number }) {
+    this.pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 8_000, max: options?.max ?? 8 });
     this.pool.on("error", (error: Error) => console.error("Conexión de Postgres inactiva", error.name));
   }
 

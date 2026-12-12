@@ -153,8 +153,8 @@ function decodePost(row: PostDbRow): AnalyticsPostSnapshot {
 export class PostgresAnalyticsStore implements AnalyticsStore {
   private pool: pg.Pool;
 
-  constructor(connectionString: string) {
-    this.pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 8_000, max: 4 });
+  constructor(connectionString: string, options?: { max?: number }) {
+    this.pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 8_000, max: options?.max ?? 4 });
   }
 
   async listIntegrations(businessId: string): Promise<StoredIntegration[]> {
