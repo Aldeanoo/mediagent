@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newId } from "@mos/schemas";
+import { MAX_VERSION_UPLOAD_BYTES, newId } from "@mos/schemas";
 import { Workspace } from "@mos/workspace";
 import { generateSite } from "../src/generator.ts";
 import { previewSite } from "../src/preview.ts";
@@ -26,7 +26,7 @@ afterEach(async () => {
 });
 
 describe("generateSite & previewSite", () => {
-  it("builds and serves a static site with the approved reel, storyboard and web video size guard", async () => {
+  it("builds and serves a static site with the reel in use, storyboard and web video size guard", async () => {
     const root = await makeTempDir("mos-web-ws-");
     const ws = await Workspace.create(
       {
@@ -104,8 +104,8 @@ describe("generateSite & previewSite", () => {
     }));
     await ws.updateContent(cnt.id, (c) => ({
       ...c,
-      status: "final_ready",
-      approvedRevisionId: revision.id,
+      status: "ready",
+      inUseRevisionId: revision.id,
     }));
 
     // Build with a tiny maxVideoSizeBytes first to verify >cap warning
@@ -119,9 +119,9 @@ describe("generateSite & previewSite", () => {
     expect(capped.site.hero.media?.videoSrc).toBeUndefined();
     expect(capped.site.hero.media?.imageSrc).toMatch(/^media\//);
 
-    // Full build with the approved revision pinned even after a newer draft exists.
+    // A newer version, even chosen and waiting for its HQ render, does not replace the one in use.
     const newer = await ws.createRevision(cnt.id, {});
-    await ws.updateContent(cnt.id, (content) => ({ ...content, currentRevisionId: newer.revision.id }));
+    await ws.updateContent(cnt.id, (content) => ({ ...content, pendingUseRevisionId: newer.revision.id }));
     const built = await generateSite({
       workspaceDir: root,
       businessSlug: "trattoria-test",
@@ -228,16 +228,16 @@ describe("generateSite & previewSite", () => {
     await writeFile(ws.p("brand", "closing-card.png"), privateImage);
     const campaign = await ws.createCampaign({ title: "Test", objective: "Test" });
     for (const kind of ["photo", "reel"] as const) {
-      const content = await ws.createContent({ campaignId: campaign.id, kind, title: `Unapproved ${kind}` });
+      const content = await ws.createContent({ campaignId: campaign.id, kind, title: `Not in use ${kind}` });
       const { revision, dir } = await ws.createRevision(content.id, {});
       const poster = join(dir, "private-revision.jpg");
       await writeFile(poster, privateImage);
       await ws.updateRevision(content.id, revision.id, (value) => ({ ...value, posterPath: poster }));
-      // Status-only approval must not select the current revision.
-      await ws.updateContent(content.id, (value) => ({ ...value, status: "approved" }));
+      // A finished preview alone must not put the current version on the website.
+      await ws.setContentStatus(content.id, "ready");
     }
 
-    const invalid = await ws.createContent({ campaignId: campaign.id, kind: "photo", title: "Invalid approved media" });
+    const invalid = await ws.createContent({ campaignId: campaign.id, kind: "photo", title: "Invalid media in use" });
     const { revision, dir } = await ws.createRevision(invalid.id, {});
     await symlink(ws.p("inventory", "contact-sheets"), join(dir, "linked"), "junction");
     await ws.updateRevision(invalid.id, revision.id, (value) => ({
@@ -245,7 +245,7 @@ describe("generateSite & previewSite", () => {
       posterPath: join(dir, "linked", "private-contact-sheet.jpg"),
       storyboardPaths: [ws.p("inventory", "proxies", "private-poster.jpg")],
     }));
-    await ws.updateContent(invalid.id, (value) => ({ ...value, status: "approved", approvedRevisionId: revision.id }));
+    await ws.updateContent(invalid.id, (value) => ({ ...value, inUseRevisionId: revision.id }));
 
     const failed = await ws.createContent({ campaignId: campaign.id, kind: "photo", title: "Failed QA" });
     const rejectedPreview = await ws.createRevision(failed.id, {});
@@ -262,9 +262,7 @@ describe("generateSite & previewSite", () => {
         qa: { passed: false, checks: [], at: createdAt },
       },
     }));
-    await ws.updateContent(failed.id, (value) => ({
-      ...value, status: "approved", approvedRevisionId: rejectedPreview.revision.id,
-    }));
+    await ws.updateContent(failed.id, (value) => ({ ...value, inUseRevisionId: rejectedPreview.revision.id }));
 
     const outDir = ws.p("website");
     await mkdir(join(outDir, "public"), { recursive: true });
@@ -289,7 +287,7 @@ describe("generateSite & previewSite", () => {
     expect(built.site.gallery.items).toEqual([]);
     expect(built.site.hero.media).toBeUndefined();
     expect(built.site.logoSrc).toBeUndefined();
-    expect(built.warnings.some((w) => w.includes("No hay material aprobado"))).toBe(true);
+    expect(built.warnings.some((w) => w.includes("No hay contenidos en uso"))).toBe(true);
     expect(await readdir(join(outDir, "public", "media"))).toEqual(["og-image.jpg"]);
     expect(await readdir(join(outDir, "dist", "media"))).toEqual(["og-image.jpg"]);
     expect(await readdir(join(outDir, "public"))).toEqual(["media"]);
@@ -300,7 +298,7 @@ describe("generateSite & previewSite", () => {
     const html = await readFile(join(built.distDir, "index.html"), "utf8");
     expect(html).toContain('lang="it"');
     expect(html).toContain("Orari da confermare");
-    expect(html).not.toMatch(/<video|private-photo|Unapproved|environment-fixture|data-website-id/);
+    expect(html).not.toMatch(/<video|private-photo|Not in use|environment-fixture|data-website-id/);
     const robotsNoSite = await readFile(join(built.distDir, "robots.txt"), "utf8");
     expect(robotsNoSite).toContain("Allow: /");
     expect(robotsNoSite).not.toContain("Sitemap:");
@@ -396,5 +394,49 @@ describe("generateSite & previewSite", () => {
     expect(disabledHtml).toContain('type="application/ld+json"');
     expect(disabledHtml).not.toContain("data-website-id");
     expect(disabledHtml).not.toContain("cloud.umami.is/script.js");
+  }, 120_000);
+  it("puts a final file as large as an uploaded version may be on the website", async () => {
+    const root = await makeTempDir("mos-web-large-ws-");
+    const ws = await Workspace.create(
+      {
+        business: {
+          slug: "large-reel", name: "Forno", isExample: false, sector: "Pizzería", offering: "Pizza",
+          location: { city: "Madrid", country: "España" }, languages: { ui: "es", content: "es" },
+          goals: [], channels: ["website"], contact: { social: {} }, pending: [],
+        },
+        brand: { tone: "Cercano", colors: ["#B3261E", "#F4E9D8", "#2E2A24"], fonts: { heading: "Fraunces", body: "Nunito" } },
+      },
+      root,
+    );
+    const campaign = await ws.createCampaign({ title: "Otoño", objective: "Cenas" });
+    const content = await ws.createContent({ campaignId: campaign.id, kind: "reel", title: "Subida grande", platforms: ["website"] });
+    const { revision, dir } = await ws.createRevision(content.id, {});
+    const videoAbs = join(dir, "final.mp4");
+    execFileSync(process.env.MOS_FFMPEG ?? "ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=180x320:r=24:d=2",
+      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", videoAbs,
+    ]);
+    // A trailing MP4 `free` box pads the file to the version upload limit without changing its frames.
+    const { size } = await stat(videoAbs);
+    const padding = MAX_VERSION_UPLOAD_BYTES - size;
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(padding);
+    header.write("free", 4, "latin1");
+    await appendFile(videoAbs, header);
+    await truncate(videoAbs, MAX_VERSION_UPLOAD_BYTES);
+    const relBase = `campaigns/${campaign.id}/contents/${content.id}/revisions/1`;
+    await ws.updateRevision(content.id, revision.id, (value) => ({
+      ...value,
+      final: {
+        id: newId("deliverable"), revisionId: revision.id, kind: "final", path: `${relBase}/final.mp4`, location: "local",
+        mime: "video/mp4", width: 180, height: 320, durationSec: 2, sizeBytes: MAX_VERSION_UPLOAD_BYTES,
+        sha256: "b".repeat(64), createdAt: new Date().toISOString(),
+      },
+    }));
+    await ws.updateContent(content.id, (value) => ({ ...value, status: "ready", inUseRevisionId: revision.id }));
+
+    const built = await generateSite({ workspaceDir: root, businessSlug: "large-reel", outDir: ws.p("website", "generated"), options: { skipBuild: true } });
+    expect(built.warnings.filter((warning) => warning.includes("Subida grande"))).toEqual([]);
+    expect(built.site.hero.media?.videoSrc).toMatch(/^media\/.*\.mp4$/);
   }, 60_000);
 });

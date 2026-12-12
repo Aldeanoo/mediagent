@@ -38,9 +38,26 @@ describe("Workspace", () => {
     const r1 = await ws.createRevision(c.id, {});
     const r2 = await ws.createRevision(c.id, {});
     expect([r1.revision.number, r2.revision.number]).toEqual([1, 2]);
-    expect((await ws.content(c.id)).currentRevisionId).toBe(r2.revision.id);
+    expect(await ws.content(c.id)).toMatchObject({ currentRevisionId: r2.revision.id, status: "draft" });
     const rule = await ws.addRule({ text: "Subtítulos abajo", scope: "video", source: { kind: "correction", contentId: c.id, revisionId: r1.revision.id, feedback: "subtítulos abajo" } });
     expect((await ws.activeRules("video")).map((r) => r.id)).toContain(rule.id);
+  });
+
+  it("reads contents approved before versions in use and writes them back in the current shape", async () => {
+    const { ws } = await fresh();
+    const campaign = await ws.createCampaign({ title: "Lote", objective: "Reels" });
+    const content = await ws.createContent({ campaignId: campaign.id, kind: "reel", title: "Horno" });
+    const { revision } = await ws.createRevision(content.id, {});
+    const file = join(ws.contentDir(campaign.id, content.id), "content.json");
+    const { inUseRevisionId: _inUse, ...stored } = await ws.content(content.id);
+    await writeFile(file, JSON.stringify({ ...stored, status: "final_ready", approvedRevisionId: revision.id }));
+
+    expect(await ws.content(content.id)).toMatchObject({ status: "ready", inUseRevisionId: revision.id });
+    expect((await ws.contents())[0]).toMatchObject({ status: "ready", inUseRevisionId: revision.id });
+    await ws.updateContent(content.id, (item) => ({ ...item, title: "Horno de leña" }));
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    expect(saved).toMatchObject({ status: "ready", inUseRevisionId: revision.id });
+    expect(saved).not.toHaveProperty("approvedRevisionId");
   });
 
   it("jobs are idempotent and transitions validated", async () => {
@@ -103,7 +120,7 @@ describe("Workspace", () => {
     expect((await ws.asset(photo.id)).pairedAssetId).toBeUndefined();
   });
 
-  it("validates calendar identity, approval and versions and retains colliding report titles", async () => {
+  it("validates calendar identity, the version in use and calendar versions and retains colliding report titles", async () => {
     const { ws } = await fresh();
     const cmp = await ws.createCampaign({ title: "Lote", objective: "Reels" });
     const content = await ws.createContent({ campaignId: cmp.id, kind: "reel", title: "Horno" });
@@ -112,7 +129,11 @@ describe("Workspace", () => {
     await expect(ws.setCalendar([{ ...entry, contentId: newId("content"), status: "proposed" }], initial.version)).rejects.toMatchObject({ code: "invalid" });
     await expect(ws.setCalendar([entry], initial.version)).rejects.toMatchObject({ code: "invalid" });
     await expect(ws.setCalendar([{ ...entry, status: "published" }], initial.version)).rejects.toMatchObject({ code: "invalid" });
-    await ws.setContentStatus(content.id, "approved");
+    const { revision } = await ws.createRevision(content.id, {});
+    // A finished preview, or a choice still rendering in HQ, is not a version in use.
+    await ws.updateContent(content.id, (item) => ({ ...item, status: "ready", pendingUseRevisionId: revision.id }));
+    await expect(ws.setCalendar([entry], initial.version)).rejects.toThrow("versión en uso");
+    await ws.updateContent(content.id, (item) => ({ ...item, status: "draft", inUseRevisionId: revision.id }));
     const writes = await Promise.allSettled([ws.setCalendar([entry], initial.version), ws.setCalendar([], initial.version)]);
     expect(writes.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
     expect(writes.find(({ status }) => status === "rejected")).toMatchObject({ reason: { code: "version_conflict" } });

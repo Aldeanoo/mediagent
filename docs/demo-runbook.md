@@ -15,20 +15,22 @@ pnpm exec tsx scripts/seed-demo.ts "$env:MOS_DEMO_FOOTAGE"
 pnpm exec tsx scripts/e2e-demo.ts final
 ```
 
-Para terminar el ensayo con la segunda vista previa aprobada, ejecuta solo `pnpm exec tsx scripts/seed-demo.ts "$env:MOS_DEMO_FOOTAGE" --approve-preview` con las mismas variables. Esta variante prepara los medios, guarda la corrección y realiza la aprobación del negocio ficticio.
+Para terminar el ensayo eligiendo la segunda versión, ejecuta solo `pnpm exec tsx scripts/seed-demo.ts "$env:MOS_DEMO_FOOTAGE" --use-preview` con las mismas variables. Esta variante prepara los medios, guarda la corrección y elige la versión corregida del negocio ficticio. Esa versión queda en `pendingUseRevisionId` («Preparando alta calidad») con su render en alta calidad en la cola local, y pasa a estar en uso cuando ese render supera la QA.
 
-Para ensayar por etapas, `e2e-demo.ts` admite `prepare`, `preview`, `correction`, `approve` y `final`. Cada ejecución editorial crea su propia pieza. Los modos editoriales generan snapshots en `reports/demo-panel-*.json` y copias de reproducción en `apps/deska-panel/media/` por defecto. El seed modifica el espacio de ejemplo. Para conservarlo, configura `MOS_WORKSPACES_DIR` con una raíz alternativa absoluta y deja allí los resultados.
+Para ensayar por etapas, `e2e-demo.ts` admite `prepare`, `preview`, `correction`, `use` y `final`. Cada ejecución editorial crea su propia pieza. Los modos editoriales generan snapshots en `reports/demo-panel-*.json` y copias de reproducción en `apps/deska-panel/media/` por defecto. El seed modifica el espacio de ejemplo. Para conservarlo, configura `MOS_WORKSPACES_DIR` con una raíz alternativa absoluta y deja allí los resultados.
 
-4. Carga o recarga el panel después de que existan sus medios. Para recuperar un estado de revisión anterior, planifica qué etapa mostrar y conserva su paquete de medios. El publicador del panel puede rotar archivos. Sigue el [protocolo de Deska](../apps/deska-panel/README.md#acciones). Sin el lote, puedes cargar el vídeo sintético de prueba descrito en la [guía del panel](../apps/deska-panel/README.md) y usar la Web App mock para enseñar la secuencia editorial.
+4. Carga o recarga el panel después de que existan sus medios. Para recuperar un estado anterior de las versiones, planifica qué etapa mostrar y conserva su paquete de medios. El publicador del panel puede rotar archivos. Sigue el [protocolo de Deska](../apps/deska-panel/README.md#acciones). Sin el lote, puedes cargar el vídeo sintético de prueba descrito en la [guía del panel](../apps/deska-panel/README.md) y usar la Web App mock para enseñar la secuencia editorial.
 
 ## Durante la presentación
 
 | Tiempo | Interfaz | Qué enseñar |
 | --- | --- | --- |
 | 0:00–0:45 | Agente MCP | Abre `get_business` y `list_media` para `fuoco-lento`. Explica qué se grabó y muestra una hoja de contacto con `get_contact_sheet`. |
-| 0:45–1:45 | Deska | Envía `set_snapshot` y los `upsert_content` correspondientes. Reproduce una vista previa y muestra su storyboard. Para tramitar una decisión en vivo, prepara una pieza aún en revisión. Las piezas ya aprobadas sirven para mostrar el resultado. |
-| 1:45–2:45 | Agente o Web App | Muestra «El gancho es lento, empieza con la pizza entrando al horno», la regla aprendida y la revisión 2. En MCP usa `get_content` y `get_business`. En la Web App abre Estudio y Reglas e identifica si está en mock. |
-| 2:45–3:45 | Agente y Deska | Enseña la aprobación explícita, el ID de la revisión aprobada, el máster y la QA. En el recorrido real la vista previa es 720 × 1280 y el máster 1080 × 1920. |
+| 0:45–1:45 | Deska | Envía `set_snapshot` y los `upsert_content` correspondientes. Reproduce una vista previa y muestra su storyboard. Para tramitar una decisión en vivo, prepara una pieza con una versión lista que aún no esté en uso. Las piezas con una versión en uso sirven para mostrar el resultado. |
+| 1:45–2:45 | Agente o Web App | Muestra «El gancho es lento, empieza con la pizza entrando al horno», la regla aprendida y la versión 2. En MCP usa `get_content` y `get_business`. En la Web App abre Estudio y Reglas e identifica si está en mock. |
+| 2:45–3:45 | Agente y Deska | Enseña la elección explícita con «Usar esta versión», el ID de la versión en uso (`inUseRevisionId`), su máster en alta calidad y la QA. En el recorrido real la vista previa es 720 × 1280 y el máster 1080 × 1920. |
 | 3:45–5:00 | Web App y Astro | Enseña calendario, analítica y Website Studio. En modo conectado, muestra el estado del build y, si ya terminó, descarga el ZIP privado. Con MCP puedes preparar un build con `generate_website` y abrir el resultado con `preview_website`. |
+
+Si sobra tiempo en el bloque de versiones, enseña **Subir vídeo**. En la Web App de demostración, elige cualquier MP4 o MOV de hasta 500 MiB: la subida se simula y la versión nueva aparece con la marca **Subida** y se puede usar al momento. En el recorrido real con MCP o Deska, prepara un MP4 vertical de al menos 720 × 1280 en una carpeta autorizada con `add_source_folder` y pasa su ruta a `upload_version`.
 
 La presentación cabe en cinco minutos con resultados ya generados. El recorrido local escribe archivos y ejerce la cola MCP real. El modo mock y el banco de pruebas del panel usan fixtures. La prueba de Supabase requiere un proyecto independiente y credenciales, según [Website Studio](website-studio.md#prueba-remota).

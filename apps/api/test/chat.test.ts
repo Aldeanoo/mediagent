@@ -48,7 +48,9 @@ test("builds scoped context from the Fuoco Lento example, with rules, QA and rea
   const { context } = await buildChatContext(repo, actor, businessId);
   expect(context.business.name).toBe("Pizzeria Fuoco Lento");
   expect(context.rules.items.flatMap(({ attachments }) => attachments).some(({ description }) => description.length > 10)).toBe(true);
-  expect(context.contents.items).toContainEqual(expect.objectContaining({ title: "Dal banco al forno", status: "final_ready" }));
+  expect(context.contents.items).toContainEqual(expect.objectContaining({
+    title: "Dal banco al forno", status: "ready", inUseRevisionId: expect.stringMatching(/^rev_/),
+  }));
   expect(context.recentRevisions.some(({ finalQa }) => finalQa?.passed)).toBe(true);
   expect(context.calendar.total).toBeGreaterThan(0);
   expect(context.inventory.described).toBeGreaterThan(0);
@@ -140,7 +142,7 @@ test("records feedback and calendar entries only when the corresponding proposal
   await repo.run(async (tx) => {
     const content = (await tx.get("content", contentId))!;
     const revision = (await tx.get("revision", revisionId!))!;
-    await tx.put("content", content.id, businessId, { ...content.data, status: "in_review" }, content.version);
+    await tx.put("content", content.id, businessId, { ...content.data, status: "ready" }, content.version);
     await tx.put("revision", revision.id, businessId, { ...revision.data, feedback: undefined }, revision.version);
   });
   const { data } = await buildChatContext(repo, actor, businessId);
@@ -150,14 +152,15 @@ test("records feedback and calendar entries only when the corresponding proposal
   } }, data, actor);
   const entry = { date: "2088-12-15T19:00:00.000Z", contentId, platform: "instagram", format: "reel" } as const;
   const calendar = proposals.issue({ action: { kind: "add_calendar_entry", entry } }, data, actor);
-  expect(data.contents[0]?.status).toBe("in_review");
+  expect(data.contents[0]?.status).toBe("ready");
   expect(data.calendar.entries).not.toContainEqual(expect.objectContaining(entry));
 
   await expect(proposals.confirm(review.token, repo, actor)).resolves.toMatchObject({ status: "applied", contentId });
   await expect(proposals.confirm(calendar.token, repo, actor)).resolves.toMatchObject({ status: "applied", contentId });
   await expect(proposals.confirm(calendar.token, repo, actor)).rejects.toMatchObject({ status: 409 });
   const { data: updated } = await buildChatContext(repo, actor, businessId);
-  expect(updated.contents[0]?.status).toBe("changes_requested");
+  // Feedback never changes the content: the version in use stays in use.
+  expect(updated.contents[0]).toMatchObject({ status: "ready", inUseRevisionId: original.contents[0]!.inUseRevisionId });
   expect(updated.revisions.find(({ id }) => id === revisionId)?.feedback).toBe("Dejar una frase completa.");
   expect(updated.calendar.entries).toContainEqual({ ...entry, status: "confirmed" });
 });

@@ -7,7 +7,8 @@ import { ffmpeg, ffmpegBase, run } from "../src/process.ts";
 import { register } from "./fixtures.ts";
 
 it.skipIf(process.env.MOS_REAL_FOOTAGE !== "1")("renders and verifies real 20–32s Italian HLG footage", async () => {
-  const sources = process.env.MOS_REAL_FOOTAGE_DIR ?? "C:/Users/Aldea/Desktop/0112";
+  const sources = process.env.MOS_REAL_FOOTAGE_DIR;
+  if (!sources) throw new Error("Set MOS_REAL_FOOTAGE_DIR to the authorized test footage directory.");
   const workspaceDir = resolve(import.meta.dirname, "../../../workspaces/media-engine-bench");
   const outDir = join(workspaceDir, "exports", "real-footage");
   await mkdir(outDir, { recursive: true });

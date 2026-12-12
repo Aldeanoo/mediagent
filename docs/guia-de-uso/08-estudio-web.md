@@ -1,21 +1,21 @@
 # 08. Estudio web (Astro y Umami)
 
-**Estudio web** (`/app/website`) genera un sitio web estático completo en **Astro** a partir de la información de tu negocio, su identidad visual y **exclusivamente los medios que hayas aprobado**. Puedes conectar **Umami** (gratuito) para medir visitas y descargar el proyecto editable + compilado en un archivo ZIP privado.
+**Estudio web** (`/app/website`) genera un sitio web estático completo en **Astro** a partir de la información de tu negocio, su identidad visual y **exclusivamente las versiones en uso de tus piezas**. Puedes conectar **Umami** (gratuito) para medir visitas y descargar el proyecto editable + compilado en un archivo ZIP privado.
 
-## Qué entra en tu sitio web (regla de medios aprobados)
+## Qué entra en tu sitio web (regla de versiones en uso)
 
 El generador (`@mos/website`) nunca toma borradores ni descartes del inventario:
 
-- **Vídeo de portada (hero):** toma el máster local de un reel aprobado cuya QA esté superada y lo recomprime automáticamente a H.264/AAC con un tope estricto de **8 MB** (`720 × 1280` máx.) para que cargue rápido en móvil.
-- **Galería:** hasta **6 imágenes** (fotos aprobadas, pósteres o fotogramas de revisiones aprobadas), optimizadas automáticamente a WebP + JPEG progresivo (`<= 1600 px` por lado y `<= 1 MB` por imagen, más versión móvil de `480 px`).
-- **Si todavía no hay medios aprobados:** la portada usa el nombre y el monograma del negocio con tu paleta de marca (y genera una imagen Open Graph coherente).
+- **Vídeo de portada (hero):** toma el máster local en alta calidad de la versión en uso de un reel, con la QA superada, y lo recomprime automáticamente a H.264/AAC con un tope estricto de **8 MB** (`720 × 1280` máx.) para que cargue rápido en móvil.
+- **Galería:** hasta **6 imágenes** (fotos, pósteres o fotogramas de las versiones en uso), optimizadas automáticamente a WebP + JPEG progresivo (`<= 1600 px` por lado y `<= 1 MB` por imagen, más versión móvil de `480 px`).
+- **Si todavía no hay versiones en uso con medios:** la portada usa el nombre y el monograma del negocio con tu paleta de marca (y genera una imagen Open Graph coherente).
 - **SEO y datos estructurados:** si indicas una dirección pública (`siteUrl`), genera `sitemap.xml`, enlaces canónicos sin parámetros y metadatos Open Graph / JSON-LD.
 
 ## Paso a paso: generar y descargar tu sitio Astro
 
 ### Paso 1. Verificar que el trabajador local está sincronizado y activo
 
-La compilación de Astro corre en tu equipo vinculado (`build_website`), por lo que necesita tener sincronizados los metadatos y los archivos finales aprobados:
+La compilación de Astro corre en tu equipo vinculado (`build_website`), por lo que necesita tener sincronizados los metadatos y los archivos en alta calidad de las versiones en uso:
 
 ```bash
 pnpm --filter @mos/cli start sync

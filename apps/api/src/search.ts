@@ -1,4 +1,4 @@
-import { analyticsSearchEntries, type SearchResponse, type SearchResultItem } from "@mos/schemas";
+import { analyticsSearchEntries, verifiedRender, type SearchResponse, type SearchResultItem } from "@mos/schemas";
 import type { Actor } from "./auth.ts";
 import { requireScope } from "./operations.ts";
 import type { Transaction } from "./repo.ts";
@@ -193,7 +193,8 @@ export async function searchBusiness(
         subtitle: rev.feedback ? `Corrección: ${rev.feedback}` : `Revisión ${rev.number}`,
         snippet: match.snippet,
         href: `/app/studio/${rev.contentId}?rev=${rev.id}`,
-        status: rev.final ? "final_ready" : rev.preview ? "in_review" : "draft",
+        status: content?.inUseRevisionId === rev.id ? "in_use" : content?.pendingUseRevisionId === rev.id ? "pending_use"
+          : verifiedRender(rev, "preview") ? "ready" : "draft",
         score: Math.round(match.score * 100) / 100,
       });
     }

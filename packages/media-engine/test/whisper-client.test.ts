@@ -63,7 +63,8 @@ Server(sys.stdin, writer, cache=cache, cuda_count=lambda: 1, gpu=fake_gpu).serve
 writer.flush()
 `;
 
-describe("WhisperWorkerClient persistent process lifecycle", () => {
+// These tests spawn and stop real Python processes, sometimes more than once per case.
+describe("WhisperWorkerClient persistent process lifecycle", { timeout: 30_000 }, () => {
   let tmp: string;
   let clipPath: string;
   let scriptPath: string;

@@ -188,11 +188,11 @@ try {
     job = await call("getJob", { params: { jobId: queued.jobId } });
   }
   const workerSeconds = (performance.now() - rendering) / 1000;
-  assert.equal(job.status, "review", job.error?.code + " " + job.error?.message);
+  assert.equal(job.status, "completed", job.error?.code + " " + job.error?.message);
   const deliverable = Deliverable.parse(job.result?.deliverable);
   assert(deliverable.objectKey && deliverable.qa?.passed, "El render requiere un objeto remoto y QA aprobada.");
   await cli("sync");
-  assert.equal((await ws.job(job.id)).status, "review");
+  assert.equal((await ws.job(job.id)).status, "completed");
   const pulled = (await ws.revision(content.id, revision.id)).preview;
   assert.equal(pulled?.objectKey, deliverable.objectKey);
   assert.equal(pulled?.location, "synced");
@@ -217,7 +217,7 @@ try {
   assert.equal(Buffer.from(poster.subarray(0, 3)).toString("hex"), "ffd8ff", "La descarga no es un JPEG.");
   const notifications = await call("listNotifications", { query: { businessId: business.id } });
   const notification = notifications.find(({ jobId }) => jobId === job.id);
-  assert(notification, "Falta la notificación de revisión.");
+  assert(notification, "Falta la notificación del render.");
   const stored = await bucket.list(deliverable.objectKey.split("/").slice(0, -1).join("/"));
   assert(!stored.error, "Error al verificar los objetos del render en el bucket.");
   const objects = stored.data.map(({ name }: { name: string }) => name).sort();
@@ -235,10 +235,10 @@ try {
     assert.equal(job.status, "completed", job.error?.code + " " + job.error?.message);
     return { job, seconds: (performance.now() - start) / 1000 };
   };
-  const approved = await call("approve", { params: { contentId: content.id }, body: { revisionId: revision.id } });
-  assert.equal(approved.approvedRevisionId, revision.id);
-  const finalQueue = await call("renderFinal", { params: { revisionId: revision.id } });
-  const finalRun = await runWorker(finalQueue.jobId, "render_final");
+  const chosen = await call("useRevision", { params: { contentId: content.id }, body: { revisionId: revision.id } });
+  assert.equal(chosen.content.pendingUseRevisionId, revision.id);
+  assert(chosen.job, "La versión elegida debe generar su alta calidad.");
+  const finalRun = await runWorker(chosen.job.jobId, "render_final");
   const final = Deliverable.parse(finalRun.job.result?.deliverable);
   assert.equal(final.kind, "final");
   assert(final.path && final.qa?.passed);
@@ -247,7 +247,8 @@ try {
     "stream=width,height", "-of", "csv=p=0", ws.p(final.path)]);
   assert.equal(probe.stdout.trim(), "1080,1920");
   const listedFinal = await call("getContent", { params: { contentId: content.id } });
-  assert.equal(listedFinal.content.status, "final_ready");
+  assert.equal(listedFinal.content.inUseRevisionId, revision.id);
+  assert.equal(listedFinal.content.pendingUseRevisionId, undefined);
   assert.equal(listedFinal.revisions.find(({ id }) => id === revision.id)?.final?.id, final.id);
   const finalUrl = await call("deliverableUrl", { params: { deliverableId: final.id } });
   if (final.sizeBytes <= MAX_UPLOAD_BYTES) {

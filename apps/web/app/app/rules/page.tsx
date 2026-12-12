@@ -401,7 +401,7 @@ function RulesPageInner() {
             <EmptyStateCard
               icon={BookMarked}
               title="Sin reglas en esta vista"
-              description="Añade una regla manual arriba o guarda una automáticamente al pedir cambios sobre una vista previa."
+              description="Añade una regla manual arriba o guarda una automáticamente al describir los cambios de otra versión."
             />
           ) : (
             <Card className="overflow-hidden py-0 gap-0">
