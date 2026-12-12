@@ -34,6 +34,7 @@ import {
   UploadRequestBody,
   UploadTicket,
   analyticsSearchEntries,
+  calendarEntryBlocker,
   checkUploadedVideo,
   chooseVersion,
   feedbackBlocker,
@@ -995,6 +996,15 @@ export const mockStore = {
 
   saveCalendar(calendar: Calendar): Calendar {
     const state = readState();
+    settleSimulatedRenders(state);
+    for (const entry of calendar.entries) {
+      if (entry.status !== "confirmed") continue;
+      const content = state.contents.find(({ id, businessId }) => id === entry.contentId && businessId === calendar.businessId);
+      const refusal = content
+        ? calendarEntryBlocker(entry, ContentItem.parse(content))
+        : "La entrada del calendario no coincide con un contenido elegible (" + entry.contentId + ").";
+      if (refusal) throw new ApiClientError(400, "validation_error", refusal);
+    }
     const saved = Calendar.parse({ ...calendar, version: calendar.version + 1 });
     state.calendars = [...state.calendars.filter((item) => item.businessId !== saved.businessId), saved];
     persistState(state);

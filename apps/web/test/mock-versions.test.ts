@@ -78,6 +78,25 @@ describe("mock store versions (same rules as the API)", () => {
     expect(mockStore.getJob(chosen.job!.jobId).status).toBe("completed");
   });
 
+  it("requires a version in use to confirm a calendar date, even while high quality is pending", () => {
+    tamper((state) => {
+      const piece = state.contents.find(({ id }) => id === contentId)!;
+      delete piece.inUseRevisionId;
+    });
+    const calendar = mockStore.getCalendar(DEMO_IDS.business);
+    const proposed = mockStore.saveCalendar({ ...calendar, entries: [{
+      date: "2026-12-15T12:00:00+01:00", contentId, platform: "instagram", format: "reel", status: "proposed",
+    }] });
+    const confirmed = { ...proposed, entries: proposed.entries.map((entry) => ({ ...entry, status: "confirmed" as const })) };
+    mockStore.useRevision(contentId, DEMO_IDS.revOven1);
+    expect(refusal(() => mockStore.saveCalendar(confirmed))).toMatchObject({
+      status: 400, code: "validation_error", message: expect.stringContaining("Elige una versión en uso"),
+    });
+    expect(mockStore.getCalendar(DEMO_IDS.business)).toEqual(proposed);
+    finishRenders();
+    expect(mockStore.saveCalendar(confirmed).entries[0]?.status).toBe("confirmed");
+  });
+
   it("puts an older version with a verified high quality file in use at once and clears a pending choice", () => {
     feedback(DEMO_IDS.revOven2);
     const { revision: v3 } = mockStore.reviseContent(contentId, { revisionId: DEMO_IDS.revOven2 });
