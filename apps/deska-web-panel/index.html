@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Marketing OS</title>
+  <link rel="stylesheet" href="panel.css">
+  <script src="/__deska/sdk.js"></script>
+  <script type="module" src="panel.js"></script>
+</head>
+<body>
+  <header class="bar" aria-label="Barra de Marketing OS">
+    <img class="mark" src="icon.svg" alt="" width="20" height="20">
+    <h1 class="title">Marketing OS</h1>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <div class="actions" role="group" aria-label="Acciones de la Web App">
+      <button type="button" id="home" class="button" title="Vuelve a cargar la Web App desde su inicio">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2.5 7.25 8 2.75l5.5 4.5M4 6.25v6.5c0 .28.22.5.5.5H6.5V9.75h3v3.5h2c.28 0 .5-.22.5-.5v-6.5"/></svg>
+        <span>Inicio</span>
+      </button>
+      <button type="button" id="open" class="button" title="Abre la Web App en tu navegador">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M9.5 2.75h3.75V6.5M13.25 2.75 7.5 8.5M11.75 9.5v3.25c0 .28-.22.5-.5.5h-8c-.28 0-.5-.22-.5-.5v-8c0-.28.22-.5.5-.5H6.5"/></svg>
+        <span>Abrir en el navegador</span>
+      </button>
+    </div>
+  </header>
+  <main id="embed" class="embed" aria-label="Web App de Marketing OS" aria-busy="true">
+    <div id="message" class="message" role="status">
+      <span class="spinner" aria-hidden="true"></span>
+      <p id="message-text" class="message-text">Conectando con Deska…</p>
+    </div>
+  </main>
+</body>
+</html>
