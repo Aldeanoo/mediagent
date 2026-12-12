@@ -33,6 +33,11 @@ def write_json(path, result):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
+    if len(sys.argv) > 1 and sys.argv[1] == "reference":
+        from .reference import main as analyze_reference
+        sys.argv.pop(1)
+        analyze_reference()
+        return
     sys.stderr.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(prog="mos_worker")
     commands = parser.add_subparsers(dest="command", required=True)

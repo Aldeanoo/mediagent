@@ -10,6 +10,8 @@ import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
 import { compareAndPut, getRow, requireScope } from "./operations.ts";
 import { enqueue } from "./queue.ts";
 import type { Row, Transaction } from "./repo.ts";
+import { renderStylePlan, styleEditing } from "@mos/schemas";
+import { resolveStyle } from "./style-references.ts";
 
 type Preview = z.output<typeof PathPreviewRequest>;
 type Confirmation = z.output<typeof PathImportRequest>;
@@ -131,11 +133,13 @@ export async function createPiece(tx: Transaction, actor: Actor, businessId: str
   if (deviceId) await checkDevice(tx, businessId, deviceId);
   const business = await getRow(tx, actor, "business", businessId);
   const prefs = (await getRow(tx, actor, "preferences", businessId)).data;
-  const { editing } = prefs;
+  const style = await resolveStyle(tx, actor, businessId, body, true);
+  const editing = styleEditing(prefs.editing, style, prefs.rules);
   const now = await tx.now();
   const revisionId = videos.length ? newId("revision") : undefined;
   const content = ContentItem.parse({
     id: newId("content"), businessId, campaignId: campaign.id, title: body.title, concept: body.objective,
+    styleId: body.styleId, styleReferenceId: body.styleReferenceId,
     sourceAssetIds: assets.map(({ id }) => id), kind: videos.length ? "reel" : "photo",
     platforms: [body.platform], status: videos.length ? "rendering" : "draft", currentRevisionId: revisionId, createdAt: now, updatedAt: now,
   });
@@ -145,7 +149,7 @@ export async function createPiece(tx: Transaction, actor: Actor, businessId: str
   let job: Job;
   if (videos.length) {
     const subtitles = editing.subtitles;
-    const plan = EditPlan.parse({
+    const basePlan = EditPlan.parse({
       title: body.title, format: editing.defaultFormat, fps: editing.fps, colorProfile: editing.colorProfile,
       clips: videos.map((asset) => ({ assetId: asset.id, start: 0,
         end: editing.dialogueLed ? asset.probe.durationSec : Math.min(asset.probe.durationSec!, Math.max(.25, editing.shotChangeSeconds[1])),
@@ -156,6 +160,7 @@ export async function createPiece(tx: Transaction, actor: Actor, businessId: str
       requireNarrationContinuity: editing.dialogueLed,
       rulesApplied: prefs.rules.filter((rule) => rule.active && ["all", "video"].includes(rule.scope)).map(({ id }) => id),
     });
+    const plan = renderStylePlan(basePlan, editing, style, prefs.rules);
     const revision = Revision.parse({ id: revisionId, contentId: content.id, number: 1, editPlan: plan, createdAt: now });
     if (!await tx.put("revision", revision.id, businessId, revision, null)) throw conflict(null);
     job = await enqueue(tx, { ...jobBase, type: "render_preview", input: { contentId: content.id, revisionId: revision.id, plan, deviceId } });

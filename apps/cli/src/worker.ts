@@ -26,6 +26,9 @@ export function jobFailure(error: unknown, jobType: string): JobFailure {
   }
   if (!(error instanceof Error)) return { code: "handler_failed", message: "El ejecutor local informó de un error.", retryable: true };
   const { code, timeoutMs, setting } = error as { code?: unknown; timeoutMs?: unknown; setting?: unknown };
+  if (error.name === "StyleReferenceError" && typeof code === "string" && "retryable" in error) {
+    return { code, message: error.message, retryable: error.retryable === true };
+  }
   if (error.name === "PathIntakeError") return { code: "path_intake", message: error.message, retryable: false };
   // A file made here failed its own checks: running it again gives the same result.
   if (code === "qa_failed") return { code: "qa_failed", message: error.message.slice(0, 2000), retryable: false };

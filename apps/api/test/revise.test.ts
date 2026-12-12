@@ -1,4 +1,4 @@
-import { API_ROUTES, BusinessBundle, Deliverable, EditPlan, MediaAsset, Revision, newId } from "@mos/schemas";
+import { API_ROUTES, BusinessBundle, Deliverable, EditPlan, Job, MediaAsset, Revision, newId } from "@mos/schemas";
 import { expect, test, vi } from "vitest";
 import { createApp, type AppOptions } from "../src/app.ts";
 import { minimaxChat } from "../src/chat.ts";
@@ -72,6 +72,36 @@ test("keeps saved feedback when planning is unavailable or invalid and accepts a
   const manual = { revisionId, editPlan: { ...plan, clips: plan.clips.map((clip) => ({ ...clip, start: 1 })) } };
   expect((await request(`${path}/revise`, manual, "other-user")).status).toBe(404);
   expect((await request(`${path}/revise`, manual)).status).toBe(202);
+});
+
+
+test.each(["new", "replace"] as const)("pins the content style in the %s preview plan", async (mode) => {
+  const { request, path, plan, repo, revisionId, businessId, contentId } = await fixture();
+  const profile = {
+    name: "Ritmo de cocina",
+    cutRhythm: { targetShotSec: [0.8, 1.1] },
+    hook: { seconds: 1, technique: "Abrir en acción" },
+    color: { preset: "warm-natural", grade: { brightness: 0.03 } },
+    subtitles: { style: "none", position: "top" },
+  };
+  const pathBusiness = "/v1/businesses/" + businessId;
+  const style = API_ROUTES.saveBusinessStyle.res.parse(await (await request(pathBusiness + "/styles", { name: profile.name, profile })).json());
+  const attached = await request(pathBusiness + "/contents/" + contentId + "/style", { styleId: style.id });
+  expect(attached.status).toBe(200);
+
+  const input = { revisionId, mode, editPlan: { ...plan, clips: [{ ...plan.clips[0], start: 2 }] } };
+  const response = await request(path + "/revise", input);
+  expect(response.status).toBe(202);
+  const { revision, job } = API_ROUTES.reviseContent.res.parse(await response.json());
+  const queued = Job.parse(await (await request("/v1/jobs/" + job!.jobId)).json());
+  const pinned = { style: { styleId: style.id, profile }, styleGrade: profile.color.grade, colorProfile: "warm-natural",
+    subtitles: { enabled: false, position: "top" } };
+  expect(queued.input).toMatchObject({ mode, plan: pinned });
+  expect(revision.editPlan).toMatchObject(mode === "new" ? pinned : plan);
+  if (mode === "replace") expect(revision.id).toBe(revisionId);
+  else expect(revision.id).not.toBe(revisionId);
+  expect((await repo.run((tx) => tx.get("revision", revisionId)))?.data.editPlan).toEqual(plan);
+  expect(API_ROUTES.reviseContent.res.parse(await (await request(path + "/revise", input)).json()).job).toEqual(job);
 });
 
 test("opens the version in chat without choosing it on behalf of the person", async () => {

@@ -3,13 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, Clapperboard, Film, FolderOpen, Megaphone, Plus } from "lucide-react";
+import { ArrowUpRight, Clapperboard, Film, FolderOpen, Megaphone, Palette, Plus } from "lucide-react";
 import type { BusinessBundle, Campaign, ContentItem, MediaAsset } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { CreateCampaignDialog } from "@/components/studio/create-campaign";
 import { ContentDetail } from "@/components/studio/content-detail";
 import { InventoryGrid } from "@/components/studio/inventory-grid";
 import { IntakeActions, readIntakeBatch } from "@/components/studio/intake-actions";
+import { StylesTab } from "@/components/studio/styles-tab";
 import {
   ContentKindBadge,
   EmptyStateCard,
@@ -40,6 +41,7 @@ import { cn, PLATFORM_LABELS } from "@/lib/utils";
 const STUDIO_TABS = [
   { id: "campaigns", label: "Campañas", icon: Megaphone },
   { id: "inventory", label: "Inventario", icon: Film },
+  { id: "styles", label: "Estilos", icon: Palette },
 ] as const satisfies PageTabList<string>;
 
 function StudioInner() {
@@ -63,6 +65,7 @@ function StudioInner() {
       bundle={activeBundle}
       initialCampaign={params.get("campaign")}
       linkedAssetId={params.get("asset")}
+      openNewStyle={params.get("new") === "1"}
     />
   );
 }
@@ -71,10 +74,12 @@ function BusinessStudio({
   bundle,
   initialCampaign,
   linkedAssetId,
+  openNewStyle = false,
 }: {
   bundle: BusinessBundle;
   initialCampaign: string | null;
   linkedAssetId: string | null;
+  openNewStyle?: boolean;
 }) {
   const businessId = bundle.business.id;
   const { jobs, refreshAll } = useWorkspace();
@@ -82,6 +87,9 @@ function BusinessStudio({
   // The inventory stays mounted once opened so its filters survive tab switches.
   const [inventoryOpened, setInventoryOpened] = React.useState(nav.active === "inventory");
   if (nav.active === "inventory" && !inventoryOpened) setInventoryOpened(true);
+  const [stylesCount, setStylesCount] = React.useState<number | undefined>(
+    bundle.preferences.styles?.length
+  );
   const [assets, setAssets] = React.useState<MediaAsset[]>([]);
   const [campaigns, setCampaigns] = React.useState<Campaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = React.useState<string | null>(null);
@@ -150,14 +158,28 @@ function BusinessStudio({
   React.useEffect(() => {
     void loadAssets();
     void loadCampaigns();
+    let active = true;
+    const loadStyleCounts = async () => {
+      try {
+        const [refs, styles] = await Promise.all([
+          api.listStyleReferences?.(businessId) ?? Promise.resolve([]),
+          api.listBusinessStyles?.(businessId) ?? Promise.resolve(bundle.preferences.styles ?? []),
+        ]);
+        if (active) setStylesCount(refs.length + styles.length);
+      } catch {
+        // Keep preferences count fallback.
+      }
+    };
+    void loadStyleCounts();
     return () => {
+      active = false;
       // Request counters (not DOM refs): bumping them invalidates in-flight loads.
       // eslint-disable-next-line react-hooks/exhaustive-deps
       assetsRequest.current++;
       // eslint-disable-next-line react-hooks/exhaustive-deps
       campaignsRequest.current++;
     };
-  }, [loadAssets, loadCampaigns]);
+  }, [businessId, bundle.preferences.styles, loadAssets, loadCampaigns]);
 
   React.useEffect(() => {
     if (intakeVersion) void loadAssets();
@@ -229,12 +251,16 @@ function BusinessStudio({
       <PageSubnav
         nav={nav}
         label="Secciones del estudio"
-        counts={{ campaigns: contents.length, inventory: assets.length }}
+        counts={{
+          campaigns: contents.length,
+          inventory: assets.length,
+          ...(stylesCount !== undefined ? { styles: stylesCount } : {}),
+        }}
       />
       <PageHeader
         icon={Clapperboard}
         title="Estudio de contenido"
-        description="Revisa tus piezas, compara revisiones de vídeo y aprueba el video final."
+        description="Revisa tus piezas, compara versiones de vídeo y elige la versión en uso."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" onClick={() => setCreatingCampaign(true)}>
@@ -417,8 +443,31 @@ function BusinessStudio({
           </>
         ) : null}
       </PageSubview>
-      <CreateCampaignDialog businessId={businessId} open={creatingCampaign} onOpenChange={setCreatingCampaign}
-        onCreated={handleCampaignCreated} />
+      <PageSubview nav={nav} id="styles" className="workspace-view-enter flex flex-col gap-5">
+        <StylesTab
+          businessId={businessId}
+          jobs={jobs}
+          openNewOnMount={openNewStyle}
+          onConsumeOpenNew={() => {
+            if (typeof window === "undefined") return;
+            const url = new URL(window.location.href);
+            if (!url.searchParams.has("new")) return;
+            url.searchParams.delete("new");
+            window.history.replaceState(null, "", url);
+          }}
+          onCountsChange={({ styles, references }) => setStylesCount(styles + references)}
+          onDataChanged={() => {
+            refreshCampaignContents();
+            void refreshAll();
+          }}
+        />
+      </PageSubview>
+      <CreateCampaignDialog
+        businessId={businessId}
+        open={creatingCampaign}
+        onOpenChange={setCreatingCampaign}
+        onCreated={handleCampaignCreated}
+      />
     </div>
   );
 }

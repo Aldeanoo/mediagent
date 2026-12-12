@@ -1,12 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  EditPlan, Revision, newId, newVersionBlocker, planBase, reworkBlocker, type Job, type MediaAsset, type ReviseContentBody, type ReviseContentResult,
+  EditPlan, Revision, newId, newVersionBlocker, planBase, renderStylePlan, reworkBlocker, styleEditing, type Job, type MediaAsset, type ReviseContentBody, type ReviseContentResult,
 } from "@mos/schemas";
 import type { Actor } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
 import { compareAndPut, getRow } from "./operations.ts";
 import { digest } from "./digest.ts";
 import { enqueue } from "./queue.ts";
+import { resolveStyle } from "./style-references.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { activeRework, assertAllowed } from "./versions.ts";
 
@@ -65,7 +66,8 @@ async function correctionContext(tx: Transaction, actor: Actor, contentId: strin
   const assets = inventory.map(({ data }) => data).filter(({ id, kind }) =>
     allowedIds.has(id) && (kind === "video" || kind === "live-photo-motion"));
   const rules = (preferences?.data.rules ?? []).filter(({ active, scope }) => active && ["video", "all"].includes(scope));
-  return { content, base, planSourceId, plan: editPlan, feedback: feedback ?? "", request, preferencesVersion: preferences?.version, rules, assets };
+  const style = await resolveStyle(tx, actor, content.businessId, content.data);
+  return { content, base, planSourceId, plan: editPlan, feedback: feedback ?? "", request, preferences, rules, assets, style };
 }
 
 type Context = Extract<Awaited<ReturnType<typeof correctionContext>>, { plan: EditPlan }>;
@@ -124,21 +126,27 @@ export async function reviseContent(repo: Repo, actor: Actor, contentId: string,
   if (!plan) {
     if (!options.planner) throw new ApiFailure(503, "planner_unavailable", "El asistente de edición no está configurado. Puedes indicar un plan de edición manual.");
     plan = await options.planner({
-      plan: previous.plan,
+      plan: { ...previous.plan, style: undefined, styleGrade: undefined },
       feedback: previous.feedback,
       rules: previous.rules.map(({ id, text }) => ({ id, text })),
       assets: previous.assets.map(({ id, fileName, analysis, probe }) => ({ id, fileName, analysis, durationSec: probe.durationSec })),
     }, options.signal);
   }
   const parsedPlan = EditPlan.parse(plan);
+  const { style: _style, styleGrade: _grade, ...unstyled } = parsedPlan;
   options.signal?.throwIfAborted();
 
   return repo.run(async (tx) => {
     const current = await correctionContext(tx, actor, contentId, input, true);
     if (current.existing) return current.existing;
     if (current.base.version !== previous.base.version || current.content.version !== previous.content.version
-      || current.preferencesVersion !== previous.preferencesVersion) throw conflict(current.content.data);
-    validatePlan(parsedPlan, current);
+      || current.preferences?.version !== previous.preferences?.version) throw conflict(current.content.data);
+    if (!isDeepStrictEqual(current.style, previous.style)) throw conflict(current.content.data);
+    const prefs = current.preferences?.data;
+    const candidate = current.style && prefs
+      ? renderStylePlan(parsedPlan, styleEditing(prefs.editing, current.style, prefs.rules), current.style, prefs.rules)
+      : unstyled;
+    validatePlan(candidate, current);
     const now = await tx.now();
     const { businessId } = current.content;
     if (input.mode === "replace") {
@@ -148,13 +156,13 @@ export async function reviseContent(repo: Repo, actor: Actor, contentId: string,
         businessId, compute: "local", type: "render_preview",
         idempotencyKey: `render_preview:rework:${base.id}:${newId("job")}`,
         input: {
-          contentId, revisionId: base.id, mode: "replace", plan: parsedPlan, replacesPreviewId: base.data.preview?.id, request: current.request,
+          contentId, revisionId: base.id, mode: "replace", plan: candidate, replacesPreviewId: base.data.preview?.id, request: current.request,
         },
       });
       return { revision: base.data, job: handle(job) };
     }
     const revision = Revision.parse({
-      id: newId("revision"), contentId, number: current.base.data.number + 1, editPlan: parsedPlan, createdAt: now,
+      id: newId("revision"), contentId, number: current.base.data.number + 1, editPlan: candidate, createdAt: now,
     });
     if (!await tx.put("revision", revision.id, businessId, revision, null)) throw conflict(null);
     await compareAndPut(tx, "content", current.content, {
@@ -163,7 +171,7 @@ export async function reviseContent(repo: Repo, actor: Actor, contentId: string,
     const job = await enqueue(tx, {
       businessId, compute: "local", type: "render_preview",
       idempotencyKey: previewKey(current.base.id),
-      input: { contentId, revisionId: revision.id, basedOnRevisionId: current.planSourceId, plan: parsedPlan, mode: "new" },
+      input: { contentId, revisionId: revision.id, basedOnRevisionId: current.planSourceId, plan: candidate, mode: "new" },
     });
     return { revision, job: handle(job) };
   });

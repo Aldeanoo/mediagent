@@ -1,4 +1,5 @@
 import {
+  uploadedStyleQa,
   Deliverable, DeliverableId, ImportVersionJobInput, ImportVersionJobResult, MAX_VERSION_UPLOAD_BYTES, Revision, UploadIssue,
   checkUploadedVideo, keptAsUploaded, newId, newVersionBlocker, settledContentStatus, uploadRefusal, uploadSizeBlocker, verifiedRender, versionStorageLimitIssue,
   type CompleteVersionUploadBody, type Job, type RequestVersionUploadBody, type SignedUrl, type UploadTicket, type UploadVersionResult,
@@ -289,7 +290,9 @@ export async function publishUploadedVersion(tx: Transaction, actor: Actor, job:
   if (content.data.status !== "rendering") throw staleVersion();
   const now = await tx.now();
   const id = newId("revision");
-  const file = (deliverable: ImportVersionJobResult["final"]) => Deliverable.parse({ ...deliverable, revisionId: id });
+  const file = (deliverable: ImportVersionJobResult["final"]) => Deliverable.parse({
+    ...deliverable, qa: uploadedStyleQa(deliverable.qa, content.data), revisionId: id,
+  });
   const revision = Revision.parse({
     id, contentId: content.id, number: Math.max(0, ...revisions.map(({ data }) => data.number)) + 1, createdAt: now,
     origin: "upload",

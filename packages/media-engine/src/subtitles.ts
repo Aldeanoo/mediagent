@@ -22,7 +22,7 @@ export function subtitleSafeMargins(
   const safeZone = resolveSubtitleSafeZone(plan, ctx);
   const scaleX = size.width / SAFE_ZONE_REF_WIDTH;
   const scaleY = size.height / SAFE_ZONE_REF_HEIGHT;
-  const sizePx = ctx.editing.subtitles.sizePx ?? Math.round(Math.min(size.width, size.height) * 0.085);
+  const sizePx = plan.subtitles.sizePx ?? ctx.editing.subtitles.sizePx ?? Math.round(Math.min(size.width, size.height) * 0.085);
   const outline = Math.max(2, Math.round(sizePx * 0.067));
   const shadow = 1;
 
@@ -122,6 +122,7 @@ export async function buildAss(
   }
 
   const sizePx = margins.sizePx;
+  const textCase = plan.subtitles.textCase ?? ctx.editing.subtitles.textCase;
   if (plan.subtitles.enabled) {
     const highlight = assColor(plan.subtitles.activeWordColor);
     const usableWidth = Math.max(size.width * 0.5, size.width - margins.marginL - margins.marginR);
@@ -153,7 +154,7 @@ export async function buildAss(
           const start = group[0]!.start;
           const end = Math.min(Math.max(...group.map((word) => word.end)), groups[groupIndex + 1]?.[0]?.start ?? Infinity);
           const line = (active?: number) => group.map((word, index) => {
-            const text = escapeText(word.text);
+            const text = escapeText(textCase === "upper" ? word.text.toLocaleUpperCase() : textCase === "lower" ? word.text.toLocaleLowerCase() : word.text);
             const space = index > 0 && !/^['’.,!?;:…]/u.test(word.text) && !/['’]$/u.test(group[index - 1]!.text) ? " " : "";
             return space + (index === active ? "{\\1c" + highlight + "}" + text + "{\\1c}" : text);
           }).join("");
@@ -177,16 +178,19 @@ export async function buildAss(
   }
   if (!events.length) return;
   const font = (ctx.editing.subtitles.font ?? "Arial").replace(/[,\r\n]/g, "").trim() || "Arial";
-  const style = (name: string, fontSize: number, position: number, marginV: number) => [
-    name, font, fontSize, "&H00FFFFFF", "&H00FFFFFF", "&H00151515", "&H90000000",
-    -1, 0, 0, 0, 100, 100, 0, 0, 1, Math.max(2, Math.round(fontSize * 0.067)), margins.shadow,
+  const subtitleFont = plan.subtitles.font?.replace(/[,\r\n]/g, "").trim() || font;
+  const subtitleColor = plan.subtitles.textColor ? assColor(plan.subtitles.textColor) : "&H00FFFFFF";
+  const style = (name: string, fontSize: number, position: number, marginV: number, isSubtitle = false) => [
+    name, isSubtitle ? subtitleFont : font, fontSize, isSubtitle ? subtitleColor : "&H00FFFFFF",
+    "&H00FFFFFF", "&H00151515", "&H90000000",
+    isSubtitle && plan.subtitles.bold === false ? 0 : -1, 0, 0, 0, 100, 100, 0, 0, 1, Math.max(2, Math.round(fontSize * 0.067)), margins.shadow,
     position, margins.marginL, margins.marginR, marginV, 1,
   ].join(",");
   return [
     "[Script Info]", "ScriptType: v4.00+", "PlayResX: " + size.width, "PlayResY: " + size.height,
     "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    "Style: " + style("Subtitles", sizePx, align[plan.subtitles.position], margins.subtitleMarginV),
+    "Style: " + style("Subtitles", sizePx, align[plan.subtitles.position], margins.subtitleMarginV, true),
     "Style: " + style("Overlay", Math.round(sizePx * 1.1), 8, margins.overlayTopMarginV),
     "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ...events, "",

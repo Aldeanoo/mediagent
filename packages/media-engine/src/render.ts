@@ -24,6 +24,17 @@ function cropFilters(crop: EditPlan["clips"][number]["crop"], width: number, hei
   return [...rect, "crop=w=2*floor(min(iw\\,ih*" + aspect + ")/2):h=2*floor(min(ih\\,iw/(" + aspect + "))/2):exact=1"];
 }
 
+function referenceGrade(grade: EditPlan["styleGrade"]): string[] {
+  if (!grade) return [];
+  const { brightness = 0, contrast = 0, saturation = 0, warmth = 0 } = grade;
+  const filters = [];
+  if (brightness || contrast || saturation) filters.push(
+    "eq=brightness=" + brightness + ":contrast=" + (1 + contrast) + ":saturation=" + (1 + saturation),
+  );
+  if (warmth) filters.push("colorbalance=rm=" + warmth + ":bm=" + (-warmth));
+  return filters.length ? [...filters, "format=yuv420p", colorParams] : [];
+}
+
 function tempo(speed: number): string[] {
   if (speed < 0.5) return ["atempo=0.5", "atempo=" + (speed / 0.5)];
   if (speed > 2) return ["atempo=2", "atempo=" + (speed / 2)];
@@ -76,6 +87,7 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
   const audioArgs = [...ffmpegBase, "-filter_complex_threads", "2"];
   const graph: string[] = [];
   const audioGraph: string[] = [];
+  const styleFilters = referenceGrade(plan.styleGrade);
   const pictures: string[] = [];
   const sounds: string[] = [];
   for (const [index, clip] of plan.clips.entries()) {
@@ -86,12 +98,16 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
     videoInputs.push({ args: source, cuda: cudaVideo(asset.probe.videoCodec) });
     audioArgs.push("-vn", "-sn", "-dn", ...source);
     const filter = [
+      // Planar input preserves chroma when FFmpeg scales CUDA-decoded SDR frames for grading.
+      ...(plan.style?.profile && !asset.probe.hdr
+        ? ["format=pix_fmts=yuv420p|yuv420p10le|yuv422p|yuv422p10le|yuv444p|yuv444p10le"] : []),
       "setpts=(PTS-STARTPTS)/" + clip.speed, "fps=" + plan.fps + ":start_time=0",
       ...cropFilters(clip.crop, size.width, size.height),
       ...videoFilters(asset.probe.hdr, size.width, size.height),
       ...(plan.colorProfile === "warm-natural" ? [
         "colorbalance=rs=0.025:gs=0.008:bs=-0.024:rm=0.02:bm=-0.02:pl=0", "format=yuv420p", colorParams,
       ] : []),
+      ...styleFilters,
       "tpad=stop_mode=clone:stop=" + frames, "trim=end_frame=" + frames, "setpts=N/(" + plan.fps + "*TB)",
     ];
     graph.push("[" + index + ":V:0]" + filter.join(",") + "[v" + index + "]");

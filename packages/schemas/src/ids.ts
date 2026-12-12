@@ -23,6 +23,8 @@ export const ID_PREFIXES = {
   website: "web",
   integration: "int",
   snapshot: "snp",
+  styleReference: "ref",
+  businessStyle: "sty",
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
@@ -64,6 +66,8 @@ export const DeviceId = idSchema("device");
 export const WebsiteId = idSchema("website");
 export const IntegrationId = idSchema("integration");
 export const SnapshotId = idSchema("snapshot");
+export const StyleReferenceId = idSchema("styleReference");
+export const BusinessStyleId = idSchema("businessStyle");
 
 export const IsoDate = z.iso.datetime({ offset: true });
 export const Sha256 = z.string().regex(/^[a-f0-9]{64}$/);

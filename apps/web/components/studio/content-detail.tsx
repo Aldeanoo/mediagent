@@ -13,6 +13,7 @@ import {
   HardDrive,
   ListVideo,
   MessageSquarePlus,
+  Palette,
   RefreshCw,
   ShieldCheck,
   SquarePlay,
@@ -26,6 +27,7 @@ import type {
   EditPlan,
   Job,
   JobStatus,
+  RenderStyle,
   Revision,
   RevisionMode,
   StyleRule,
@@ -82,6 +84,7 @@ import {
   type PageTabs,
 } from "@/components/workspace/page-subnav";
 import { FeedbackForm, type FeedbackFormPayload } from "./feedback-form.tsx";
+import { PieceStylePanel } from "./piece-style-panel.tsx";
 import { RevisionRecovery } from "./revision-recovery.tsx";
 import { UploadedVersionSummary, UploadNoticeList, useVersionUpload, VersionUploadProgress } from "./version-upload.tsx";
 import {
@@ -188,6 +191,7 @@ function MasterDownload({ file }: { file: Deliverable }) {
 export const PIECE_TABS = [
   { id: "review", label: "Revisión", icon: SquarePlay },
   { id: "qa", label: "Control QA", icon: ShieldCheck },
+  { id: "style", label: "Estilo", icon: Palette },
   { id: "rules", label: "Reglas aplicadas", icon: BookMarked },
   { id: "storyboard", label: "Fotogramas", icon: Film },
   { id: "plan", label: "Plan de edición", icon: ListVideo },
@@ -225,6 +229,7 @@ export function ContentDetail({
 }: ContentDetailProps) {
   const [content, setContent] = React.useState<ContentItem | null>(null);
   const [revisions, setRevisions] = React.useState<Revision[]>([]);
+  const [pieceStyle, setPieceStyle] = React.useState<RenderStyle | undefined>(undefined);
   const [selectedRevId, setSelectedRevId] = React.useState<string | null>(
     initialRevisionId ?? null
   );
@@ -274,6 +279,7 @@ export function ContentDetail({
           .sort((a, b) => a.number - b.number);
         setContent(data.content);
         setRevisions(sortedRevisions);
+        setPieceStyle(data.style);
       } catch (err) {
         if (request === contentRequest.current) {
           setError(
@@ -584,16 +590,38 @@ export function ContentDetail({
   const canCompare =
     revisions.length >= 2 && firstRev && latestRev && firstRev.id !== latestRev.id;
 
+  const styleQaWarningsCount =
+    qa?.checks.filter((check) => check.name.startsWith("style_") && !check.passed).length ?? 0;
+  const activeStyleName =
+    pieceStyle?.profile?.name ?? activeRevision?.editPlan?.style?.profile?.name;
+
   if (activeRevision) {
     if (qa) pieceCounts.qa = `${qaPassedCount}/${qaTotal}`;
+    if (styleQaWarningsCount > 0) pieceCounts.style = `${styleQaWarningsCount} avisos`;
+    else if (activeStyleName) pieceCounts.style = "1";
     pieceCounts.rules = appliedRuleIds.length;
     pieceCounts.storyboard = activeRevision.storyboardPaths.length;
     if (activeRevision.editPlan) pieceCounts.plan = activeRevision.editPlan.clips.length;
+  } else if (activeStyleName) {
+    pieceCounts.style = "1";
   }
 
   const inspectorTabs = activeUploaded
-    ? INSPECTOR_TABS.filter(({ id }) => id === "qa" || id === "storyboard")
+    ? INSPECTOR_TABS.filter(({ id }) => id === "qa" || id === "style" || id === "storyboard")
     : INSPECTOR_TABS;
+
+  const styleView = (
+    <PieceStylePanel
+      businessId={businessId}
+      content={content}
+      resolvedStyle={pieceStyle}
+      revision={activeRevision}
+      onUpdated={async () => {
+        await loadContent(true);
+        onDataChanged?.();
+      }}
+    />
+  );
 
   // Inspector views of the active revision: tabs inside the studio list, sub-views on the piece page.
   const inspector = activeRevision
@@ -695,6 +723,7 @@ export function ContentDetail({
             )}
           </>
         ),
+        style: styleView,
         rules: (
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2 text-xs">
@@ -1450,6 +1479,12 @@ export function ContentDetail({
           <div className="flex flex-wrap items-center gap-1.5">
             <EntityStatusBadge domain="content" status={content.status} />
             <ContentKindBadge kind={content.kind} />
+            {activeStyleName ? (
+              <ToneBadge tone="primary" className="gap-1">
+                <Palette aria-hidden="true" className="size-3" />
+                {activeStyleName}
+              </ToneBadge>
+            ) : null}
             {content.platforms.map((pl) => (
               <ToneBadge key={pl} tone="neutral">
                 {PLATFORM_LABELS[pl] ?? pl}
@@ -1507,7 +1542,9 @@ export function ContentDetail({
               />
               <Card className="py-0 gap-0">
                 <CardContent className="p-4 sm:p-5">
-                  {inspector ? (
+                  {id === "style" ? (
+                    styleView
+                  ) : inspector ? (
                     inspector[id]
                   ) : (
                     <p className="text-xs text-muted-foreground">

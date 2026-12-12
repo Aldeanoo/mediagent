@@ -139,7 +139,7 @@ La Web App (`apps/web/next.config.ts`) lee automáticamente el `.env` de la raí
 
 ## Configurar Supabase (modo real)
 
-### Paso 1. Aplicar las 13 migraciones (`001` → `013`)
+### Paso 1. Aplicar las 14 migraciones (`001` → `014`)
 
 El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **12 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
 
@@ -156,6 +156,7 @@ El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **12
 11. `011_device_extension_metadata.sql` — metadatos de cliente y extensión para el estado de dispositivos.
 12. `012_data_read_indexes.sql` — índices de lectura de trabajos y builds web.
 13. `013_version_uploads.sql` — tabla `version_uploads` con la reserva de cada vídeo subido como versión.
+14. `014_style_references.sql` — tabla y operaciones para referencias de estilo.
 
 `apply-settings.sql` es una copia agrupada de la migración `011` para bases que ya tienen aplicadas `001`–`010`. No ejecutes ambos archivos para el mismo proyecto.
 
@@ -167,7 +168,7 @@ Tienes dos opciones para aplicarlas:
   pnpm --filter @mos/api db:migrate
   ```
 
-- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `013_version_uploads.sql` en ese mismo orden.
+- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `014_style_references.sql` en ese mismo orden.
 
 ### Paso 2. Crear el bucket privado de Storage
 

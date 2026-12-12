@@ -6,6 +6,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import { CalendarEntry, CampaignInputFields, MediaAnalysis, PanelIntakeCatalog, Report, RevisionMode, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, planBase, type Job } from "@mos/schemas";
+import { BusinessStyleId, ReferenceBrief, StyleProfile, StyleReferenceId, StyleSelection, StyleVisualAnalysis } from "@mos/schemas";
+import { addStyleReference, applyStyleToContent, deleteStyleReference, getStyleReference, listStyleReferences, recordStyleAnalysis,
+  requireContentStyle, resolveContentStyle, saveBusinessStyle, updateStyleProfile } from "@mos/core";
+import { referenceView, remoteStyle } from "./style-references.ts";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
@@ -128,7 +132,8 @@ export function createServer(): McpServer {
           rules: bundle.preferences.rules.map(enrichRule),
         },
       };
-      return ok({ ...enrichedBundle, workspaceDir: w.dir, activeRules: rules, strategy: await w.strategy(), inventory: await inventorySummary(w), contextMarkdown: businessContextMarkdown(bundle.business, bundle.preferences.rules.filter((r) => r.active)) });
+      const styleReferences = (await listStyleReferences(w)).map(({ id, status, profile }) => ({ id, status, name: profile?.name }));
+      return ok({ ...enrichedBundle, styleReferences, workspaceDir: w.dir, activeRules: rules, strategy: await w.strategy(), inventory: await inventorySummary(w), contextMarkdown: businessContextMarkdown(bundle.business, bundle.preferences.rules.filter((r) => r.active)) });
     }),
   );
 
@@ -347,6 +352,130 @@ export function createServer(): McpServer {
     }),
   );
 
+  const localReference = async (w: Workspace, referenceId: string) => getStyleReference(w, referenceId).catch((error) => {
+    if (!(error instanceof WorkspaceError) || error.code !== "not_found") throw error;
+  });
+  const missingStyle = () => new WorkspaceError("not_found", "No se encontró la referencia o el estilo del negocio.");
+
+  server.registerTool("add_style_reference", {
+    description: "Añade un vídeo de referencia desde una ruta autorizada o un enlace público. Devuelve jobId para wait_for_jobs.",
+    inputSchema: { ...businessArg, filePath: z.string().optional(), url: z.url().optional(), userBrief: ReferenceBrief, transcriptModel: transcriptArgs.model },
+  }, safe(async ({ business, ...input }) => {
+    const w = await ws(business);
+    const { reference, job } = await addStyleReference(w, input);
+    start(w);
+    return ok({ referenceId: reference.id, ...jobView(job) });
+  }));
+
+  server.registerTool("get_style_reference", {
+    description: "Consulta las métricas, los planos y las rutas locales. Abre e inspecciona todos los fotogramas y la hoja de contacto.",
+    inputSchema: { ...businessArg, referenceId: StyleReferenceId },
+  }, safe(async ({ business, referenceId }) => {
+    const w = await ws(business);
+    const reference = await localReference(w, referenceId) ?? await remoteStyle(w, "getStyleReference", { referenceId });
+    if (!reference) throw missingStyle();
+    return ok(await referenceView(w, reference), undefined, true);
+  }));
+
+  server.registerTool("record_style_analysis", {
+    description: "Registra el análisis visual de la referencia después de inspeccionar todos los fotogramas y su hoja. Deriva un perfil editable.",
+    inputSchema: { ...businessArg, referenceId: StyleReferenceId, visual: StyleVisualAnalysis,
+      name: z.string().trim().min(1).max(120).optional(), expectedVersion: z.number().int().positive().optional() },
+  }, safe(async ({ business, referenceId, visual, name, expectedVersion }) => {
+    const w = await ws(business);
+    const local = await localReference(w, referenceId);
+    const reference = local ?? await remoteStyle(w, "getStyleReference", { referenceId });
+    if (!reference) throw missingStyle();
+    if (!(await referenceView(w, reference)).visualFilesAvailable) {
+      throw new WorkspaceError("invalid", "Inspecciona todos los fotogramas y la hoja en el equipo que realizó el análisis.");
+    }
+    const version = expectedVersion ?? reference.version;
+    const recorded = local ? await recordStyleAnalysis(w, referenceId, visual, name, version)
+      : await remoteStyle(w, "recordStyleAnalysis", { referenceId }, { visual, name, expectedVersion: version });
+    if (!recorded) throw missingStyle();
+    return ok({ referenceId, status: recorded.status, version: recorded.version, visual: recorded.visual, profile: recorded.profile });
+  }));
+
+  server.registerTool("update_style_profile", {
+    description: "Actualiza el perfil editable de una referencia o de un estilo guardado.",
+    inputSchema: { ...businessArg, ...StyleSelection.shape, profile: StyleProfile, expectedVersion: z.number().int().positive() },
+  }, safe(async ({ business, styleReferenceId, styleId, profile, expectedVersion }) => {
+    const w = await ws(business);
+    if (Boolean(styleReferenceId) === Boolean(styleId)) throw new WorkspaceError("invalid", "Elige un estilo o una referencia.");
+    if (styleReferenceId) {
+      if (await localReference(w, styleReferenceId)) return ok(await updateStyleProfile(w, styleReferenceId, profile, expectedVersion));
+      const reference = await remoteStyle(w, "updateStyleReference", { referenceId: styleReferenceId }, { profile, expectedVersion });
+      if (!reference) throw missingStyle();
+      return ok(reference);
+    }
+    const local = (await w.preferences()).styles?.find((item) => item.id === styleId);
+    if (local) {
+      const updated = await w.updatePreferences((prefs) => {
+        const current = prefs.styles?.find((item) => item.id === styleId);
+        if (!current) throw missingStyle();
+        if (current.version !== expectedVersion) throw new WorkspaceError("version_conflict", "El estilo cambió.", current);
+        return { ...prefs, styles: prefs.styles?.map((item) => item.id === styleId
+          ? { ...item, profile, name: profile.name, updatedAt: new Date().toISOString(), version: item.version + 1 } : item) };
+      });
+      return ok(updated.styles?.find((item) => item.id === styleId));
+    }
+    const style = await remoteStyle(w, "updateBusinessStyle", { styleId: BusinessStyleId.parse(styleId) }, { profile, expectedVersion });
+    if (!style) throw missingStyle();
+    return ok(style);
+  }));
+
+  server.registerTool("save_business_style", {
+    description: "Guarda para el negocio un perfil reutilizable a partir de una referencia lista o de un perfil.",
+    inputSchema: { ...businessArg, name: z.string().trim().min(1).max(120), referenceId: StyleReferenceId.optional(), profile: StyleProfile.optional() },
+  }, safe(async ({ business, name, referenceId, profile }) => {
+    const w = await ws(business);
+    if (!referenceId || await localReference(w, referenceId)) return ok(await saveBusinessStyle(w, name, referenceId, profile));
+    const style = await remoteStyle(w, "saveBusinessStyle", {}, { name, referenceId, profile });
+    if (!style) throw missingStyle();
+    return ok(style);
+  }));
+
+  server.registerTool("list_styles", {
+    description: "Enumera los estilos guardados y las referencias de este negocio.",
+    inputSchema: businessArg,
+  }, safe(async ({ business }) => {
+    const w = await ws(business);
+    const [prefs, local, remote, styles] = await Promise.all([w.preferences(), listStyleReferences(w),
+      remoteStyle(w, "listStyleReferences"), remoteStyle(w, "listBusinessStyles")]);
+    const summaries = new Map([...(remote ?? []), ...local].map(({ id, status, profile, userBrief, version }) =>
+      [id, { id, status, name: profile?.name, userBrief, version }]));
+    const allStyles = new Map([...(styles ?? []), ...(prefs.styles ?? [])].map((item) => [item.id, item]));
+    return ok({ styles: [...allStyles.values()], references: [...summaries.values()] }, undefined, true);
+  }));
+
+  server.registerTool("apply_style_to_content", {
+    description: "Asocia un estilo guardado o una referencia lista a una pieza. Sin identificadores retira el estilo.",
+    inputSchema: { ...businessArg, contentId: z.string(), ...StyleSelection.shape },
+  }, safe(async ({ business, contentId, ...style }) => {
+    const w = await ws(business);
+    const selection = StyleSelection.parse(style);
+    const local = await w.content(contentId).catch((error) => {
+      if (!(error instanceof WorkspaceError) || error.code !== "not_found") throw error;
+    });
+    if (local && ((!selection.styleId && !selection.styleReferenceId) || await resolveContentStyle(w, selection))) {
+      return ok(await applyStyleToContent(w, contentId, selection));
+    }
+    const content = await remoteStyle(w, "attachStyleToContent", { contentId }, selection);
+    if (!content) throw missingStyle();
+    return ok(content);
+  }));
+
+  server.registerTool("delete_style_reference", {
+    description: "Elimina el vídeo privado y los derivados de una referencia.",
+    inputSchema: { ...businessArg, referenceId: StyleReferenceId },
+  }, safe(async ({ business, referenceId }) => {
+    const w = await ws(business);
+    if (await localReference(w, referenceId)) return ok(await deleteStyleReference(w, referenceId));
+    const result = await remoteStyle(w, "deleteStyleReference", { referenceId });
+    if (!result) throw missingStyle();
+    return ok(result);
+  }));
+
   // ===== Production =====
   server.registerTool(
     "create_campaign",
@@ -356,8 +485,12 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "create_content",
-    { description: "Create a content item (reel/photo/carousel…) in a campaign, with concept and copy.", inputSchema: { ...businessArg, campaignId: z.string(), kind: z.enum(["reel", "photo", "carousel", "story", "post"]), title: z.string(), concept: z.string().optional(), platforms: z.array(z.enum(["instagram", "facebook", "tiktok", "youtube", "website", "google_business"])).optional(), caption: z.string().optional(), hashtags: z.array(z.string()).optional() } },
-    safe(async ({ business, caption, hashtags, ...input }) => ok(await (await ws(business)).createContent({ ...input, copy: { caption: caption ?? "", hashtags: hashtags ?? [] } }))),
+    { description: "Create a content item (reel/photo/carousel…) in a campaign, with concept and copy.", inputSchema: { ...businessArg, ...StyleSelection.shape, campaignId: z.string(), kind: z.enum(["reel", "photo", "carousel", "story", "post"]), title: z.string(), concept: z.string().optional(), platforms: z.array(z.enum(["instagram", "facebook", "tiktok", "youtube", "website", "google_business"])).optional(), caption: z.string().optional(), hashtags: z.array(z.string()).optional() } },
+    safe(async ({ business, caption, hashtags, ...input }) => {
+      const w = await ws(business);
+      const selection = await requireContentStyle(w, input);
+      return ok(await w.createContent({ ...input, ...selection, copy: { caption: caption ?? "", hashtags: hashtags ?? [] } }));
+    }),
   );
 
   server.registerTool(
@@ -387,7 +520,7 @@ export function createServer(): McpServer {
       }));
       const content = await w.content(contentId);
       const base = planBase(revisions, content.currentRevisionId);
-      return ok({ content, revisions, planBaseRevisionId: base.base?.id, planBaseBlocker: base.blocker });
+      return ok({ content, revisions, style: await resolveContentStyle(w, content), planBaseRevisionId: base.base?.id, planBaseBlocker: base.blocker });
     }),
   );
 
@@ -554,7 +687,7 @@ export function createServer(): McpServer {
         campaigns: campaigns.slice(-30).reverse().map(({ id, title }) => ({ id, name: title.slice(0, 255) })),
         assets: assets.slice(-100).reverse().map(({ id, fileName }) => ({ id, name: fileName.slice(0, 255) })),
       });
-      return ok({ ...toPanelTransport(snapshot, setWebsite, setRules), setIntakeCatalog }, undefined, true);
+      return ok({ ...toPanelTransport(snapshot, setWebsite, setRules), setIntakeCatalog, styleSummary: snapshot.styleSummary }, undefined, true);
     }),
   );
 

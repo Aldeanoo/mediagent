@@ -44,12 +44,12 @@ export async function hashFile(path: string): Promise<string> {
 }
 
 /** ffprobe of a file, bounded by `MOS_PROBE_TIMEOUT_MS`: a hung probe fails with `MediaTimeout`, not as an unreadable file. */
-export async function readMedia(path: string, signal?: AbortSignal): Promise<ProbeJson> {
+export async function readMedia(path: string, signal?: AbortSignal, container?: "mov" | "matroska"): Promise<ProbeJson> {
   requireAbsolute(path);
   const timeout = mediaTimeouts.probe();
   return JSON.parse(await run(ffprobe, [
     "-v", "error", ...mediaInput, "-show_format", "-show_streams", "-show_stream_groups",
-    "-of", "json", "-i", path,
+    "-of", "json", ...(container ? ["-f", container] : []), "-i", path,
   ], { signal, timeoutMs: timeout.ms, timeoutSetting: timeout.setting })) as ProbeJson;
 }
 
