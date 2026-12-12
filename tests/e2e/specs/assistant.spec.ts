@@ -93,6 +93,25 @@ test("chat page scrolls on once a long message list is at its end", async ({ pag
   }).toBe(true);
 });
 
+test.describe("on a touch device", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("only the chat page keeps a pull at the top away from pull-to-refresh", async ({ page }) => {
+    // The root scroller decides pull-to-refresh, even though the chat page scrolls inside the shell.
+    const rootOverscroll = () => page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY);
+    await page.goto("/app/chat");
+    const composer = page.getByRole("textbox", { name: "Escribe un mensaje" });
+    await expect(composer).toBeVisible();
+    expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
+    await expect.poll(rootOverscroll).toBe("contain");
+
+    await page.goto("/app/analytics");
+    await page.getByRole("button", { name: "Asistente", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Asistente del proyecto" })).toBeVisible();
+    expect(await rootOverscroll()).toBe("auto");
+  });
+});
+
 test("mobile assistant fills the screen and supports Escape and axe", async ({ page, makeAxeBuilder }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app/analytics");

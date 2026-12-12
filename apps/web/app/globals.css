@@ -396,6 +396,15 @@
     }
   }
 
+  /* The chat page lets the message list chain to the page, so the root has to stop a pull at the top
+     from reaching pull-to-refresh. Containing the page scroller is not enough: browsers may skip it
+     when it has nothing to scroll. */
+  @media (pointer: coarse) {
+    html:has([data-chat-page]) {
+      overscroll-behavior-y: contain;
+    }
+  }
+
   body {
     background-color: var(--background);
     color: var(--foreground);
