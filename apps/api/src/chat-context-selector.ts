@@ -7,7 +7,7 @@ export function classifyChatIntent(text: string): ChatIntent {
   if (/calendario|publicaci|programad|esta semana|viernes|lunes/i.test(text)) return "calendar";
   if (/analític|métric|web|umami|visitas|visitantes|tráfico|sesiones|sitio|página/i.test(text)) return "web";
   if (/inventario|archivo|vídeo|clip|material|foto/i.test(text)) return "inventory";
-  if (/revisión|calidad|qa|aprob/i.test(text)) return "revisions";
+  if (/revisión|versión|en uso|calidad|qa|aprob/i.test(text)) return "revisions";
   if (/ideas|promocion|pizza|campaña/i.test(text)) return "ideas";
   if (/pieza|contenido|publicaciones/i.test(text)) return "contents";
   return "general";
@@ -29,7 +29,7 @@ export function selectChatTools<T extends Record<string, unknown>>(tools: T, int
   const names: Record<ChatIntent, string[]> = {
     business: ["get_business"], contents: ["list_contents", "get_content", "search"], rules: ["list_rules"],
     calendar: ["get_calendar", "list_contents"], ideas: ["search", "list_assets"], web: [],
-    inventory: ["list_assets"], revisions: ["get_content", "approve"],
+    inventory: ["list_assets"], revisions: ["get_content", "use_revision"],
     general: Object.keys(tools),
   };
   const selected = names[intent].filter((name) => name in tools);

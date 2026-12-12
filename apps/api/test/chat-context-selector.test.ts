@@ -6,6 +6,7 @@ describe("chat context selection", () => {
     expect(classifyChatIntent("¿Qué tono de marca tiene?")).toBe("business");
     expect(classifyChatIntent("Corrige la regla de subtítulos")).toBe("rules");
     expect(classifyChatIntent("¿Qué hay en el calendario el viernes?")).toBe("calendar");
+    expect(classifyChatIntent("¿Qué versión está en uso?")).toBe("revisions");
     expect(classifyChatIntent("Hablemos de otra cosa")).toBe("general");
   });
 
@@ -17,9 +18,9 @@ describe("chat context selection", () => {
   });
 
   it("retains confirmation proposals for each intent and review lookup only for revisions", () => {
-    const tools = { get_business: {}, list_contents: {}, get_content: {}, list_rules: {}, get_calendar: {}, list_assets: {}, search: {}, approve: {}, propose_change: {} };
+    const tools = { get_business: {}, list_contents: {}, get_content: {}, list_rules: {}, get_calendar: {}, list_assets: {}, search: {}, use_revision: {}, propose_change: {} };
     expect(Object.keys(selectChatTools(tools, "business"))).toEqual(["get_business", "propose_change"]);
-    expect(Object.keys(selectChatTools(tools, "revisions"))).toEqual(["get_content", "approve", "propose_change"]);
+    expect(Object.keys(selectChatTools(tools, "revisions"))).toEqual(["get_content", "use_revision", "propose_change"]);
     expect(Object.keys(selectChatTools(tools, "calendar", false))).toEqual(["get_calendar", "list_contents"]);
   });
 });
