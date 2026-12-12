@@ -51,7 +51,8 @@ test("opens with Ctrl+J, streams, docks, confirms a proposal and shows the quota
   await expect(drawer).toBeHidden();
   await expect(page.getByRole("button", { name: "Asistente", exact: true })).toBeFocused();
   await page.goto("/app/chat");
-  await expect(page.getByRole("heading", { name: "Asistente del proyecto", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chat", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Asistente del proyecto", level: 2 })).toBeVisible();
   await expect(page.getByText("Confirmada en el ensayo")).toBeVisible();
 });
 
