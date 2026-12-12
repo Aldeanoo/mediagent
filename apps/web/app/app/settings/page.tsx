@@ -6,6 +6,7 @@ import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  ClipboardCheck,
   Cpu,
   Laptop,
   Monitor,
@@ -22,6 +23,7 @@ import {
   ANALYTICS_EXTENSION_ID,
   ANALYTICS_EXTENSION_NAME,
   SocialLinks,
+  type Business,
   type BusinessBundle,
   type ComputeCapabilities,
   type Device,
@@ -29,6 +31,7 @@ import {
 } from "@mos/schemas";
 import { ExtensionSettings } from "@/components/analytics/extension-settings";
 import { AccountPanel } from "@/components/settings/account-panel";
+import { CompleteProfile } from "@/components/settings/complete-profile";
 import { DevicesPanel, workerOfflineLabel } from "@/components/settings/devices-panel";
 import { IntegrationsPanel } from "@/components/settings/integrations-panel";
 import { AppearanceSettings } from "@/components/workspace/appearance-settings";
@@ -69,10 +72,12 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError } from "@/lib/api";
 import { queryExtensionStatus, type ExtensionBridgeStatus } from "@/lib/extension-bridge";
+import { clearedPending, profileProgress } from "@/lib/profile-requirements";
 import { cn, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
 
 const SETTINGS_TABS = [
   { id: "profile", label: "Negocio", icon: Building2 },
+  { id: "complete-profile", label: "Completa tu perfil", icon: ClipboardCheck },
   { id: "brand", label: "Marca", icon: Palette },
   { id: "preferences", label: "Preferencias", icon: SlidersHorizontal },
   { id: "appearance", label: "Apariencia", icon: Monitor },
@@ -252,9 +257,10 @@ function BusinessSettings({
   const { refreshAll, isMock, userEmail, userName, userProvider, userCreatedAt, signOut } = useWorkspace();
   const [business, setBusiness] = React.useState(initialBundle.business);
   const [brand, setBrand] = React.useState(initialBundle.brand);
-  const preferences = initialBundle.preferences;
+  const [preferences, setPreferences] = React.useState(initialBundle.preferences);
   const businessId = business.id;
   const nav = usePageTabs(SETTINGS_TABS);
+  const incompleteGroups = profileProgress({ business, brand, preferences }).pendingGroups.length;
   const tab = nav.active;
   const selectTab = nav.select;
 
@@ -370,6 +376,30 @@ function BusinessSettings({
     };
   }, [tab, applyConnectivitySnapshot, fetchConnectivitySnapshot]);
 
+  /** Puts a saved business into the Negocio form too, so saving that form never writes back stale values. */
+  const syncProfileForm = (b: Business) => {
+    setBusiness(b);
+    setName(b.name);
+    setSector(b.sector ?? "");
+    setOffering(b.offering ?? "");
+    setAudience(b.audience ?? "");
+    setCity(b.location.city ?? "");
+    setAddress(b.location.address ?? "");
+    setHours(b.contact.hours ?? "");
+    setPhone(b.contact.phone ?? "");
+    setEmail(b.contact.email ?? "");
+    setWebsite(b.socialLinks?.website ?? b.contact.website ?? "");
+    setIgLink(b.socialLinks?.instagram ?? b.contact.social?.instagram ?? "");
+    setTtLink(b.socialLinks?.tiktok ?? b.contact.social?.tiktok ?? "");
+    setYtLink(b.socialLinks?.youtube ?? b.contact.social?.youtube ?? "");
+    setFbLink(b.socialLinks?.facebook ?? b.contact.social?.facebook ?? "");
+    setXLink(b.socialLinks?.x ?? b.contact.social?.x ?? "");
+    setLiLink(b.socialLinks?.linkedin ?? b.contact.social?.linkedin ?? "");
+    setGbpLink(b.socialLinks?.googleBusiness ?? "");
+    setUiLang(b.languages.ui);
+    setContentLang(b.languages.content);
+  };
+
   const reloadVersion = async (target: "profile" | "brand") => {
     setReloading(true);
     try {
@@ -384,27 +414,7 @@ function BusinessSettings({
         setBrandErr(null);
         return;
       }
-      const b = current.business;
-      setBusiness(b);
-      setName(b.name);
-      setSector(b.sector ?? "");
-      setOffering(b.offering ?? "");
-      setAudience(b.audience ?? "");
-      setCity(b.location.city ?? "");
-      setAddress(b.location.address ?? "");
-      setHours(b.contact.hours ?? "");
-      setPhone(b.contact.phone ?? "");
-      setEmail(b.contact.email ?? "");
-      setWebsite(b.socialLinks?.website ?? b.contact.website ?? "");
-      setIgLink(b.socialLinks?.instagram ?? b.contact.social?.instagram ?? "");
-      setTtLink(b.socialLinks?.tiktok ?? b.contact.social?.tiktok ?? "");
-      setYtLink(b.socialLinks?.youtube ?? b.contact.social?.youtube ?? "");
-      setFbLink(b.socialLinks?.facebook ?? b.contact.social?.facebook ?? "");
-      setXLink(b.socialLinks?.x ?? b.contact.social?.x ?? "");
-      setLiLink(b.socialLinks?.linkedin ?? b.contact.social?.linkedin ?? "");
-      setGbpLink(b.socialLinks?.googleBusiness ?? "");
-      setUiLang(b.languages.ui);
-      setContentLang(b.languages.content);
+      syncProfileForm(current.business);
       setProfileConflict(false);
       setProfileErr(null);
     } catch (err) {
@@ -446,16 +456,19 @@ function BusinessSettings({
       return;
     }
 
-    const nextPending = business.pending.filter((field) => {
-      if (field === "sector" && sector.trim()) return false;
-      if (field === "offering" && offering.trim()) return false;
-      if (field === "audience" && audience.trim()) return false;
-      if (field === "location.address" && address.trim()) return false;
-      if (field === "contact.hours" && hours.trim()) return false;
-      if (field === "contact.phone" && phone.trim()) return false;
-      if (field === "contact.email" && email.trim()) return false;
-      if (field === "contact.website" && website.trim()) return false;
-      return true;
+    // One shared rule decides which pending keys this save completes.
+    const nextPending = clearedPending(business.pending, {
+      business: {
+        ...business,
+        sector: sector.trim(),
+        offering: offering.trim(),
+        audience: audience.trim(),
+        location: { ...business.location, address: address.trim() || undefined },
+        contact: { ...business.contact, hours: hours.trim() || undefined, phone: phone.trim() || undefined, email: email.trim() || undefined, website: website.trim() || undefined },
+        socialLinks: parsedSocial.data,
+      },
+      brand,
+      preferences,
     });
 
     setSavingProfile(true);
@@ -614,6 +627,7 @@ function BusinessSettings({
       <PageSubnav
         nav={nav}
         label="Secciones de configuración"
+        counts={incompleteGroups > 0 ? { "complete-profile": incompleteGroups } : undefined}
         badges={{
           devices: workerDot ? <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", workerDot)} /> : null,
           extension: extensionDot ? <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", extensionDot)} /> : null,
@@ -949,6 +963,15 @@ function BusinessSettings({
               </Card>
             </div>
           </form>
+        </PageSubview>
+
+        <PageSubview nav={nav} id="complete-profile" className="workspace-view-enter">
+          <CompleteProfile
+            bundle={{ business, brand, preferences }}
+            onBusinessChange={syncProfileForm}
+            onBrandChange={setBrand}
+            onPreferencesChange={setPreferences}
+          />
         </PageSubview>
 
         {/* TAB 2: BRAND */}

@@ -1,6 +1,7 @@
-import { newId, SocialLinks, type Business, type StyleRule } from "@mos/schemas";
+import { newId, SocialLinks, type StyleRule } from "@mos/schemas";
 import { api, type CreateBusinessInput } from "@/lib/api";
 import { getApiBaseUrl, isMockMode } from "@/lib/env";
+import { deriveChannels } from "@/lib/channels";
 import { PROFILE_GROUPS } from "@/lib/profile-requirements";
 import { slugify } from "@/lib/utils";
 import { NEVER_RULE_MAX_LENGTH, type RuleScope } from "./options";
@@ -384,20 +385,6 @@ export function emptyFlowDraft(): OnboardingFlowDraft {
     never: [],
     extras: { ...EMPTY_FLOW_EXTRAS, brandColors: [] },
   };
-}
-
-type Channel = Business["channels"][number];
-
-/** Social link → channel. The channels are derived from the links, never asked. */
-function deriveChannels(links: SocialLinks): Channel[] {
-  const channels: Channel[] = [];
-  if (links.instagram) channels.push("instagram");
-  if (links.tiktok) channels.push("tiktok");
-  if (links.facebook) channels.push("facebook");
-  if (links.youtube) channels.push("youtube");
-  if (links.website) channels.push("website");
-  if (links.googleBusiness) channels.push("google_business");
-  return channels;
 }
 
 function joinChoices(values: readonly string[]): string {
