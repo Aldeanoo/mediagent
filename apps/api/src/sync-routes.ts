@@ -200,6 +200,7 @@ async function pushChanges(
         continue;
       }
       const job = entities.job.parse(data);
+      if (job.type === "analyze_reference" || job.type === "delete_reference") throw invalid("Las tareas de referencia se gestionan mediante sus propias rutas.");
       if (job.type === "import_path" || job.type === "intake_batch") throw invalid("La ingesta se registra mediante las rutas de contenido.");
       if (!["completed", "failed", "cancelled"].includes(job.status) || job.claimedBy || job.leaseUntil || job.error?.retryable) {
         throw invalid("Los trabajos activos se crean y actualizan mediante las rutas de la cola.");
@@ -326,6 +327,10 @@ export async function pullChanges(
     const rows = await tx.list(entity, [businessId], since, cursor, remaining === undefined ? undefined : { after, limit: remaining + 1 });
     const included = remaining === undefined ? rows : rows.slice(0, remaining);
     for (const row of included) {
+      if (entity === "job") {
+        const { type } = entities.job.parse(row.data);
+        if (type === "analyze_reference" || type === "delete_reference") continue;
+      }
       const data = entity === "asset" ? sharedAsset(entities.asset.parse(row.data)) : row.data;
       changes.push({ entity, id: row.id, data, version: row.version });
     }

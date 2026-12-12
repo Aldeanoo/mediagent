@@ -31,6 +31,20 @@ describe("Workspace", () => {
     await expect(ws.updateBusiness((b) => ({ ...b, sector: "x" }), 1)).rejects.toMatchObject({ code: "version_conflict" });
   });
 
+  it("createCampaign trims the input and rejects what the API rejects", async () => {
+    const { ws } = await fresh();
+    expect(await ws.createCampaign({ title: "  Verano  ", objective: " Abrir la terraza " })).toMatchObject({ title: "Verano", objective: "Abrir la terraza" });
+    for (const input of [
+      { title: "", objective: "Reels" },
+      { title: "   ", objective: "Reels" },
+      { title: "x".repeat(121), objective: "Reels" },
+      { title: "Lote", objective: "  " },
+      { title: "Lote", objective: "x".repeat(1001) },
+    ]) await expect(ws.createCampaign(input)).rejects.toMatchObject({ code: "invalid" });
+    await expect(ws.createCampaign({ title: "x".repeat(120), objective: "x".repeat(1000) })).resolves.toBeDefined();
+    expect(await ws.campaigns()).toHaveLength(2);
+  });
+
   it("content → revisions never overwrite and rules are learned", async () => {
     const { ws } = await fresh();
     const cmp = await ws.createCampaign({ title: "Lote", objective: "Reels" });

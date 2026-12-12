@@ -15,7 +15,7 @@ import {
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, getRow,
+import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, createCampaign, deleteRuleAttachment, getRow,
   patchBrand, patchBusiness, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
 } from "./operations.ts";
 import { assertAllowed, isActivePreview, recordFeedback, releaseEndedPreviews, releaseFailedPreview, useRevision } from "./versions.ts";
@@ -40,6 +40,9 @@ import {
 } from "./version-upload.ts";
 import { CHAT_BODY_BYTES } from "./chat-limits.ts";
 import { onboardingResearchPath, type minimaxOnboardingResearch } from "./onboarding-research.ts";
+
+import { BusinessStyleId, StyleReferenceId } from "@mos/schemas";
+import * as styles from "./style-references.ts";
 
 export interface AppOptions {
   repo: Repo;
@@ -837,6 +840,10 @@ export function createApp(options: AppOptions) {
     await requireScope(tx, actor(c), businessId);
     return (await tx.list("campaign", [businessId])).map((row) => row.data);
   }));
+  route("createCampaign", async (c) => {
+    const body = await readBody(c, r.createCampaign.body);
+    return repo.run((tx) => createCampaign(tx, actor(c), id(c, "businessId"), body));
+  }, 201);
   route("getCampaign", (c) => repo.run(async (tx) => {
     const row = await getRow(tx, actor(c), "campaign", id(c, "campaignId"));
     const contents = (await tx.list("content", [row.businessId])).map(({ data }) => data).filter(({ campaignId }) => campaignId === row.id);
@@ -855,7 +862,10 @@ export function createApp(options: AppOptions) {
           final: revision.final ?? files.find((file) => file.kind === "final"),
         };
       });
-    return { content: row.data, revisions };
+    const style = await styles.resolveStyle(tx, actor(c), row.businessId, row.data).catch((error) => {
+      if (!(error instanceof ApiFailure) || ![404, 409].includes(error.status)) throw error;
+    });
+    return { content: row.data, revisions, style };
   }));
   route("sendFeedback", async (c) => {
     const body = await readBody(c, r.sendFeedback.body);
@@ -956,6 +966,65 @@ export function createApp(options: AppOptions) {
     const body = await readBody(c, r.saveBrowserBatch.body);
     return repo.run((tx) => saveBrowserBatch(tx, actor(c), id(c, "businessId"), body));
   }, 201);
+  route("createStyleReferenceLink", async (c) => {
+    const body = await readBody(c, r.createStyleReferenceLink.body);
+    return repo.run((tx) => styles.addLinkReference(tx, actor(c), id(c, "businessId"), body));
+  }, 202);
+  route("requestStyleReferenceUpload", async (c) => {
+    const body = await readBody(c, r.requestStyleReferenceUpload.body);
+    return repo.run((tx) => styles.reserveUpload(tx, actor(c), options.storage, id(c, "businessId"), body));
+  }, 201);
+  route("completeStyleReferenceUpload", async (c) => {
+    const body = await readBody(c, r.completeStyleReferenceUpload.body);
+    return repo.run((tx) => styles.completeUpload(tx, actor(c), options.storage, id(c, "businessId"), body));
+  }, 202);
+  const referenceId = (c: AppContext) => StyleReferenceId.parse(c.req.param("referenceId"));
+  const styleId = (c: AppContext) => BusinessStyleId.parse(c.req.param("styleId"));
+  route("listStyleReferences", (c) => repo.run((tx) => styles.listReferences(tx, actor(c), id(c, "businessId"))));
+  route("getStyleReference", (c) => repo.run((tx) => styles.getReference(tx, actor(c), id(c, "businessId"), referenceId(c))));
+  route("styleReferenceMedia", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const businessId = id(c, "businessId");
+    const reference = await repo.run((tx) => styles.getReference(tx, actor(c), businessId, referenceId(c)));
+    return styles.resolveReferenceMedia(options.storage, businessId, reference);
+  });
+  route("updateStyleReference", async (c) => {
+    const body = await readBody(c, r.updateStyleReference.body);
+    return repo.run((tx) => styles.editReference(tx, actor(c), id(c, "businessId"), referenceId(c), body));
+  });
+  route("recordStyleAnalysis", async (c) => {
+    const body = await readBody(c, r.recordStyleAnalysis.body);
+    return repo.run((tx) => styles.editReference(tx, actor(c), id(c, "businessId"), referenceId(c), body));
+  });
+  route("deleteStyleReference", (c) => repo.run((tx) => styles.deleteReference(tx, actor(c), options.storage, id(c, "businessId"), referenceId(c))));
+  route("listBusinessStyles", (c) => repo.run((tx) => styles.businessStyles(tx, actor(c), id(c, "businessId"))));
+  route("getBusinessStyle", (c) => repo.run((tx) => styles.businessStyle(tx, actor(c), id(c, "businessId"), styleId(c))));
+  route("saveBusinessStyle", async (c) => {
+    const body = await readBody(c, r.saveBusinessStyle.body);
+    return repo.run((tx) => styles.saveStyle(tx, actor(c), id(c, "businessId"), body));
+  }, 201);
+  route("updateBusinessStyle", async (c) => {
+    const body = await readBody(c, r.updateBusinessStyle.body);
+    return repo.run((tx) => styles.mutateBusinessStyle(tx, actor(c), id(c, "businessId"), styleId(c), body));
+  });
+  route("deleteBusinessStyle", (c) => repo.run(async (tx) => {
+    await styles.mutateBusinessStyle(tx, actor(c), id(c, "businessId"), styleId(c));
+    return { deleted: true };
+  }));
+  route("attachStyleToContent", async (c) => {
+    const body = await readBody(c, r.attachStyleToContent.body);
+    return repo.run((tx) => styles.attachStyle(tx, actor(c), id(c, "businessId"), id(c, "contentId"), body));
+  });
+  route("workerReferenceSource", (c) => {
+    c.header("Cache-Control", "no-store");
+    return repo.run(async (tx) => {
+      const device = worker(c);
+      await guardDevice(tx, device);
+      const row = await getRow(tx, device, "job", id(c, "jobId"), true);
+      await assertLease(tx, row.data, device.deviceId, attempt(c));
+      return styles.sourceForJob(tx, device, row.data, options.storage);
+    });
+  });
   route("createPiece", async (c) => {
     const body = await readBody(c, r.createPiece.body);
     return repo.run((tx) => createPiece(tx, actor(c), id(c, "businessId"), body));
@@ -971,6 +1040,7 @@ export function createApp(options: AppOptions) {
       }
       const type = supported.data;
       if (type === "analytics_public_sync") throw invalid("Solicita el respaldo desde Analíticas.");
+      if (type === "analyze_reference" || type === "delete_reference") throw invalid("Usa las rutas de referencias de estilo.");
       if (type === "import_path") throw invalid("Usa el flujo de vista previa y confirmación de la carpeta.");
       if (type === "build_website") {
         return buildWebsite(tx, actor(c), body.businessId, BuildWebsiteBody.parse(body.input), body.idempotencyKey);
@@ -1107,6 +1177,12 @@ export function createApp(options: AppOptions) {
         for (const batch of batches) readings.push(await analyticsService.ingest(business, batch));
         const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
         return finishJob(tx, row, now, { status: "completed", result: { readings }, completionReceipt });
+      }
+      if (row.data.type === "analyze_reference") {
+        if (body.status !== "completed") throw invalid("El análisis debe terminar antes de registrar su resultado.");
+        const result = await styles.finishReference(tx, device, row.data, body.result);
+        const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+        return finishJob(tx, row, now, { status: "completed", result, completionReceipt });
       }
       if (row.data.type === "import_path") {
         if (body.status !== "completed") throw invalid("La importación debe terminar antes de registrar su resultado.");

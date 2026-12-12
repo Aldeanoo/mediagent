@@ -13,6 +13,33 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | Ámbito / intento | La subida de un ZIP de Website Studio o un entregable asociado a un intento requiere concesión activa. Las demás subidas usan el alcance del negocio. |
 | Ámbito / usuario | Los trabajos locales usan el alcance del negocio. El cómputo remoto implementado requiere cuenta de usuario. |
 
+## Referencias de estilo
+
+Prefijo común `/v1/businesses/:businessId`. Las rutas de esta tabla requieren ámbito de negocio. Los identificadores son `ref_…` y `sty_…`. El contenido admite uno de los dos campos de estilo por pieza. Las respuestas de trabajos devuelven `{jobId,status}`.
+
+| Método y sufijo | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `POST /style-references` | `{url,userBrief}` | 202, `{reference,job}` |
+| `POST /style-references/upload` | `{fileName,mime,sizeBytes,userBrief}` | 201, `{uploadId,objectKey,uploadUrl,expiresAt}` |
+| `POST /style-references/complete` | `{uploadId,sha256}` | 202, `{reference,job}` |
+| `GET /style-references` | — | `StyleReference[]` |
+| `GET /style-references/:referenceId` | — | `StyleReference` |
+| `PATCH /style-references/:referenceId` | `{profile,expectedVersion}` | `StyleReference` |
+| `POST /style-references/:referenceId/visual` | `{visual,name?,expectedVersion}` | `StyleReference` en estado `ready` |
+| `DELETE /style-references/:referenceId` | — | `{deleted:true,job?}` |
+| `GET /styles` | — | `BusinessStyle[]` |
+| `POST /styles` | `{name,profile?,referenceId?}` | 201, `BusinessStyle`. Requiere perfil o referencia lista. |
+| `GET /styles/:styleId` | — | `BusinessStyle` |
+| `PATCH /styles/:styleId` | `{name?,profile?,expectedVersion}` | `BusinessStyle` |
+| `DELETE /styles/:styleId` | — | `{deleted:true}` |
+| `POST /contents/:contentId/style` | `{styleId?}` o `{styleReferenceId?}`. `{}` retira el estilo. | `ContentItem` |
+
+Para la subida, haz PUT con el MIME indicado a `uploadUrl` y después confirma con el SHA-256 hexadecimal del archivo. Valida 50 MiB antes del PUT. La reserva responde 413 con `reference_local_only` cuando debe usarse la vía MCP. La confirmación es idempotente para los mismos bytes. Los cambios con una versión anterior responden 409. Un ID ajeno responde 404. La referencia web usa un objeto privado separado del inventario.
+
+Consulta el trabajo con `GET /v1/jobs/:jobId`. Los estados de referencia son `pending`, `downloading`, `analysing`, `awaiting_visual`, `ready` y `failed`. Al completar el análisis determinista, presenta el estado `awaiting_visual` hasta que el agente inspeccione las imágenes. Los campos `keyframes[].path` y `contactSheetPath` son rutas locales relativas. El navegador no solicita esas rutas como URLs. El endpoint de origen `GET /v1/jobs/:jobId/reference/source` exige dispositivo e intento vigentes y se usa solo para la tarea asignada.
+
+`createPiece` acepta `styleId?` o `styleReferenceId?`. `getContent` incluye el objeto `style?` con el perfil aplicable y `getBusiness.preferences.styles?` incluye los estilos guardados. Las versiones ya generadas conservan el perfil de su plan. Una referencia directa proporciona `style.userBrief`, `referenceDurationSec` y `referenceBeatTimesSec` cuando están disponibles. El perfil reutilizable conserva su rango de BPM y su preferencia `cutOnBeat`. [Esquemas de estilos](../packages/schemas/src/style-reference.ts) · [Herramientas MCP](mcp-tools.md#referencias-de-estilo)
+
 ## Rutas del contrato
 
 | Operación | Método | Ruta | Auth | Propósito |
@@ -54,6 +81,7 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `requestUpload` | `POST` | `/v1/businesses/:businessId/uploads` | Ámbito / intento | Reserva la subida. Admite `kind` e `id` según el recurso. |
 | `completeAssetUpload` | `POST` | `/v1/businesses/:businessId/uploads/complete` | Ámbito | Verifica la subida y registra un recurso remoto. |
 | `listCampaigns` | `GET` | `/v1/businesses/:businessId/campaigns` | Ámbito | Lista campañas. |
+| `createCampaign` | `POST` | `/v1/businesses/:businessId/campaigns` | Ámbito | Crea una campaña (`title`, `objective`) en estado `planning`; devuelve la campaña (201). |
 | `getCampaign` | `GET` | `/v1/campaigns/:campaignId` | Ámbito | Devuelve campaña y piezas. |
 | `getContent` | `GET` | `/v1/contents/:contentId` | Ámbito | Devuelve la pieza y todas sus versiones. |
 | `reviseContent` | `POST` | `/v1/contents/:contentId/revise` | Usuario | Valida o prepara el plan siguiente y encola su vista previa. `mode: "new"` (por defecto) crea otra versión. `mode: "replace"` rehace la actual y devuelve `409 version_in_use` si está en uso o pendiente de uso. |

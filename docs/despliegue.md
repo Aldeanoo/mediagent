@@ -28,7 +28,7 @@ flowchart LR
 
 Antes de crear los proyectos en Vercel, asegúrate de que tu proyecto de Supabase está al día:
 
-1. **Migraciones aplicadas (`001`–`012`):** el directorio [`supabase/migrations/`](../supabase/migrations/) contiene **12 migraciones numeradas** (`001_schema.sql` a `012_data_read_indexes.sql`). Si aún tienes migraciones pendientes (por ejemplo `010`, `011` o `012`), aplícalas antes del despliegue:
+1. **Migraciones aplicadas (`001`–`014`):** el directorio [`supabase/migrations/`](../supabase/migrations/) contiene **14 migraciones numeradas** (`001_schema.sql` a `014_style_references.sql`). Si aún tienes migraciones pendientes (por ejemplo `012`, `013` o `014`), aplícalas antes del despliegue:
    - **Por CLI (desde tu equipo local):** configura `SUPABASE_DB_URL` en tu `.env` local (conexión directa o Session Pooler en puerto `5432`) y ejecuta:
 
      ```bash
@@ -59,7 +59,7 @@ Despliega primero la API para obtener su URL pública (`https://<tu-api>.vercel.
 | **Output Directory** | `dist/public` *(tomado de `apps/api/vercel.json`; solo contiene `robots.txt`)* |
 | **Node.js Version** | `24.x` *(en **Settings → Build and Deployment**)* |
 
-[`apps/api/vercel.json`](../apps/api/vercel.json) reescribe todas las rutas `/(.*)` hacia `/api` ([`apps/api/api/index.ts`](../apps/api/api/index.ts)) y establece `maxDuration: 60` segundos en el runtime Node.js para que el streaming del chat (`/v1/chat`) y del asistente de onboarding (`/v1/onboarding/research`) funcione sin cortes.
+[`apps/api/vercel.json`](../apps/api/vercel.json) reescribe todas las rutas `/(.*)` hacia `/api` ([`apps/api/api/index.ts`](../apps/api/api/index.ts)) y establece `maxDuration: 120` segundos en el runtime Node.js. Activa Fluid Compute en Vercel si el plan limita a 60 segundos las funciones sin Fluid Compute. El onboarding dispone de 110 segundos para investigar y conserva margen para enviar el aviso de tiempo agotado al navegador.
 
 Los paquetes `@mos/*` del monorepo publican código TypeScript (`src/index.ts`) que Vercel no compila dentro de `node_modules`. Por eso el build ejecuta [`apps/api/scripts/bundle-vercel.mjs`](../apps/api/scripts/bundle-vercel.mjs): empaqueta `src/vercel.ts` con esbuild en `dist/vercel.mjs`, y la función `api/index.ts` importa ese bundle. Sin este paso la función falla con `ERR_MODULE_NOT_FOUND`.
 
@@ -307,7 +307,7 @@ Si Vercel o el despliegue remoto sufren algún problema justo antes de presentar
 
 ## Lista de verificación previa a la demo
 
-- [ ] Las 12 migraciones (`001`–`012`) están aplicadas en Supabase y el proyecto no está pausado.
+- [ ] Las 14 migraciones (`001`–`014`) están aplicadas en Supabase y el proyecto no está pausado.
 - [ ] El bucket privado `marketing-os` (50 MiB, `Public = false`) existe en Supabase Storage.
 - [ ] `https://<tu-api>.vercel.app/v1/health` devuelve `{"ok":true}` y `/v1/chat/status` devuelve `"available":true`.
 - [ ] `MOS_WEB_ORIGIN` en el proyecto API de Vercel coincide exactamente con `https://<tu-web>.vercel.app` (sin barra final) y el preflight `OPTIONS` responde `204`.
@@ -316,7 +316,7 @@ Si Vercel o el despliegue remoto sufren algún problema justo antes de presentar
 - [ ] El acceso (correo/contraseña, enlace mágico, invitado, passkey o GitHub OAuth) inicia sesión correctamente en `https://<tu-web>.vercel.app/auth/login`.
 - [ ] El worker de tu PC (`pnpm --filter @mos/cli start worker`) está ejecutándose, sin suspensión del equipo, y aparece **En línea** en **Configuración → Dispositivos**.
 - [ ] El chat lateral (`Ctrl+J`) responde con streaming fluido y la investigación de onboarding con IA transmite eventos SSE en vivo.
-- [ ] Tienes probado al menos un ciclo completo (importación desde carpeta local → preview 720p → feedback → aprobación → máster) antes de la presentación.
+- [ ] Tienes probado al menos un ciclo completo (importación desde carpeta local → preview 720p → corrección → «Usar esta versión» → alta calidad) antes de la presentación.
 
 ---
 

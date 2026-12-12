@@ -33,6 +33,7 @@
 | [011](../supabase/migrations/011_device_extension_metadata.sql) | Añade los metadatos de cliente y extensión usados en el estado de dispositivos. |
 | [012](../supabase/migrations/012_data_read_indexes.sql) | Índices para paginar trabajos y encontrar la última build web. |
 | [013](../supabase/migrations/013_version_uploads.sql) | Tabla `version_uploads`: la reserva de cada vídeo subido como versión, ligada a la pieza para la que se pidió. Solo la lee el servidor y se escribe con `mos_commit_ops`. |
+| [014](../supabase/migrations/014_style_references.sql) | Tabla `style_references` y RPC `mos_commit_style_ops` para cambiar referencias de estilo. El RPC delega el resto de operaciones a `mos_commit_ops`. |
 
 La extensión reutiliza `devices` y `link_codes`. Se guardan los hashes del token y del código, con un espacio de códigos distinto para la extensión. Los competidores viven en el JSONB versionado del negocio. Los informes diarios se identifican por negocio, red, fecha y origen. Las lecturas de un perfil conservan además el instante de captura. Las publicaciones se identifican por negocio, red, ID externo, origen, perfil y día UTC de lectura. Los informes pueden presentar por separado el periodo de métricas y la fecha de captura.
 

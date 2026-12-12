@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OnboardingFlow } from "../components/onboarding/onboarding-flow.tsx";
-import { buildLocalDemoResult } from "../components/onboarding/research-types.ts";
+import { buildLocalDemoResult, streamOnboardingResearch } from "../components/onboarding/research-types.ts";
 import { chip, clickNext, fillBusiness, sseResponse } from "./onboarding-helpers.tsx";
 
 const { router, isMockMode, createBusiness, getAuthHeaders } = vi.hoisted(() => ({
@@ -32,6 +32,39 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("reads CRLF research events even when the frame separator spans chunks", async () => {
+  const result = buildLocalDemoResult();
+  const encoder = new TextEncoder();
+  const response = new Response(new ReadableStream({
+    start(controller) {
+      const progress = { step: "verifying", label: "Verificando…", progress: 95 };
+      controller.enqueue(encoder.encode(`event: progress\r\ndata: ${JSON.stringify(progress)}\r\n\r`));
+      controller.enqueue(encoder.encode(`\nevent: result\r\ndata: ${JSON.stringify(result)}\r\n\r\n`));
+      controller.close();
+    },
+  }));
+  const onProgress = vi.fn();
+  await expect(streamOnboardingResearch({ demo: true }, {
+    fetchImpl: async () => response,
+    onProgress,
+    onSource: vi.fn(),
+  })).resolves.toEqual(result);
+  expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ step: "verifying" }));
+});
+
+it("reports an interrupted stream before the terminal event", async () => {
+  const response = new Response(new ReadableStream({
+    pull(controller) {
+      controller.error(new TypeError("Connection closed"));
+    },
+  }));
+  await expect(streamOnboardingResearch({ demo: true }, {
+    fetchImpl: async () => response,
+    onProgress: vi.fn(),
+    onSource: vi.fn(),
+  })).rejects.toMatchObject({ code: "incomplete_stream" });
 });
 
 it("never saves while the research runs or the AI chips are edited, only on the final screen", async () => {

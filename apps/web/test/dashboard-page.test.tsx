@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { BusinessBundle, Job, Notification } from "@mos/schemas";
 import type * as React from "react";
@@ -6,8 +6,12 @@ import { beforeEach, expect, it, vi } from "vitest";
 import DashboardPage from "../app/app/page.tsx";
 import { createInitialMockState } from "../lib/mock-data.ts";
 
-const { listCampaigns, workspace } = vi.hoisted(() => ({
+const { listCampaigns, listAssets, createCampaign, intake, workspace } = vi.hoisted(() => ({
   listCampaigns: vi.fn(),
+  listAssets: vi.fn(),
+  createCampaign: vi.fn(),
+  /** When true the real IntakeActions renders instead of the trigger-only stub. */
+  intake: { real: false },
   workspace: {
     activeBusinessId: "",
     activeBundle: null as BusinessBundle | null,
@@ -23,14 +27,20 @@ const { listCampaigns, workspace } = vi.hoisted(() => ({
 }));
 
 vi.mock("next/navigation", () => import("./history-search-params.ts"));
-vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace: () => workspace }));
-vi.mock("@/components/studio/intake-actions", () => ({
-  IntakeActions: ({ renderTrigger }: { renderTrigger: (intake: React.ReactNode) => React.ReactNode }) =>
-    renderTrigger(null),
+vi.mock("@/components/providers/workspace-provider", async (load) => ({
+  ...await load<typeof import("../components/providers/workspace-provider.tsx")>(),
+  useWorkspace: () => workspace,
 }));
+vi.mock("@/components/studio/intake-actions", async (load) => {
+  const actual = await load<typeof import("../components/studio/intake-actions.tsx")>();
+  return {
+    IntakeActions: (props: React.ComponentProps<typeof actual.IntakeActions>) =>
+      intake.real ? <actual.IntakeActions {...props} /> : props.renderTrigger?.(null),
+  };
+});
 vi.mock("@/lib/api", async (load) => ({
   ...(await load<typeof import("../lib/api.ts")>()),
-  api: { listCampaigns },
+  api: { isMock: false, listCampaigns, listAssets, createCampaign },
 }));
 
 const state = createInitialMockState();
@@ -48,7 +58,9 @@ const manyNotifications: Notification[] = Array.from({ length: 6 }, (_, index) =
 beforeEach(() => {
   window.history.replaceState(null, "", "/app");
   vi.resetAllMocks();
+  intake.real = false;
   listCampaigns.mockResolvedValue([]);
+  listAssets.mockResolvedValue([]);
   workspace.activeBusinessId = bundle.business.id;
   workspace.activeBundle = bundle;
   workspace.jobs = [];
@@ -81,4 +93,28 @@ it("lists every notice in the Avisos view", async () => {
   for (const notice of manyNotifications) {
     expect(within(view).getByText(notice.title)).toBeInTheDocument();
   }
+});
+
+it("reloads the campaigns when one is created from the Crear pieza dialog", async () => {
+  intake.real = true;
+  const created = { ...state.campaigns[0]!, id: "campaign_new", title: "Verano", objective: "Abrir la terraza", contentIds: [], sourceAssetIds: [] };
+  createCampaign.mockResolvedValue(created);
+  const user = userEvent.setup();
+  render(<DashboardPage />);
+  expect(await screen.findByText("Aún no hay campañas")).toBeInTheDocument();
+  const region = screen.getByRole("region", { name: "Campañas" });
+
+  await user.click(screen.getByRole("button", { name: /Subir contenido/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Crear pieza" }));
+  await user.click(await screen.findByRole("button", { name: "Crear campaña" }));
+  const form = screen.getByRole("form", { name: "Crear campaña" });
+  fireEvent.change(within(form).getByLabelText("Título"), { target: { value: "Verano" } });
+  fireEvent.change(within(form).getByLabelText("Objetivo"), { target: { value: "Abrir la terraza" } });
+  listCampaigns.mockResolvedValue([created]);
+  fireEvent.submit(form);
+
+  await waitFor(() => expect(createCampaign).toHaveBeenCalledWith(bundle.business.id, { title: "Verano", objective: "Abrir la terraza" }));
+  // The dashboard list itself (not the dialog's own picker) must show the new campaign.
+  expect(await within(region).findByText("Verano")).toBeInTheDocument();
+  expect(within(region).queryByText("Aún no hay campañas")).not.toBeInTheDocument();
 });

@@ -676,3 +676,50 @@ test("an upload decision carries the absolute path of an MP4 or MOV and gives wa
   ({ state } = await call("upsert_content", { ...rendering, businessId, updatedAt: "2026-12-11T12:02:00Z" }));
   assert.equal(homeModel(state, noon).contents.latest[0].status, "rendering");
 });
+
+test("style count and per-piece style metadata validate and reset on business switch", async () => {
+  const { call } = fixture();
+  const res = await call("set_snapshot", { ...snapshot, stylesCount: 2 });
+  assert.equal(res.result.ok, true);
+  assert.equal(res.state.stylesCount, 2);
+  assert.equal(res.state.contents[0].styleName, card.styleName);
+  const bad = await call("set_snapshot", { ...snapshot, stylesCount: -1 });
+  assert.equal(bad.result.ok, false);
+  assert.equal(bad.result.error, "invalid");
+  const { stylesCount: _omit, ...plainSnapshot } = snapshot;
+  const switched = await call("set_snapshot", {
+    ...plainSnapshot,
+    business: { id: "biz_other", name: "Otro", isExample: false },
+  });
+  assert.equal(switched.result.ok, true);
+  assert.equal(switched.state.stylesCount, 0);
+});
+
+test("toPanelTransport forwards styleSummary into valid set_snapshot and upsert_content actions", async () => {
+  const { call } = fixture();
+  const { stylesCount: _omit, ...baseSnapshot } = snapshot;
+  const plainCard = { ...card, styleName: undefined, styleSummary: undefined, storyboardFiles };
+  const transport = JSON.parse(JSON.stringify(toPanelTransport({
+    ...baseSnapshot,
+    contents: [plainCard, snapshot.contents[1]],
+    styleSummary: {
+      stylesCount: 3,
+      contents: [{ contentId: card.contentId, styleName: card.styleName, styleSummary: card.styleSummary }],
+    },
+  })));
+  assert.equal(transport.setSnapshot.stylesCount, 3);
+  assert.equal(transport.setSnapshot.contents[0].styleName, card.styleName);
+  assert.equal(transport.setSnapshot.contents[0].styleSummary, card.styleSummary);
+  assert.equal(transport.upsertContents[0].styleName, card.styleName);
+  assert.equal(transport.upsertContents[0].styleSummary, card.styleSummary);
+
+  const applied = await call("set_snapshot", transport.setSnapshot);
+  assert.equal(applied.result.ok, true);
+  assert.equal(applied.state.stylesCount, 3);
+  assert.equal(applied.state.contents[0].styleName, card.styleName);
+  assert.equal(applied.state.contents[0].styleSummary, card.styleSummary);
+
+  const upserted = await call("upsert_content", { ...transport.upsertContents[0], businessId: snapshot.business.id });
+  assert.equal(upserted.result.ok, true);
+  assert.equal(upserted.state.contents[0].styleSummary, card.styleSummary);
+});

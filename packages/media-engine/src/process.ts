@@ -37,6 +37,7 @@ type ProcessOptions = {
   cwd?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  abortThroughStdin?: boolean;
   /** the environment variable that sets `timeoutMs`, named in the timeout error */
   timeoutSetting?: string;
   onLine?: (line: string) => void;
@@ -44,19 +45,41 @@ type ProcessOptions = {
 };
 
 export function run(executable: string, args: string[], options: ProcessOptions = {}): Promise<string> {
-  const { onLine, onErrorLine, timeoutMs, timeoutSetting: setting, ...spawnOptions } = options;
+  const { onLine, onErrorLine, timeoutMs, timeoutSetting: setting, abortThroughStdin, cwd, signal } = options;
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const child = spawn(executable, args, {
-      ...spawnOptions,
+      cwd, signal: abortThroughStdin ? undefined : signal,
       windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: [abortThroughStdin ? "pipe" : "ignore", "pipe", "pipe"],
     });
+    if (!child.stdout || !child.stderr) {
+      child.kill();
+      throw new Error("No se pudieron abrir los canales del proceso.");
+    }
     let stdout = "";
     let stderr = "";
     let failure: unknown;
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      if (!abortThroughStdin) {
+        child.kill();
+        return;
+      }
+      child.stdin?.end();
+      fallback ??= setTimeout(() => child.kill(), 3000).unref();
+    };
+    const abort = () => {
+      failure ??= signal?.reason;
+      stop();
+    };
+    if (abortThroughStdin) {
+      child.stdin?.on("error", () => {});
+      signal?.addEventListener("abort", abort, { once: true });
+    }
     const timeout = timeoutMs === undefined ? undefined : setTimeout(() => {
-      failure = new MediaTimeout(executable, timeoutMs, setting);
-      child.kill();
+      failure ??= new MediaTimeout(executable, timeoutMs, setting);
+      stop();
     }, timeoutMs);
     child.once("error", (error) => { failure ??= error; });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => { stdout += chunk; });
@@ -77,6 +100,8 @@ export function run(executable: string, args: string[], options: ProcessOptions 
     watch(child.stderr, onErrorLine);
     child.once("close", (code) => {
       clearTimeout(timeout);
+      clearTimeout(fallback);
+      if (abortThroughStdin) signal?.removeEventListener("abort", abort);
       if (failure) reject(failure);
       else if (code !== 0) reject(new Error(executable + " exited with " + code + "\n" + stderr.trim()));
       else resolve(stdout);

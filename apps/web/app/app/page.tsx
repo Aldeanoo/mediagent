@@ -193,6 +193,7 @@ function Dashboard() {
 
       <IntakeActions key={business.id} businessId={business.id} jobs={jobs} display="dashboard"
         onChange={() => void refreshLive()} onCreated={() => setCampaignVersion((value) => value + 1)}
+        onCampaignCreated={() => setCampaignVersion((value) => value + 1)}
         renderTrigger={(intake) => <PageHeader
         icon={LayoutDashboard}
         title={business.name}

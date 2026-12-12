@@ -11,6 +11,7 @@ import {
   ClipboardList,
   ImagePlus,
   ListChecks,
+  Palette,
   Plus,
   Repeat,
   Type,
@@ -73,6 +74,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api, ApiClientError } from "@/lib/api";
+import { summarizeStyleProfile } from "@/lib/style-reference-helpers";
 import { cn, formatDateShort, RULE_SCOPE_LABELS } from "@/lib/utils";
 
 const SCOPE_OPTIONS: Array<{ value: StyleRule["scope"]; label: string }> = [
@@ -175,6 +177,7 @@ function RulesPageInner() {
   }
 
   const rules = activeBundle.preferences.rules;
+  const businessStyles = activeBundle.preferences.styles ?? [];
   const activeCount = rules.filter((r) => r.active).length;
   const tabCounts = Object.fromEntries(
     RULE_TABS.map(({ id }) => [id, rules.filter((r) => isInRuleTab(r, id)).length]),
@@ -450,6 +453,47 @@ function RulesPageInner() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Business Styles summary strip (link to Estudio > Estilos) */}
+      <Card className="py-3.5 px-4 gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Palette aria-hidden="true" className="size-4 text-primary shrink-0" />
+            <h2 className="font-sans text-sm font-semibold text-foreground">
+              Estilos del negocio
+            </h2>
+            <ToneBadge tone="neutral" className="font-mono text-[11px] tabular-nums">
+              {businessStyles.length}
+            </ToneBadge>
+          </div>
+          <Button variant="outline" size="sm" className="h-8 text-xs" asChild>
+            <Link href="/app/studio?tab=styles">
+              Gestionar en Estudio › Estilos
+              <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
+            </Link>
+          </Button>
+        </div>
+        {businessStyles.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {businessStyles.map((style) => (
+              <Link
+                key={style.id}
+                href="/app/studio?tab=styles"
+                className="inline-flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/25 px-3 py-1.5 text-xs transition-colors hover:border-primary/40 hover:bg-card"
+              >
+                <span className="font-medium text-foreground">{style.name}</span>
+                <span className="text-muted-foreground">
+                  {summarizeStyleProfile(style.profile)}
+                </span>
+              </Link>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Guarda referencias de vídeo como estilos reutilizables desde Estudio › Estilos. Las reglas activas de esta página siempre tienen prioridad.
+          </p>
+        )}
+      </Card>
 
       {/* Rules Table */}
       <PageSubview key={nav.active} nav={nav} id={nav.active} className="workspace-view-enter flex flex-col gap-4">
