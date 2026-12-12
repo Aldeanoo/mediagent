@@ -53,7 +53,7 @@ function harness(storage?: ObjectStorage) {
 }
 
 test("asset and job keyset cursors stay inside the authorized business", async () => {
-  const { repo, request, business } = harness();
+  const { repo, app, request, business } = harness();
   const firstBusiness = await business(user);
   const secondBusiness = await business(secondUser);
   const stamp = new Date(startAt).toISOString();
@@ -83,7 +83,10 @@ test("asset and job keyset cursors stay inside the authorized business", async (
     const completeRows = await complete.json() as Array<{ id: string }>;
     expect(complete.headers.get("X-Next-Cursor")).toBeNull();
     expect(new Set(completeRows.map((row) => row.id))).toEqual(new Set(expectedIds));
-    const first = await request("GET", `${path}${join}limit=1`);
+    const first = await app.request(`${path}${join}limit=1`, {
+      headers: { Authorization: "Bearer " + user, Origin: "http://localhost:3000" },
+    });
+    expect(first.headers.get("Access-Control-Expose-Headers")).toContain("X-Next-Cursor");
     expect(first.status).toBe(200);
     const firstRows = await first.json() as Array<{ id: string }>;
     expect(firstRows).toHaveLength(1);

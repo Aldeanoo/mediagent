@@ -222,7 +222,7 @@ export function createApp(options: AppOptions) {
     },
     allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt", "Idempotency-Key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    exposeHeaders: ["x-vercel-ai-ui-message-stream", "Retry-After"],
+    exposeHeaders: ["x-vercel-ai-ui-message-stream", "Retry-After", "X-Next-Cursor"],
   }));
   app.use("/v1/*", async (c, next) => {
     const path = c.req.path;
