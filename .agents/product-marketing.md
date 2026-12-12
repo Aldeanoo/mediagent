@@ -183,7 +183,7 @@ Cuando un ejecutor remoto o una integración no está conectada, la interfaz lo 
 
 **Where each one is enforced:**
 1. *No inventar datos:* `Business.pending` en `packages/schemas/src/business.ts`, `Report.metrics` con fuente y fecha obligatorias en `packages/schemas/src/content.ts`, etiquetas «Precio pendiente» / «Horario pendiente» en `packages/website/src/mapper.ts` y `AGENTS.md` regla 10.
-2. *Elección explícita:* `useRevision` exige una `preview` con QA superada (`useBlocker` en `packages/schemas/src/versions.ts`), una entrada `confirmed` del calendario exige una versión en uso, `Publication.externalConfirmation` en `packages/schemas/src/content.ts`, `skills/content-calendar/SKILL.md` paso 5.
+2. *Elección explícita:* `useRevision` exige una `preview` con QA superada (`versionUseBlocker` en `packages/schemas/src/versions.ts`), una entrada `confirmed` del calendario exige una versión en uso, `Publication.externalConfirmation` en `packages/schemas/src/content.ts`, `skills/content-calendar/SKILL.md` paso 5.
 3. *Originales en solo lectura:* `AGENTS.md` regla 4, `add_source_folder` en `packages/mcp/src/server.ts`, aislamiento de medios en `packages/website/src/media.ts` (`scopedFile`, bloqueo de symlinks).
 4. *Reglas aprendidas:* `StyleRule` en `packages/schemas/src/business.ts`, `request_changes` con `learnRule` en `packages/mcp/src/server.ts`, caso verificado en `workspaces/fuoco-lento/preferences.json` (`rul_01M9HVV1WWDJ16CQW2SEX4CN5S`).
 5. *Sin simulaciones falsas:* `AGENTS.md` regla 6, `docs/audit-hardening.md` AUD-08 (Modal/Colab desactivados con motivo cuando no están disponibles), verificación FFprobe + QA de 21 comprobaciones en `packages/media-engine`.

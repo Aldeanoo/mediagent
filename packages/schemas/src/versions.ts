@@ -83,7 +83,7 @@ export function checkedFileBlocker(revision: Revision): VersionBlocker | undefin
 }
 
 /** Why this version cannot be chosen. It can while ANOTHER version renders, never while its own files may change. */
-export function useBlocker(content: ContentItem, revision: Revision): VersionBlocker | undefined {
+export function versionUseBlocker(content: ContentItem, revision: Revision): VersionBlocker | undefined {
   if (content.status === "rendering" && content.currentRevisionId === revision.id) return rendering;
   return checkedFileBlocker(revision);
 }

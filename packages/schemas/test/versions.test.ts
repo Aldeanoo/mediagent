@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   API_ROUTES, Campaign, ContentItem, Job, JobStatus, PanelDecision, ReviseContentBody, Revision, canTransition,
   chooseVersion, feedbackBlocker, newId, newVersionBlocker, reworkBlocker, settleFinalRender, settledContentStatus,
-  useBlocker, verifiedRender, withFeedback, calendarEntryBlocker, pendingUseState, renderTargetBlocker,
+  versionUseBlocker, verifiedRender, withFeedback, calendarEntryBlocker, pendingUseState, renderTargetBlocker,
   MAX_VERSION_UPLOAD_BYTES, checkUploadedVideo, keptAsUploaded, needsRemux, planBase, uploadNotices, uploadSizeBlocker,
 } from "../src/index.ts";
 
@@ -99,10 +99,10 @@ describe("version rules", () => {
 
   it("uses any verified version while another renders, but not the one being rendered", () => {
     const item = content({ currentRevisionId: second, status: "rendering" });
-    expect(useBlocker(item, revision(first, { preview: true }))).toBeUndefined();
-    expect(useBlocker(item, revision(second, { preview: true }))?.code).toBe("content_rendering");
-    expect(useBlocker(item, revision(first, { preview: false }))?.code).toBe("preview_required");
-    expect(useBlocker(item, revision(first))?.code).toBe("preview_required");
+    expect(versionUseBlocker(item, revision(first, { preview: true }))).toBeUndefined();
+    expect(versionUseBlocker(item, revision(second, { preview: true }))?.code).toBe("content_rendering");
+    expect(versionUseBlocker(item, revision(first, { preview: false }))?.code).toBe("preview_required");
+    expect(versionUseBlocker(item, revision(first))?.code).toBe("preview_required");
   });
 
   it("trusts a render only when its QA passed for the same bytes", () => {

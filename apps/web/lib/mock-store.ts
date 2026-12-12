@@ -49,7 +49,7 @@ import {
   settledContentStatus,
   uploadRefusal,
   uploadSizeBlocker,
-  useBlocker,
+  versionUseBlocker,
   verifiedRender,
   withFeedback,
   type ReviseContentResult,
@@ -912,7 +912,7 @@ export const mockStore = {
       throw new ApiClientError(409, "render_inputs_missing",
         "Esta versión es antigua y no conserva los datos con los que se generó. Crea otra versión para poder usarla en alta calidad.");
     }
-    assertAllowed(useBlocker(content, revision));
+    assertAllowed(versionUseBlocker(content, revision));
     const job = hasFinal ? undefined : queueFinalRender(state, content, revision);
     const next = chooseVersion(content, revision.id, hasFinal);
     const unchanged = next.inUseRevisionId === content.inUseRevisionId && next.pendingUseRevisionId === content.pendingUseRevisionId;

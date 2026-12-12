@@ -12,7 +12,7 @@ import {
   newVersionBlocker,
   planBase,
   reworkBlocker,
-  useBlocker,
+  versionUseBlocker,
   withFeedback,
   type Business,
   type ContentItem,
@@ -267,7 +267,7 @@ export async function useRevision(ws: Workspace, contentId: string, revisionId: 
       throw Object.assign(new Error("El vídeo subido de esta versión ya no está en este equipo. Súbelo otra vez."), { code: "upload_missing" });
     }
     if (!hasFinal && !revision.renderInputs) throw missingRenderInputs();
-    assertAllowed(useBlocker(content, revision));
+    assertAllowed(versionUseBlocker(content, revision));
     if (!hasFinal) await assertReviewedPreview(ws, revision);
     // Queue first: a choice without its job would wait forever, a job without its choice only stores a file.
     const render = hasFinal ? undefined : await queueFinalRender(ws, contentId, revision);

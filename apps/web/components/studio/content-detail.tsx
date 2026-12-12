@@ -32,7 +32,7 @@ import type {
   UploadVersionResult,
 } from "@mos/schemas";
 import {
-  isJobActive, isUploadedVersion, newVersionBlocker, pendingUseState, planBase, reworkBlocker, useBlocker, verifiedRender,
+  isJobActive, isUploadedVersion, newVersionBlocker, pendingUseState, planBase, reworkBlocker, versionUseBlocker, verifiedRender,
 } from "@mos/schemas";
 import { api, ApiClientError } from "@/lib/api";
 import { useSignedMedia } from "@/hooks/use-signed-media";
@@ -515,7 +515,7 @@ export function ContentDetail({
   const processingUpload = content.status === "rendering"
     && Boolean(startedUpload || (latestImport && isJobActive(latestImport)));
   const uploading = versionUpload.state.phase === "uploading";
-  const useReason = activeRevision ? useBlocker(content, activeRevision) : undefined;
+  const useReason = activeRevision ? versionUseBlocker(content, activeRevision) : undefined;
   const showUse = Boolean(activeRevision) && !isPendingUse && !(isInUse && hasVerifiedFinal);
   const currentRev = revisions.find((rev) => rev.id === content.currentRevisionId);
 

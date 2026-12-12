@@ -1,6 +1,6 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { randomUUID } from "node:crypto";
-import { BusinessId, ContentId, RevisionId, useBlocker } from "@mos/schemas";
+import { BusinessId, ContentId, RevisionId, versionUseBlocker } from "@mos/schemas";
 import { createUIMessageStream, createUIMessageStreamResponse, stepCountIs, streamText, tool, type UIMessageChunk } from "ai";
 import { z } from "zod";
 import { readBody, type AppContext, type AppOptions } from "./app.ts";
@@ -154,7 +154,7 @@ export function minimaxChat(config: {
               execute: async ({ contentId, revisionId }) => {
                 const content = data.contents.find(({ id }) => id === contentId);
                 const revision = data.revisions.find((item) => item.id === revisionId && item.contentId === contentId);
-                if (!content || !revision || useBlocker(content, revision)) return { status: "version_not_ready" };
+                if (!content || !revision || versionUseBlocker(content, revision)) return { status: "version_not_ready" };
                 const review = { contentId, revisionId, title: content.title.slice(0, 350).replaceAll(secret, "[redactado]"),
                   status: "awaiting_confirmation" };
                 writer.write({ type: "data-review", id: randomUUID(), data: review });

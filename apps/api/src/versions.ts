@@ -1,5 +1,5 @@
 import {
-  EditPlan, Revision, StyleRule, chooseVersion, feedbackBlocker, isJobActive, isUploadedVersion, newId, settledContentStatus, useBlocker,
+  EditPlan, Revision, StyleRule, chooseVersion, feedbackBlocker, isJobActive, isUploadedVersion, newId, settledContentStatus, versionUseBlocker,
   verifiedRender, withFeedback, type ContentItem, type FeedbackBody, type Job, type JobHandle, type VersionBlocker,
 } from "@mos/schemas";
 import type { z } from "zod";
@@ -147,7 +147,7 @@ export async function useRevision(tx: Transaction, actor: Actor, contentId: stri
     throw new ApiFailure(409, "upload_missing", "El vídeo subido de esta versión no superó sus controles. Súbelo otra vez.");
   }
   if (!hasFinal && !revision.data.editPlan) throw legacyVersion();
-  assertAllowed(useBlocker(content.data, revision.data));
+  assertAllowed(versionUseBlocker(content.data, revision.data));
   // Queue first: a choice without its job would wait forever, a job without its choice only stores a file.
   const job = hasFinal ? undefined : await queueFinalRender(tx, content, revision);
   const next = chooseVersion(content.data, revision.id, hasFinal);
