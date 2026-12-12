@@ -3,6 +3,12 @@ import { ChevronDown, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { OAuthOption } from "./providers";
 
+function providerGridClass(count: number): string {
+  if (count === 1) return "auth-provider-grid auth-provider-grid-single";
+  if (count === 3 || count >= 5) return "auth-provider-grid auth-provider-grid-three";
+  return "auth-provider-grid";
+}
+
 export function OAuthOptions({
   options,
   upcoming = [],
@@ -34,9 +40,9 @@ export function OAuthOptions({
         onClick={() => onSelect(option)}
       >
         {option.id.startsWith("custom:") ? (
-          <KeyRound size={17} aria-hidden="true" />
+          <KeyRound size={16} aria-hidden="true" />
         ) : (
-          <img alt="" width={18} height={18} src={`/auth/providers/${option.icon ?? option.id}.svg`} />
+          <img alt="" width={16} height={16} src={`/auth/providers/${option.icon ?? option.id}.svg`} />
         )}
         <span>{option.name}</span>
       </Button>
@@ -68,9 +74,7 @@ export function OAuthOptions({
   return (
     <div className="auth-social" data-testid="auth-oauth-section">
       {primaryActive.length > 0 && (
-        <div
-          className={`auth-provider-grid${primaryActive.length === 1 ? " auth-provider-grid-single" : ""}`}
-        >
+        <div className={providerGridClass(primaryActive.length)}>
           {primaryActive.map(activeButton)}
         </div>
       )}
@@ -78,10 +82,12 @@ export function OAuthOptions({
         <details className="auth-more">
           <summary>
             <span>Más opciones</span>
-            <ChevronDown size={16} aria-hidden="true" />
+            <ChevronDown size={15} aria-hidden="true" />
           </summary>
           {secondaryActive.length > 0 && (
-            <div className="auth-provider-grid">{secondaryActive.map(activeButton)}</div>
+            <div className={providerGridClass(secondaryActive.length)}>
+              {secondaryActive.map(activeButton)}
+            </div>
           )}
           {upcoming.length > 0 && (
             <div className="auth-upcoming-group">
