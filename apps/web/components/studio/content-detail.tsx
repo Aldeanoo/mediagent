@@ -16,6 +16,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  SquarePlay,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -70,6 +71,12 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  PageSubnav,
+  PageSubview,
+  type PageTabList,
+  type PageTabs,
+} from "@/components/workspace/page-subnav";
 import { FeedbackForm } from "./feedback-form.tsx";
 import { RevisionRecovery } from "./revision-recovery.tsx";
 import {
@@ -79,6 +86,7 @@ import {
   formatDurationPrecise,
   formatQaCheckName,
   LoadingSkeleton,
+  SectionHeading,
   studioDemoImagePath,
   TechnicalDetailDisclosure,
   ToneBadge,
@@ -190,6 +198,21 @@ function MasterDownload({ file }: { file: Deliverable }) {
   );
 }
 
+/** Sub-views of a piece. On its own page they form the page bar; in the studio list the
+ * inspector ones (all but the review) stay as tabs beside the decision. */
+export const PIECE_TABS = [
+  { id: "review", label: "Revisión", icon: SquarePlay },
+  { id: "qa", label: "Control QA", icon: ShieldCheck },
+  { id: "rules", label: "Reglas aplicadas", icon: BookMarked },
+  { id: "storyboard", label: "Fotogramas", icon: Film },
+  { id: "plan", label: "Plan de edición", icon: ListVideo },
+] as const satisfies PageTabList<string>;
+
+export type PieceTabId = (typeof PIECE_TABS)[number]["id"];
+type InspectorTab = Exclude<(typeof PIECE_TABS)[number], { id: "review" }>;
+
+const INSPECTOR_TABS = PIECE_TABS.filter((tab): tab is InspectorTab => tab.id !== "review");
+
 export interface ContentDetailProps {
   contentId: string;
   businessId: string;
@@ -197,6 +220,10 @@ export interface ContentDetailProps {
   jobs: Job[];
   initialRevisionId?: string;
   standalone?: boolean;
+  /** On the piece page: its sub-view bar state; the views then replace the inspector tabs. */
+  nav?: PageTabs<PieceTabId>;
+  /** Content shown before the sub-view tabs, such as the way back to the studio. */
+  navLeading?: React.ReactNode;
   onDataChanged?: () => void;
 }
 
@@ -207,6 +234,8 @@ export function ContentDetail({
   jobs,
   initialRevisionId,
   standalone = false,
+  nav,
+  navLeading,
   onDataChanged,
 }: ContentDetailProps) {
   const [content, setContent] = React.useState<ContentItem | null>(null);
@@ -538,18 +567,47 @@ export function ContentDetail({
     }
   };
 
+  const pieceCounts: Partial<Record<PieceTabId, number | string>> = {};
+
+  const renderSubnav = () =>
+    nav ? (
+      <PageSubnav
+        nav={nav}
+        label="Secciones de la pieza"
+        leading={navLeading}
+        counts={pieceCounts}
+      />
+    ) : null;
+
   if (loading && !content) {
-    return <LoadingSkeleton rows={4} />;
+    const skeleton = <LoadingSkeleton rows={4} />;
+    return nav ? (
+      <div className="flex flex-col gap-5">
+        {renderSubnav()}
+        {skeleton}
+      </div>
+    ) : (
+      skeleton
+    );
   }
 
   if (error || !content) {
-    return (
+    const banner = (
       <ErrorBanner
         message={error ?? "Contenido no encontrado."}
         onRetry={() => void loadContent()}
       />
     );
+    return nav ? (
+      <div className="flex flex-col gap-5">
+        {renderSubnav()}
+        {banner}
+      </div>
+    ) : (
+      banner
+    );
   }
+
 
   const ruleMap = new Map(rules.map((r) => [r.id, r]));
   const appliedRuleIds = activeRevision?.editPlan?.rulesApplied ?? [];
@@ -573,49 +631,267 @@ export function ContentDetail({
   const canCompare =
     revisions.length >= 2 && firstRev && latestRev && firstRev.id !== latestRev.id;
 
-  return (
-    <div className="flex flex-col gap-5">
-      {/* Piece Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-1.5 min-w-0">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <EntityStatusBadge domain="content" status={content.status} />
-            <ContentKindBadge kind={content.kind} />
-            {content.platforms.map((pl) => (
-              <ToneBadge key={pl} tone="neutral">
-                {PLATFORM_LABELS[pl] ?? pl}
-              </ToneBadge>
-            ))}
+  if (activeRevision) {
+    if (qa) pieceCounts.qa = `${qaPassedCount}/${qaTotal}`;
+    pieceCounts.rules = appliedRuleIds.length;
+    pieceCounts.storyboard = activeRevision.storyboardPaths.length;
+    if (activeRevision.editPlan) pieceCounts.plan = activeRevision.editPlan.clips.length;
+  }
+
+  // Inspector views of the active revision: tabs inside the studio list, sub-views on the piece page.
+  const inspector = activeRevision
+    ? {
+        qa: (
+          <>
+            {qa && qaOrderedChecks.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <p className="text-muted-foreground">
+                    <span className="font-mono font-semibold text-foreground tabular-nums">
+                      {qaPassedCount}/{qaTotal}
+                    </span>{" "}
+                    comprobaciones superadas
+                    {qaWarnings.length > 0
+                      ? ` · ${qaWarnings.length} aviso no bloqueante`
+                      : " · sin avisos"}
+                  </p>
+                  <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {formatDateShort(qa.at)}
+                  </span>
+                </div>
+
+                <ScrollArea className="max-h-[440px] rounded-lg border border-border">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="pl-3.5">Control</TableHead>
+                        <TableHead className="pr-3.5 text-right">Resultado</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {qaOrderedChecks.map((check, i) => {
+                        const isWarn = !check.passed && check.severity === "warning";
+                        const isFail = !check.passed && check.severity === "blocker";
+                        return (
+                          <TableRow
+                            key={`${check.name}-${i}`}
+                            className={cn(
+                              isWarn && "bg-warning-soft",
+                              isFail && "bg-destructive/6"
+                            )}
+                          >
+                            <TableCell className="pl-3.5 whitespace-normal">
+                              <div className="flex items-start gap-2.5">
+                                {check.passed ? (
+                                  <CheckCircle2
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0 text-success mt-0.5"
+                                  />
+                                ) : isWarn ? (
+                                  <AlertTriangle
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0 text-warning-foreground mt-0.5"
+                                  />
+                                ) : (
+                                  <XCircle
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0 text-destructive mt-0.5"
+                                  />
+                                )}
+                                <div className="flex flex-col gap-0.5 min-w-0">
+                                  <span className="text-xs font-medium text-foreground">
+                                    {formatQaCheckName(check.name)}
+                                  </span>
+                                  {check.detail ? (
+                                    <span className="text-xs text-muted-foreground leading-relaxed">
+                                      {check.detail}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </TableCell>
+                            <TableCell className="pr-3.5 text-right align-top pt-2.5">
+                              {isWarn ? (
+                                <ToneBadge tone="warning">Aviso</ToneBadge>
+                              ) : isFail ? (
+                                <ToneBadge tone="destructive">Bloqueante</ToneBadge>
+                              ) : (
+                                <ToneBadge tone="success">Correcto</ToneBadge>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </ScrollArea>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Todavía no hay comprobaciones QA registradas para esta revisión.
+              </p>
+            )}
+          </>
+        ),
+        rules: (
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-muted-foreground">
+                Criterios del negocio respetados en esta revisión
+              </span>
+              <Link
+                href="/app/rules"
+                className="font-medium text-primary hover:underline underline-offset-4"
+              >
+                Gestionar reglas
+              </Link>
+            </div>
+            {appliedRuleIds.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No se declararon reglas específicas en el plan de edición de esta revisión.
+              </p>
+            ) : (
+              <div className="flex flex-col divide-y divide-border rounded-lg border border-border overflow-hidden">
+                {appliedRuleIds.map((ruleId) => {
+                  const rule = ruleMap.get(ruleId);
+                  const isLearned = rule?.source.kind === "correction";
+                  return (
+                    <div
+                      key={ruleId}
+                      className={cn(
+                        "px-3.5 py-2.5 text-xs flex items-start justify-between gap-3",
+                        isLearned ? "bg-primary/5" : "bg-card"
+                      )}
+                    >
+                      <p className="text-foreground leading-relaxed">
+                        {rule?.text ?? "Regla registrada del negocio"}
+                      </p>
+                      {rule ? (
+                        <ToneBadge
+                          tone={isLearned ? "primary" : "neutral"}
+                          className="shrink-0"
+                        >
+                          {isLearned
+                            ? "Aprendida"
+                            : rule.source.kind === "onboarding"
+                              ? "Configuración inicial"
+                              : "Manual"}
+                        </ToneBadge>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          {standalone ? (
-            <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-foreground leading-tight text-balance">
-              {content.title}
-            </h1>
-          ) : (
-            <h2 className="font-sans text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-foreground leading-tight text-balance">
-              {content.title}
-            </h2>
-          )}
-          {content.concept ? (
-            <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl text-pretty">
-              {content.concept}
-            </p>
-          ) : null}
-        </div>
+        ),
+        storyboard: (
+          <>
+            {activeRevision.storyboardPaths.length > 0 || activeRevision.posterPath ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {activeRevision.storyboardPaths.slice(0, 10).map((path, index) => (
+                  <RevisionImage
+                    key={`${activeRevision.id}:${index}`}
+                    revisionId={activeRevision.id}
+                    path={path}
+                    file={`storyboard-${String(index + 1).padStart(2, "0")}`}
+                    label={`Fotograma ${index + 1}`}
+                    index={index + 1}
+                  />
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Esta revisión todavía no tiene fotogramas extraídos.
+              </p>
+            )}
+          </>
+        ),
+        plan: (
+          <>
+            {activeRevision.editPlan ? (
+              <div className="flex flex-col gap-3 text-xs">
+                <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
+                  <ToneBadge tone="neutral">
+                    Formato {activeRevision.editPlan.format}
+                  </ToneBadge>
+                  <ToneBadge tone="neutral">
+                    {activeRevision.editPlan.fps} fps
+                  </ToneBadge>
+                  {activeRevision.editPlan.subtitles?.enabled ? (
+                    <ToneBadge tone="neutral">
+                      Subtítulos {activeRevision.editPlan.subtitles.style} (
+                      {(activeRevision.editPlan.subtitles.language ?? "it").toUpperCase()})
+                    </ToneBadge>
+                  ) : null}
+                  {activeRevision.editPlan.closingCard?.enabled ? (
+                    <ToneBadge tone="neutral">
+                      Cierre {activeRevision.editPlan.closingCard.durationSec} s
+                    </ToneBadge>
+                  ) : null}
+                </div>
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void loadContent(true)}
-          disabled={actionBusy}
-          className="shrink-0 self-start"
-        >
-          <RefreshCw aria-hidden="true" data-icon="inline-start" />
-          Actualizar
-        </Button>
-      </div>
+                <div className="rounded-lg border border-border overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead className="w-12 pl-3.5">#</TableHead>
+                        <TableHead>Plano</TableHead>
+                        <TableHead className="pr-3.5 text-right">Duración</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {activeRevision.editPlan.clips.map((clip, i) => (
+                        <TableRow key={`${clip.assetId}-${clip.start}-${i}`}>
+                          <TableCell className="pl-3.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {String(i + 1).padStart(2, "0")}
+                          </TableCell>
+                          <TableCell className="whitespace-normal text-xs text-foreground leading-relaxed">
+                            {clip.note ?? "Segmento de vídeo"}
+                          </TableCell>
+                          <TableCell className="pr-3.5 text-right font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {formatDurationPrecise(clip.end - clip.start)}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Esta revisión no incluye un plan de edición estructurado.
+              </p>
+            )}
+          </>
+        ),
+        technical: (
+          <TechnicalDetailDisclosure
+            summary="Detalle técnico e identificadores"
+            entries={[
+              { label: "Pieza", value: content.id },
+              { label: "Revisión", value: activeRevision.id },
+              { label: "Entregable", value: activeDeliverable?.id },
+              {
+                label: "SHA-256",
+                value: activeDeliverable?.sha256,
+              },
+              {
+                label: "Tiempo de render",
+                value:
+                  activeDeliverable?.renderSeconds !== undefined
+                    ? `${activeDeliverable.renderSeconds.toFixed(1).replace(".", ",")} s`
+                    : undefined,
+                copyable: false,
+              },
+            ]}
+          />
+        ),
+      }
+    : null;
 
+  const reviewBody = (
+    <>
       {/* Revision selector (shadcn ToggleGroup) & v1/v2 compare toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -695,7 +971,7 @@ export function ContentDetail({
       {activeRevision ? (
         <div className="grid gap-6 lg:grid-cols-12 items-start">
           {/* Left: 9:16 Protagonist Player + Caption */}
-          <div className="lg:col-span-5 lg:sticky lg:top-20 flex flex-col gap-4 min-w-0">
+          <div className="lg:col-span-5 lg:sticky lg:top-30 flex flex-col gap-4 min-w-0">
             <Card className="overflow-hidden py-0 gap-0">
               <div className="bg-code text-[#F7F3EC]">
                 {activeDeliverable && media.status === "loading" ? (
@@ -1102,308 +1378,125 @@ export function ContentDetail({
               </CardContent>
             </Card>
 
-            {/* 2. Secondary Inspector using shadcn Tabs */}
-            <Card className="overflow-hidden py-0 gap-0">
-              <Tabs defaultValue="qa" className="gap-0">
-                <div className="border-b border-border bg-secondary/40 px-3 py-2">
-                  <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full flex-wrap justify-start border-0 bg-transparent p-0 gap-1">
-                    <TabsTrigger
-                      value="qa"
-                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
-                    >
-                      <ShieldCheck aria-hidden="true" className="size-3.5" />
-                      <span>Control QA</span>
-                      {qa ? (
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {qaPassedCount}/{qaTotal}
-                        </span>
-                      ) : null}
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="rules"
-                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
-                    >
-                      <BookMarked aria-hidden="true" className="size-3.5" />
-                      <span>Reglas aplicadas</span>
-                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {appliedRuleIds.length}
-                      </span>
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="storyboard"
-                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
-                    >
-                      <Film aria-hidden="true" className="size-3.5" />
-                      <span>Fotogramas</span>
-                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                        {activeRevision.storyboardPaths.length}
-                      </span>
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="plan"
-                      className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
-                    >
-                      <ListVideo aria-hidden="true" className="size-3.5" />
-                      <span>Plan de edición</span>
-                      {activeRevision.editPlan ? (
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {activeRevision.editPlan.clips.length}
-                        </span>
-                      ) : null}
-                    </TabsTrigger>
-                  </TabsList>
-                </div>
-
-                <CardContent className="p-4 sm:p-5">
-                  <TabsContent value="qa" className="mt-0">
-                    {qa && qaOrderedChecks.length > 0 ? (
-                      <div className="flex flex-col gap-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <p className="text-muted-foreground">
-                            <span className="font-mono font-semibold text-foreground tabular-nums">
-                              {qaPassedCount}/{qaTotal}
-                            </span>{" "}
-                            comprobaciones superadas
-                            {qaWarnings.length > 0
-                              ? ` · ${qaWarnings.length} aviso no bloqueante`
-                              : " · sin avisos"}
-                          </p>
-                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                            {formatDateShort(qa.at)}
-                          </span>
-                        </div>
-
-                        <ScrollArea className="max-h-[440px] rounded-lg border border-border">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead className="pl-3.5">Control</TableHead>
-                                <TableHead className="pr-3.5 text-right">Resultado</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {qaOrderedChecks.map((check, i) => {
-                                const isWarn = !check.passed && check.severity === "warning";
-                                const isFail = !check.passed && check.severity === "blocker";
-                                return (
-                                  <TableRow
-                                    key={`${check.name}-${i}`}
-                                    className={cn(
-                                      isWarn && "bg-warning-soft",
-                                      isFail && "bg-destructive/6"
-                                    )}
-                                  >
-                                    <TableCell className="pl-3.5 whitespace-normal">
-                                      <div className="flex items-start gap-2.5">
-                                        {check.passed ? (
-                                          <CheckCircle2
-                                            aria-hidden="true"
-                                            className="size-4 shrink-0 text-success mt-0.5"
-                                          />
-                                        ) : isWarn ? (
-                                          <AlertTriangle
-                                            aria-hidden="true"
-                                            className="size-4 shrink-0 text-warning-foreground mt-0.5"
-                                          />
-                                        ) : (
-                                          <XCircle
-                                            aria-hidden="true"
-                                            className="size-4 shrink-0 text-destructive mt-0.5"
-                                          />
-                                        )}
-                                        <div className="flex flex-col gap-0.5 min-w-0">
-                                          <span className="text-xs font-medium text-foreground">
-                                            {formatQaCheckName(check.name)}
-                                          </span>
-                                          {check.detail ? (
-                                            <span className="text-xs text-muted-foreground leading-relaxed">
-                                              {check.detail}
-                                            </span>
-                                          ) : null}
-                                        </div>
-                                      </div>
-                                    </TableCell>
-                                    <TableCell className="pr-3.5 text-right align-top pt-2.5">
-                                      {isWarn ? (
-                                        <ToneBadge tone="warning">Aviso</ToneBadge>
-                                      ) : isFail ? (
-                                        <ToneBadge tone="destructive">Bloqueante</ToneBadge>
-                                      ) : (
-                                        <ToneBadge tone="success">Correcto</ToneBadge>
-                                      )}
-                                    </TableCell>
-                                  </TableRow>
-                                );
-                              })}
-                            </TableBody>
-                          </Table>
-                        </ScrollArea>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Todavía no hay comprobaciones QA registradas para esta revisión.
-                      </p>
-                    )}
-                  </TabsContent>
-
-                  <TabsContent value="rules" className="mt-0">
-                    <div className="flex flex-col gap-3">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="text-muted-foreground">
-                          Criterios del negocio respetados en esta revisión
-                        </span>
-                        <Link
-                          href="/app/rules"
-                          className="font-medium text-primary hover:underline underline-offset-4"
-                        >
-                          Gestionar reglas
-                        </Link>
-                      </div>
-                      {appliedRuleIds.length === 0 ? (
-                        <p className="text-xs text-muted-foreground">
-                          No se declararon reglas específicas en el plan de edición de esta revisión.
-                        </p>
-                      ) : (
-                        <div className="flex flex-col divide-y divide-border rounded-lg border border-border overflow-hidden">
-                          {appliedRuleIds.map((ruleId) => {
-                            const rule = ruleMap.get(ruleId);
-                            const isLearned = rule?.source.kind === "correction";
-                            return (
-                              <div
-                                key={ruleId}
-                                className={cn(
-                                  "px-3.5 py-2.5 text-xs flex items-start justify-between gap-3",
-                                  isLearned ? "bg-primary/5" : "bg-card"
-                                )}
-                              >
-                                <p className="text-foreground leading-relaxed">
-                                  {rule?.text ?? "Regla registrada del negocio"}
-                                </p>
-                                {rule ? (
-                                  <ToneBadge
-                                    tone={isLearned ? "primary" : "neutral"}
-                                    className="shrink-0"
-                                  >
-                                    {isLearned
-                                      ? "Aprendida"
-                                      : rule.source.kind === "onboarding"
-                                        ? "Configuración inicial"
-                                        : "Manual"}
-                                  </ToneBadge>
-                                ) : null}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </TabsContent>
-
-                  <TabsContent value="storyboard" className="mt-0">
-                    {activeRevision.storyboardPaths.length > 0 || activeRevision.posterPath ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                        {activeRevision.storyboardPaths.slice(0, 10).map((path, index) => (
-                          <RevisionImage
-                            key={`${activeRevision.id}:${index}`}
-                            revisionId={activeRevision.id}
-                            path={path}
-                            file={`storyboard-${String(index + 1).padStart(2, "0")}`}
-                            label={`Fotograma ${index + 1}`}
-                            index={index + 1}
-                          />
+            {nav ? null : (
+              <>
+                {/* 2. Secondary Inspector using shadcn Tabs */}
+                <Card className="overflow-hidden py-0 gap-0">
+                  <Tabs defaultValue="qa" className="gap-0">
+                    <div className="border-b border-border bg-secondary/40 px-3 py-2">
+                      <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full flex-wrap justify-start border-0 bg-transparent p-0 gap-1">
+                        {INSPECTOR_TABS.map(({ id, label, icon: Icon }) => (
+                          <TabsTrigger
+                            key={id}
+                            value={id}
+                            className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
+                          >
+                            <Icon aria-hidden="true" className="size-3.5" />
+                            <span>{label}</span>
+                            {pieceCounts[id] !== undefined ? (
+                              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                                {pieceCounts[id]}
+                              </span>
+                            ) : null}
+                          </TabsTrigger>
                         ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Esta revisión todavía no tiene fotogramas extraídos.
-                      </p>
-                    )}
-                  </TabsContent>
+                      </TabsList>
+                    </div>
 
-                  <TabsContent value="plan" className="mt-0">
-                    {activeRevision.editPlan ? (
-                      <div className="flex flex-col gap-3 text-xs">
-                        <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
-                          <ToneBadge tone="neutral">
-                            Formato {activeRevision.editPlan.format}
-                          </ToneBadge>
-                          <ToneBadge tone="neutral">
-                            {activeRevision.editPlan.fps} fps
-                          </ToneBadge>
-                          {activeRevision.editPlan.subtitles?.enabled ? (
-                            <ToneBadge tone="neutral">
-                              Subtítulos {activeRevision.editPlan.subtitles.style} (
-                              {(activeRevision.editPlan.subtitles.language ?? "it").toUpperCase()})
-                            </ToneBadge>
-                          ) : null}
-                          {activeRevision.editPlan.closingCard?.enabled ? (
-                            <ToneBadge tone="neutral">
-                              Cierre {activeRevision.editPlan.closingCard.durationSec} s
-                            </ToneBadge>
-                          ) : null}
-                        </div>
+                    <CardContent className="p-4 sm:p-5">
+                      {INSPECTOR_TABS.map(({ id }) => (
+                        <TabsContent key={id} value={id} className="mt-0">
+                          {inspector?.[id]}
+                        </TabsContent>
+                      ))}
+                    </CardContent>
+                  </Tabs>
+                </Card>
 
-                        <div className="rounded-lg border border-border overflow-hidden">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead className="w-12 pl-3.5">#</TableHead>
-                                <TableHead>Plano</TableHead>
-                                <TableHead className="pr-3.5 text-right">Duración</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {activeRevision.editPlan.clips.map((clip, i) => (
-                                <TableRow key={`${clip.assetId}-${clip.start}-${i}`}>
-                                  <TableCell className="pl-3.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-                                    {String(i + 1).padStart(2, "0")}
-                                  </TableCell>
-                                  <TableCell className="whitespace-normal text-xs text-foreground leading-relaxed">
-                                    {clip.note ?? "Segmento de vídeo"}
-                                  </TableCell>
-                                  <TableCell className="pr-3.5 text-right font-mono text-[11px] text-muted-foreground tabular-nums">
-                                    {formatDurationPrecise(clip.end - clip.start)}
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Esta revisión no incluye un plan de edición estructurado.
-                      </p>
-                    )}
-                  </TabsContent>
-                </CardContent>
-              </Tabs>
-            </Card>
-
-            {/* 3. Technical IDs & Hashes Sheet */}
-            <TechnicalDetailDisclosure
-              summary="Detalle técnico e identificadores"
-              entries={[
-                { label: "Pieza", value: content.id },
-                { label: "Revisión", value: activeRevision.id },
-                { label: "Entregable", value: activeDeliverable?.id },
-                {
-                  label: "SHA-256",
-                  value: activeDeliverable?.sha256,
-                },
-                {
-                  label: "Tiempo de render",
-                  value:
-                    activeDeliverable?.renderSeconds !== undefined
-                      ? `${activeDeliverable.renderSeconds.toFixed(1).replace(".", ",")} s`
-                      : undefined,
-                  copyable: false,
-                },
-              ]}
-            />
+                {/* 3. Technical IDs & Hashes Sheet */}
+                {inspector?.technical}
+              </>
+            )}
           </div>
         </div>
       ) : null}
+    </>
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      {renderSubnav()}
+
+      {/* Piece Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <EntityStatusBadge domain="content" status={content.status} />
+            <ContentKindBadge kind={content.kind} />
+            {content.platforms.map((pl) => (
+              <ToneBadge key={pl} tone="neutral">
+                {PLATFORM_LABELS[pl] ?? pl}
+              </ToneBadge>
+            ))}
+          </div>
+          {standalone ? (
+            <h1 className="font-display text-2xl sm:text-[1.75rem] font-semibold tracking-[-0.02em] text-foreground leading-tight text-balance">
+              {content.title}
+            </h1>
+          ) : (
+            <h2 className="font-sans text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-foreground leading-tight text-balance">
+              {content.title}
+            </h2>
+          )}
+          {content.concept ? (
+            <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl text-pretty">
+              {content.concept}
+            </p>
+          ) : null}
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void loadContent(true)}
+          disabled={actionBusy}
+          className="shrink-0 self-start"
+        >
+          <RefreshCw aria-hidden="true" data-icon="inline-start" />
+          Actualizar
+        </Button>
+      </div>
+
+      {nav ? (
+        <>
+          <PageSubview nav={nav} id="review" className="flex flex-col gap-5">
+            {reviewBody}
+          </PageSubview>
+          {INSPECTOR_TABS.map(({ id, label }) => (
+            <PageSubview key={id} nav={nav} id={id} className="flex flex-col gap-3">
+              {activeRevision && inspector ? (
+                <>
+                  <SectionHeading
+                    title={label}
+                    action={
+                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                        Revisión v{activeRevision.number}
+                      </span>
+                    }
+                  />
+                  <Card className="py-0 gap-0">
+                    <CardContent className="p-4 sm:p-5">{inspector[id]}</CardContent>
+                  </Card>
+                  {id === "plan" ? inspector.technical : null}
+                </>
+              ) : null}
+            </PageSubview>
+          ))}
+        </>
+      ) : (
+        reviewBody
+      )}
     </div>
   );
 }
