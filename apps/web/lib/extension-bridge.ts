@@ -95,7 +95,11 @@ function sendRawMessage(
 function resolveExtensionId(override?: string): string {
   const fromOverride = override?.trim();
   if (fromOverride) return fromOverride;
-  if (typeof env.getExtensionId === "function") return env.getExtensionId();
+  try {
+    if (typeof env.getExtensionId === "function") return env.getExtensionId();
+  } catch {
+    // Partial @/lib/env mocks in unit tests may omit getExtensionId.
+  }
   return ANALYTICS_EXTENSION_ID;
 }
 
