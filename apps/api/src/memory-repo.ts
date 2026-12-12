@@ -49,15 +49,17 @@ class MemoryTransaction implements Transaction {
       && (!page?.after || (page.order === "updatedAt" && page.afterStamp
         ? (page.descending ? row.updatedAt < page.afterStamp || (row.updatedAt === page.afterStamp && row.id < page.after)
           : row.updatedAt > page.afterStamp || (row.updatedAt === page.afterStamp && row.id > page.after))
-        : row.id > page.after))).map((row) => decode<E>(row)!);
-    if (page?.order === "updatedAt") {
+        : row.id > page.after)));
+    if (!page) return rows.map((row) => decode<E>(row)!);
+    if (page.order === "updatedAt") {
       rows.sort((a, b) => {
         const order = a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id);
         return page.descending ? -order : order;
       });
-      return rows.slice(0, page.limit);
+    } else {
+      rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     }
-    return page ? rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).slice(0, page.limit) : rows;
+    return rows.slice(0, page.limit).map((row) => decode<E>(row)!);
   }
 
   async latestWebsiteBuildJob(businessId: string) {
