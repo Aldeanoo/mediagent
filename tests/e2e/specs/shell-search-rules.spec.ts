@@ -47,7 +47,13 @@ test.describe("Shell footer, global Ctrl+K search, and rule image attachments", 
       /Buscar piezas, reglas, medios, campañas o acciones/i
     );
     await expect(searchInput).toBeFocused();
+    await page.clock.install();
+    await page.clock.pauseAt(new Date(Date.now() + 1_000));
     await searchInput.fill("forno");
+    const searchStatus = searchDialog.getByRole("status").filter({ hasText: /Buscando en transcripciones/ });
+    await expect(searchStatus).toBeVisible();
+    await expect(searchDialog.getByRole("listbox").getByRole("status")).toHaveCount(0);
+    await page.clock.resume();
 
     const pieceResult = searchDialog
       .getByRole("option")
@@ -152,9 +158,6 @@ test.describe("Shell footer, global Ctrl+K search, and rule image attachments", 
 
     await menu.getByRole("menuitem", { name: "Dispositivos" }).click();
     await expect(page).toHaveURL(/\/app\/settings\?tab=devices$/);
-    await expect(page.getByRole("tab", { name: /Dispositivos/i })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    );
+    await expect(page.getByRole("navigation", { name: "Secciones de configuración" }).getByRole("link", { name: "Dispositivos" })).toHaveAttribute("aria-current", "page");
   });
 });
