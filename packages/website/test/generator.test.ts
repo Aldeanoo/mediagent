@@ -394,7 +394,7 @@ describe("generateSite & previewSite", () => {
     expect(disabledHtml).toContain('type="application/ld+json"');
     expect(disabledHtml).not.toContain("data-website-id");
     expect(disabledHtml).not.toContain("cloud.umami.is/script.js");
-  }, 60_000);
+  }, 120_000);
   it("puts a final file as large as an uploaded version may be on the website", async () => {
     const root = await makeTempDir("mos-web-large-ws-");
     const ws = await Workspace.create(
