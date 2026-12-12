@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RevisionMode } from "./edit-plan.ts";
 
 /**
  * Compact state the agent pushes into the Deska Community Panel via Panel Actions.
@@ -13,7 +14,12 @@ export const PanelContentCard = z.object({
   contentId: z.string().max(40),
   title: z.string().max(120),
   status: z.string().max(30),
+  /** number of the current version, the one the card shows */
   revision: z.number().int(),
+  revisionId: z.string().max(40).optional(),
+  inUseRevisionId: z.string().max(40).optional(),
+  /** chosen version whose HQ render is not ready */
+  pendingUseRevisionId: z.string().max(40).optional(),
   /** relative to the panel package root, e.g. "media/cnt_xxx-r2.mp4" */
   videoFile: z.string().max(200).optional(),
   posterFile: z.string().max(200).optional(),
@@ -84,14 +90,16 @@ export const PanelSnapshotInput = PanelSnapshot.extend({ contents: z.array(Panel
 export type PanelSnapshotInput = z.infer<typeof PanelSnapshotInput>;
 
 /**
- * User decisions taken INSIDE the panel (approve / request changes) are queued in
+ * User decisions taken INSIDE the panel (use a version / request changes) are queued in
  * deska.storage under "pendingDecisions" and read by the agent with the
  * `get_pending_decisions` read action, then executed through the core MCP tools.
  */
 export const PanelDecision = z.object({
   contentId: z.string().max(40),
   revision: z.number().int(),
-  decision: z.enum(["approve", "request_changes"]),
+  decision: z.enum(["use_revision", "request_changes"]),
+  /** where the requested changes go; "new" when absent */
+  mode: RevisionMode.optional(),
   feedback: z.string().max(2000).optional(),
   /** "Guardar como regla" checkbox in the panel (Q21) */
   learnRule: z.boolean().optional(),
