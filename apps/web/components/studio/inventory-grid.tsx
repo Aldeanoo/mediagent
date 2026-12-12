@@ -227,6 +227,8 @@ function AssetPoster({ asset }: { asset: MediaAsset }) {
   const hasPoster = Boolean(asset.derived.posterPath || asset.remoteDerivatives?.poster);
   const load = React.useCallback(
     () => api.assetPosterUrl(asset.id),
+    // Re-sign when the poster is regenerated for the same asset.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [asset.id, asset.derived.posterPath]
   );
   const { state, retry, reportMediaError } = useSignedMedia(

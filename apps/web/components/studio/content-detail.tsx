@@ -277,6 +277,8 @@ export function ContentDetail({
   React.useEffect(() => {
     void loadContent(true);
     return () => {
+      // Request counter (not a DOM ref): bumping it invalidates in-flight loads.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       contentRequest.current++;
     };
   }, [loadContent, jobVersion]);
@@ -290,6 +292,8 @@ export function ContentDetail({
   const deliverableId = activeDeliverable?.id;
   const loadPreview = React.useCallback(
     () => api.deliverableUrl(deliverableId!),
+    // Re-sign the URL when the stored object moves, even if the deliverable id is unchanged.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [deliverableId, activeDeliverable?.objectKey, activeDeliverable?.location]
   );
   const {
