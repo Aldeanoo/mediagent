@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import WebsiteStudioPage from "../app/app/website/page.tsx";
+import { createInitialMockState } from "../lib/mock-data.ts";
 
 const { latestWebsiteBuild, buildWebsite, websiteZipUrl, listIntegrations, saveUmamiConfig } = vi.hoisted(() => ({
   latestWebsiteBuild: vi.fn(),
@@ -12,14 +13,16 @@ const { latestWebsiteBuild, buildWebsite, websiteZipUrl, listIntegrations, saveU
 }));
 
 vi.mock("next/navigation", () => import("./history-search-params.ts"));
+const { activeBundle } = vi.hoisted(() => ({ activeBundle: { current: null as unknown } }));
 vi.mock("@/components/providers/workspace-provider", () => ({
   useWorkspace: () => ({
     activeBusinessId: "fuoco-test",
-    activeBundle: null,
+    activeBundle: activeBundle.current,
     isMock: false,
     loading: false,
     refreshAll: vi.fn(),
   }),
+  useActiveBundleOptional: () => activeBundle.current,
 }));
 vi.mock("@/lib/api", () => ({
   api: { latestWebsiteBuild, buildWebsite, websiteZipUrl, listIntegrations, saveUmamiConfig },
@@ -28,6 +31,7 @@ vi.mock("@/lib/api", () => ({
 beforeEach(() => {
   window.history.replaceState(null, "", "/app/website");
   vi.resetAllMocks();
+  activeBundle.current = null;
   listIntegrations.mockResolvedValue([]);
 });
 
@@ -172,4 +176,51 @@ it("opens Analítica web from an older #umami link without adding a history entr
   window.location.hash = "umami";
   await waitFor(() => expect(window.location.search).toBe("?tab=umami"));
   expect(screen.getByRole("link", { name: "Analítica web" })).toHaveAttribute("aria-current", "page");
+});
+
+function bundleFor(id: string, complete: boolean) {
+  const bundle = structuredClone(createInitialMockState().businesses[0]!);
+  bundle.business.id = id as typeof bundle.business.id;
+  bundle.business.pending = [];
+  bundle.brand.logoPath = complete ? "brand/logo.png" : undefined;
+  bundle.brand.colors = complete ? ["#9E3321"] : [];
+  bundle.business.contact = complete ? { phone: "+34 600 000 000", hours: "Mar-Dom", social: {} } : { social: {} };
+  bundle.business.location = complete ? { address: "Calle Mayor 1" } : {};
+  return bundle;
+}
+
+it("warns before generating which profile data is missing, links to it, and lets the owner continue anyway", async () => {
+  const user = userEvent.setup();
+  activeBundle.current = bundleFor("fuoco-test", false);
+  latestWebsiteBuild.mockResolvedValue(null);
+  buildWebsite.mockResolvedValue({ jobId: "job-1", status: "queued" });
+
+  render(<WebsiteStudioPage />);
+  const submit = screen.getByRole("button", { name: "Generar sitio web" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await user.click(submit);
+
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Te faltan datos del perfil");
+  expect(dialog).toHaveTextContent("Contacto, Ubicación, Marca visual");
+  expect(within(dialog).getByRole("link", { name: "Completa tu perfil" })).toHaveAttribute("href", "/app/settings?tab=complete-profile");
+  expect(buildWebsite).not.toHaveBeenCalled();
+
+  await user.click(within(dialog).getByRole("button", { name: "Continuar igual" }));
+  await waitFor(() => expect(buildWebsite).toHaveBeenCalledTimes(1));
+});
+
+it("does not warn when the profile already has what the site reads", async () => {
+  const user = userEvent.setup();
+  activeBundle.current = bundleFor("fuoco-test", true);
+  latestWebsiteBuild.mockResolvedValue(null);
+
+  render(<WebsiteStudioPage />);
+  const submit = screen.getByRole("button", { name: "Generar sitio web" });
+  await waitFor(() => expect(submit).toBeEnabled());
+  await user.click(submit);
+
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).not.toHaveTextContent("Te faltan datos del perfil");
+  expect(within(dialog).getByRole("button", { name: "Generar sitio" })).toBeVisible();
 });

@@ -18,6 +18,7 @@ import {
   type ExtensionBridgeStatus,
 } from "@/lib/extension-bridge";
 import { Button } from "@/components/ui/button";
+import { useProfileGate } from "@/components/workspace/missing-profile-notice";
 import { PAGE_SUBNAV_SCROLL_MARGIN } from "@/components/workspace/page-subnav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -117,6 +118,7 @@ export function ExtensionSettings({
   const [code, setCode] = useState<LinkStartResult>();
   const [busy, setBusy] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
+  const profileGate = useProfileGate("sync-analytics", businessId);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [extensionStatus, setExtensionStatus] = useState<ExtensionBridgeStatus>(() => ({
@@ -297,7 +299,7 @@ export function ExtensionSettings({
                   size="sm"
                   variant="default"
                   disabled={busy || syncingNow}
-                  onClick={() => void handleSyncNow()}
+                  onClick={() => profileGate.guard(() => void handleSyncNow())}
                 >
                   <RefreshCw aria-hidden="true" data-icon="inline-start" className={syncingNow ? "animate-spin" : undefined} />
                   {syncingNow ? "Sincronizando…" : "Sincronizar ahora"}
@@ -516,6 +518,7 @@ export function ExtensionSettings({
             </CardContent>
           </Card>
         </div>
+        {profileGate.dialog}
       </div>
     );
   }
@@ -546,7 +549,7 @@ export function ExtensionSettings({
             size="sm"
             variant="default"
             disabled={busy || syncingNow}
-            onClick={() => void handleSyncNow()}
+            onClick={() => profileGate.guard(() => void handleSyncNow())}
           >
             <RefreshCw aria-hidden="true" data-icon="inline-start" className={syncingNow ? "animate-spin" : undefined} />
             {syncingNow ? "Sincronizando…" : "Sincronizar ahora"}
@@ -614,6 +617,7 @@ export function ExtensionSettings({
         </div>
         <ReadingLog readings={extensionReadings} />
       </CardContent>
+      {profileGate.dialog}
     </Card>
   );
 }

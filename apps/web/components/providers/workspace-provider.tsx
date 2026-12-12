@@ -365,6 +365,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** The active business bundle when a provider is present; components that can also render alone use this. */
+export function useActiveBundleOptional(): BusinessBundle | null {
+  return React.useContext(WorkspaceContext)?.activeBundle ?? null;
+}
+
 export function useWorkspace(): WorkspaceContextValue {
   const ctx = React.useContext(WorkspaceContext);
   if (!ctx) {

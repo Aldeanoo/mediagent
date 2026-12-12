@@ -93,6 +93,7 @@ function requireVersion(expected: number | undefined, current: number) {
 
 const expectedVersion = z.number().int().nonnegative();
 const versionedBrandPatch = API_ROUTES.updateBrand.body.extend({ expectedVersion });
+const versionedPreferences = API_ROUTES.updatePreferences.body.extend({ expectedVersion: expectedVersion.optional() });
 const versionedAddRule = API_ROUTES.addRule.body.extend({ expectedVersion: expectedVersion.optional() });
 const versionedRuleToggle = API_ROUTES.setRuleActive.body.extend({ expectedVersion: expectedVersion.optional() });
 
@@ -580,12 +581,16 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    async updatePreferences(businessId: string, preferences: Preferences): Promise<Preferences> {
-      if (resolveMockMode()) return mockStore.updatePreferences(businessId, preferences);
+    /** A full PUT: send the whole object (merge from the bundle) and the version it was read at. */
+    async updatePreferences(businessId: string, preferences: Preferences, expectedVersion?: number): Promise<Preferences> {
+      if (resolveMockMode()) {
+        requireVersion(expectedVersion, mockStore.getBusiness(businessId).preferences.version);
+        return mockStore.updatePreferences(businessId, preferences);
+      }
       return request("updatePreferences", {
         params: { businessId },
-        body: preferences,
-        bodySchema: API_ROUTES.updatePreferences.body,
+        body: expectedVersion === undefined ? preferences : { ...preferences, expectedVersion },
+        bodySchema: versionedPreferences,
         resSchema: API_ROUTES.updatePreferences.res,
       });
     },

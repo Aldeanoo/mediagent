@@ -62,6 +62,7 @@ import {
   JOB_TYPE_LABELS,
   PENDING_FIELD_LABELS,
 } from "@/lib/utils";
+import { COMPLETE_PROFILE_HREF } from "@/lib/profile-requirements";
 
 const PANEL_TABS = [
   { id: "campaigns", label: "Campañas", icon: Megaphone },
@@ -284,7 +285,7 @@ function Dashboard() {
               .join(", ")}
             action={
               <Button variant="outline" size="sm" asChild>
-                <Link href="/app/settings">Completar en Configuración</Link>
+                <Link href={COMPLETE_PROFILE_HREF}>Completa tu perfil</Link>
               </Button>
             }
           />

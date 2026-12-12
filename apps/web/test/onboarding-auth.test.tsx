@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { AuthForm } from "../components/auth/auth-form.tsx";
-import { OnboardingWizard } from "../components/onboarding/onboarding-wizard.tsx";
+import { OnboardingFlow } from "../components/onboarding/onboarding-flow.tsx";
 import { createInitialMockState } from "../lib/mock-data.ts";
 
 const { router, query, auth, isMockMode, createBusiness } = vi.hoisted(() => ({
@@ -33,20 +33,20 @@ beforeEach(() => {
   isMockMode.mockReturnValue(false);
 });
 
-it("keeps the business draft after a failed create and creates an example only at the final step", async () => {
+it("keeps the business draft after a failed create and creates an example only at the final screen", async () => {
   isMockMode.mockReturnValue(true);
   const { business } = createInitialMockState().businesses[0]!;
   createBusiness.mockRejectedValueOnce(new Error("Servicio temporalmente no disponible.")).mockResolvedValueOnce({ business });
-  render(<OnboardingWizard />);
-  const name = screen.getByLabelText(/nombre del negocio/i);
-  fireEvent.change(name, { target: { value: "Negocio de prueba" } });
-  fireEvent.submit(name.closest("form")!);
+  render(<OnboardingFlow />);
+  fireEvent.change(screen.getByLabelText(/nombre del negocio/i), { target: { value: "Negocio de prueba" } });
+  fireEvent.click(screen.getByRole("button", { name: /saltar la investigación/i }));
   expect(createBusiness).not.toHaveBeenCalled();
-  expect(screen.getByRole("heading", { name: "Idiomas y canales" })).toBeVisible();
-  for (let step = 0; step < 3; step++) {
-    fireEvent.click(screen.getByRole("button", { name: /siguiente/i }));
-  }
-  const submit = screen.getByRole("button", { name: "Crear negocio y entrar" });
+  expect(await screen.findByRole("heading", { name: "Qué haces" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+  fireEvent.click(screen.getByRole("button", { name: /conseguir más clientes/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
+  fireEvent.click(screen.getByRole("button", { name: /alguien habla a cámara/i }));
+  const submit = screen.getByRole("button", { name: "Crear negocio" });
   fireEvent.click(submit);
   expect(await screen.findByRole("alert")).toHaveTextContent("Servicio temporalmente no disponible.");
   fireEvent.click(submit);
@@ -57,6 +57,26 @@ it("keeps the business draft after a failed create and creates an example only a
   });
   expect(auth.getSession).not.toHaveBeenCalled();
 }, 15_000);
+
+it("sends a visitor without a session to the login page and opens the flow for one with a session", async () => {
+  auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+  const { unmount } = render(<OnboardingFlow />);
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/auth/login?next=/onboarding"));
+  expect(screen.queryByLabelText(/nombre del negocio/i)).not.toBeInTheDocument();
+  unmount();
+
+  auth.getSession.mockResolvedValueOnce({ data: { session: { access_token: "token" } }, error: null });
+  render(<OnboardingFlow />);
+  expect(await screen.findByLabelText(/nombre del negocio/i)).toBeVisible();
+});
+
+it("shows the session error and retries the check", async () => {
+  auth.getSession.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ data: { session: { access_token: "token" } }, error: null });
+  render(<OnboardingFlow />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo comprobar tu sesión");
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  expect(await screen.findByLabelText(/nombre del negocio/i)).toBeVisible();
+});
 
 it("requests a recovery link through the same origin and handles retry", async () => {
   query.set("recovery", "request");

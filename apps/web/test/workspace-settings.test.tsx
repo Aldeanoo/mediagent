@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { newId, type BusinessBundle, type Job } from "@mos/schemas";
@@ -26,6 +26,7 @@ vi.mock("@/lib/api", async (load) => ({
     listNotifications: vi.fn(),
     updateBusiness: vi.fn(),
     updateBrand: vi.fn(),
+    updatePreferences: vi.fn(),
     computeCapabilities: vi.fn(),
   },
 }));
@@ -99,9 +100,9 @@ it("clears forms on selection, ignores late profile and jobs, and saves the matc
   await user.click(screen.getByRole("link", { name: "Marca" }));
   fireEvent.click(screen.getByRole("button", { name: "Guardar tono de marca" }));
   expect(api.updateBusiness).toHaveBeenCalledWith(last.business.id,
-    expect.objectContaining({ name: "Último", expectedVersion: last.business.version }));
+    expect.objectContaining({ name: "Último", expectedVersion: last.business.version, goals: last.business.goals, channels: last.business.channels }));
   expect(api.updateBrand).toHaveBeenCalledWith(last.business.id,
-    expect.objectContaining({ tone: "Tono Último", expectedVersion: last.brand.version }));
+    expect.objectContaining({ tone: "Tono Último", expectedVersion: last.brand.version, colors: last.brand.colors, protagonists: last.brand.protagonists }));
   await screen.findByText("Identidad de marca actualizada.");
 });
 
@@ -156,3 +157,28 @@ it("keeps the edited snapshot after a passive refresh and requires explicit relo
   expect(api.updateBusiness).toHaveBeenNthCalledWith(2, first.business.id,
     expect.objectContaining({ name: "Cambio externo", expectedVersion: latest.business.version }));
 });
+
+it("opens Completa tu perfil from ?tab=, counts the groups still open and saves a group without touching the Negocio form", async () => {
+  const first = fixture("Primero");
+  first.business.pending = ["preferences.music", "preferences.subtitles"];
+  vi.mocked(api.listBusinesses).mockResolvedValue([first.business]);
+  vi.mocked(api.getBusiness).mockResolvedValue(first);
+  vi.mocked(api.updatePreferences).mockImplementation(async (_id, prefs) => ({ ...prefs, version: prefsVersion(first) + 1 }));
+  vi.mocked(api.updateBusiness).mockImplementation(async (_id, body) => ({ ...first.business, ...body, version: first.business.version + 1 }) as never);
+  window.history.replaceState(null, "", "/app/settings?tab=complete-profile");
+
+  render(<WorkspaceProvider><Harness /></WorkspaceProvider>);
+  const tab = await screen.findByRole("link", { name: /completa tu perfil/i });
+  expect(tab).toHaveAttribute("aria-current", "page");
+  expect(await screen.findByText(/de 9 completos/)).toBeVisible();
+
+  const music = screen.getByTestId("profile-group-music");
+  fireEvent.click(within(music).getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(api.updatePreferences).toHaveBeenCalledWith(first.business.id, expect.objectContaining({ rules: first.preferences.rules }), first.preferences.version));
+  await waitFor(() => expect(api.updateBusiness).toHaveBeenCalledWith(first.business.id,
+    expect.objectContaining({ pending: ["preferences.subtitles"], expectedVersion: first.business.version })));
+});
+
+function prefsVersion(bundle: BusinessBundle) {
+  return bundle.preferences.version;
+}

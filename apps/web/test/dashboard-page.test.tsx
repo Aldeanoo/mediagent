@@ -27,7 +27,10 @@ const { listCampaigns, listAssets, createCampaign, intake, workspace } = vi.hois
 }));
 
 vi.mock("next/navigation", () => import("./history-search-params.ts"));
-vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace: () => workspace }));
+vi.mock("@/components/providers/workspace-provider", async (load) => ({
+  ...await load<typeof import("../components/providers/workspace-provider.tsx")>(),
+  useWorkspace: () => workspace,
+}));
 vi.mock("@/components/studio/intake-actions", async (load) => {
   const actual = await load<typeof import("../components/studio/intake-actions.tsx")>();
   return {

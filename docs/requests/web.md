@@ -46,3 +46,12 @@ Resuelto por el orquestador: 1–7 añadidos a API_ROUTES/tipos (incl. setRuleAc
      - Mismo término en `docs/guia-de-uso/05-reels.md:58` y `:79` («La pestaña **Control QA**», «la pestaña **Fotogramas**») y en `docs/guia-de-uso/06-reglas-de-negocio.md:50` («abre la pestaña **Reglas aplicadas**»).
    - Propuesta. Describir las vistas en la barra de la página de la pieza en lugar de pestañas junto al reproductor; en la lista de Estudio siguen como pestañas junto a la decisión.
    - Aplicada en las guías de [reels](../guia-de-uso/05-reels.md) y [reglas de negocio](../guia-de-uso/06-reglas-de-negocio.md).
+
+9. **Guía de uso y documentación del onboarding**
+   - Texto desactualizado. El onboarding de la web ya no tiene cinco pasos ni el camino «Rellenar con IA»: son cuatro pantallas con nueve preguntas, la investigación con IA se lanza al pasar de la primera a la segunda y sus resultados llegan como fichas que se confirman o se cambian. Lo que antes se preguntaba (contacto, marca, edición de vídeo, redes secundarias) se completa después en Configuración → **Completa tu perfil**, y los botones que lo necesitan avisan antes. La skill `business-onboarding` pasó de seis rondas a tres.
+   - Archivos concretos:
+     - `docs/guia-de-uso/03-primer-negocio.md`: la Opción A describe cinco pasos (`Paso 1 de 5` … `Paso 5 de 5`), «Lo dejo pendiente» y que el onboarding con IA «está previsto próximamente» (líneas 8 a 50). La Opción B dice «6 rondas cortas» (línea 57) y que se guarda `strategy.md`.
+     - `docs/guia-de-uso/11-deska.md` (línea 94): «Dar de alta un negocio nuevo en 6 rondas».
+     - `docs/onboarding.md`: describe el camino «Rellenar con IA» junto al asistente de cinco pasos, el dictado por voz, el botón «Sí, es correcto — guardar» y la vista «Corregir» (líneas 3, 27 y 28). Esos elementos ya no existen; la investigación y su endpoint no cambian.
+     - `docs/README.md` (línea 40): la descripción de `onboarding.md` habla de «Camino rápido».
+   - Propuesta. Reescribir esas secciones para las cuatro pantallas y las nueve preguntas (nombre, ciudad, qué haces, idioma del contenido, público, objetivos, tono, redes, cámara y qué no quieres ver nunca); documentar «Completa tu perfil» (nueve grupos, progreso «n de 9») y los avisos previos con «Continuar igual». El dueño de docs debe mantener `node docs/check-links.mjs` en verde.

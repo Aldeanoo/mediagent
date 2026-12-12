@@ -15,6 +15,7 @@ import { CreateCampaignForm } from "./create-campaign.tsx";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useProfileGate } from "@/components/workspace/missing-profile-notice";
 import { api } from "@/lib/api";
 import { intakeError } from "@/lib/intake-upload";
 import { referenceDisplayTitle } from "@/lib/style-reference-helpers";
@@ -42,6 +43,7 @@ export function CreatePiece({ businessId, assetIds, onCreated, onCampaignCreated
   const prefix = React.useId();
   const requestId = React.useRef<string | null>(null);
   const busy = React.useRef(false);
+  const profileGate = useProfileGate("create-piece", businessId);
   const createCampaignButton = React.useRef<HTMLButtonElement>(null);
   const restoreCampaignFocus = React.useRef(false);
 
@@ -99,10 +101,15 @@ export function CreatePiece({ businessId, assetIds, onCreated, onCampaignCreated
       setError("Selecciona al menos un vídeo o una foto para crear una vista previa.");
       return;
     }
+    profileGate.guard(() => void create(input.data));
+  }
+
+  async function create(data: CreatePieceRequest) {
+    if (busy.current) return;
     busy.current = true;
     setWorking(true);
     setError("");
-    try { onCreated((await api.createPiece(businessId, input.data)).content); }
+    try { onCreated((await api.createPiece(businessId, data)).content); }
     catch (reason) { setError(intakeError(reason)); }
     finally { busy.current = false; setWorking(false); }
   }
@@ -204,6 +211,7 @@ export function CreatePiece({ businessId, assetIds, onCreated, onCampaignCreated
       <div className="flex justify-end"><Button type="submit" disabled={working || !inventory.campaigns.length}>
         {working ? "Preparando pieza…" : "Crear pieza"}
       </Button></div>
+      {profileGate.dialog}
     </form>
   </>);
 }

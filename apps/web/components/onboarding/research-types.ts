@@ -1,7 +1,10 @@
-import { SocialLinks, type Business } from "@mos/schemas";
+import { newId, SocialLinks, type StyleRule } from "@mos/schemas";
 import { api, type CreateBusinessInput } from "@/lib/api";
 import { getApiBaseUrl, isMockMode } from "@/lib/env";
+import { deriveChannels } from "@/lib/channels";
+import { PROFILE_GROUPS } from "@/lib/profile-requirements";
 import { slugify } from "@/lib/utils";
+import { NEVER_RULE_MAX_LENGTH, type RuleScope } from "./options";
 
 export type FieldConfidence = "high" | "medium" | "low";
 
@@ -69,6 +72,13 @@ export interface OnboardingResearchResult {
   profile: ResearchedProfile;
   sources: ResearchSource[];
   warnings: string[];
+  /** Optional lists of chips (requested in docs/requests/backend.md); older servers omit it. */
+  suggestions?: {
+    sectors?: string[];
+    audiences?: string[];
+    goals?: string[];
+    tones?: string[];
+  };
 }
 
 export interface OnboardingProgressEvent {
@@ -190,147 +200,300 @@ export function buildOfferingText(draft: Pick<VerifiedOnboardingDraft, "descript
   return parts.join(" ");
 }
 
-export function buildCreateBusinessFromDraft(
-  draft: VerifiedOnboardingDraft,
+export type LinkRequestKey = "websiteUrl" | "instagramUrl" | "tiktokUrl" | "facebookUrl" | "googleBusinessUrl";
+
+const LINK_HOSTS: ReadonlyArray<{ key: LinkRequestKey; test: (host: string, path: string) => boolean }> = [
+  { key: "instagramUrl", test: (host) => host === "instagram.com" || host.endsWith(".instagram.com") },
+  { key: "tiktokUrl", test: (host) => host === "tiktok.com" || host.endsWith(".tiktok.com") },
+  { key: "facebookUrl", test: (host) => host === "facebook.com" || host.endsWith(".facebook.com") || host === "fb.com" },
+  {
+    key: "googleBusinessUrl",
+    test: (host, path) =>
+      host === "g.page" || host === "maps.app.goo.gl" || (host.includes("google.") && path.startsWith("/maps")),
+  },
+];
+
+/**
+ * One pasted link ("tu web o Instagram") → the research field it belongs to, by domain.
+ * A bare `@user` is an Instagram handle; anything that is not a known network is the website.
+ */
+export function classifyLink(raw: string): { key: LinkRequestKey; url: string } | null {
+  const text = raw.trim();
+  if (!text) return null;
+  if (/^@[\w.]{1,30}$/.test(text)) return { key: "instagramUrl", url: `https://instagram.com/${text.slice(1)}` };
+  const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  let parsed: URL;
+  try {
+    parsed = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  if (!parsed.hostname.includes(".")) return null;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const match = LINK_HOSTS.find((entry) => entry.test(host, parsed.pathname));
+  return { key: match?.key ?? "websiteUrl", url: parsed.toString() };
+}
+
+/** Where each chip list comes from: the AI profile today, `suggestions` of the endpoint when it ships. */
+export interface FlowSuggestions {
+  sectors: string[];
+  audiences: string[];
+  goals: string[];
+  tones: string[];
+  provenance: Partial<Record<"sector" | "audience" | "goals" | "tone", FieldSuggestion<unknown>>>;
+}
+
+export const NO_SUGGESTIONS: FlowSuggestions = { sectors: [], audiences: [], goals: [], tones: [], provenance: {} };
+
+const CONTENT_LANGUAGES = ["es", "it", "en", "fr", "pt", "ca"];
+
+/**
+ * Turns a research result into the first draft and its chip lists. Everything the AI
+ * proposes comes preselected, so the owner confirms or changes it; typed name and city win.
+ */
+export function applyResearch(
+  draft: OnboardingFlowDraft,
+  result: OnboardingResearchResult,
+): { draft: OnboardingFlowDraft; suggestions: FlowSuggestions } {
+  const p = profileToDraft(result.profile, result.isExample);
+  const extra = result.suggestions;
+  const unique = (...lists: Array<ReadonlyArray<string | undefined>>) =>
+    [...new Set(lists.flat().map((item) => item?.trim()).filter((item): item is string => Boolean(item)))];
+  const suggestions: FlowSuggestions = {
+    sectors: unique([p.sector], extra?.sectors ?? []),
+    audiences: unique([p.audience], extra?.audiences ?? []),
+    goals: unique(p.suggestedGoals, extra?.goals ?? []),
+    tones: unique([p.brandTone], extra?.tones ?? []),
+    provenance: {
+      sector: result.profile.sector,
+      audience: result.profile.audience,
+      goals: result.profile.suggestedGoals,
+      tone: result.profile.brandTone,
+    },
+  };
+  const keep = (typed: string, found: string) => typed.trim() || found;
+  const next: OnboardingFlowDraft = {
+    ...draft,
+    isExample: draft.isExample || result.isExample,
+    name: keep(draft.name, p.name),
+    city: keep(draft.city, p.city),
+    sector: p.sector,
+    offering: buildOfferingText(p),
+    contentLanguage: CONTENT_LANGUAGES.includes(p.contentLanguage) ? p.contentLanguage : "es",
+    audience: p.audience ? [p.audience] : [],
+    goals: p.suggestedGoals.slice(0, 3),
+    tone: p.brandTone ? [p.brandTone] : [],
+    socials: {
+      instagram: keep(draft.socials.instagram, p.instagram),
+      tiktok: keep(draft.socials.tiktok, p.tiktok),
+      youtube: keep(draft.socials.youtube, p.youtube),
+      facebook: keep(draft.socials.facebook, p.facebook),
+      website: keep(draft.socials.website, p.website),
+      x: keep(draft.socials.x, p.x),
+      linkedin: keep(draft.socials.linkedin, p.linkedin),
+      googleBusiness: keep(draft.socials.googleBusiness, p.googleBusiness),
+    },
+    extras: {
+      region: p.region,
+      country: p.country,
+      address: p.address,
+      phone: p.phone,
+      email: p.email,
+      hours: p.hours,
+      brandColors: p.brandColors,
+    },
+  };
+  return { draft: next, suggestions };
+}
+
+export interface NeverItem {
+  text: string;
+  /** null for text the owner typed: it can apply anywhere. */
+  scope: RuleScope | null;
+}
+
+/** What the four onboarding screens collect, plus data the research brought that is not asked. */
+export interface OnboardingFlowDraft {
+  isExample: boolean;
+  name: string;
+  city: string;
+  sector: string;
+  offering: string;
+  contentLanguage: string;
+  audience: string[];
+  goals: string[];
+  tone: string[];
+  socials: {
+    instagram: string;
+    tiktok: string;
+    youtube: string;
+    facebook: string;
+    website: string;
+    x: string;
+    linkedin: string;
+    googleBusiness: string;
+  };
+  /** null until the owner picks one: the question is mandatory. */
+  dialogueLed: boolean | null;
+  never: NeverItem[];
+  /** Brought by the research: sent when present, never asked in the flow. */
+  extras: {
+    region: string;
+    country: string;
+    address: string;
+    phone: string;
+    email: string;
+    hours: string;
+    brandColors: string[];
+  };
+}
+
+export const EMPTY_FLOW_SOCIALS: OnboardingFlowDraft["socials"] = {
+  instagram: "",
+  tiktok: "",
+  youtube: "",
+  facebook: "",
+  website: "",
+  x: "",
+  linkedin: "",
+  googleBusiness: "",
+};
+
+export const EMPTY_FLOW_EXTRAS: OnboardingFlowDraft["extras"] = {
+  region: "",
+  country: "",
+  address: "",
+  phone: "",
+  email: "",
+  hours: "",
+  brandColors: [],
+};
+
+export function emptyFlowDraft(): OnboardingFlowDraft {
+  return {
+    isExample: false,
+    name: "",
+    city: "",
+    sector: "",
+    offering: "",
+    contentLanguage: "es",
+    audience: [],
+    goals: [],
+    tone: [],
+    socials: { ...EMPTY_FLOW_SOCIALS },
+    dialogueLed: null,
+    never: [],
+    extras: { ...EMPTY_FLOW_EXTRAS, brandColors: [] },
+  };
+}
+
+function joinChoices(values: readonly string[]): string {
+  return values.map((value) => value.trim()).filter(Boolean).join(", ");
+}
+
+/** One rule from the "never" answers; the scope is shared by every pick or falls back to "all". */
+function buildNeverRule(items: readonly NeverItem[]): { rule: StyleRule } | { error: string } | null {
+  const clean = items.map((item) => ({ ...item, text: item.text.trim() })).filter((item) => item.text);
+  if (clean.length === 0) return null;
+  const text = `No quiero ver nunca: ${clean.map((item) => item.text).join("; ")}.`;
+  if (text.length > NEVER_RULE_MAX_LENGTH) {
+    return { error: `Lo que no quieres ver ocupa ${text.length} caracteres; el máximo es ${NEVER_RULE_MAX_LENGTH}.` };
+  }
+  const scopes = new Set(clean.map((item) => item.scope));
+  const only = scopes.size === 1 ? [...scopes][0] : null;
+  return {
+    rule: {
+      id: newId("rule"),
+      text,
+      scope: only ?? "all",
+      source: { kind: "onboarding" },
+      attachments: [],
+      active: true,
+      createdAt: new Date().toISOString(),
+    },
+  };
+}
+
+/** The one owner of the `POST /v1/businesses` payload the onboarding sends. */
+export function buildCreateBusinessFromFlow(
+  draft: OnboardingFlowDraft,
   mockMode: boolean,
 ): { payload: CreateBusinessInput } | { error: string } {
-  if (draft.name.trim().length < 2) {
-    return { error: "El nombre del negocio debe tener al menos 2 caracteres." };
-  }
+  const name = draft.name.trim();
+  if (name.length < 2) return { error: "El nombre del negocio debe tener al menos 2 caracteres." };
 
-  const parsedSocial = SocialLinks.safeParse({
-    instagram: draft.instagram,
-    tiktok: draft.tiktok,
-    youtube: draft.youtube,
-    facebook: draft.facebook,
-    x: draft.x,
-    linkedin: draft.linkedin,
-    googleBusiness: draft.googleBusiness,
-    website: draft.website,
-  });
+  const goals = draft.goals.map((goal) => goal.trim()).filter(Boolean);
+  if (goals.length < 1 || goals.length > 3) return { error: "Elige entre 1 y 3 objetivos." };
+  if (draft.dialogueLed === null) return { error: "Indica si alguien habla a cámara en tus vídeos." };
 
+  const parsedSocial = SocialLinks.safeParse(draft.socials);
   if (!parsedSocial.success) {
-    return {
-      error:
-        parsedSocial.error.issues[0]?.message
-        ?? "Revisa los enlaces de redes o sitio web antes de guardar.",
-    };
+    return { error: parsedSocial.error.issues[0]?.message ?? "Revisa los enlaces de redes o sitio web antes de guardar." };
   }
+  const socialLinks = parsedSocial.data;
+  const channels = deriveChannels(socialLinks);
 
-  const channels = new Set<Business["channels"][number]>();
-  if (parsedSocial.data.instagram) channels.add("instagram");
-  if (parsedSocial.data.tiktok) channels.add("tiktok");
-  if (parsedSocial.data.facebook) channels.add("facebook");
-  if (parsedSocial.data.youtube) channels.add("youtube");
-  if (parsedSocial.data.website) channels.add("website");
-  if (parsedSocial.data.googleBusiness) channels.add("google_business");
-  if (channels.size === 0) {
-    channels.add("instagram");
-    channels.add("tiktok");
-  }
+  const neverRule = buildNeverRule(draft.never);
+  if (neverRule && "error" in neverRule) return { error: neverRule.error };
 
-  const socialRecord: Record<string, string> = {};
-  if (parsedSocial.data.instagram) socialRecord.instagram = parsedSocial.data.instagram;
-  if (parsedSocial.data.tiktok) socialRecord.tiktok = parsedSocial.data.tiktok;
-  if (parsedSocial.data.facebook) socialRecord.facebook = parsedSocial.data.facebook;
-  if (parsedSocial.data.youtube) socialRecord.youtube = parsedSocial.data.youtube;
-  if (parsedSocial.data.x) socialRecord.x = parsedSocial.data.x;
-  if (parsedSocial.data.linkedin) socialRecord.linkedin = parsedSocial.data.linkedin;
+  const { extras } = draft;
+  const colors = extras.brandColors.map((color) => color.trim().toUpperCase()).filter((color) => /^#[0-9A-F]{6}$/.test(color));
+  const sector = draft.sector.trim();
+  const offering = draft.offering.trim();
+  const audience = joinChoices(draft.audience);
+  const tone = joinChoices(draft.tone);
 
-  const pending: string[] = ["brand.logoPath"];
-  if (!draft.sector.trim()) pending.push("sector");
-  const offering = buildOfferingText(draft);
+  // Questions left blank, plus every deferred group the research did not already fill.
+  const pending: string[] = [];
+  if (!sector) pending.push("sector");
   if (!offering) pending.push("offering");
-  if (!draft.audience.trim()) pending.push("audience");
-  if (!draft.address.trim()) pending.push("location.address");
-  if (!draft.phone.trim()) pending.push("contact.phone");
-  if (!draft.email.trim()) pending.push("contact.email");
-  if (!draft.hours.trim()) pending.push("contact.hours");
-  if (!parsedSocial.data.website) pending.push("contact.website");
-  if (!draft.brandTone.trim()) pending.push("brand.tone");
-  if (draft.brandColors.length === 0) pending.push("brand.colors");
-
-  const validColors = draft.brandColors
-    .map((c) => c.trim().toUpperCase())
-    .filter((c) => /^#[0-9A-F]{6}$/.test(c));
-
-  const menuItems = draft.servicesOrProducts
-    .map((s) => s.trim())
-    .filter(Boolean)
-    .slice(0, 20)
-    .map((itemName, idx) => ({
-      name: itemName,
-      featured: idx < 4,
-    }));
+  if (!audience) pending.push("audience");
+  if (!tone) pending.push("brand.tone");
+  if (!extras.phone.trim()) pending.push("contact.phone");
+  if (!extras.email.trim()) pending.push("contact.email");
+  if (!extras.hours.trim()) pending.push("contact.hours");
+  if (!extras.address.trim()) pending.push("location.address");
+  if (colors.length === 0) pending.push("brand.colors");
+  pending.push("brand.fonts", "brand.logoPath");
+  pending.push(...PROFILE_GROUPS.protagonists.pendingKeys);
+  pending.push(...PROFILE_GROUPS.subtitles.pendingKeys);
+  pending.push(...PROFILE_GROUPS["closing-card"].pendingKeys);
+  pending.push(...PROFILE_GROUPS.music.pendingKeys);
+  pending.push(...PROFILE_GROUPS["color-profile"].pendingKeys);
+  if (channels.length === 0 && !socialLinks.x && !socialLinks.linkedin) pending.push(...PROFILE_GROUPS.socials.pendingKeys);
 
   const payload: CreateBusinessInput = {
     business: {
-      slug: slugify(draft.name),
-      name: draft.name.trim(),
+      slug: slugify(name),
+      name,
       isExample: draft.isExample || mockMode,
-      sector: draft.sector.trim() || undefined,
+      sector: sector || undefined,
       offering: offering || undefined,
-      audience: draft.audience.trim() || undefined,
+      audience: audience || undefined,
       location: {
         city: draft.city.trim() || undefined,
-        region: draft.region.trim() || undefined,
-        country: draft.country.trim() || undefined,
-        address: draft.address.trim() || undefined,
+        region: extras.region.trim() || undefined,
+        country: extras.country.trim() || undefined,
+        address: extras.address.trim() || undefined,
       },
-      languages: {
-        ui: "es",
-        content: draft.contentLanguage || "es",
-      },
-      goals: draft.suggestedGoals.filter((g) => g.trim().length > 0),
-      channels: Array.from(channels),
+      languages: { ui: "es", content: draft.contentLanguage || "es" },
+      goals,
+      channels,
       contact: {
-        phone: draft.phone.trim() || undefined,
-        email: draft.email.trim() || undefined,
-        website: parsedSocial.data.website,
-        hours: draft.hours.trim() || undefined,
-        social: socialRecord,
+        phone: extras.phone.trim() || undefined,
+        email: extras.email.trim() || undefined,
+        hours: extras.hours.trim() || undefined,
+        social: {},
       },
-      socialLinks: parsedSocial.data,
-      website:
-        menuItems.length > 0 || parsedSocial.data.website
-          ? {
-              siteUrl: parsedSocial.data.website,
-              menu: menuItems,
-            }
-          : undefined,
+      socialLinks,
       pending,
     },
-    brand: {
-      tone: draft.brandTone.trim() || undefined,
-      colors: validColors,
-      fonts: {},
-      protagonists: [],
-    },
+    brand: { tone: tone || undefined, ...(colors.length > 0 ? { colors } : {}) },
     preferences: {
-      editing: {
-        previewResolution: "720p",
-        finalResolution: "1080p",
-        defaultFormat: "9:16",
-        fps: 30,
-        colorProfile: "warm-natural",
-        dialogueLed: true,
-        hookSeconds: 3,
-        shotChangeSeconds: [2, 3],
-        subtitles: {
-          enabled: true,
-          language: draft.contentLanguage || "es",
-          style: "karaoke",
-          position: "bottom",
-          activeWordColor: validColors[0] ?? "#B83823",
-        },
-        closingCard: { enabled: false, durationSec: 3 },
-        music: { enabled: false, source: "none", duckUnderVoiceDb: -14 },
-      },
-      photo: { aspect: "4:5", keepNaturalColor: true },
-      rules: [],
+      editing: { dialogueLed: draft.dialogueLed },
+      rules: neverRule ? [neverRule.rule] : [],
     },
   };
-
   return { payload };
 }
 
