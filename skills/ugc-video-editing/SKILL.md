@@ -1,6 +1,6 @@
 ---
 name: ugc-video-editing
-description: Diseña y revisa reels verticales a partir del inventario de un negocio con Marketing OS (plan de edición → preview 720p → correcciones → aprobación → final). Úsala para "saca reels", "haz un vídeo de…", "cambia esto del vídeo" o cuando el usuario corrige una preview.
+description: Diseña y revisa reels verticales a partir del inventario de un negocio con Marketing OS (plan de edición → vista previa 720p → correcciones → versión elegida). Úsala para "saca reels", "haz un vídeo de…", "cambia esto del vídeo" o cuando el usuario corrige una preview.
 ---
 
 # Edición de reels
@@ -14,6 +14,8 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 2. `list_media` con `analyzed: true`: elige clips por su análisis visual, sus `moments` y su transcripción (`get_transcript` con `words: true`). Usa las marcas de palabra exactas para cortar en límites limpios y eliminar aire muerto sin truncar ninguna sílaba.
 3. Define **una sola idea y su arco** antes de escribir clips: qué pregunta o acción abre el reel (gancho), qué pasos mínimos sostienen el relato (cuerpo) y qué plano en acción cierra la promesa (remate). Si hay dos historias distintas, haz dos reels.
 4. Crea la campaña y el contenido (`create_campaign`, `create_content`) con concepto, copy fiel al metraje y plataformas.
+
+Si la pieza tiene `styleId` o `styleReferenceId`, lee `get_content.style` y la skill [Referencias de estilo](../style-reference/SKILL.md). Ajusta el plan a las reglas activas primero, al perfil de la pieza después y a los valores predeterminados del negocio en último lugar. Traduce ritmo, gancho, encuadre, movimientos, transiciones y efectos a decisiones concretas con metraje autorizado. Selecciona música autorizada y marca sus beats al alinear cortes. En `style.applied` anota las decisiones editoriales que aplicaste. El render registra el perfil junto al plan para comparar el resultado.
 
 ## Criterios del plan (por defecto; las reglas del negocio prevalecen)
 
@@ -67,13 +69,13 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 2. Usa `get_panel_snapshot` con `focusContentId`. Envía `setSnapshot` a `marketing_os__set_snapshot`, cada ficha de `upsertContents` a `marketing_os__upsert_content` y luego llama a `marketing_os__focus_content` con `autoplay: true`. El panel puede conservar una copia de reproducción más ligera. El original de cada entrega queda en su carpeta de revisión. Explica las decisiones y las reglas aplicadas.
 3. Si el usuario corrige, llama a `request_changes` con el ID de la revisión actual y copia el feedback. Usa `learnRule: true` y una formulación reutilizable en `ruleText` para preferencias persistentes. Para un cambio puntual usa `learnRule: false`. Relee las reglas con `get_business`, aplica el cambio al montaje y añade el ID de la regla devuelta a `rulesApplied` en la nueva revisión.
 4. Lee las decisiones del panel con `marketing_os__get_pending_decisions`. Resuelve su número de versión al ID devuelto por `get_content`, transmite el valor de `learnRule` y confirma las decisiones aplicadas con `marketing_os__ack_decisions`.
-5. Tras la aprobación explícita, usa `approve_revision` para la revisión actual con QA superado y después `render_final` desde los originales. Comprueba el QA del final y actualiza el panel con la entrega verificada.
+5. Cuando el propietario elija una versión que haya superado el QA, completa su flujo de entrega con las herramientas disponibles en esta instalación. Comprueba el QA de la entrega y actualiza el panel.
 
-La revisión fija los ajustes, las transcripciones, los hashes de los originales y los archivos de música y cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para una tarea fallida recuperable, `retry_job` conserva su ID. Si una aprobación antigua carece de insumos fijados y de final verificado, confirma con el propietario que desea volver a revisar, usa `reopen_legacy_revision` y genera una nueva preview para su aprobación.
+La revisión fija los ajustes, las transcripciones, los hashes de los originales y los archivos de música y cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para una tarea fallida recuperable, `retry_job` conserva su ID. Si una versión antigua carece de insumos fijados y de entrega verificada, consulta al propietario y genera una nueva vista previa.
 
 ## Honestidad
 
-Si el material no permite cumplir una regla (por ejemplo, el protagonista no habla en ningún clip o falta un plano de horno), dilo antes de renderizar y propone qué grabar. No presentes como aprobado nada que el usuario no haya aprobado.
+Si el material no permite cumplir una regla (por ejemplo, el protagonista no habla en ningún clip o falta un plano de horno), dilo antes de renderizar y propone qué grabar. Registra la elección del propietario solo cuando la confirme.
 
 ## Referencias incorporadas
 

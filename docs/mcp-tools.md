@@ -27,6 +27,23 @@ En Deska prioriza una ruta local del equipo que tiene los originales. Conserva l
 
 El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas existentes a carpetas autorizadas y descartan enlaces, rutas del sistema y rutas de dispositivo o de red en Windows. Configura `MOS_IMPORT_ROOTS` en el equipo que lee los archivos para sustituir las raíces permitidas por defecto. Separa las rutas con `;` en Windows y `:` en macOS o Linux. Las raíces protegidas siempre quedan excluidas. La vista previa admite hasta 500 medios.
 
+## Referencias de estilo
+
+| Herramienta | Entrada | Salida |
+| --- | --- | --- |
+| `add_style_reference` | `filePath?`, `url?`, `userBrief`, `transcriptModel?`. Elige una fuente. | `referenceId` y `jobId` con estado. |
+| `get_style_reference` | `referenceId` | Estado, brief, métricas resumidas, tabla de planos, beats, JPG y hoja de contacto con rutas absolutas locales si están disponibles, análisis visual y perfil. |
+| `record_style_analysis` | `referenceId`, `visual`, `name?`, `expectedVersion?` | ID, estado, versión, análisis visual y perfil resultante. |
+| `update_style_profile` | `styleReferenceId` o `styleId`, `profile`, `expectedVersion` | Registro actualizado. |
+| `save_business_style` | `name`, `referenceId?`, `profile?`. Requiere referencia lista o perfil. | `BusinessStyle`. |
+| `list_styles` | Selector de negocio | `{styles,references}` con perfiles y resumen de referencias. |
+| `apply_style_to_content` | `contentId`, `styleId?`, `styleReferenceId?`. Sin IDs de estilo retira la asociación. | `ContentItem`. |
+| `delete_style_reference` | `referenceId` | `{deleted:true,job?}`. |
+
+`create_content` también acepta ambos selectores opcionales (uno por pieza). `get_content.style` ofrece el perfil de la pieza. Para una referencia directa incluye el brief, la duración y los segundos de pulso cuando están disponibles. La alineación se decide con los tiempos de la pista elegida para la pieza. En `get_business`, consulta `preferences.styles` y `styleReferences`. `get_panel_snapshot.styleSummary` contiene `stylesCount` y `contents[]` con `{contentId,styleName}`. El protocolo actual de acciones del panel conserva su contrato mientras se integra la interfaz.
+
+Las referencias del equipo viven en su espacio local. Para abrir las creadas vía API, activa `MOS_STYLE_USE_LINKED_DEVICE=1` en el MCP del equipo que las analizó. La herramienta usa la configuración de su CLI ya vinculada al mismo negocio. Ese equipo debe inspeccionar **todos** los fotogramas antes de registrar el análisis visual. [Skill](../skills/style-reference/SKILL.md) · [API](api.md#referencias-de-estilo)
+
 ## Producción, revisión y trabajos
 
 | Herramienta | Entrada | Salida |

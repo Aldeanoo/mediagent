@@ -6,6 +6,7 @@ El catálogo contiene instrucciones para agentes con MCP. Lee la skill del flujo
 | --- | --- |
 | [business-onboarding](business-onboarding/SKILL.md) | Perfil, marca, idiomas y preferencias. |
 | [media-inventory](media-inventory/SKILL.md) | Autorización, importación y análisis de material. |
+| [style-reference](style-reference/SKILL.md) | Análisis de vídeos de referencia y perfiles reutilizables para edición. |
 | [ugc-video-editing](ugc-video-editing/SKILL.md) | Plan, revisión, correcciones por panel y máster. |
 | [quality-control](quality-control/SKILL.md) | Verificación de entregables. |
 | [content-calendar](content-calendar/SKILL.md) | Calendario y confirmación de publicación. |

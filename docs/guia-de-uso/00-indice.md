@@ -28,6 +28,7 @@ Las funciones que aún no existen en esta rama aparecen marcadas explícitamente
 | 11 | [Deska, MCP y skills](11-deska.md) | Carga de desarrollo desde `apps/deska-panel`, paquete `pnpm panel:release`, sus 15 acciones y `.mcp.json`, herramientas MCP y catálogo `skills/`. |
 | 12 | [Configuración y temas](12-configuracion-y-temas.md) | Estado en vivo de dispositivos, extensión y trabajadores, plan Hackathon, 9 secciones de Configuración y temas. |
 | 13 | [Solución de problemas](13-solucion-de-problemas.md) | Errores frecuentes con diagnóstico y comandos exactos: puertos, extensión, MiniMax, `PGRST202`, Storage 50 MB y OAuth. |
+| 15 | [Referencias de estilo](15-referencias-de-estilo.md) | Analiza un vídeo y aplica o guarda su perfil de edición. |
 | 14 | [Seguridad y privacidad](14-seguridad-y-privacidad.md) | Claves solo en servidor, originales de solo lectura, privacidad de la extensión sin cookies y control de acceso RLS. |
 
 ## Convenciones de esta guía

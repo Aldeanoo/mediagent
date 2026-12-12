@@ -1,11 +1,11 @@
 ---
 name: quality-control
-description: Revisa una preview o un final de Marketing OS antes de enseñarlo o entregarlo, contra los controles técnicos y las reglas del negocio. Úsala siempre tras render_preview o render_final.
+description: Revisa una preview o un final de Marketing OS antes de enseñarlo o entregarlo, contra los controles técnicos y las reglas del negocio. Úsala siempre tras generar una vista previa o una entrega.
 ---
 
 # Control de calidad
 
-Revisa siempre el entregable con datos objetivos del motor y con inspección visual del storyboard antes de enseñarlo al usuario o aprobar el máster.
+Revisa siempre el entregable con datos objetivos del motor y con inspección visual del storyboard antes de enseñarlo al usuario o entregar la versión elegida.
 
 ## 1. Controles automáticos del motor
 
@@ -32,7 +32,11 @@ Abre todos los fotogramas del storyboard y comprueba:
 1. Repasa **cada regla activa** del negocio (`get_business`) y confirma con evidencia si el plan y el resultado la cumplen. Si una regla incluye `attachments[]` (`do` = «así sí», `dont` = «así no», `reference` = «referencia»), compara los fotogramas del storyboard contra esas imágenes locales (`absolutePath` / `localPath`) y reporta cualquier desviación visual (por ejemplo, si el vídeo reproduce un patrón marcado como `dont`). Lo que no pueda comprobarse con imagen o métricas del motor (por ejemplo, naturalidad exacta de la entonación o ausencia de artefactos auditivos fuera de las palabras medidas), márcalo como **«requiere revisión humana»**; nunca afirmes que se cumple sin comprobarlo.
 2. Verifica que todo lo mencionado en el copy (ingredientes, platos, nombres, horarios, precios) aparece realmente en el vídeo o en el perfil del negocio. No inventes datos.
 
-## 4. Formato del informe de revisión
+## 4. Estilo de la pieza
+
+Si la versión incluye `editPlan.style`, lee el perfil fijado y los controles `style_*`. Resume las variaciones con unidades, por ejemplo «La referencia propone planos de 1,1–1,9 s y el reel corta cada 2,23 s de media». Los controles de estilo son avisos. Revisa a mano las diferencias en gancho y estructura, encuadre, movimiento, transiciones, apariencia del texto y música. Los cortes medidos corresponden a cambios visuales detectables y la comparación musical usa ±80 ms. Si un aviso se debe a una regla activa, explica la decisión con esa regla.
+
+## 5. Formato del informe de revisión
 
 Resume el resultado en una tabla corta con **control, fuente (motor / storyboard / revisión humana), resultado y detalle** (con marcas de tiempo si hay hallazgos).
 
