@@ -1,5 +1,6 @@
 ﻿{
   "name": "mos-panel-browser",
+  "license": "UNLICENSED",
   "private": true,
   "type": "module",
   "scripts": {

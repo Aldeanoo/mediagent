@@ -1,0 +1,83 @@
+Marketing OS (mediagent)
+Copyright (c) 2026 Juan Pablo and the Marketing OS contributors.
+
+PROPRIETARY — ALL RIGHTS RESERVED
+
+This repository, including its source code, documentation, designs, agent
+skills, configuration, and all images, video, audio and other media
+(together, the "Software"), is proprietary and confidential to the copyright
+holder. It is NOT open source. Making the repository publicly visible does not
+grant any licence, except the limited evaluation permission below.
+
+1. Limited evaluation permission (Deskathon 2026)
+
+   The judges, mentors and organisers of the Deskathon 2026 hackathon are
+   granted a personal, non-exclusive, non-transferable, non-sublicensable,
+   revocable and royalty-free permission to view, download, install and run
+   the Software locally, solely to evaluate it as a hackathon submission, for
+   the duration of the Deskathon 2026 evaluation and judging.
+
+   Contributors expressly authorised in writing by the copyright holder may
+   use and modify the Software solely to develop this project, and their
+   contributions are subject to this same licence.
+
+2. Restrictions
+
+   Except as expressly permitted above, or with prior written authorisation
+   from the copyright holder, you may not:
+
+   a) copy, modify, adapt, translate or create derivative works of the Software;
+   b) distribute, publish, sublicense, sell, rent, lease or otherwise make the
+      Software, or any part of it, available to third parties;
+   c) use the Software, or any part of it, for commercial purposes or in
+      production;
+   d) use the Software, its media or its content to train, fine-tune or
+      evaluate machine-learning models;
+   e) remove or alter any copyright, licence or proprietary notice.
+
+3. Media
+
+   Footage, images, audio and business data included for demonstration
+   (including the fictitious "Pizzeria Fuoco Lento") are provided only to
+   demonstrate the Software and may not be extracted or reused for any other
+   purpose.
+
+4. Third-party components
+
+   Third-party libraries, fonts and tools included in or used by the Software
+   remain subject to their own licences (for example, the SIL Open Font
+   Licence files shipped with the fonts). Nothing in this licence restricts
+   rights granted by those licences for those components.
+
+5. Termination
+
+   Any permission granted under this licence ends automatically at the end of
+   the Deskathon 2026 evaluation, if you breach these terms, or upon written
+   notice from the copyright holder. On termination you must stop using the
+   Software and delete all copies in your possession.
+
+6. No warranty and limitation of liability
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL
+   THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+   OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+   ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+For any other use, contact the copyright holder through the repository owner
+on GitHub (https://github.com/Aldeanoo).
+
+---------------------------------------------------------------------------
+Resumen en español (el texto en inglés anterior es el que prevalece)
+
+Propietario — Todos los derechos reservados. Que el repositorio sea público no
+concede ninguna licencia. Solo el jurado, los mentores y la organización del
+Deskathon 2026 pueden descargar, instalar y ejecutar el Software en local para
+evaluarlo como proyecto del hackathon, mientras dure la evaluación. Los
+colaboradores autorizados por escrito pueden usarlo y modificarlo solo para
+desarrollar este proyecto. Queda prohibido copiarlo, modificarlo,
+redistribuirlo, usarlo con fines comerciales o para entrenar modelos de IA, y
+reutilizar sus medios, sin autorización previa por escrito. Las bibliotecas,
+fuentes y herramientas de terceros mantienen sus propias licencias. Se
+proporciona «tal cual», sin garantías.
