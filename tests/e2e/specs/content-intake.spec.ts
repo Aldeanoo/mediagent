@@ -67,7 +67,7 @@ for (const width of [1440, 390]) {
 test("Deska panel previews a demo folder, displays its batch and offers piece creation", async ({ page, makeAxeBuilder }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`http://127.0.0.1:${panelPort}/dev/harness.html?caso=inventario&solo=1`);
-  await page.getByRole("button", { name: "Subir contenido", exact: true }).click();
+  await page.locator("summary").filter({ hasText: /^Subir contenido$/ }).click();
   await page.getByRole("button", { name: "Usar carpeta del dispositivo" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Ruta de la carpeta").fill("/home/demo/videos/fuoco-lento");
