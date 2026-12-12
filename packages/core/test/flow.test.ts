@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, writeFile, mkdir, truncate, readdir, utimes, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { newId, type MediaEngine, type PanelSnapshot } from "@mos/schemas";
 import { Workspace, tryDiskLock } from "@mos/workspace";
@@ -68,6 +69,70 @@ it("reuses cached probe metadata only after verifying the original content hash"
   expect(probes).toBe(2);
   expect(changed.imported[0]?.sha256).not.toBe(first.imported[0]?.sha256);
   expect(await ws.assets()).toHaveLength(2);
+  } finally {
+    if (priorImportRoots === undefined) delete process.env.MOS_IMPORT_ROOTS;
+    else process.env.MOS_IMPORT_ROOTS = priorImportRoots;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("bounds concurrent probes, isolates file errors, and preserves input order", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mos-import-concurrency-"));
+  const priorImportRoots = process.env.MOS_IMPORT_ROOTS;
+  process.env.MOS_IMPORT_ROOTS = root;
+  try {
+    const source = join(root, "source");
+    await mkdir(source);
+    const paths = ["a.mov", "b.mov", "bad.mov", "d.mov"].map((name) => join(source, name));
+    for (const [index, path] of paths.entries()) await writeFile(path, Buffer.alloc(2048, index));
+    const ws = await Workspace.create({ business: { slug: "import-concurrency", name: "Import concurrency" } as never }, root);
+    await ws.addSource(source);
+    const engine = fakeEngine();
+    const probe = engine.probe.bind(engine);
+    let active = 0;
+    let peak = 0;
+    engine.probe = async (path) => {
+      active++;
+      peak = Math.max(peak, active);
+      try {
+        await delay(15);
+        if (path.endsWith("bad.mov")) throw new Error("probe failed");
+        return await probe(path);
+      } finally { active--; }
+    };
+    const progress: number[] = [];
+    const result = await importFiles(ws, paths, (value) => progress.push(value), { engine, validatePath: true, concurrency: 2 });
+    expect(peak).toBe(2);
+    expect(result.imported.map(({ fileName }) => fileName)).toEqual(["a.mov", "b.mov", "d.mov"]);
+    expect(result.skipped).toEqual([{ path: paths[2], reason: "probe failed" }]);
+    expect(progress).toEqual([...progress].sort((a, b) => a - b));
+  } finally {
+    if (priorImportRoots === undefined) delete process.env.MOS_IMPORT_ROOTS;
+    else process.env.MOS_IMPORT_ROOTS = priorImportRoots;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("cancels a concurrent import before persisting its partial results", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mos-import-cancel-"));
+  const priorImportRoots = process.env.MOS_IMPORT_ROOTS;
+  process.env.MOS_IMPORT_ROOTS = root;
+  try {
+    const source = join(root, "source");
+    await mkdir(source);
+    const files = [join(source, "a.mov"), join(source, "b.mov")];
+    for (const path of files) await writeFile(path, "x".repeat(2048));
+    const ws = await Workspace.create({ business: { slug: "import-cancel", name: "Import cancel" } as never }, root);
+    await ws.addSource(source);
+    const engine = fakeEngine();
+    const controller = new AbortController();
+    engine.probe = async (path) => {
+      await delay(10);
+      controller.abort();
+      return { sha256: await hashFile(path), sizeBytes: 2048, kind: "video", probe: { durationSec: 1 } };
+    };
+    await expect(importFiles(ws, files, undefined, { engine, signal: controller.signal, concurrency: 2 })).rejects.toMatchObject({ name: "AbortError" });
+    expect(await ws.assets()).toEqual([]);
   } finally {
     if (priorImportRoots === undefined) delete process.env.MOS_IMPORT_ROOTS;
     else process.env.MOS_IMPORT_ROOTS = priorImportRoots;

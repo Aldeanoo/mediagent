@@ -145,6 +145,14 @@ test("reuses workspace derivatives on unchanged intake while preserving the mani
     expect(counts).toEqual({ probe: 2, proxy: 2, sheet: 2 });
     await writeFile(join(source, "three.mov"), "new clip");
     await expect(runJob(job(input), deps)).rejects.toThrow(/La carpeta cambi/);
+    await rm(join(source, "two.mov"));
+    await expect(runJob(job(input), deps)).rejects.toThrow(/La carpeta cambi/);
+    const refreshed = await inspectSourceFolder(source, false);
+    expect(refreshed.entries.map(({ name }) => name)).toEqual(["one.mov", "three.mov"]);
+    const reconciled = await runJob(job({ ...input, manifest: refreshed.manifest }), deps) as { assets: unknown[] };
+    expect(reconciled.assets).toHaveLength(2);
+    // The intake identifies removed source files; it leaves their inventory records intact for existing revisions.
+    expect(await ws.assets()).toHaveLength(3);
   } finally {
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
