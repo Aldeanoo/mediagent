@@ -1,3 +1,4 @@
+import { isLocalPath } from "./state.js";
 import { el } from "./views.js";
 
 const button = (text, action, style = "") => {
@@ -9,7 +10,6 @@ const checkbox = (text, name) => el("label", { class: "checkbox" }, el("input", 
 const field = (label, control) => el("label", { class: "stack" }, label, control);
 const bytes = new Intl.NumberFormat("es", { maximumFractionDigits: 1 });
 const displaySize = (size) => size >= 1048576 ? bytes.format(size / 1048576) + " MB" : bytes.format(size / 1024) + " KB";
-const localPath = /^(?:[a-z]:[\\/]|\/(?![\\/]))/i;
 const platforms = { instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok", youtube: "YouTube", website: "Web", google_business: "Perfil de Empresa de Google" };
 const mediaAccept = ".mp4,.mov,.m4v,.webm,.heic,.heif,.avif,.jpg,.jpeg,.png,.webp,.wav,.m4a,.mp3";
 const demoFiles = [{ name: "IMG_1439.MOV", sizeBytes: 6477731, durationSec: 8.4 }, { name: "IMG_1440.MOV", sizeBytes: 8723980, durationSec: 12.3 }];
@@ -133,7 +133,7 @@ export function createIntake(deska, save, sendAction) {
     form.addEventListener("submit", async event => {
       event.preventDefault();
       const value = path.value.trim();
-      if (!localPath.test(value) || value.split(/[\\/]/).some(part => part === ".." || part === ".")) {
+      if (!isLocalPath(value)) {
         path.setAttribute("aria-invalid", "true");
         status.textContent = "Introduce una ruta absoluta a una carpeta del equipo.";
         path.focus();
@@ -251,5 +251,5 @@ export function createIntake(deska, save, sendAction) {
     if (dialog.open && dialogView === "piece" && JSON.stringify(next.intakeCatalog) !== JSON.stringify(previous?.intakeCatalog)) render();
   }
 
-  return { menu, dialog, batches, show };
+  return { menu, dialog, batches, show, open };
 }

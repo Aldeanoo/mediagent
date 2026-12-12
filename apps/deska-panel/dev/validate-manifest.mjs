@@ -1,9 +1,14 @@
+// Checks panel.json against the rules Deska applies (https://www.deska.dev/docs/panel-mcp).
+// With no argument it checks the checked-in manifest and its generator. With a path it checks
+// that file alone, e.g. an older panel.json taken from git.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { checkedInManifest, manifest } from "./manifest.mjs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { checkedInManifest, manifest, withheldFromListing } from "./manifest.mjs";
 import { isActionAnswer } from "../state.js";
 
-const data = checkedInManifest();
+const otherFile = process.argv[2];
+const data = otherFile ? JSON.parse(readFileSync(resolve(otherFile), "utf8")) : checkedInManifest();
 const plain = (value, max) => typeof value === "string" && value.trim().length > 0 &&
   value.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -13,11 +18,11 @@ const keys = (value, allowed, path) => {
 };
 const int = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
-function validateSchema(schema, path, depth = 1) {
+function validateSchema(schema, path, io, depth = 1) {
   assert(object(schema) && depth <= 4, path + ": invalid node or depth exceeds 4");
   const byType = {
     object: ["properties", "required", "additionalProperties"],
-    string: ["maxLength", "enum"],
+    string: ["maxLength", "enum", "format"],
     number: ["minimum", "maximum"],
     integer: ["minimum", "maximum"],
     boolean: [],
@@ -35,7 +40,7 @@ function validateSchema(schema, path, depth = 1) {
     assert(required.every(key => typeof key === "string" && Object.hasOwn(schema.properties, key)), path);
     for (const [key, property] of Object.entries(schema.properties)) {
       assert(/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key), path + "." + key);
-      validateSchema(property, path + "." + key, depth + 1);
+      validateSchema(property, path + "." + key, io, depth + 1);
     }
   }
   if (schema.type === "string") {
@@ -46,10 +51,14 @@ function validateSchema(schema, path, depth = 1) {
       assert(schema.enum.every(value => typeof value === "string" &&
         /^[A-Za-z0-9 ._-]{1,64}$/.test(value) && value.length <= schema.maxLength), path);
     }
+    if ("format" in schema) {
+      assert(!("enum" in schema), path + ": format never goes with enum");
+      assert.equal(schema.format, io === "input" ? "deska-image" : "deska-file", path + ": format");
+    }
   }
   if (schema.type === "array") {
     assert(int(schema.maxItems, 1, 100), path);
-    validateSchema(schema.items, path + ".items", depth + 1);
+    validateSchema(schema.items, path + ".items", io, depth + 1);
   }
   if ("minimum" in schema) assert(Number.isFinite(schema.minimum), path);
   if ("maximum" in schema) assert(Number.isFinite(schema.maximum), path);
@@ -76,6 +85,44 @@ function largestValue(schema, fill) {
   }
 }
 
+// panels_connected, as Deska builds it: schema descriptions and empty `required` lists taken
+// out, the whole list held to 8 KB, and actions kept in panel.json order while they fit. A
+// loaded folder is listed under a "dev-" id of 16 characters, so the longer id is assumed.
+const listingLimit = 8 * 1024;
+function listedSchema(schema) {
+  const { description: _note, properties, items, required, ...rest } = schema;
+  return {
+    ...rest,
+    ...(properties && { properties: Object.fromEntries(Object.entries(properties)
+      .map(([key, child]) => [key, listedSchema(child)])) }),
+    ...(items && { items: listedSchema(items) }),
+    ...(required?.length && { required }),
+  };
+}
+function deskaListing(manifest) {
+  const id = manifest.id.length >= 16 ? manifest.id : "dev-000000000000";
+  const entries = manifest.agent.actions.map(action => ({
+    name: action.name,
+    kind: action.kind,
+    description: action.description.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ").slice(0, 300),
+    input: listedSchema(action.input),
+    ...(action.output && { output: listedSchema(action.output) }),
+  }));
+  const size = (actions, withheld) => Buffer.byteLength(JSON.stringify({ panels: [{
+    panel: id, name: manifest.name, package: id,
+    ...(manifest.agent.summary && { summary: manifest.agent.summary }),
+    actions, ...(withheld && { withheld }),
+  }] }));
+  const listed = [];
+  const withheld = [];
+  for (const entry of entries) {
+    // Counted with the largest possible "withheld" so the estimate never comes out short.
+    if (size([...listed, entry], entries.length) <= listingLimit) listed.push(entry);
+    else withheld.push(entry.name);
+  }
+  return { listed: listed.map(entry => entry.name), withheld, bytes: size(listed, withheld.length) };
+}
+
 keys(data, ["schema", "id", "name", "version", "description", "author", "category",
   "permissions", "sdk", "contributes", "agent"], "panel.json");
 assert(data.schema === 1 && data.sdk === 8);
@@ -100,19 +147,36 @@ const names = new Set();
 for (const action of data.agent.actions) {
   keys(action, ["name", "description", "kind", "input", "output"], "agent.actions");
   assert(/^[a-z][a-z0-9_]{0,39}$/.test(action.name) && !names.has(action.name), action.name);
+  assert((data.id.replaceAll("-", "_") + "__" + action.name).length <= 64, action.name + ": tool name over 64");
   names.add(action.name);
   assert(plain(action.description, 300), action.name);
   assert(["read", "write"].includes(action.kind), action.name);
-  validateSchema(action.input, action.name + ".input");
+  validateSchema(action.input, action.name + ".input", "input");
   if (action.kind === "read") {
-    validateSchema(action.output, action.name + ".output");
-    for (const fill of ["\u0001", "<", "漢"]) {
-      assert(isActionAnswer(action.name, largestValue(action.output, fill)), action.name + ": oversized output");
-    }
+    validateSchema(action.output, action.name + ".output", "output");
   } else {
     assert(!("output" in action), action.name);
-    assert(isActionAnswer(action.name, { ok: true, revision: "9".repeat(64) }), action.name);
   }
 }
-assert.deepEqual(data, manifest, "Manifest drift. Run node apps/deska-panel/dev/manifest.mjs --write");
-console.log(`Validated ${names.size} Marketing OS actions against the Deska schema subset and shared contracts.`);
+
+const listing = deskaListing(data);
+console.log(`panels_connected: ${listing.listed.length} of ${names.size} actions in ${listing.bytes}/${listingLimit} B.` +
+  (listing.withheld.length ? ` Withheld (${listing.withheld.length}): ${listing.withheld.join(", ")}.` : ""));
+assert.deepEqual(listing.withheld, withheldFromListing.filter(name => names.has(name)),
+  "Deska would withhold a different set of actions than withheldFromListing in dev/manifest.mjs. " +
+  "Reorder or shrink the actions, or update that list on purpose.");
+if (otherFile) {
+  console.log(`Validated ${names.size} actions of ${otherFile} against the Deska schema subset and listing.`);
+} else {
+  for (const action of data.agent.actions) {
+    if (action.kind === "read") {
+      for (const fill of ["\u0001", "<", "漢"]) {
+        assert(isActionAnswer(action.name, largestValue(action.output, fill)), action.name + ": oversized output");
+      }
+    } else {
+      assert(isActionAnswer(action.name, { ok: true, revision: "9".repeat(64) }), action.name);
+    }
+  }
+  assert.deepEqual(data, manifest, "Manifest drift. Run pnpm exec tsx apps/deska-panel/dev/manifest.mjs --write");
+  console.log(`Validated ${names.size} Marketing OS actions against the Deska schema subset, its listing and shared contracts.`);
+}
