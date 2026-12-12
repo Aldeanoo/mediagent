@@ -3,7 +3,7 @@
 import * as React from "react";
 import { AlertCircle, CheckCircle2, Send } from "lucide-react";
 import { toast } from "sonner";
-import type { JobHandle, StyleRule } from "@mos/schemas";
+import type { JobHandle, RevisionMode, StyleRule } from "@mos/schemas";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,6 +17,8 @@ export interface FeedbackFormPayload {
   feedback: string;
   learnRule: boolean;
   ruleText?: string;
+  /** "new" creates another version; "replace" works on the current one */
+  mode: RevisionMode;
 }
 
 export interface FeedbackFormResult {
@@ -30,7 +32,14 @@ export interface FeedbackFormProps {
   onSubmitFeedback: (payload: FeedbackFormPayload) => Promise<FeedbackFormResult>;
   disabled?: boolean;
   onCancel?: () => void;
+  /** Shows where the changes go, next to the submit button. */
+  withMode?: boolean;
+  /** Why the current version cannot be reworked; it disables "Trabajar en la actual". */
+  replaceBlockedReason?: string;
 }
+
+const nativeSelectClass =
+  "flex h-8 w-auto rounded-md border border-input bg-card px-2.5 py-1 text-sm text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 export function FeedbackForm({
   revisionId,
@@ -38,6 +47,8 @@ export function FeedbackForm({
   onSubmitFeedback,
   disabled,
   onCancel,
+  withMode = false,
+  replaceBlockedReason,
 }: FeedbackFormProps) {
   const [feedback, setFeedback] = React.useState("");
   const [learnRule, setLearnRule] = React.useState(true);
@@ -45,6 +56,8 @@ export function FeedbackForm({
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<FeedbackFormResult | null>(null);
+  const [chosenMode, setChosenMode] = React.useState<RevisionMode>("new");
+  const mode: RevisionMode = replaceBlockedReason ? "new" : chosenMode;
 
   React.useEffect(() => {
     setError(null);
@@ -54,6 +67,7 @@ export function FeedbackForm({
   const feedbackId = `feedback-text-${revisionId}`;
   const learnRuleId = `learn-rule-${revisionId}`;
   const ruleTextId = `rule-text-${revisionId}`;
+  const modeId = `revision-mode-${revisionId}`;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +76,7 @@ export function FeedbackForm({
 
     const trimmed = feedback.trim();
     if (!trimmed) {
-      setError("Describe qué cambio quieres aplicar en esta revisión.");
+      setError("Describe qué cambio quieres aplicar en esta versión.");
       return;
     }
 
@@ -73,18 +87,19 @@ export function FeedbackForm({
         feedback: trimmed,
         learnRule,
         ruleText: learnRule && ruleText.trim() ? ruleText.trim() : undefined,
+        mode,
       });
       setResult(res);
       setFeedback("");
       setRuleText("");
       toast.success(
         res.rule
-          ? "Corrección registrada y guardada como regla"
-          : "Corrección registrada"
+          ? "Cambios registrados y guardados como regla"
+          : "Cambios registrados"
       );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "No se pudo enviar la solicitud de cambios."
+        err instanceof Error ? err.message : "No se pudieron enviar los cambios."
       );
     } finally {
       setSubmitting(false);
@@ -95,7 +110,7 @@ export function FeedbackForm({
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={feedbackId}>
-          Pedir cambios sobre la revisión v{revisionNumber}
+          Qué quieres cambiar de v{revisionNumber}
         </Label>
         <Textarea
           id={feedbackId}
@@ -163,7 +178,7 @@ export function FeedbackForm({
         >
           <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success mt-0.5" />
           <div className="flex flex-col gap-0.5">
-            <p className="font-medium text-foreground">Corrección registrada.</p>
+            <p className="font-medium text-foreground">Cambios registrados.</p>
             {result.rule ? (
               <p className="text-muted-foreground">Regla guardada: «{result.rule.text}»</p>
             ) : null}
@@ -181,8 +196,34 @@ export function FeedbackForm({
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm" disabled={disabled || submitting}>
           <Send aria-hidden="true" data-icon="inline-start" />
-          {submitting ? "Enviando cambios…" : "Pedir cambios"}
+          {submitting ? "Enviando cambios…" : "Enviar cambios"}
         </Button>
+        {withMode ? (
+          <>
+            <label htmlFor={modeId} className="sr-only">
+              Dónde aplicar los cambios
+            </label>
+            <select
+              id={modeId}
+              name="mode"
+              className={nativeSelectClass}
+              value={mode}
+              disabled={disabled || submitting}
+              aria-describedby={replaceBlockedReason ? `${modeId}-reason` : undefined}
+              onChange={(e) => setChosenMode(e.target.value === "replace" ? "replace" : "new")}
+            >
+              <option value="new">Crear nueva versión</option>
+              <option value="replace" disabled={Boolean(replaceBlockedReason)} title={replaceBlockedReason}>
+                Trabajar en la actual
+              </option>
+            </select>
+            {replaceBlockedReason ? (
+              <span id={`${modeId}-reason`} className="text-xs text-muted-foreground">
+                {replaceBlockedReason}
+              </span>
+            ) : null}
+          </>
+        ) : null}
         {onCancel ? (
           <Button
             type="button"

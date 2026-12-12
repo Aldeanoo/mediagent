@@ -32,7 +32,7 @@ Remove-Item Env:\MOS_CAPTURE_INTAKE
 
 - `specs/demo-flow.spec.ts`:
   - Carga de landing (`/`) y CTAs principales + entrada al demo (`/app`).
-  - Content Studio (`/app/studio`): apertura de pieza, revisión v2, QA y aprobación con cambio de estado.
+  - Content Studio (`/app/studio`): apertura de pieza, versión v2, QA y «Usar esta versión» hasta que queda en uso.
   - Solicitud de cambios sobre revisión v2 con guardado de regla y actualización de estado.
   - Reglas del negocio (`/app/rules`): activación y desactivación mediante `switch` accesible.
 - `specs/accessibility.spec.ts`:

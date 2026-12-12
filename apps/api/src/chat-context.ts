@@ -33,8 +33,8 @@ export async function createDemoChatData() {
 }
 
 function contentSummary(content: ContentItem) {
-  const { id, title, kind, status, currentRevisionId, approvedRevisionId, scheduledFor, updatedAt } = content;
-  return { id, title: clip(title), kind, status, currentRevisionId, approvedRevisionId, scheduledFor, updatedAt };
+  const { id, title, kind, status, currentRevisionId, inUseRevisionId, pendingUseRevisionId, scheduledFor, updatedAt } = content;
+  return { id, title: clip(title), kind, status, currentRevisionId, inUseRevisionId, pendingUseRevisionId, scheduledFor, updatedAt };
 }
 
 function revisionSummary(revision: Revision) {

@@ -16,7 +16,7 @@ Marketing OS se ha diseñado desde el principio para que puedas trabajar **direc
 
 Para compartir una copia empaquetada, ejecuta `pnpm panel:release` y carga `extension/deska-panel`. También puedes configurar `MOS_PANEL_DIR` para que el núcleo copie las entregas a esa carpeta.
 
-![Panel de Deska mostrando una pieza aprobada](../../tools/deska-panel-dev/screenshots/aprobado-1200.png)
+![Panel de Deska mostrando la ficha de una pieza](../../tools/deska-panel-dev/screenshots/aprobado-1200.png)
 
 ### Paso 2. Conectar tu agente con las 15 acciones del panel
 
@@ -27,7 +27,7 @@ El manifiesto [`apps/deska-panel/panel.json`](../../apps/deska-panel/panel.json)
 | Tipo | Acción | Para qué sirve |
 | --- | --- | --- |
 | Lectura | `get_panel_state` | Devuelve recuentos, fichas presentes, ficha enfocada y decisiones sin negocio asignado. |
-| Lectura | `get_pending_decisions` | Lee hasta 4 decisiones pendientes por página (aprobaciones o cambios con `learnRule`). |
+| Lectura | `get_pending_decisions` | Lee hasta 3 decisiones pendientes por página (`use_revision`, `request_changes` con `learnRule` y `mode`, o `upload_version`). |
 | Lectura | `get_website_request` | Comprueba si el usuario pulsó **Generar sitio web** en el panel. |
 | Escritura | `set_snapshot` | Carga la proyección completa del negocio (`setSnapshot` de `get_panel_snapshot`). |
 | Escritura | `upsert_content` | Inserta o actualiza una ficha con su vídeo 9:16, póster y hasta 10 fotogramas. |
@@ -47,7 +47,7 @@ El manifiesto [`apps/deska-panel/panel.json`](../../apps/deska-panel/panel.json)
 ### Paso 3. Ciclo de decisiones y presupuesto de medios
 
 - **Presupuesto de paquete:** el panel reserva hasta **18 MB de medios** dentro de un límite total de **20 MB** (hasta 3 juegos de vídeo + póster + storyboard por defecto, configurables con `MOS_PANEL_MAX_MEDIA` hasta 14). Recarga la carpeta del panel si `get_panel_snapshot` empaquetó un MP4 nuevo en `apps/deska-panel/media/`.
-- **Tramitar decisiones del usuario:** cuando pulses **Aprobar** o **Pedir cambios** (con la casilla **Guardar como regla**), la decisión se guarda en la cola local del panel. El agente lee `get_pending_decisions`, ejecuta `approve_revision` o `request_changes` en MCP, confirma con `ack_decisions` y actualiza la ficha con `upsert_content`.
+- **Tramitar decisiones del usuario:** cuando pulses **Usar esta versión**, pidas otra versión (con la casilla **Guardar como regla**) o pidas subir un vídeo por su ruta, la decisión se guarda en la cola local del panel. El agente lee `get_pending_decisions`, ejecuta `use_revision`, `request_changes` + `render_preview` o `upload_version` en MCP, confirma con `ack_decisions` y actualiza la ficha con `upsert_content`.
 - **Subir material desde Deska:** en **Subir contenido → Usar carpeta del dispositivo**, pega la ruta absoluta y pulsa **Send to task** en la barra del panel; tras ver la vista previa, pulsa **Confirmar importación** y vuelve a enviarla al agente.
 
 *(También puedes abrir el banco de pruebas de los 18 escenarios en tu navegador ejecutando `node tools/deska-panel-dev/serve.mjs` y abriendo `http://127.0.0.1:4173/dev/harness.html`.)*
@@ -74,16 +74,16 @@ El repositorio incluye [`.mcp.json`](../../.mcp.json) en la raíz para cualquier
 2. Comprueba que el servidor responde llamando a `list_businesses` y después a `get_business` con `{"business": "fuoco-lento"}`.
 3. Todas las herramientas (salvo `list_businesses`, `create_business` y `check_hardware`) aceptan `business?` (slug o ID); si se omite, usan `MOS_DEFAULT_BUSINESS` o el único negocio local existente.
 
-### Flujo recomendado y herramientas principales (34 herramientas)
+### Flujo recomendado y herramientas principales (33 herramientas)
 
-El servidor [`packages/mcp/src/server.ts`](../../packages/mcp/src/server.ts) expone **34 herramientas**. El orden de trabajo recomendado para un agente es:
+El servidor [`packages/mcp/src/server.ts`](../../packages/mcp/src/server.ts) expone **33 herramientas**. El orden de trabajo recomendado para un agente es:
 
 1. **Contexto del negocio:** `list_businesses`, `get_business`, `create_business`, `update_business`, `add_rule`, `set_rule_active`, `check_hardware`.
 2. **Inventario (sin tocar originales):** `preview_source_folder` → confirmación humana → `add_source_folder` + `import_media` (con el `manifest` de la vista previa) → `wait_for_jobs` → `list_media` → `prepare_media` (`contact_sheet`, `transcribe`, `proxy`, `photo_enhance`) → `get_contact_sheet` / `get_transcript` → `record_media_analysis`.
-3. **Producción y revisión de reels:** `create_campaign` → `create_content` → `render_preview` → `wait_for_jobs` → `get_content` (revisar QA y storyboard) → `get_panel_snapshot` → si hay cambios: `request_changes` (`learnRule: true` por defecto) y nuevo `render_preview` → cuando esté listo: `approve_revision` → `render_final`. *(Para revisiones locales antiguas sin insumos fijados existe `reopen_legacy_revision`, y para trabajos fallidos `get_job_status` / `retry_job`.)*
+3. **Producción y revisión de reels:** `create_campaign` → `create_content` → `render_preview` → `wait_for_jobs` → `get_content` (revisar QA y storyboard) → `get_panel_snapshot` → si hay cambios: `request_changes` (`learnRule: true` por defecto) y nuevo `render_preview` (`mode: "new"` crea otra versión, `mode: "replace"` rehace la actual) → cuando el usuario elija una versión: `use_revision` (encola su alta calidad si no la tiene). Un vídeo ya editado entra como versión nueva con `upload_version`. *(Para trabajos fallidos, `get_job_status` / `retry_job`.)*
 4. **Calendario, informes y web:** `get_calendar`, `set_calendar`, `write_report`, `list_reports`, `generate_website`, `preview_website`.
 
-Consulta los parámetros exactos de las 34 herramientas en [Referencia de herramientas MCP](../mcp-tools.md).
+Consulta los parámetros exactos de las 33 herramientas en [Referencia de herramientas MCP](../mcp-tools.md).
 
 ## 3. Skills del repositorio (`skills/`)
 
@@ -93,10 +93,10 @@ El repositorio incluye **6 skills operativas** en `skills/` para que tu agente s
 | --- | --- | --- |
 | `business-onboarding` | [`skills/business-onboarding/SKILL.md`](../../skills/business-onboarding/SKILL.md) | Dar de alta un negocio nuevo en 6 rondas sin inventar datos. |
 | `media-inventory` | [`skills/media-inventory/SKILL.md`](../../skills/media-inventory/SKILL.md) | Inventariar una carpeta grabada, preparar hojas de contacto/transcripciones y redactar el informe de inventario. |
-| `ugc-video-editing` | [`skills/ugc-video-editing/SKILL.md`](../../skills/ugc-video-editing/SKILL.md) | Diseñar el `EditPlan`, renderizar preview 720p, aplicar correcciones, aprender reglas y llegar al máster final. |
-| `quality-control` | [`skills/quality-control/SKILL.md`](../../skills/quality-control/SKILL.md) | Pasar la puerta de QA técnica, visual (storyboard y zonas seguras 9:16) y de reglas tras cada `render_preview` o `render_final`. |
-| `content-calendar` | [`skills/content-calendar/SKILL.md`](../../skills/content-calendar/SKILL.md) | Proponer 2 semanas de calendario usando solo piezas aprobadas y redactar copy nativo por red. |
-| `website-studio` | [`skills/website-studio/SKILL.md`](../../skills/website-studio/SKILL.md) | Generar y previsualizar el sitio Astro con medios aprobados y gestionar peticiones del panel. |
+| `ugc-video-editing` | [`skills/ugc-video-editing/SKILL.md`](../../skills/ugc-video-editing/SKILL.md) | Diseñar el `EditPlan`, renderizar preview 720p, aplicar correcciones, aprender reglas, usar una versión en alta calidad y subir vídeos ya editados. |
+| `quality-control` | [`skills/quality-control/SKILL.md`](../../skills/quality-control/SKILL.md) | Pasar la puerta de QA técnica, visual (storyboard y zonas seguras 9:16) y de reglas tras cada `render_preview`, alta calidad de `use_revision` o `upload_version`. |
+| `content-calendar` | [`skills/content-calendar/SKILL.md`](../../skills/content-calendar/SKILL.md) | Proponer 2 semanas de calendario usando solo piezas con versión en uso y redactar copy nativo por red. |
+| `website-studio` | [`skills/website-studio/SKILL.md`](../../skills/website-studio/SKILL.md) | Generar y previsualizar el sitio Astro con las versiones en uso y gestionar peticiones del panel. |
 
 > **Nota para mantenedores:** `skills/` es la única copia versionada. `.claude/skills/` y `.agents/skills/` se generan desde ahí en cada `pnpm install` (o con `pnpm skills`) y están en `.gitignore`. Edita siempre `skills/<nombre>/SKILL.md`; los cambios en las copias generadas se pierden.
 

@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
-import { PanelSnapshot, PanelSnapshotInput, PanelWebsiteState, type PanelContentCard } from "@mos/schemas";
+import {
+  PanelSnapshot, PanelSnapshotInput, PanelWebsiteState, isJobActive, isUploadedVersion, pendingUseState, planBase, uploadNotices, verifiedRender,
+  type PanelContentCard,
+} from "@mos/schemas";
 import { Workspace, withLock } from "@mos/workspace";
 import { inventorySummary } from "./ops.ts";
 
@@ -169,7 +172,9 @@ export async function buildWebsitePanelState(ws: Workspace): Promise<PanelWebsit
 
 async function replacePanelFile({ name, source, bytes }: PanelFile, dir: string) {
   const target = join(dir, name);
-  if ((await stat(target).catch(() => null))?.size === bytes) return;
+  const [copied, original] = await Promise.all([stat(target).catch(() => null), stat(source)]);
+  // A reworked version keeps its name, so the size alone does not prove it is the same file.
+  if (copied?.size === bytes && copied.mtimeMs >= original.mtimeMs) return;
   const draft = join(dir, `.${randomUUID()}.part`);
   try {
     await copyFile(source, draft);
@@ -192,13 +197,28 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
   for (const c of recent) {
     const revs = await ws.revisions(c.id);
     const rev = revs.find((r) => r.id === c.currentRevisionId) ?? revs.at(-1);
-    const deliverable = rev?.final?.qa?.passed ? rev.final : rev?.preview;
-    const qa = (rev?.final ?? deliverable)?.qa;
+    const uploaded = isUploadedVersion(rev);
+    // An uploaded version's published file can weigh hundreds of MB: the panel plays its light copy.
+    const deliverable = (uploaded ? verifiedRender(rev, "preview") : undefined) ?? verifiedRender(rev, "final") ?? rev?.preview;
+    const notes = uploaded ? uploadNotices(rev?.upload).map(({ message }) => message).join("\n").slice(0, 1000) : "";
+    // Another version of an uploaded one starts from the plan of the latest generated version, if there is one.
+    const base = uploaded ? planBase(revs, rev?.id).base : undefined;
+    const processingUpload = c.status === "rendering" &&
+      jobs.some((job) => job.type === "import_version" && job.input.contentId === c.id && isJobActive(job));
+    const qa = deliverable?.qa;
     const card: PanelContentCard = {
       contentId: c.id,
       title: c.title.slice(0, 120),
       status: c.status,
       revision: rev?.number ?? 0,
+      revisionId: rev?.id,
+      inUseRevisionId: c.inUseRevisionId,
+      pendingUseRevisionId: c.pendingUseRevisionId,
+      highQuality: pendingUseState(c, jobs),
+      ...(uploaded && { uploaded: true }),
+      ...(notes && { uploadNotes: notes }),
+      ...(base && { planBase: base.number }),
+      ...(processingUpload && { processingUpload }),
       storyboardFiles: [],
       caption: c.copy.caption ? c.copy.caption.slice(0, 2000) : undefined,
       qaSummary: qa ? `${qa.passed ? "QA superado" : "QA bloqueado"} · ${qa.checks.filter((x) => x.passed).length}/${qa.checks.length} comprobaciones` : undefined,

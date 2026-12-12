@@ -76,7 +76,7 @@ Cuando pides un cambio sobre el negocio, el asistente **no lo ejecuta por su cue
    - Si todo coincide, la tarjeta cambia a **Cambio aplicado** y la interfaz se refresca automáticamente.
    - Si pasaron más de 15 minutos (`410`) o alguien modificó el negocio entretanto (`409`), pídele una propuesta nueva.
 
-> **Aprobaciones de reels desde el chat:** si pides aprobar una pieza lista para revisión, el asistente no aprueba por ti: muestra una tarjeta con el botón **Revisar en Estudio** (`data-review`) para que veas el vídeo, compruebes su QA y apruebes explícitamente en `/app/studio/<contentId>`.
+> **Elegir la versión en uso desde el chat:** si pides usar una versión, el asistente no la elige por ti: muestra una tarjeta con el botón **Revisar en Estudio** (`data-review`) para que veas el vídeo, compruebes su QA y pulses **Usar esta versión** en `/app/studio/<contentId>`.
 
 ## Prueba abierta en modo demo
 

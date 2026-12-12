@@ -1,6 +1,6 @@
 # @mos/schemas
 
-Contratos Zod y tipos inferidos para negocios, medios, edición, contenido, jobs, panel y API REST. La entrada pública es [`src/index.ts`](src/index.ts). `newId` emite IDs tipados por prefijo, `EditPlan` valida planes y `API_ROUTES` expone métodos, rutas y esquemas de red.
+Contratos Zod y tipos inferidos para negocios, medios, edición, contenido, jobs, panel y API REST. La entrada pública es [`src/index.ts`](src/index.ts). `newId` emite IDs tipados por prefijo, `EditPlan` valida planes y `API_ROUTES` expone métodos, rutas y esquemas de red. [`src/versions.ts`](src/versions.ts) reúne las reglas de versiones que comparten el núcleo y la API, y [`src/legacy.ts`](src/legacy.ts) es el único lugar que lee los estados de aprobación antiguos.
 
 ```ts
 import { API_ROUTES, canTransition, newId } from "@mos/schemas";

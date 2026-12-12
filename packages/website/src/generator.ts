@@ -136,7 +136,7 @@ async function replaceOutput(stage: string, project: string) {
   await rm(backup, { recursive: true, force: true, maxRetries: 3 });
 }
 
-/** Compile a standalone Astro project from the business profile and approved media. */
+/** Compile a standalone Astro project from the business profile and the versions in use. */
 export async function generateSite(input: GenerateSiteInput): Promise<GenerateSiteResult> {
   const { signal } = input;
   signal?.throwIfAborted();
@@ -158,7 +158,7 @@ export async function generateSite(input: GenerateSiteInput): Promise<GenerateSi
     const websiteSettings = input.options?.websiteSettings ?? { ...business.website, ...preferences.website };
     const options = { ...input.options, websiteSettings };
     const theme = deriveBrandTheme(brand, business, options.themeVariant ?? websiteSettings.themeVariant);
-    const candidates = contents.filter((content) => content.businessId === business.id && content.approvedRevisionId && content.status !== "rejected");
+    const candidates = contents.filter((content) => content.businessId === business.id && content.inUseRevisionId);
     const revisionsByContent: Record<string, Revision[]> = {};
     for (const content of candidates) {
       signal?.throwIfAborted();

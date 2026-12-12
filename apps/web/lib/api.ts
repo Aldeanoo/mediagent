@@ -37,7 +37,7 @@ import {
   type Preferences,
   type RequestRuleAttachmentUploadBody,
   type Revision,
-  type ReviseContentBody,
+  ReviseContentBody,
   type ReviseContentResult,
   type RuleAttachment,
   type RuleAttachmentKind,
@@ -45,6 +45,9 @@ import {
   type SaveUmamiConfigBody,
   type SaveUmamiConfigResponse,
   type SocialAnalyticsResponse,
+  type UseRevisionResult,
+  type UploadVersionResult,
+  type RequestVersionUploadBody,
   type StyleRule,
   type SystemStatusResponse,
   type UpdateBusinessBody,
@@ -57,33 +60,14 @@ import { z } from "zod";
 import { getApiBaseUrl, isMockMode } from "./env.ts";
 import { HttpUrl } from "./signed-media.ts";
 import { mockStore } from "./mock-store.ts";
+import { ApiClientError } from "./api-error.ts";
+
+export { ApiClientError };
 import { getBrowserAccessToken } from "./supabase/client.ts";
 
 export type SignedUrlResult = z.infer<typeof SignedUrl>;
 export type UploadTicketResult = z.infer<typeof UploadTicket>;
 export type LinkStartResult = z.infer<typeof LinkStartResponse>;
-
-export class ApiClientError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly details?: unknown;
-
-  constructor(status: number, code: string, message: string, details?: unknown) {
-    super(message);
-    this.name = "ApiClientError";
-    this.status = status;
-    this.code = code;
-    this.details = details;
-  }
-
-  get isVersionConflict(): boolean {
-    return this.status === 409 || this.code === "version_conflict";
-  }
-
-  get isUnauthorized(): boolean {
-    return this.status === 401;
-  }
-}
 
 const routes = API_ROUTES;
 const remoteMediaSchema = SignedUrl.refine(
@@ -728,18 +712,19 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    async approve(contentId: string, revisionId: string): Promise<ContentItem> {
-      if (resolveMockMode()) return mockStore.approve(contentId, revisionId);
-      return request("approve", {
+    /** Puts a version in use, or leaves it pending while `job` prepares its high quality file. */
+    async useRevision(contentId: string, revisionId: string): Promise<UseRevisionResult> {
+      if (resolveMockMode()) return mockStore.useRevision(contentId, revisionId);
+      return request("useRevision", {
         params: { contentId },
         body: { revisionId },
-        bodySchema: API_ROUTES.approve.body,
-        resSchema: API_ROUTES.approve.res,
+        bodySchema: API_ROUTES.useRevision.body,
+        resSchema: API_ROUTES.useRevision.res,
       });
     },
 
-    async reviseContent(contentId: string, body: ReviseContentBody): Promise<ReviseContentResult> {
-      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API para generar otra revisión.");
+    async reviseContent(contentId: string, body: z.input<typeof ReviseContentBody>): Promise<ReviseContentResult> {
+      if (resolveMockMode()) return mockStore.reviseContent(contentId, body);
       return request("reviseContent", {
         params: { contentId }, body,
         bodySchema: API_ROUTES.reviseContent.body,
@@ -747,12 +732,29 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    async renderFinal(revisionId: string): Promise<JobHandle> {
-      if (resolveMockMode()) return mockStore.renderFinal(revisionId);
-      return request("renderFinal", {
-        params: { revisionId },
-        resSchema: API_ROUTES.renderFinal.res,
+    /** Ticket to PUT a finished video (MP4 or MOV, up to 500 MB) that becomes the next version of this content. */
+    async requestVersionUpload(contentId: string, body: RequestVersionUploadBody): Promise<UploadTicketResult> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API real para subir un vídeo.");
+      return request("requestVersionUpload", {
+        params: { contentId }, body,
+        bodySchema: routes.requestVersionUpload.body,
+        resSchema: UploadTicket.extend({ uploadUrl: HttpUrl }),
       });
+    },
+
+    /** Confirms the uploaded video: the API refuses it on a blocker or queues the `import_version` job that makes the version. */
+    async completeVersionUpload(contentId: string, objectKey: string): Promise<UploadVersionResult> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API real para subir un vídeo.");
+      return request("completeVersionUpload", {
+        params: { contentId }, body: { objectKey },
+        bodySchema: routes.completeVersionUpload.body,
+        resSchema: routes.completeVersionUpload.res,
+      });
+    },
+
+    /** The demo keeps no file: it simulates the processing of the video with the same rules. */
+    demoVersionUpload(contentId: string, file: File): UploadVersionResult {
+      return mockStore.uploadVersion(contentId, { fileName: file.name, sizeBytes: file.size, mime: file.type || "application/octet-stream" });
     },
 
     async deliverableUrl(deliverableId: string): Promise<SignedUrlResult> {
@@ -796,6 +798,9 @@ export function createApiClient(options: ApiClientOptions = {}) {
       // The GET endpoint also returns an empty version-one calendar for older workspaces without a row.
       if (version === 1 && result.conflicts[0]?.current === null) result = await save(null);
       const applied = result.applied.find((entry) => entry.id === businessId && entry.entity === "calendar");
+      // The API refuses a calendar it cannot accept (a confirmed date without a version in use) with its reason.
+      const refused = result.conflicts.find((entry) => entry.id === businessId && entry.entity === "calendar")?.reason;
+      if (!applied && refused) throw new ApiClientError(400, refused.code, refused.message);
       if (!applied) throw new ApiClientError(409, "version_conflict", "El calendario cambió. Actualiza la vista y vuelve a intentarlo.");
       return { ...calendar, version: applied.version };
     },

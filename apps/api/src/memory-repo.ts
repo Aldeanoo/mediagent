@@ -1,6 +1,6 @@
 import { ANALYTICS_EXTENSION_NAME, Device, type DeviceMetadata, Job, Notification, newId } from "@mos/schemas";
 import { addSeconds, transition } from "./queue.ts";
-import { type AnyRow, type Claim, type Entity, type EntityData, type LinkedDevice, type ListPage, type PendingLink,
+import { entities, type AnyRow, type Claim, type Entity, type EntityData, type LinkedDevice, type ListPage, type PendingLink,
   type Repo, type Row, type Transaction } from "./repo.ts";
 
 interface State {
@@ -13,6 +13,9 @@ interface State {
 
 const key = (entity: Entity, id: string) => entity + ":" + id;
 const getOrganization = (row: AnyRow) => row.entity === "business" ? row.data.organizationId : undefined;
+/** Rows may have been stored in an older shape. Every read returns them parsed, like the Postgres repo does. */
+const decode = <E extends Entity>(row: AnyRow | undefined) =>
+  row && ({ ...row, data: entities[row.entity].parse(row.data) } as unknown as Row<E>);
 const time = (stamp: string) => Date.parse(stamp) + Number("0." + (stamp.match(/\.\d{3}(\d+)/)?.[1] ?? "0"));
 
 class MemoryTransaction implements Transaction {
@@ -36,7 +39,7 @@ class MemoryTransaction implements Transaction {
   }
 
   async get<E extends Entity>(entity: E, id: string) {
-    return this.state.rows.get(key(entity, id)) as Row<E> | undefined;
+    return decode<E>(this.state.rows.get(key(entity, id)));
   }
 
   async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage) {
@@ -46,7 +49,7 @@ class MemoryTransaction implements Transaction {
       && (!page?.after || (page.order === "updatedAt" && page.afterStamp
         ? (page.descending ? row.updatedAt < page.afterStamp || (row.updatedAt === page.afterStamp && row.id < page.after)
           : row.updatedAt > page.afterStamp || (row.updatedAt === page.afterStamp && row.id > page.after))
-        : row.id > page.after))) as Row<E>[];
+        : row.id > page.after))).map((row) => decode<E>(row)!);
     if (page?.order === "updatedAt") {
       rows.sort((a, b) => {
         const order = a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id);
@@ -77,7 +80,7 @@ class MemoryTransaction implements Transaction {
     this.state.rows.set(key(entity, id), row as AnyRow);
     if (job) {
       const old = current && Job.parse(current.data);
-      const titles = { completed: "Trabajo completado", failed: "Trabajo fallido", review: "Trabajo listo para revisión" };
+      const titles = { completed: "Trabajo completado", failed: "Trabajo fallido" };
       if (job.status !== old?.status && Object.hasOwn(titles, job.status)) {
         const notification = Notification.parse({
           id: newId("notification"), businessId, jobId: job.id, title: titles[job.status as keyof typeof titles],

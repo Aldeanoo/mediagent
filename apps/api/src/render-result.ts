@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
-import { Deliverable, MAX_UPLOAD_BYTES, RevisionId, type Job } from "@mos/schemas";
+import {
+  Deliverable, MAX_UPLOAD_BYTES, RenderJobInput, Revision, renderTargetBlocker, settleFinalRender, verifiedRender,
+  type ContentItem, type Job, type RenderKind,
+} from "@mos/schemas";
 import { objectKey, StorageUnavailable, type ObjectStorage } from "@mos/storage";
 import { z } from "zod";
 import type { Actor } from "./auth.ts";
 import { ApiFailure, conflict, invalid } from "./errors.ts";
-import { compareAndPut, getRow, hasPassedQa } from "./operations.ts";
+import { compareAndPut, getRow } from "./operations.ts";
 import type { Transaction } from "./repo.ts";
+import { assertAllowed, planDigest, releaseRendering, staleVersion } from "./versions.ts";
 
 const RenderOutput = z.object({
   deliverable: Deliverable,
@@ -15,17 +19,23 @@ const RenderOutput = z.object({
 
 export const renderAttemptFile = (job: Pick<Job, "id" | "attempts">, file: string) => job.id + "-" + job.attempts + "-" + file;
 
+/**
+ * The stored object of a deliverable has its size and bytes. Only the file of an uploaded version may exceed 50 MB
+ * (`maxBytes`), and reading it then takes longer (`timeoutMs`).
+ */
 export async function assertRenderObject(
-  storage: Pick<ObjectStorage, "objectSize" | "readObject"> | undefined, businessId: string, file: Deliverable, expectedName: string,
+  storage: Pick<ObjectStorage, "objectSize" | "readObject"> | undefined, businessId: string,
+  file: Pick<Deliverable, "id" | "objectKey" | "sizeBytes" | "sha256">, expectedName: string,
+  options: { maxBytes?: number; timeoutMs?: number } = {},
 ) {
   if (!file.objectKey) return;
-  if (file.objectKey !== objectKey(businessId, "deliverable", file.id, expectedName) || file.sizeBytes > MAX_UPLOAD_BYTES) {
+  if (file.objectKey !== objectKey(businessId, "deliverable", file.id, expectedName) || file.sizeBytes > (options.maxBytes ?? MAX_UPLOAD_BYTES)) {
     throw invalid("La clave del vídeo no corresponde al entregable.");
   }
   if (!storage) throw new StorageUnavailable("Configura Supabase Storage para verificar el vídeo.");
   const mismatch = () => invalid("El vídeo remoto no coincide con los metadatos del render.");
   if (await storage.objectSize(businessId, "deliverable", file.id, expectedName) !== file.sizeBytes) throw mismatch();
-  const stream = await storage.readObject(businessId, "deliverable", file.id, expectedName);
+  const stream = await storage.readObject(businessId, "deliverable", file.id, expectedName, { timeoutMs: options.timeoutMs });
   const reader = stream.getReader();
   const hash = createHash("sha256");
   let bytes = 0;
@@ -43,47 +53,63 @@ export async function assertRenderObject(
   if (bytes !== file.sizeBytes || hash.digest("hex") !== file.sha256) throw mismatch();
 }
 
-export async function publishRender(
-  tx: Transaction, actor: Actor, job: Job, result: Job["result"],
-): Promise<{ status: "review" | "completed"; result: NonNullable<Job["result"]> }> {
+/** A render only lands on the version as it was when it was asked for, and an HQ file never replaces another. */
+function assertRenderTarget(kind: RenderKind, input: RenderJobInput & { planSha256?: unknown }, content: ContentItem, revision: Revision) {
+  const samePlan = typeof input.planSha256 !== "string" || input.planSha256 === planDigest(revision.editPlan);
+  assertAllowed(renderTargetBlocker(kind, input, content, revision, samePlan));
+}
+
+type RenderOutcome =
+  | { status: "completed"; result: NonNullable<Job["result"]> }
+  | { status: "failed"; error: { code: string; message: string; retryable: boolean } };
+
+/**
+ * Record what a worker rendered, in the same transaction that finishes its job.
+ * A preview that fails QA fails its job. A rework only replaces the version (plan, preview, images; its HQ file
+ * is cleared) when its preview passed QA; otherwise the version keeps what it had.
+ */
+export async function publishRender(tx: Transaction, actor: Actor, job: Job, result: Job["result"]): Promise<RenderOutcome> {
   const parsed = RenderOutput.safeParse(result);
   if (!parsed.success) throw invalid("El ejecutor debe devolver los metadatos del entregable renderizado.");
   const { deliverable, posterPath, storyboardPaths } = parsed.data;
-  const revisionId = RevisionId.parse(job.input.revisionId ?? deliverable.revisionId);
+  const input = RenderJobInput.safeParse(job.input);
+  if (!input.success) throw invalid("La tarea de render no identifica una versión válida.");
+  const { revisionId, mode } = input.data;
   const kind = job.type === "render_preview" ? "preview" : "final";
   if (deliverable.kind !== kind || deliverable.revisionId !== revisionId || deliverable.mime !== "video/mp4"
     || !deliverable.sizeBytes || (!deliverable.path && !deliverable.objectKey)
     || (deliverable.location === "local") === Boolean(deliverable.objectKey)) {
     throw invalid("El entregable no coincide con la revisión o el tipo de render.");
   }
-  if (kind === "final" && !hasPassedQa(deliverable)) {
-    throw new ApiFailure(409, "qa_failed", "El entregable final requiere controles de calidad aprobados.");
-  }
   const knownRevision = await getRow(tx, actor, "revision", revisionId);
   const content = await getRow(tx, actor, "content", knownRevision.data.contentId, true);
   const revision = await getRow(tx, actor, "revision", revisionId, true);
-  if (revision.businessId !== job.businessId || content.data.currentRevisionId !== revisionId
-    || (kind === "final" && content.data.approvedRevisionId !== revisionId)
-    || (kind === "preview" && ["approved", "final_ready", "scheduled", "published"].includes(content.data.status))) {
-    throw new ApiFailure(409, "stale_revision", "El trabajo corresponde a una revisión que ya cambió.");
+  if (revision.businessId !== job.businessId || content.id !== input.data.contentId) throw staleVersion();
+  assertRenderTarget(kind, { ...input.data, planSha256: job.input.planSha256 }, content.data, revision.data);
+  const passed = Boolean(verifiedRender({ ...revision.data, [kind]: deliverable }, kind));
+  const qaFailed = {
+    status: "failed", error: { code: "qa_failed", message: "La vista previa no superó los controles de calidad.", retryable: false },
+  } as const;
+  if (kind === "final" && !passed) throw new ApiFailure(409, "qa_failed", "El entregable final requiere controles de calidad aprobados.");
+  const rework = kind === "preview" && mode === "replace";
+  if (!rework || passed) {
+    const previous = await tx.get("deliverable", deliverable.id, true);
+    if (previous || !await tx.put("deliverable", deliverable.id, job.businessId, deliverable, null)) throw conflict(null);
+    await compareAndPut(tx, "revision", revision, Revision.parse({
+      ...revision.data, [kind]: deliverable,
+      ...(kind === "preview" && {
+        posterPath: posterPath ?? (rework ? undefined : revision.data.posterPath),
+        storyboardPaths: storyboardPaths ?? (rework ? [] : revision.data.storyboardPaths),
+      }),
+      ...(rework && { editPlan: input.data.plan, renderInputs: input.data.renderInputs, final: undefined }),
+    }));
   }
-  if (kind === "final" && revision.data.final) {
-    throw new ApiFailure(409, "final_exists", "La revisión ya tiene un entregable final.");
+  if (kind === "final") {
+    const next = settleFinalRender(content.data, revisionId);
+    if (next !== content.data) await compareAndPut(tx, "content", content, { ...next, updatedAt: await tx.now() });
+  } else {
+    await releaseRendering(tx, content, job.id);
   }
-  const previous = await tx.get("deliverable", deliverable.id, true);
-  if (previous || !await tx.put("deliverable", deliverable.id, job.businessId, deliverable, null)) throw conflict(null);
-  await compareAndPut(tx, "revision", revision, {
-    ...revision.data, [kind]: deliverable,
-    ...(kind === "preview" ? {
-      posterPath: posterPath ?? revision.data.posterPath,
-      storyboardPaths: storyboardPaths ?? revision.data.storyboardPaths,
-    } : {}),
-  });
-  await compareAndPut(tx, "content", content, {
-    ...content.data, status: kind === "preview" ? "in_review" : "final_ready", updatedAt: await tx.now(),
-  });
-  return {
-    status: kind === "preview" ? "review" : "completed",
-    result: { ...result, revisionId, deliverableId: deliverable.id },
-  };
+  if (!passed) return qaFailed;
+  return { status: "completed", result: { ...result, revisionId, deliverableId: deliverable.id } };
 }

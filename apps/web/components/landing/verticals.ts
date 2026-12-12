@@ -193,7 +193,7 @@ const verticalRecords: Record<VerticalId, { isReal: boolean; es: VerticalCopy; e
       shots: ["Perfil inicial", "Detalle del corte", "Acabado"],
       rules: [
         "Usa un ángulo comparable para el antes y el después.",
-        "Revisa las autorizaciones y comprueba los reflejos antes de aprobar.",
+        "Revisa las autorizaciones y comprueba los reflejos antes de usar una versión.",
       ],
       chat: "Pon juntos los dos planos del perfil izquierdo.",
     },
@@ -211,7 +211,7 @@ const verticalRecords: Record<VerticalId, { isReal: boolean; es: VerticalCopy; e
       shots: ["Starting profile", "Clipper detail", "Finished look"],
       rules: [
         "Match camera angles between the before and after shots.",
-        "Check client permissions and mirror reflections before approving.",
+        "Check client permissions and mirror reflections before using a version.",
       ],
       chat: "Place both left-profile shots side by side.",
     },

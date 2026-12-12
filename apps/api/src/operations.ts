@@ -1,11 +1,10 @@
 import {
-  AddRuleBody, Brand, Business, BusinessId, Calendar, ContentItem, CreateBusinessBody, FeedbackBody, Preferences, Revision, RuleAttachment, StyleRule, UpdateBrandBody, UpdateBusinessBody, UpdateRuleAttachmentBody, newId,
-  type BusinessBundle, type Deliverable,
+  AddRuleBody, Brand, Business, BusinessId, Calendar, CreateBusinessBody, Preferences, RuleAttachment, StyleRule, UpdateBrandBody, UpdateBusinessBody, UpdateRuleAttachmentBody, newId,
+  type BusinessBundle,
 } from "@mos/schemas";
 import { z } from "zod";
-import { type Actor, hash, scoped } from "./auth.ts";
+import { type Actor, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { enqueue, transition } from "./queue.ts";
 import type { Entity, EntityData, Row, Transaction } from "./repo.ts";
 
 export const expectedVersion = z.number().int().nonnegative();
@@ -14,7 +13,6 @@ export const RuleBody = AddRuleBody.extend({ expectedVersion: expectedVersion.op
 export const CreateBusinessInput = CreateBusinessBody.extend({
   business: CreateBusinessBody.shape.business.extend({ id: BusinessId.optional() }),
 });
-type Feedback = z.output<typeof FeedbackBody>;
 
 export async function requireScope(tx: Transaction, actor: Actor, businessId: string) {
   if (!(await scoped(tx, actor)).includes(businessId)) throw missing();
@@ -213,105 +211,4 @@ export async function deleteRuleAttachment(
     });
   }
   return updatedRule;
-}
-
-async function currentReview(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
-  const content = await getRow(tx, actor, "content", contentId, true);
-  const revision = await tx.get("revision", revisionId, true);
-  if (!revision || revision.businessId !== content.businessId || revision.data.contentId !== contentId) throw missing();
-  if (content.data.currentRevisionId !== revisionId) {
-    throw new ApiFailure(409, "stale_revision", "La revisión seleccionada ya no es la actual.");
-  }
-  return { content, revision };
-}
-
-export async function feedback(tx: Transaction, actor: Actor, contentId: string, body: Feedback) {
-  const { content, revision } = await currentReview(tx, actor, contentId, body.revisionId);
-  if (content.data.status !== "in_review" && content.data.status !== "changes_requested") {
-    throw new ApiFailure(409, "not_in_review", "El contenido no está pendiente de revisión.");
-  }
-  if (revision.data.feedback) {
-    if (revision.data.feedback !== body.feedback) throw new ApiFailure(409, "feedback_exists", "La revisión ya recibió una corrección.");
-    const prefs = (await tx.get("preferences", content.businessId))?.data;
-    const rule = prefs?.rules.find(({ id }) => revision.data.learnedRuleIds.includes(id));
-    return { rule };
-  }
-  const now = await tx.now();
-  const text = body.ruleText?.trim() || body.feedback.trim();
-  const rule = body.learnRule && text.length >= 3 ? StyleRule.parse({
-    id: newId("rule"), scope: "video", text: text.slice(0, 300), createdAt: now,
-    source: { kind: "correction", contentId, revisionId: revision.id, feedback: body.feedback },
-  }) : undefined;
-  if (rule) {
-    const prefs = await getRow(tx, actor, "preferences", content.businessId, true);
-    await compareAndPut(tx, "preferences", prefs, { ...prefs.data, rules: [...prefs.data.rules, rule] });
-  }
-  await compareAndPut(tx, "revision", revision, Revision.parse({
-    ...revision.data, feedback: body.feedback, learnedRuleIds: rule ? [...revision.data.learnedRuleIds, rule.id] : revision.data.learnedRuleIds,
-  }));
-  await compareAndPut(tx, "content", content, { ...content.data, status: "changes_requested", updatedAt: now });
-  return { rule };
-}
-
-export function hasPassedQa(file: Deliverable) {
-  const { qa } = file;
-  return qa?.passed === true && (!qa.fileSha256 || qa.fileSha256 === file.sha256)
-    && qa.checks.every((check) => check.passed || check.severity !== "blocker");
-}
-
-function assertReviewable(revision: Revision) {
-  const { preview } = revision;
-  if (!preview || preview.revisionId !== revision.id || preview.kind !== "preview"
-    || !(preview.sizeBytes > 0) || (!preview.path && !preview.objectKey)) {
-    throw new ApiFailure(409, "preview_required", "Genera la vista previa antes de aprobar la revisión.");
-  }
-  if (!hasPassedQa(preview)) throw new ApiFailure(409, "qa_failed", "La vista previa requiere controles de calidad aprobados.");
-}
-
-export async function approve(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
-  const { content, revision } = await currentReview(tx, actor, contentId, revisionId);
-  assertReviewable(revision.data);
-  if (content.data.approvedRevisionId === revision.id && content.data.status !== "in_review") return content.data;
-  if (content.data.status !== "in_review") {
-    throw new ApiFailure(409, "not_in_review", "El contenido no está pendiente de revisión.");
-  }
-  const previewJobs = (await tx.list("job", [content.businessId])).filter(({ data }) =>
-    data.type === "render_preview" && data.status === "review" && data.result?.revisionId === revision.id);
-  for (const { id } of previewJobs) {
-    const row = await tx.get("job", id, true);
-    if (row?.data.status === "review") {
-      await compareAndPut(tx, "job", row, { ...transition(row.data, "approved"), updatedAt: await tx.now() });
-    }
-  }
-  return compareAndPut(tx, "content", content, ContentItem.parse({
-    ...content.data, updatedAt: await tx.now(), status: "approved", approvedRevisionId: revision.id,
-  }));
-}
-
-export async function renderFinal(tx: Transaction, actor: Actor, revisionId: string, input: Record<string, unknown> = {}) {
-  const known = await getRow(tx, actor, "revision", revisionId);
-  const { content, revision } = await currentReview(tx, actor, known.data.contentId, revisionId);
-  if (content.data.approvedRevisionId !== revisionId || !["approved", "final_ready"].includes(content.data.status)) {
-    throw new ApiFailure(409, "revision_not_approved", "Aprueba la revisión antes de solicitar el render final.");
-  }
-  assertReviewable(revision.data);
-  if (!revision.data.editPlan) throw invalid("La revisión no tiene un plan de edición válido.");
-  if (revision.data.final) {
-    const finalId = revision.data.final.id;
-    const completed = (await tx.list("job", [content.businessId])).find(({ data }) =>
-      data.type === "render_final" && data.status === "completed" && data.result?.deliverableId === finalId);
-    if (!completed) throw new ApiFailure(409, "final_exists", "La revisión ya tiene un entregable final.");
-    return { jobId: completed.id, status: completed.data.status };
-  }
-  const render = {
-    type: "render_final", businessId: content.businessId,
-    input: { ...input, contentId: content.id, revisionId, plan: revision.data.editPlan },
-    compute: "local", idempotencyKey: "render_final:" + content.businessId + ":" + hash(revisionId),
-  } as const;
-  let job = await enqueue(tx, render);
-  while (job.status === "failed" && (!job.error?.retryable || job.attempts >= job.maxAttempts)) {
-    // All requests retrying this terminal job converge on the same successor.
-    job = await enqueue(tx, { ...render, idempotencyKey: render.idempotencyKey + ":" + job.id });
-  }
-  return { jobId: job.id, status: job.status };
 }

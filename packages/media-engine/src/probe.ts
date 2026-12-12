@@ -5,7 +5,7 @@ import { isAbsolute } from "node:path";
 import sharp from "sharp";
 import { MediaProbe, type MediaEngine } from "@mos/schemas";
 import { isoDate, photoTags } from "./exif.ts";
-import { ffprobe, run } from "./process.ts";
+import { MediaTimeout, ffprobe, mediaTimeouts, run } from "./process.ts";
 import { mediaInput } from "./media-input.ts";
 
 type SideData = { rotation?: number; crop_top?: number; crop_bottom?: number; crop_left?: number; crop_right?: number };
@@ -43,12 +43,23 @@ export async function hashFile(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/** ffprobe of a file, bounded by `MOS_PROBE_TIMEOUT_MS`: a hung probe fails with `MediaTimeout`, not as an unreadable file. */
 export async function readMedia(path: string, signal?: AbortSignal): Promise<ProbeJson> {
   requireAbsolute(path);
+  const timeout = mediaTimeouts.probe();
   return JSON.parse(await run(ffprobe, [
     "-v", "error", ...mediaInput, "-show_format", "-show_streams", "-show_stream_groups",
     "-of", "json", "-i", path,
-  ], { signal })) as ProbeJson;
+  ], { signal, timeoutMs: timeout.ms, timeoutSetting: timeout.setting })) as ProbeJson;
+}
+
+/** A probe that failed because the file cannot be read gives `undefined`; a timeout or an abort is not about the file. */
+export async function readMediaOrNothing(path: string, signal?: AbortSignal): Promise<ProbeJson | undefined> {
+  return readMedia(path, signal).catch((error: unknown) => {
+    signal?.throwIfAborted();
+    if (error instanceof MediaTimeout) throw error;
+    return undefined;
+  });
 }
 
 function fraction(value?: string): number | undefined {
@@ -67,6 +78,12 @@ function nonnegative(value?: string): number | undefined {
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : undefined;
 }
+
+/** Brand and stream count of an MP4-family file, which `mediaFacts` leaves out (see `needsRemux`). */
+export const containerFacts = (data: ProbeJson) => ({
+  brand: data.format?.tags?.major_brand,
+  streams: data.streams?.length ?? 0,
+});
 
 export function mediaFacts(data: ProbeJson): MediaProbe {
   const video = videoStream(data);
@@ -103,7 +120,7 @@ export const probe: MediaEngine["probe"] = async (path) => {
     stat(path),
     hashFile(path),
     sharp(path).metadata().catch(() => undefined),
-    readMedia(path).catch(() => undefined),
+    readMediaOrNothing(path),
   ]);
   if (!data && !metadata) {
     return { sha256, sizeBytes: file.size, kind: "other", probe: MediaProbe.parse({}) };
