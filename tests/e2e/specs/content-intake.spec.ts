@@ -35,7 +35,7 @@ for (const width of [1440, 390]) {
 
     await trigger.click();
     await page.getByRole("menuitem", { name: "Usar carpeta del dispositivo" }).click();
-    await dialog.getByLabel("Ruta de la carpeta").fill("C:\\Users\\Demo\\Videos\\fuoco-lento");
+    await dialog.getByLabel("Ruta de la carpeta").fill("/home/demo/videos/fuoco-lento");
     await dialog.getByLabel("Incluir subcarpetas").check();
     await dialog.getByRole("button", { name: "Ver vista previa" }).click();
     await expect(dialog.getByRole("heading", { name: "Vista previa · 2 archivos" })).toBeVisible();
@@ -67,10 +67,10 @@ for (const width of [1440, 390]) {
 test("Deska panel previews a demo folder, displays its batch and offers piece creation", async ({ page, makeAxeBuilder }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`http://127.0.0.1:${panelPort}/dev/harness.html?caso=inventario&solo=1`);
-  await page.getByText("Subir contenido", { exact: true }).click();
+  await page.getByRole("button", { name: "Subir contenido", exact: true }).click();
   await page.getByRole("button", { name: "Usar carpeta del dispositivo" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Ruta de la carpeta").fill("C:\\Users\\Demo\\Videos\\fuoco-lento");
+  await dialog.getByLabel("Ruta de la carpeta").fill("/home/demo/videos/fuoco-lento");
   await dialog.getByRole("button", { name: "Ver vista previa" }).click();
   await expect(dialog.getByRole("heading", { name: "Vista previa · 2 archivos" })).toBeVisible();
   expect((await makeAxeBuilder().include("dialog").analyze()).violations).toEqual([]);
@@ -81,9 +81,9 @@ test("Deska panel previews a demo folder, displays its batch and offers piece cr
     await page.setViewportSize({ width: 390, height: 844 });
   }
   const confirm = dialog.getByRole("button", { name: "Confirmar importación" });
-  await dialog.getByLabel("Ruta de la carpeta").fill("C:\\Users\\Demo\\Videos\\otro-lote");
+  await dialog.getByLabel("Ruta de la carpeta").fill("/home/demo/videos/otro-lote");
   await expect(confirm).toBeDisabled();
-  await dialog.getByLabel("Ruta de la carpeta").fill("C:\\Users\\Demo\\Videos\\fuoco-lento");
+  await dialog.getByLabel("Ruta de la carpeta").fill("/home/demo/videos/fuoco-lento");
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(dialog.getByRole("status")).toHaveText("Lote de ejemplo incorporado.");
