@@ -28,7 +28,7 @@ Si el negocio define `website.umami` (o se pasa `umami` en la compilación), Uma
 
 Extrae el ZIP en una carpeta aparte. Con Node.js 24 y pnpm 12.8.1, ejecuta `pnpm install --frozen-lockfile`, `pnpm build` y `pnpm preview`. Los datos del sitio están en `src/data/site.json`. Para desplegar el sitio ya compilado, publica el contenido de `dist/` en el alojamiento estático elegido. La descarga firmada y la compilación local mantienen el sitio privado hasta que lo despliegues.
 
-Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Para operar el repositorio actual aplica las migraciones `001`–`009` en orden y configura el bucket privado.
+Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Para operar el repositorio actual aplica las migraciones `001`–`011` en orden y configura el bucket privado.
 
 ## Prueba remota
 

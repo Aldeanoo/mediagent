@@ -55,7 +55,7 @@ lsof -i :8787 -i :3000
 
 **Solución:**
 
-1. Comprueba que se hayan aplicado las **10 migraciones** de `supabase/migrations/` en orden exacto (`001_schema.sql` hasta `009_device_capabilities.sql`, **incluidas tanto `008_analytics_ingest.sql` como `008_content_intake.sql`**).
+1. Comprueba que se hayan aplicado las **11 migraciones** de `supabase/migrations/` en orden exacto (`001_schema.sql` hasta `011_device_extension_metadata.sql`, **incluidas tanto `008_analytics_ingest.sql` como `009_content_intake.sql`**).
 2. Si tienes `SUPABASE_DB_URL` configurada en `.env`, ejecuta desde la raíz:
 
 ```bash

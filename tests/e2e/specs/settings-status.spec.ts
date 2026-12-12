@@ -101,7 +101,7 @@ test.describe("Settings compact layout, live connection status, devices, extensi
     await page.getByRole("button", { name: "Probar Supabase" }).click();
     await expect(page.getByText(/Última prueba correcta/)).toBeVisible();
     await page.getByRole("button", { name: "Probar MiniMax" }).click();
-    await expect(page.getByText("MiniMax M4")).toBeVisible();
+    await expect(page.getByText("MiniMax M4", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Probar Umami" }).click();
     await page.getByRole("button", { name: "Probar extensión" }).click();
     await expect(page.getByText("Comprobación completada.")).toBeVisible();

@@ -138,9 +138,9 @@ La Web App (`apps/web/next.config.ts`) lee automáticamente el `.env` de la raí
 
 ## Configurar Supabase (modo real)
 
-### Paso 1. Aplicar las 10 migraciones (`001` → `009`)
+### Paso 1. Aplicar las 11 migraciones (`001` → `011`)
 
-El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **10 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
+El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **11 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
 
 1. `001_schema.sql` — tablas base, RLS y publicaciones Realtime (`jobs`, `contents`, `revisions`, `notifications`).
 2. `002_queue.sql` — cola de trabajos, índices de reclamación y `claim_job`.
@@ -150,10 +150,11 @@ El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **10
 6. `006_analytics.sql` — tablas de integraciones e instantáneas de analíticas (`secrets` excluido del rol web).
 7. `007_rule_attachments.sql` — tabla `rule_attachments` para imágenes en reglas.
 8. `008_analytics_ingest.sql` — columnas de ingesta para extensión, `yt-dlp` e Instaloader.
-9. `008_content_intake.sql` — afinidad de dispositivo en `claim_job` para `import_path`.
-10. `009_device_capabilities.sql` — columna `devices.capabilities` y permiso de lectura para `authenticated`.
+9. `009_content_intake.sql` — afinidad de dispositivo en `claim_job` para `import_path`.
+10. `010_device_capabilities.sql` — columna `devices.capabilities` y permiso de lectura para `authenticated`.
+11. `011_device_extension_metadata.sql` — metadatos de cliente y extensión para el estado de dispositivos.
 
-> **Importante:** existen dos archivos con prefijo `008_` (`008_analytics_ingest.sql` y `008_content_intake.sql`). Son independientes y ambos deben aplicarse (el script automático los ordena alfabéticamente y registra cada nombre completo en `mos_internal.migrations`).
+`apply-settings.sql` es una copia agrupada de la migración `011` para bases que ya tienen aplicadas `001`–`010`. No ejecutes ambos archivos para el mismo proyecto.
 
 Tienes dos opciones para aplicarlas:
 
@@ -163,7 +164,7 @@ Tienes dos opciones para aplicarlas:
   pnpm --filter @mos/api db:migrate
   ```
 
-- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `009_device_capabilities.sql` en ese mismo orden.
+- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `011_device_extension_metadata.sql` en ese mismo orden.
 
 ### Paso 2. Crear el bucket privado de Storage
 

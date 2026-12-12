@@ -20,6 +20,9 @@ test("the business selector changes the reel and editorial workflow", async ({ p
   await journeyTabs.getByRole("tab", { name: /Corrección → regla/ }).click();
   await expect(page.getByText(/Descarta tomas donde se lean matrículas/).first()).toBeVisible();
   await expect(page.getByRole("blockquote")).toHaveText(/cambia el primer plano/i);
+  await page.locator(".lp-journey-panel.is-active").evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
   expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 
   await nav.getByText("Taller mecánico", { exact: true }).first().click();
@@ -61,7 +64,7 @@ test("footer leads to each legal page and the public sitemap lists the verticals
 
 test("only configured OAuth providers render and Supabase receives a PKCE authorization request", async ({ page, makeAxeBuilder }) => {
   await page.goto("/auth/login");
-  await expect(page.getByRole("button", { name: /^Continuar con/ })).toHaveCount(0);
+  await expect(page.getByTestId("auth-oauth-section").getByRole("button")).toHaveCount(0);
   await page.goto(`${authURL}/auth/login?next=%2Fapp%2Fstudio`);
 
   for (const provider of ["Google", "Discord", "GitHub", "Apple"]) {

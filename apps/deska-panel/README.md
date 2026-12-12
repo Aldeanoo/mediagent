@@ -4,9 +4,9 @@ Panel comunitario para consultar el inventario, seguir trabajos, revisar version
 
 ## Cargar el panel
 
-Cómo cargar el panel en Deska: ejecuta `pnpm panel:release` y carga la carpeta `extension/deska-panel` (**Marketplace → Yours → My panels → Create a panel → Load a folder**), añádelo al canvas y permite su MCP.
+Flujo recomendado para desarrollo: carga directamente `apps/deska-panel` en Deska (**Marketplace → Yours → My panels → Create a panel → Load a folder**). Así las entregas nuevas que el núcleo copie en `apps/deska-panel/media/` aparecen al recargar la misma carpeta, sin copiar el panel a otra ruta. `pnpm panel:release` es para compartir un paquete preparado; también puedes establecer `MOS_PANEL_DIR` en `extension/deska-panel`.
 
-1. Desde la raíz del repositorio, ejecuta `pnpm panel:release`. El script limpia `extension/deska-panel/`, copia únicamente los archivos de runtime del panel y ejecuta `pnpm panel:check` sobre el resultado.
+1. Para compartir una copia empaquetada, desde la raíz ejecuta `pnpm panel:release`. El script limpia `extension/deska-panel/`, copia los archivos runtime (incluida `media/` si existe, hasta el presupuesto de 18 MB) y ejecuta `pnpm panel:check` sobre el resultado.
 2. En Deska, abre **Marketplace → Yours → My panels → Create a panel → Load a folder**.
 3. Selecciona `extension/deska-panel`, la carpeta generada con `panel.json` y los archivos de runtime (sin documentación ni herramientas de desarrollo). Si necesitas cargar el paquete directamente desde el código fuente con `media/` generada por `get_panel_snapshot`, `apps/deska-panel` también es cargable directamente al estar libre de archivos de desarrollo. Si Deska muestra **What to fix**, revisa ahí el resultado de sus comprobaciones.
 4. Añade el panel al canvas y permite el acceso al MCP del panel. Los avisos son opcionales.
@@ -109,7 +109,7 @@ node tools/deska-panel-dev/browser.mjs
 ```
 
 - `pnpm panel:check` valida el manifiesto (15 acciones), comprueba que existen todos los archivos referenciados por `panel.json`, `index.html`, `panel.css` y los módulos JS, y falla ante archivos no permitidos (`package.json`, lockfiles, `node_modules/`, dotfiles, pruebas, mapas `.map` o extensiones fuera de la lista permitida por Deska).
-- `pnpm panel:release` limpia `extension/deska-panel/` (ignorada por Git), copia únicamente los archivos de runtime y ejecuta `panel:check` en modo estricto (sin archivos `.md`) sobre la carpeta generada.
+- `pnpm panel:release` limpia `extension/deska-panel/` (ignorada por Git), copia archivos runtime y `media/` cuando existe (máximo 18 MB), y ejecuta `panel:check` en modo estricto (sin archivos `.md`) sobre la carpeta generada. `panel:check` mantiene el límite de código de Deska de 20 MB.
 
 El ejecutor usa Chrome instalado o el Chromium de Playwright. Si necesitas instalar el segundo, ejecuta `pnpm --dir $panelBrowser --ignore-workspace exec playwright install chromium`. Usa `MOS_PANEL_BROWSER` para indicar otro ejecutable de Chromium. Las 60 capturas a 360, 480 y 1200 px se escriben en `tools/deska-panel-dev/screenshots/new-york/`. Incluyen los 18 escenarios y el formulario de cambios abierto y con error en cada ancho. Las capturas anteriores siguen en `tools/deska-panel-dev/screenshots/`. El ejecutor comprueba desbordes, tamaño del reproductor, alineación de la tira y los botones, foco por teclado y reglas WCAG 2.1 A/AA de axe. También verifica la reproducción, las decisiones, los errores de acciones y almacenamiento y el límite de tiempo.
 

@@ -35,7 +35,7 @@ Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsa
 
 ## Migraciones y seed
 
-1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `009_device_capabilities.sql` inclusive.
+1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `011_device_extension_metadata.sql` inclusive.
 2. Crea el bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
 3. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
 4. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.
@@ -89,7 +89,7 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 
 Para registrar el lote de navegador y emitir su actualización por Realtime, envía los IDs ya registrados a `POST /v1/businesses/:businessId/intake/browser`. La interfaz usa la URL firmada para archivos pequeños y TUS con el token firmado para archivos de más de 6 MiB, hasta el límite del bucket.
 
-Para una carpeta local, `POST /v1/businesses/:businessId/intake/preview` crea un trabajo `import_path` reservado al equipo indicado. Consulta `GET /v1/jobs/:jobId` para leer archivos y duraciones. Después de que el usuario confirme, `POST /v1/businesses/:businessId/intake/import` usa el ID de la vista previa y encola la indexación en el mismo equipo. El worker verifica la huella y comparte los metadatos de los medios. Los derivados opcionales que caben en Storage usan permisos firmados por intento. Aplica la migración `008_content_intake.sql` antes de activar la cola en entornos con Supabase o Postgres.
+Para una carpeta local, `POST /v1/businesses/:businessId/intake/preview` crea un trabajo `import_path` reservado al equipo indicado. Consulta `GET /v1/jobs/:jobId` para leer archivos y duraciones. Después de que el usuario confirme, `POST /v1/businesses/:businessId/intake/import` usa el ID de la vista previa y encola la indexación en el mismo equipo. El worker verifica la huella y comparte los metadatos de los medios. Los derivados opcionales que caben en Storage usan permisos firmados por intento. Aplica la migración `009_content_intake.sql` antes de activar la cola en entornos con Supabase o Postgres.
 
 `POST /v1/businesses/:businessId/intake/pieces` crea la ficha en una campaña y encola la primera previsualización para vídeo o la mejora de foto. La ficha conserva los medios seleccionados. Si los vídeos solo viven en un equipo vinculado, la cola dirige el render a ese equipo.
 

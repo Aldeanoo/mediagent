@@ -28,8 +28,9 @@
 | [006](../supabase/migrations/006_analytics.sql) | `analytics_integrations` (con `secrets` excluido de permisos de lectura del rol web), `analytics_daily_snapshots` y `analytics_post_snapshots` (enlazada a `contents`), índices en FKs y RLS por miembro de organización. |
 | [007](../supabase/migrations/007_rule_attachments.sql) | Tabla `rule_attachments` (adjuntos visuales `do`/`dont`/`reference` en `StyleRule.attachments[]`, prefijo `att_`), RLS por miembro, índices de FK y soporte en `mos_commit_ops`. |
 | [008 (analíticas)](../supabase/migrations/008_analytics_ingest.sql) | Amplía las instantáneas de 006 con perfil, origen y fecha de lectura. Retira las credenciales de los conectores antiguos. |
-| [008 (ingesta)](../supabase/migrations/008_content_intake.sql) | Añade afinidad de dispositivo (`input.deviceId`) a `public.claim_job` para dirigir `import_path` al equipo seleccionado. |
-| [009](../supabase/migrations/009_device_capabilities.sql) | Añade la columna `devices.capabilities` (JSONB) y concede `SELECT (capabilities)` al rol `authenticated` bajo la RLS existente. |
+| [009 (ingesta)](../supabase/migrations/009_content_intake.sql) | Añade afinidad de dispositivo (`input.deviceId`) a `public.claim_job` para dirigir `import_path` al equipo seleccionado. |
+| [010](../supabase/migrations/010_device_capabilities.sql) | Añade la columna `devices.capabilities` (JSONB) y concede `SELECT (capabilities)` al rol `authenticated` bajo la RLS existente. |
+| [011](../supabase/migrations/011_device_extension_metadata.sql) | Añade los metadatos de cliente y extensión usados en el estado de dispositivos. |
 
 La extensión reutiliza `devices` y `link_codes`. Se guardan los hashes del token y del código, con un espacio de códigos distinto para la extensión. Los competidores viven en el JSONB versionado del negocio. Los informes diarios se identifican por negocio, red, fecha y origen. Las lecturas de un perfil conservan además el instante de captura. Las publicaciones se identifican por negocio, red, ID externo, origen, perfil y día UTC de lectura. Los informes pueden presentar por separado el periodo de métricas y la fecha de captura.
 

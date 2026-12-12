@@ -16,9 +16,9 @@ const migrations = [
   "006_analytics.sql",
   "007_rule_attachments.sql",
   "008_analytics_ingest.sql",
-  "008_content_intake.sql",
-  "009_device_capabilities.sql",
-  "010_device_extension_metadata.sql",
+  "009_content_intake.sql",
+  "010_device_capabilities.sql",
+  "011_device_extension_metadata.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {

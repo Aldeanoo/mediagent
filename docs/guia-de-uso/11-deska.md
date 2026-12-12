@@ -2,7 +2,7 @@
 
 Marketing OS se ha diseñado desde el principio para que puedas trabajar **directamente con tu agente de IA** por **MCP** (sin necesidad de abrir la Web App ni crear cuenta en Supabase) y revisar los entregables visualmente en el **Community Panel de Deska**.
 
-![Panel de Deska en revisión de contenido](../../apps/deska-panel/dev/screenshots/contenido-1200.png)
+![Panel de Deska en revisión de contenido](../../tools/deska-panel-dev/screenshots/contenido-1200.png)
 
 ## 1. Cargar y usar el Community Panel de Deska
 
@@ -12,9 +12,11 @@ Marketing OS se ha diseñado desde el principio para que puedas trabajar **direc
 2. Selecciona la carpeta **`apps/deska-panel`** del repositorio (contiene `panel.json`, versión `0.4.0`, SDK `8`).
    - Si Deska muestra **What to fix**, corrige lo indicado y vuelve a cargar la misma carpeta.
 3. Añade el panel al canvas y concede los permisos que solicita (`agent` y `notify`).
-4. Para recargar tras cambios de código o de medios generados en `apps/deska-panel/media/`, vuelve a cargar la misma carpeta para conservar el estado de desarrollo.
+4. Este es el flujo recomendado de desarrollo: las nuevas entregas copiadas en `apps/deska-panel/media/` aparecen al recargar la misma carpeta, sin copiar el panel a otra ruta.
 
-![Panel de Deska mostrando una pieza aprobada](../../apps/deska-panel/dev/screenshots/aprobado-1200.png)
+Para compartir una copia empaquetada, ejecuta `pnpm panel:release` y carga `extension/deska-panel`. También puedes configurar `MOS_PANEL_DIR` para que el núcleo copie las entregas a esa carpeta.
+
+![Panel de Deska mostrando una pieza aprobada](../../tools/deska-panel-dev/screenshots/aprobado-1200.png)
 
 ### Paso 2. Conectar tu agente con las 15 acciones del panel
 
@@ -40,7 +42,7 @@ El manifiesto [`apps/deska-panel/panel.json`](../../apps/deska-panel/panel.json)
 | Escritura | `set_intake_batch` | Informa el estado e IDs importados tras confirmar una carpeta. |
 | Escritura | `set_intake_catalog` | Actualiza campañas y dispositivos disponibles en el diálogo **Subir contenido** del panel. |
 
-![Pestaña Sitio web en el panel de Deska](../../apps/deska-panel/dev/screenshots/web-1200.png)
+![Pestaña Sitio web en el panel de Deska](../../tools/deska-panel-dev/screenshots/web-1200.png)
 
 ### Paso 3. Ciclo de decisiones y presupuesto de medios
 
@@ -48,7 +50,7 @@ El manifiesto [`apps/deska-panel/panel.json`](../../apps/deska-panel/panel.json)
 - **Tramitar decisiones del usuario:** cuando pulses **Aprobar** o **Pedir cambios** (con la casilla **Guardar como regla**), la decisión se guarda en la cola local del panel. El agente lee `get_pending_decisions`, ejecuta `approve_revision` o `request_changes` en MCP, confirma con `ack_decisions` y actualiza la ficha con `upsert_content`.
 - **Subir material desde Deska:** en **Subir contenido → Usar carpeta del dispositivo**, pega la ruta absoluta y pulsa **Send to task** en la barra del panel; tras ver la vista previa, pulsa **Confirmar importación** y vuelve a enviarla al agente.
 
-*(También puedes abrir el banco de pruebas de los 18 escenarios en tu navegador ejecutando `node apps/deska-panel/dev/serve.mjs` y abriendo `http://127.0.0.1:4173/dev/harness.html`.)*
+*(También puedes abrir el banco de pruebas de los 18 escenarios en tu navegador ejecutando `node tools/deska-panel-dev/serve.mjs` y abriendo `http://127.0.0.1:4173/dev/harness.html`.)*
 
 ## 2. Configurar el servidor MCP (`.mcp.json`)
 

@@ -27,6 +27,7 @@ workspaces/*/campaigns/**/poster.jpg
 workspaces/*/exports/
 workspaces/*/website/
 apps/deska-panel/media/
+apps/web/.next-e2e-*/
 .claude/settings.local.json
 .tmp/
 /supabase/migrations/apply-004-007.sql

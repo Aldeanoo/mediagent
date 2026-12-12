@@ -16,8 +16,8 @@ Las funciones que aún no existen en esta rama aparecen marcadas explícitamente
 | # | Guía | Qué aprenderás |
 | --- | --- | --- |
 | 01 | [Qué es Marketing OS](01-que-es.md) | Concepto, flujo completo de las grabaciones al reel final, aprendizaje de reglas e interfaces disponibles. |
-| 02 | [Instalación y puesta en marcha](02-instalacion.md) | Requisitos, todas las variables de `.env`, migraciones `001`–`009` y bucket en Supabase, arranque y modo demo vs. real. |
-| 03 | [Tu primer negocio](03-primer-negocio.md) | Asistente de alta en 5 pasos, perfil, marca, idiomas, edición inicial y alta desde MCP. |
+| 02 | [Instalación y puesta en marcha](02-instalacion.md) | Requisitos, todas las variables de `.env`, migraciones `001`–`011` y bucket en Supabase, arranque y modo demo vs. real. |
+| 03 | [Tu primer negocio](03-primer-negocio.md) | Asistente de alta en 5 pasos y **Rellenar con IA**; acceso con passkey, enlace mágico e invitado, más alta desde MCP. |
 | 04 | [Material y carpetas fuente](04-material.md) | Subida desde el navegador (PUT/TUS) frente a ruta del equipo vinculado sin doble subida, `marketing-os link` y carpetas de solo lectura. |
 | 05 | [Reels, revisiones y QA](05-reels.md) | Plan → vista previa 720p → correcciones → reglas → aprobación → máster final, controles QA y zonas seguras 9:16. |
 | 06 | [Reglas del negocio](06-reglas-de-negocio.md) | Orígenes, ámbitos, adjuntar imágenes de referencia («Así sí» / «Así no»), activar/pausar y trazabilidad. |
@@ -25,8 +25,8 @@ Las funciones que aún no existen en esta rama aparecen marcadas explícitamente
 | 08 | [Estudio web (Astro y Umami)](08-estudio-web.md) | Generación de sitios estáticos Astro con medios aprobados, configuración de Umami Cloud/autoalojado y despliegue del ZIP. |
 | 09 | [Analíticas de redes y web](09-analiticas.md) | Importación CSV/XLSX con guía por red, extensión Chrome/Edge, respaldo público (`yt-dlp`/Instaloader) y competencia. |
 | 10 | [Asistente lateral y chat](10-asistente.md) | Atajo `Ctrl+J`, búsqueda global `Ctrl+K`, configuración de MiniMax, cuotas y propuestas con confirmación obligatoria. |
-| 11 | [Deska, MCP y skills](11-deska.md) | Carga del panel comunitario (`apps/deska-panel`), sus 15 acciones, `.mcp.json`, herramientas MCP y catálogo `.agents/skills`. |
-| 12 | [Configuración y temas](12-configuracion-y-temas.md) | Las 9 secciones de Configuración, temas claro/oscuro/personalizado, hardware de dispositivos y acceso OAuth. |
+| 11 | [Deska, MCP y skills](11-deska.md) | Carga de desarrollo desde `apps/deska-panel`, paquete `pnpm panel:release`, sus 15 acciones y `.mcp.json`, herramientas MCP y catálogo `.agents/skills`. |
+| 12 | [Configuración y temas](12-configuracion-y-temas.md) | Estado en vivo de dispositivos, extensión y trabajadores, plan Hackathon, 9 secciones de Configuración y temas. |
 | 13 | [Solución de problemas](13-solucion-de-problemas.md) | Errores frecuentes con diagnóstico y comandos exactos: puertos, extensión, MiniMax, `PGRST202`, Storage 50 MB y OAuth. |
 | 14 | [Seguridad y privacidad](14-seguridad-y-privacidad.md) | Claves solo en servidor, originales de solo lectura, privacidad de la extensión sin cookies y control de acceso RLS. |
 

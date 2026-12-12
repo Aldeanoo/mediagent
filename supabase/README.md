@@ -1,8 +1,8 @@
 # Supabase
 
-Supabase aporta Auth, Postgres, Realtime y Storage privado. Ejecuta las 10 migraciones [001](migrations/001_schema.sql), [002](migrations/002_queue.sql), [003](migrations/003_supabase_rpc.sql), [004](migrations/004_audit_backend.sql), [005](migrations/005_audit_hardening.sql), [006](migrations/006_analytics.sql), [007](migrations/007_rule_attachments.sql), [008 (analíticas)](migrations/008_analytics_ingest.sql), [008 (ingesta)](migrations/008_content_intake.sql) y [009](migrations/009_device_capabilities.sql) en orden mediante SQL Editor. Como alternativa usa `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` en el entorno. Crea un bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
+Supabase aporta Auth, Postgres, Realtime y Storage privado. Ejecuta las 11 migraciones desde `001_schema.sql` hasta `011_device_extension_metadata.sql` en orden mediante SQL Editor. Como alternativa usa `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` en el entorno. Crea un bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
 
-Si la base ya tiene las migraciones `001`–`007`, ejecuta `008_analytics_ingest.sql`, `008_content_intake.sql` y `009_device_capabilities.sql` en ese orden.
+Si la base ya tiene las migraciones `001`–`010`, ejecuta `011_device_extension_metadata.sql`. `apply-settings.sql` contiene esa misma migración para aplicarla desde el SQL Editor; úsalo solo si todavía no has aplicado la migración `011`.
 
 Para cargar el [seed SQL](seed.sql) en un proyecto de prueba, crea primero un usuario de Supabase Auth. En el editor SQL, ejecuta esta sentencia seguida del contenido de `seed.sql` en la misma sesión.
 

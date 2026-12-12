@@ -62,13 +62,13 @@ El comando de lint ejecuta ESLint con los presets de Next y TypeScript. La prime
 ## Pantallas incluidas
 
 1. `/`, `/para/<vertical>`, `/documentacion` y `/legal/<documento>` — Landing pública, landings por sector (`pizzerias`, `restaurantes`, `cafeterias`, `talleres`, `peluquerias-barberias`, `panaderias`, `gimnasios`, `tiendas`), documentación integrada y páginas legales (`terminos`, `privacidad`, `cookies`, `aviso-legal`)
-2. `/auth/login`, `/auth/register` y `/auth/callback` — Acceso con contraseña, enlace mágico y proveedores OAuth configurables (`NEXT_PUBLIC_AUTH_PROVIDERS`)
-3. `/onboarding` — Asistente de alta en 5 pasos (`POST /v1/businesses`) con «Lo dejo pendiente» → `business.pending`
+2. `/auth/login`, `/auth/register` y `/auth/callback` — Acceso con passkey, contraseña, código o enlace mágico, invitado y proveedores OAuth configurables (`NEXT_PUBLIC_AUTH_PROVIDERS`).
+3. `/onboarding` — Asistente de alta en 5 pasos con **Rellenar con IA** (`POST /v1/onboarding/research`, MiniMax M4) y «Lo dejo pendiente» → `business.pending`.
 4. `/app` — Panel con selector de negocio, **Subir contenido** (navegador PUT/TUS o ruta del equipo vinculado), campañas, trabajos en vivo (Supabase Realtime con fallback a polling), búsqueda global (`Ctrl+K`), asistente lateral (`Ctrl+J`) y campana de notificaciones
 5. `/app/studio` y `/app/studio/[contentId]` — Inventario, campañas, historial, comparativa de revisiones, reproducción y descarga por URL firmada, disponibilidad local, QA, aprobación, correcciones con aprendizaje de reglas y render final
 6. `/app/rules` — Reglas del negocio con origen, ámbito, adjuntos visuales (`Así sí` / `Así no` / `Referencia`), activación y alta manual
 7. `/app/chat` — Chat a pantalla completa (`useChat`) contra `POST /v1/chat` con tarjetas de propuesta firmadas con confirmación y enlaces a Estudio
 8. `/app/calendar` — Calendario interactivo en vistas **Mes** y **Semana** (con arrastrar y soltar en escritorio y lista automática en pantallas estrechas)
 9. `/app/website` — Generación de sitios Astro en el equipo vinculado, configuración de **Analítica web (Umami Cloud / autoalojado)** con inyección controlada de `<script defer>` y descarga del ZIP privado
-10. `/app/analytics` — Panel en tres pestañas (**Resumen · Redes · Web**): importación CSV/XLSX con guía por red, emparejamiento y sincronización con la extensión de Chrome/Edge, respaldo automático público (`yt-dlp`/Instaloader), seguimiento de competencia (hasta 11 perfiles), gráficas con Recharts, publicaciones destacadas, tráfico web de Umami e informes descargables
-11. `/app/settings` — 9 secciones verticales: **Negocio**, **Marca**, **Preferencias**, **Apariencia** (claro/oscuro/sistema y tema personalizado), **Dispositivos** (estado y capacidades de GPU/FFmpeg/Whisper), **Extensión**, **Integraciones** (código de vinculación CLI), **Cómputo** y **Cuenta**
+10. `/app/analytics` — Panel **Resumen · Redes sociales · Web**: enlaces sociales (`socialLinks`), importación CSV/XLSX, conexiones YouTube pública y OAuth Meta/TikTok, extensión Chrome/Edge, respaldo `yt-dlp`/Instaloader, competencia, publicaciones enlazadas al Content Studio, informes y Umami.
+11. `/app/settings` — 9 secciones: negocio, marca, preferencias, apariencia, dispositivos y su estado/capacidades, extensión, integraciones y trabajadores en vivo, plan Hackathon, cómputo y cuenta.

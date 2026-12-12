@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rm, stat } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkPanel, DESKA_ALLOWED_EXTENSIONS } from "./check-panel.mjs";
@@ -7,8 +7,9 @@ const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 const sourceDir = join(repoRoot, "apps", "deska-panel");
 const releaseDir = join(repoRoot, "extension", "deska-panel");
 
-const EXCLUDED_DIRS = new Set(["dev", "media", "node_modules", "__MACOSX", "__deska"]);
+const EXCLUDED_DIRS = new Set(["dev", "node_modules", "__MACOSX", "__deska"]);
 const EXCLUDED_EXTENSIONS = new Set([".md", ".map"]);
+const MAX_MEDIA_BYTES = 18 * 1024 * 1024;
 const EXCLUDED_FILES = new Set([
   "package.json",
   "package-lock.json",
@@ -46,6 +47,26 @@ async function copyRuntimeTree(fromDir, toDir) {
     if (!isRuntimeFile(entry.name)) continue;
     await copyFile(srcPath, dstPath);
   }
+}
+
+async function getTreeBytes(dir) {
+  let bytes = 0;
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) bytes += await getTreeBytes(path);
+    else if (entry.isFile()) bytes += (await stat(path)).size;
+  }
+  return bytes;
+}
+
+const mediaDir = join(sourceDir, "media");
+try {
+  const mediaBytes = await getTreeBytes(mediaDir);
+  if (mediaBytes > MAX_MEDIA_BYTES) {
+    throw new Error(`Panel media is ${(mediaBytes / (1024 * 1024)).toFixed(1)} MB; the documented media budget is 18 MB.`);
+  }
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
 }
 
 // Clean release output and copy only runtime files.
