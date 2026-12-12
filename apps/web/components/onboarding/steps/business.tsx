@@ -14,7 +14,8 @@ export interface BusinessStepProps extends StepProps {
 
 /** Screen 1 · Tu negocio: name, city and the one link the research starts from. */
 export function BusinessStep({ draft, update, errors, nameRef, link, onLinkChange }: BusinessStepProps) {
-  const slug = slugify(draft.name);
+  // slugify of an empty name is random, so nothing is shown (or hydrated) until there is a name.
+  const slug = draft.name.trim() ? slugify(draft.name) : "";
   return (
     <FieldGroup>
       <Field data-invalid={errors.name ? true : undefined}>

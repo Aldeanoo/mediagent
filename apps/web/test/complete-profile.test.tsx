@@ -164,3 +164,32 @@ it("asks to load the current version on a conflict instead of overwriting", asyn
   await waitFor(() => expect(group("contact").getByLabelText("Teléfono")).toHaveValue("+34 111"));
   expect(onBusinessChange).toHaveBeenCalledWith(expect.objectContaining({ version: 5 }));
 });
+
+it("sends the current value of every field the patch schemas default, so a save never wipes goals, channels, colors or fonts", async () => {
+  const bundle = fresh();
+  bundle.business.goals = ["Conseguir más clientes"];
+  bundle.business.channels = ["instagram"];
+  bundle.business.contact = { phone: "+34 600 000 000", social: {} };
+  bundle.business.location = { city: "Valencia", address: "Calle Mayor 1" };
+  bundle.brand.colors = ["#9E3321"];
+  bundle.brand.fonts = { heading: "Fraunces" };
+  bundle.brand.tone = "Cercano";
+  setup(bundle);
+  vi.mocked(api.updateBrand).mockImplementation(async (_id, body) => ({ ...bundle.brand, ...body, version: 8 }) as never);
+  vi.mocked(api.updateBusiness).mockImplementation(async (_id, body) => ({ ...bundle.business, ...body }) as never);
+
+  fireEvent.click(group("protagonists").getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() => expect(api.updateBusiness).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(api.updateBrand).mock.calls[0]![1]).toMatchObject({
+    tone: "Cercano", colors: ["#9E3321"], fonts: { heading: "Fraunces" }, protagonists: [], expectedVersion: 7,
+  });
+  expect(vi.mocked(api.updateBusiness).mock.calls[0]![1]).toMatchObject({
+    goals: ["Conseguir más clientes"],
+    channels: ["instagram"],
+    isExample: bundle.business.isExample,
+    languages: bundle.business.languages,
+    contact: { phone: "+34 600 000 000" },
+    location: { city: "Valencia", address: "Calle Mayor 1" },
+  });
+});

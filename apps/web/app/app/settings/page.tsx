@@ -474,6 +474,10 @@ function BusinessSettings({
     setSavingProfile(true);
     try {
       const updated = await api.updateBusiness(businessId, {
+        // The patch schema fills defaults for what is missing, so what this form does not edit is sent as it is.
+        isExample: business.isExample,
+        goals: business.goals,
+        channels: business.channels,
         name: name.trim(),
         sector: sector.trim(),
         offering: offering.trim(),
@@ -543,6 +547,11 @@ function BusinessSettings({
     setSavingBrand(true);
     try {
       const updated = await api.updateBrand(businessId, {
+        // Same reason: colors, fonts and protagonists would come back as their defaults.
+        colors: brand.colors,
+        fonts: brand.fonts,
+        logoPath: brand.logoPath,
+        protagonists: brand.protagonists,
         tone: brandTone.trim(),
         expectedVersion: brand.version,
       });

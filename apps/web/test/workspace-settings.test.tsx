@@ -100,9 +100,9 @@ it("clears forms on selection, ignores late profile and jobs, and saves the matc
   await user.click(screen.getByRole("link", { name: "Marca" }));
   fireEvent.click(screen.getByRole("button", { name: "Guardar tono de marca" }));
   expect(api.updateBusiness).toHaveBeenCalledWith(last.business.id,
-    expect.objectContaining({ name: "Último", expectedVersion: last.business.version }));
+    expect.objectContaining({ name: "Último", expectedVersion: last.business.version, goals: last.business.goals, channels: last.business.channels }));
   expect(api.updateBrand).toHaveBeenCalledWith(last.business.id,
-    expect.objectContaining({ tone: "Tono Último", expectedVersion: last.brand.version }));
+    expect.objectContaining({ tone: "Tono Último", expectedVersion: last.brand.version, colors: last.brand.colors, protagonists: last.brand.protagonists }));
   await screen.findByText("Identidad de marca actualizada.");
 });
 

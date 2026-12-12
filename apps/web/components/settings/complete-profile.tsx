@@ -56,7 +56,17 @@ export function CompleteProfile({ bundle, onBusinessChange, onBrandChange, onPre
     let next = current;
     try {
       if (change.brand) {
-        const brand = await api.updateBrand(businessId, { ...change.brand, expectedVersion: next.brand.version });
+        // The patch schemas fill their defaults for what is missing (colors: [], goals: []…), so a
+        // patch always carries the current values of every defaulted field or it would wipe them.
+        const brand = await api.updateBrand(businessId, {
+          tone: next.brand.tone,
+          colors: next.brand.colors,
+          fonts: next.brand.fonts,
+          logoPath: next.brand.logoPath,
+          protagonists: next.brand.protagonists,
+          ...change.brand,
+          expectedVersion: next.brand.version,
+        });
         if (brand.businessId !== businessId) throw new Error("La API devolvió datos de otro negocio.");
         next = { ...next, brand };
         setCurrent(next);
@@ -71,6 +81,12 @@ export function CompleteProfile({ bundle, onBusinessChange, onBrandChange, onPre
       // The business is always written last: it carries the group's `pending` keys.
       const draft: BusinessBundle = { ...next, business: { ...next.business, ...change.business } };
       const business = await api.updateBusiness(businessId, {
+        isExample: next.business.isExample,
+        languages: next.business.languages,
+        goals: next.business.goals,
+        channels: next.business.channels,
+        location: next.business.location,
+        contact: next.business.contact,
         ...change.business,
         pending: pendingAfterGroupSave(next.business.pending, id, draft),
         expectedVersion: next.business.version,
