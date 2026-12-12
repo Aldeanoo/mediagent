@@ -2,7 +2,7 @@ import { copyFile, mkdir, realpath, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { assertRenderFile, digestRenderData, hashFile } from "@mos/media-engine";
-import { RevisionRenderInputs, type EditPlan, type Preferences, type Revision } from "@mos/schemas";
+import { RevisionRenderInputs, verifiedRender, type EditPlan, type Preferences, type RenderKind, type Revision } from "@mos/schemas";
 import { ensureInside, exists, Workspace, WorkspaceError } from "@mos/workspace";
 
 export function pinnedRenderFile(ws: Workspace, sha256: string) {
@@ -70,6 +70,19 @@ export async function assertReviewedPreview(ws: Workspace, revision: Revision) {
   await assertRenderFile(ws.p(preview.path), preview.sha256, "Preview");
 }
 
+/** Is the verified file of this version still usable on this device? Throws only when the check itself fails. */
+export async function hasUsableRender(ws: Workspace, revision: Revision | undefined, kind: RenderKind): Promise<boolean> {
+  const file = verifiedRender(revision, kind);
+  if (!file) return false;
+  if (revision?.renderInputs && file.renderInputsSha256 && file.renderInputsSha256 !== digestRenderData(revision.renderInputs)) return false;
+  // A file that only lives in the cloud was verified when it was published.
+  if (!file.path) return true;
+  return assertRenderFile(ws.p(file.path), file.sha256, kind).then(() => true, (error: { code?: string }) => {
+    if (error.code === "render_input_changed") return false;
+    throw error;
+  });
+}
+
 export function missingRenderInputs() {
-  return Object.assign(new Error("La revisión antigua carece de insumos fijados. Crea y revisa una nueva preview para generar un final verificable."), { code: "render_inputs_missing" });
+  return Object.assign(new Error("Esta versión es antigua y no conserva los datos con los que se generó. Crea otra versión para poder usarla en alta calidad."), { code: "render_inputs_missing" });
 }
