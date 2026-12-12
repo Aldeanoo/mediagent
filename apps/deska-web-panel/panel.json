@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "marketing-os-web",
+  "name": "Marketing OS Web",
+  "version": "1.0.0",
+  "description": "Sube lo que grabas y el agente te propone reels y fotos, recuerda tu estilo, planifica tu calendario y crea tu web.",
+  "author": "Equipo de Marketing OS",
+  "icon": "icon.svg",
+  "color": "#b83823",
+  "category": "productivity",
+  "permissions": [
+    "open-url"
+  ],
+  "sdk": 8,
+  "embeds": [
+    "marketing-os-web-chi.vercel.app"
+  ],
+  "signedInEmbeds": true,
+  "contributes": {
+    "panel": {
+      "entry": "index.html",
+      "scope": "global",
+      "size": {
+        "width": 1280,
+        "height": 800
+      }
+    }
+  }
+}

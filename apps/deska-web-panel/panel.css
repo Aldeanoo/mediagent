@@ -1,0 +1,223 @@
+/*
+ * Colours: Deska writes its theme as --deska-* tokens on <html> once the panel is ready
+ * (https://www.deska.dev/docs/panel-theming). Until then, and outside Deska, the bar falls
+ * back to the Web App's own workspace palette (apps/web/app/globals.css), so it matches the
+ * page shown underneath in light and dark. The brand red lives only in the mark (icon.svg).
+ */
+:root {
+  color-scheme: light dark;
+  --bar-height: 40px;
+  --brand-ground: #ffffff;
+  --brand-bar: #fafaf9;
+  --brand-button: #ffffff;
+  --brand-hover: #f0efed;
+  --brand-text: #1c1917;
+  --brand-text-secondary: #57534e;
+  --brand-border: #e7e5e4;
+  --brand-focus: #b83823;
+  --brand-danger: #b42318;
+
+  --ground: var(--deska-bg, var(--brand-ground));
+  --bar: var(--deska-surface, var(--brand-bar));
+  --button: var(--deska-bg, var(--brand-button));
+  --button-hover: var(--deska-surface-raised, var(--brand-hover));
+  --text: var(--deska-text, var(--brand-text));
+  --text-secondary: var(--deska-text-secondary, var(--brand-text-secondary));
+  --border: var(--deska-border, var(--brand-border));
+  --focus: var(--deska-focus, var(--brand-focus));
+  --danger: var(--deska-danger, var(--brand-danger));
+  --radius-small: var(--deska-radius-small, 6px);
+
+  font-family: var(--deska-font-ui, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif);
+  font-size: 13px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --brand-ground: #161514;
+    --brand-bar: #1c1b1a;
+    --brand-button: #1f1e1d;
+    --brand-hover: #34302d;
+    --brand-text: #f5f5f4;
+    --brand-text-secondary: #c7c2bd;
+    --brand-border: #413d3a;
+    --brand-focus: #ff9b88;
+    --brand-danger: #ffa59a;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--text);
+}
+
+.bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--bar-height);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--border);
+}
+
+.mark {
+  flex: none;
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+.status {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 0 4px;
+  color: var(--danger);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.actions {
+  display: flex;
+  gap: 4px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--button);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease-out;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(0.5px);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  color: var(--text-secondary);
+}
+
+.embed {
+  position: fixed;
+  inset: var(--bar-height) 0 0 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 56ch;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.message[hidden] {
+  display: none;
+}
+
+.message-text {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.message.error {
+  color: var(--danger);
+}
+
+.spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--border);
+  border-top-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+.message.error .spinner {
+  display: none;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 2400ms;
+  }
+
+  .button {
+    transition: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .button span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .button {
+    padding: 0 6px;
+  }
+}
