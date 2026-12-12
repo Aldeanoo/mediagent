@@ -40,6 +40,7 @@ const labels = new Map(Object.entries({
   render_preview: "Generar previsualización", render_final: "Preparar alta calidad",
   analyze: "Analizar material", build_website: "Generar sitio web",
   import: "Importar material", import_path: "Importar desde equipo", intake_batch: "Subir desde navegador",
+  analyze_reference: "Analizar referencia de estilo", delete_reference: "Eliminar referencia de estilo",
   proxy: "Preparar copias de revisión", contact_sheet: "Preparar fotogramas",
   transcribe: "Transcribir vídeo", photo_enhance: "Preparar fotos", qa: "Control de calidad", report: "Generar informe",
   reel: "Reel", photo: "Foto", carousel: "Carrusel", story: "Historia", post: "Publicación",
@@ -202,6 +203,13 @@ export function homeModel(state, now = Date.now()) {
   const cards = new Map(state.contents.map(card => [card.contentId, card]));
   return {
     ...summary,
+    styles: {
+      count: state.stylesCount ?? 0,
+      contents: state.contents
+        .filter(card => card.styleName?.trim())
+        .slice(0, 4)
+        .map(card => ({ contentId: card.contentId, title: titles(card), styleName: card.styleName.trim() })),
+    },
     contents: { ...summary.contents, latest: summary.contents.latest.map(card => contentRow(state, card)) },
     calendar: { ...summary.calendar, upcoming: summary.calendar.upcoming.map(entry => {
       const card = cards.get(entry.contentId);
@@ -217,7 +225,7 @@ export function homeModel(state, now = Date.now()) {
 export function homeView(model, {
   resolveAsset = resolveLocalAsset, openTab, openContent, upload, createPiece, buildWebsite,
 }) {
-  const { material, contents, jobs, calendar, rules, decisions, website } = model;
+  const { material, contents, jobs, calendar, rules, decisions, website, styles } = model;
   const flow = statusFlow(contents.statuses);
   const failedJobs = jobs.recent.filter(job => job.status === "failed").length;
   const [nextEntry] = calendar.upcoming;
@@ -277,6 +285,18 @@ export function homeView(model, {
   const latestBlock = contents.latest.length ? dashboardBlock("Últimas piezas",
     el("ul", { class: "rows" }, ...contents.latest.map(row => contentItem(row, openContent))),
     linkButton("Ver todo", () => openTab("content"))) : null;
+  const stylesBlock = styles && (styles.count > 0 || styles.contents.length > 0)
+    ? dashboardBlock(
+      "Estilos",
+      styles.contents.length
+        ? el("ul", { class: "rows style-list" }, ...styles.contents.map(item =>
+          el("li", { class: "row line" },
+            button(item.title, () => openContent(item.contentId), "button button-ghost button-sm link"),
+            badge(item.styleName, "neutral"))))
+        : muted("Ninguna pieza reciente tiene un estilo aplicado todavía."),
+      badge(styles.count === 1 ? "1 estilo guardado" : `${styles.count} estilos guardados`, styles.count > 0 ? "review" : "neutral"),
+    )
+    : null;
   const rulesBlock = dashboardBlock("Reglas activas", rules.preview.length
     ? el("div", { class: "stack" },
       el("ul", { class: "rows" }, ...rules.preview.map(rule => el("li", { class: "row stack rule-preview" },
@@ -294,7 +314,7 @@ export function homeView(model, {
       ? "Aún no hay piezas. Crea la primera y aquí verás su avance, del borrador a la publicación."
       : "Aún no hay piezas porque falta material. Sube vídeos o fotos y aquí verás cada pieza, del borrador a la publicación.",
     nextStep),
-    el("div", { class: "dashboard-grid" }, ...[jobsBlock, upcomingBlock, latestBlock, rulesBlock].filter(Boolean)),
+    el("div", { class: "dashboard-grid" }, ...[jobsBlock, upcomingBlock, latestBlock, stylesBlock, rulesBlock].filter(Boolean)),
     el("section", { class: "stack quick-actions", "aria-labelledby": "dashboard-actions" },
       el("h2", { id: "dashboard-actions" }, "Acciones rápidas"),
       el("div", { class: "quick-grid" },
@@ -330,17 +350,18 @@ function chevron(direction) {
   return svg;
 }
 
-/** What a content list row shows: title, version and the status the user should see. */
+/** What a content list row shows: title, version, optional style and the status the user should see. */
 function contentRow(state, card) {
   return { contentId: card.contentId, title: titles(card), revision: card.revision,
-    status: reviewStatus(card, reviewState(state, card)) };
+    status: reviewStatus(card, reviewState(state, card)), styleName: card.styleName?.trim() || undefined };
 }
 
 function contentItem(row, select) {
   const control = button("", () => select(row.contentId), "item-button");
   control.append(el("span", { class: "line" }, el("strong", { translate: "no" }, row.title), chevron("right")),
     el("span", { class: "card-meta" }, statusBadge(row.status),
-      el("span", { class: "version" }, "v" + row.revision)));
+      el("span", { class: "version" }, "v" + row.revision),
+      ...(row.styleName ? [badge(row.styleName, "review")] : [])));
   return el("li", {}, control);
 }
 
@@ -476,6 +497,7 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
       el("div", { class: "card-meta" }, badge(label, tone), ...(mark ? [mark] : []),
         el("span", { class: "version" }, "v" + card.revision),
         ...(card.uploaded ? [statusBadge("uploaded")] : []),
+        ...(card.styleName?.trim() ? [badge(card.styleName.trim(), "review")] : []),
         el("span", { class: "duration", hidden: "" }))));
   const notes = el("div", { class: "stack review-notes" });
   const decision = el("section", { class: "card decision", "aria-labelledby": "decision-title" },
@@ -563,6 +585,17 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
   if (decisionBody.children.length) {
     decision.append(decisionBody);
     notes.append(decision);
+  }
+  if (card.styleName?.trim() || card.styleSummary?.trim()) {
+    const styleSection = el("section", { class: "card style-card" },
+      el("header", { class: "card-header" },
+        el("div", { class: "line" },
+          el("h3", {}, "Estilo aplicado"),
+          ...(card.styleName?.trim() ? [badge(card.styleName.trim(), "review")] : []))),
+      ...(card.styleSummary?.trim()
+        ? [el("div", { class: "card-content" }, el("p", { class: "muted" }, card.styleSummary.trim()))]
+        : []));
+    notes.append(styleSection);
   }
   if (card.caption) notes.append(el("section", { class: "stack" },
     el("h3", {}, "Texto de la publicación"), el("p", { class: "copy", translate: "no" }, card.caption)));

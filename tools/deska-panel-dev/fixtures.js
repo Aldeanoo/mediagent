@@ -8,6 +8,8 @@ export const card = {
   posterFile: "media/review-poster.jpg",
   caption: "Dal banco al forno, cinque secondi nella nostra cucina.",
   qaSummary: "Fragmento real de 5 s en formato vertical, con dos fotogramas.",
+  styleName: "Estilo ASMR cocina",
+  styleSummary: "Planos 1–1,8 s · Cálido natural · Karaoke · 117–123 BPM",
   updatedAt: "2026-12-11T12:15:00Z",
 };
 
@@ -19,6 +21,7 @@ export const job = {
 export const snapshot = {
   business: { id: "biz_fuoco", name: "Pizzeria Fuoco Lento", isExample: true },
   inventory: { videos: 24, photos: 12, analyzed: 18, totalMinutes: 46.5 },
+  stylesCount: 1,
   contents: [card, {
     contentId: "cnt_fuoco_02", title: "L’impasto riposa", status: "draft",
     revision: 1, updatedAt: "2026-12-11T12:00:00Z",

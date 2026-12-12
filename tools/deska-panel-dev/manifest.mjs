@@ -66,11 +66,11 @@ batch.properties.status.maxLength = 10;
 // core tool's description already gives. validate-manifest.mjs prints the listed and withheld
 // actions and fails when Deska would withhold a different set than withheldFromListing.
 const actions = [
-  ["get_pending_decisions", "Lee hasta tres decisiones del negocio activo. Para seguir, envía su businessId y el último decisionId como afterDecisionId.",
+  ["get_pending_decisions", "Lee hasta 3 decisiones del negocio activo; envía businessId y afterDecisionId para seguir.",
     object({ businessId, afterDecisionId: decisionId }, []),
     object({ businessId, decisions: list(decisionItem, 3), hasMore: { type: "boolean" },
       error: { ...error, maxLength: 8, enum: [...error.enum, "conflict"] } }, ["decisions", "hasMore"])],
-  ["ack_decisions", "Confirma decisiones tramitadas en el núcleo, con el businessId leído y el outcome de cada decisionId. Los fallos transitorios no se confirman.",
+  ["ack_decisions", "Confirma decisiones tramitadas con businessId y outcome por decisionId (no fallos transitorios).",
     scoped(object({ decisions: list(resolution, 100) }))],
   ["get_website_request", "Lee la solicitud de Generar sitio web, con su negocio y su hora. El resultado va con set_website.",
     object(), object({ request: websiteRequest, error }, [])],
@@ -80,10 +80,10 @@ const actions = [
   ["focus_content", "Abre una ficha e intenta reproducir su vídeo si autoplay es true.", scoped(object({ contentId, autoplay: { type: "boolean" } }))],
   ["remove_content", "Retira una ficha de la vista.", scoped(object({ contentId }))],
   ["set_calendar", "Reemplaza las entradas del calendario.", scoped(object({ entries: snapshot.properties.calendar }))],
-  ["set_website", "Muestra la generación del sitio, la ruta local de index.html y una captura opcional de media/.",
+  ["set_website", "Estado del sitio web, ruta local de index.html y captura opcional en media/.",
     toSchema(PanelWebsiteState)],
   ["upsert_content", "Añade o actualiza una ficha con sus medios de media/, incluidos los storyboardFiles.", scoped(card)],
-  ["set_intake_catalog", "Actualiza las campañas, los medios y los equipos disponibles para crear piezas o importar.", toSchema(PanelIntakeCatalog)],
+  ["set_intake_catalog", "Actualiza campañas, medios y equipos disponibles para crear piezas o importar.", toSchema(PanelIntakeCatalog)],
   ["get_panel_state", "Lee el negocio activo, los recuentos, las fichas visibles con su revisión y la ficha abierta.",
     object(), object({
       businessId,
@@ -117,7 +117,7 @@ export const manifest = {
   sdk: 8,
   contributes: { panel: { entry: "index.html", scope: "global", size: { width: 480, height: 720 } } },
   agent: {
-    summary: "Muestra el estado de un negocio de Marketing OS y guarda sus decisiones de revisión. Una escritura con businessId solo se aplica a ese negocio.",
+    summary: "Estado de un negocio de Marketing OS y decisiones de revisión. Con businessId solo afecta a ese negocio.",
     actions,
   },
 };

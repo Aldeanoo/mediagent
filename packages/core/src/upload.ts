@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import {
-  ImportVersionJobInput, checkUploadedVideo, keptAsUploaded, newId, newVersionBlocker, uploadRefusal, uploadSizeBlocker,
+  ImportVersionJobInput, checkUploadedVideo, keptAsUploaded, newId, newVersionBlocker, uploadRefusal, uploadSizeBlocker, uploadedStyleQa,
   type ContentItem, type Deliverable, type Job, type MediaEngine, type Revision, type UploadedFile, type UploadIssue,
 } from "@mos/schemas";
 import { hashFile } from "@mos/media-engine";
@@ -127,8 +127,9 @@ export async function runImportVersion(
       await mkdir(dirname(dir), { recursive: true });
       await rename(stage, dir);
       const at = (path: string) => rel(ws, join(dir, relative(stage, path)));
+      const selection = await ws.content(contentId);
       const file = ({ deliverable }: UploadedFile, path: string): Deliverable => ({
-        ...deliverable, id: newId("deliverable"), revisionId, path: at(path), createdAt: nowIso(),
+        ...deliverable, qa: uploadedStyleQa(deliverable.qa, selection), id: newId("deliverable"), revisionId, path: at(path), createdAt: nowIso(),
       });
       const data = {
         origin: "upload" as const,

@@ -10,7 +10,7 @@ export const tables = {
   business: "businesses", brand: "businesses", preferences: "businesses",
   asset: "assets", campaign: "campaigns", content: "contents", revision: "revisions",
   deliverable: "deliverables", job: "jobs", calendar: "calendar", notification: "notifications",
-  asset_upload: "asset_uploads", version_upload: "version_uploads", rule_attachment: "rule_attachments",
+  asset_upload: "asset_uploads", version_upload: "version_uploads", rule_attachment: "rule_attachments", style_reference: "style_references",
 } satisfies Record<Entity, string>;
 
 export function columns(entity: Entity) {

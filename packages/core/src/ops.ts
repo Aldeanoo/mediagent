@@ -14,7 +14,9 @@ import {
   isUploadedVersion,
   newVersionBlocker,
   planBase,
+  renderStylePlan,
   reworkBlocker,
+  styleEditing,
   versionUseBlocker,
   withFeedback,
   type Business,
@@ -31,8 +33,9 @@ import {
 } from "@mos/schemas";
 import { Workspace, WorkspaceError, nowIso, withDiskLock, writeJson } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
-import { validateLocalSource } from "./local-source.ts";
+import { isPrivateReferencePath, validateLocalSource } from "./local-source.ts";
 import { assertReviewedPreview, captureRevisionInputs, hasUsableRender, missingRenderInputs } from "./revision-inputs.ts";
+import { resolveContentStyle } from "./style-references.ts";
 
 export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".webm", ".heic", ".heif", ".avif", ".jpg", ".jpeg", ".png", ".webp", ".wav", ".m4a", ".mp3"]);
 
@@ -146,7 +149,9 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
       if (options.validatePath) await validateLocalSource(path, "file");
       const before = await stat(path);
       if (!before.isFile()) throw new Error("La ruta no es un archivo.");
-      const identity = fileIdentity(await realpath(path), before);
+      const canonical = await realpath(path);
+      if (isPrivateReferencePath(canonical)) return { path, reason: "Los archivos de referencia son privados." };
+      const identity = fileIdentity(canonical, before);
       const cached = cache[identity];
       let pr: Awaited<ReturnType<MediaEngine["probe"]>>;
       let refreshCache = !cached;
@@ -296,7 +301,7 @@ export async function proposeRevision(
     : addRevision(ws, contentId, plan, options.transcriptModel));
 }
 
-async function planInputs(ws: Workspace, plan: EditPlan, transcriptModel?: string) {
+async function planInputs(ws: Workspace, content: ContentItem, plan: EditPlan, transcriptModel?: string) {
   const assets = new Set((await ws.assets()).map((a) => a.id));
   const missing = plan.clips.filter((c) => !assets.has(c.assetId)).map((c) => c.assetId);
   if (missing.length) throw new WorkspaceError("invalid", `unknown assets in plan: ${[...new Set(missing)].join(", ")}`);
@@ -306,10 +311,14 @@ async function planInputs(ws: Workspace, plan: EditPlan, transcriptModel?: strin
   if (unknownRules.length) throw new WorkspaceError("invalid", `rulesApplied references inactive/unknown rules: ${unknownRules.join(", ")}`);
   const missingRules = rules.filter(({ id }) => !plan.rulesApplied.includes(id));
   if (missingRules.length) throw new WorkspaceError("invalid", `Faltan reglas activas en rulesApplied: ${missingRules.map(({ id }) => id).join(", ")}`);
-  return captureRevisionInputs(ws, plan, prefs, transcriptModel);
+  const style = await resolveContentStyle(ws, content, prefs);
+  const editing = styleEditing(prefs.editing, style, rules);
+  const pinnedPlan = renderStylePlan(plan, editing, style, rules);
+  const renderInputs = await captureRevisionInputs(ws, pinnedPlan, { ...prefs, editing }, transcriptModel);
+  return { plan: pinnedPlan, renderInputs };
 }
 
-async function queuePreview(ws: Workspace, input: Partial<RenderJobInput> & Pick<RenderJobInput, "contentId" | "revisionId">, idempotencyKey: string) {
+async function queuePreview(ws: Workspace, input: Partial<RenderJobInput> & Pick<RenderJobInput, "contentId" | "revisionId"> & { request?: string }, idempotencyKey: string) {
   try {
     return (await ws.createJob({ type: "render_preview", input, idempotencyKey })).job;
   } catch (error) {
@@ -323,8 +332,8 @@ async function addRevision(ws: Workspace, contentId: string, plan: EditPlan, tra
   assertAllowed(newVersionBlocker(content));
   // After an uploaded version the plan starts from the latest generated one; with none, only uploads remain.
   assertAllowed(planBase(await ws.revisions(contentId), content.currentRevisionId).blocker);
-  const renderInputs = await planInputs(ws, plan, transcriptModel);
-  const { revision } = await ws.createRevision(contentId, { editPlan: plan, renderInputs }, "rendering");
+  const pinned = await planInputs(ws, content, plan, transcriptModel);
+  const { revision } = await ws.createRevision(contentId, { editPlan: pinned.plan, renderInputs: pinned.renderInputs }, "rendering");
   return { revision, job: await queuePreview(ws, { contentId, revisionId: revision.id }, `render_preview:${revision.id}`) };
 }
 
@@ -333,13 +342,14 @@ async function reworkRevision(ws: Workspace, contentId: string, plan: EditPlan, 
   if (!content.currentRevisionId) throw new WorkspaceError("invalid", "El contenido todavía no tiene ninguna versión. Crea la primera.");
   const revision = await ws.revision(contentId, content.currentRevisionId);
   const running = await activePreviewJob(ws, contentId);
+  const request = digestRenderData({ plan, transcriptModel });
   if (running?.input.mode === "replace" && running.input.revisionId === revision.id &&
-    digestRenderData(running.input.plan) === digestRenderData(plan)) return { revision, job: running };
+    (running.input.request ?? digestRenderData({ plan: running.input.plan, transcriptModel: undefined })) === request) return { revision, job: running };
   assertAllowed(reworkBlocker(content, revision));
-  const renderInputs = await planInputs(ws, plan, transcriptModel);
+  const pinned = await planInputs(ws, content, plan, transcriptModel);
   await ws.setContentStatus(contentId, "rendering");
   const job = await queuePreview(ws, {
-    contentId, revisionId: revision.id, mode: "replace", plan, renderInputs, replacesPreviewId: revision.preview?.id,
+    contentId, revisionId: revision.id, mode: "replace", ...pinned, request, replacesPreviewId: revision.preview?.id,
   }, `render_preview:${revision.id}:${randomUUID()}`);
   return { revision, job };
 }

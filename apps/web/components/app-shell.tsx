@@ -135,6 +135,13 @@ function resolveBreadcrumbs(pathname: string): Array<{ label: string; href?: str
   if (pathname === "/app") {
     return [{ label: "Panel" }];
   }
+  if (pathname.startsWith("/app/studio/styles/")) {
+    return [
+      { label: "Estudio de contenido", href: "/app/studio" },
+      { label: "Estilos", href: "/app/studio?tab=styles" },
+      { label: "Referencia de estilo" },
+    ];
+  }
   if (pathname.startsWith("/app/studio/")) {
     return [
       { label: "Estudio de contenido", href: "/app/studio" },

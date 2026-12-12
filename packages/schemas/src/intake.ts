@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Platform } from "./content.ts";
-import { AssetId, CampaignId, DeviceId, JobId, Sha256 } from "./ids.ts";
+import { AssetId, CampaignId, DeviceId, JobId, Sha256, StyleReferenceId, BusinessStyleId } from "./ids.ts";
 import { MediaAsset } from "./media.ts";
 
 export const MAX_PATH_IMPORT_FILES = 500;
@@ -59,6 +59,6 @@ export const BrowserBatchRequest = PathBatch.pick({ assetIds: true }).extend({
 export const CreatePieceRequest = z.object({
   requestId: z.uuid(), title: z.string().trim().min(1).max(120), objective: z.string().trim().min(1).max(1000),
   platform: Platform, campaignId: CampaignId, assetIds: z.array(AssetId).min(1).max(60),
-  deviceId: DeviceId.optional(),
-}).strict();
+  deviceId: DeviceId.optional(), styleReferenceId: StyleReferenceId.optional(), styleId: BusinessStyleId.optional(),
+}).strict().refine((value) => !(value.styleId && value.styleReferenceId), { message: "Elige un estilo o una referencia." });
 export type CreatePieceRequest = z.infer<typeof CreatePieceRequest>;

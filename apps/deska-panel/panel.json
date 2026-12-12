@@ -22,11 +22,11 @@
     }
   },
   "agent": {
-    "summary": "Muestra el estado de un negocio de Marketing OS y guarda sus decisiones de revisión. Una escritura con businessId solo se aplica a ese negocio.",
+    "summary": "Estado de un negocio de Marketing OS y decisiones de revisión. Con businessId solo afecta a ese negocio.",
     "actions": [
       {
         "name": "get_pending_decisions",
-        "description": "Lee hasta tres decisiones del negocio activo. Para seguir, envía su businessId y el último decisionId como afterDecisionId.",
+        "description": "Lee hasta 3 decisiones del negocio activo; envía businessId y afterDecisionId para seguir.",
         "kind": "read",
         "input": {
           "type": "object",
@@ -129,7 +129,7 @@
       },
       {
         "name": "ack_decisions",
-        "description": "Confirma decisiones tramitadas en el núcleo, con el businessId leído y el outcome de cada decisionId. Los fallos transitorios no se confirman.",
+        "description": "Confirma decisiones tramitadas con businessId y outcome por decisionId (no fallos transitorios).",
         "kind": "write",
         "input": {
           "type": "object",
@@ -480,7 +480,7 @@
       },
       {
         "name": "set_website",
-        "description": "Muestra la generación del sitio, la ruta local de index.html y una captura opcional de media/.",
+        "description": "Estado del sitio web, ruta local de index.html y captura opcional en media/.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -605,6 +605,14 @@
               "type": "string",
               "maxLength": 500
             },
+            "styleName": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "styleSummary": {
+              "type": "string",
+              "maxLength": 200
+            },
             "updatedAt": {
               "type": "string",
               "maxLength": 40
@@ -625,7 +633,7 @@
       },
       {
         "name": "set_intake_catalog",
-        "description": "Actualiza las campañas, los medios y los equipos disponibles para crear piezas o importar.",
+        "description": "Actualiza campañas, medios y equipos disponibles para crear piezas o importar.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -1040,6 +1048,14 @@
                     "type": "string",
                     "maxLength": 500
                   },
+                  "styleName": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "styleSummary": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
                   "updatedAt": {
                     "type": "string",
                     "maxLength": 40
@@ -1149,6 +1165,10 @@
                   "status"
                 ]
               }
+            },
+            "stylesCount": {
+              "type": "integer",
+              "minimum": 0
             },
             "updatedAt": {
               "type": "string",

@@ -28,7 +28,7 @@ Abre `http://localhost:3000`. La interfaz identifica los datos de demostración 
 
 ## API y Web App con Supabase
 
-1. Aplica las 13 [migraciones](../supabase/README.md) en orden, de `001_schema.sql` a `013_version_uploads.sql`. Usa SQL Editor o `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` conectado directamente o por el pooler en modo sesión. Crea el bucket privado `marketing-os` y configura `MOS_STORAGE_MAX_OBJECT_MB=50` para el plan gratuito. Comprueba que `SUPABASE_STORAGE_BUCKET` coincida.
+1. Aplica las 14 [migraciones](../supabase/README.md) en orden, de `001_schema.sql` a `014_style_references.sql`. Usa SQL Editor o `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` conectado directamente o por el pooler en modo sesión. Crea el bucket privado `marketing-os` y configura `MOS_STORAGE_MAX_OBJECT_MB=50` para el plan gratuito. Comprueba que `SUPABASE_STORAGE_BUCKET` coincida.
 2. Configura `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el `.env` raíz. La Web App usa la URL y la clave pública desde `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` cuando están definidas, o sus equivalentes de servidor para esos dos valores. Para habilitar botones OAuth sociales en `/auth/login` y `/auth/register`, define `NEXT_PUBLIC_AUTH_PROVIDERS` (por ejemplo `google,discord`) y `NEXT_PUBLIC_SITE_URL` según la [guía de proveedores de acceso](auth-providers.md). La URL local de la API por defecto es `http://localhost:8787`. Usa la clave de servicio solo en el servidor.
 3. Deja `NEXT_PUBLIC_API_MOCK=0` y arranca cada servicio en una terminal. Registra la cuenta en la Web App. Si Supabase exige confirmación por correo, confírmala y entra antes de crear un negocio o cargar el seed SQL para ese usuario.
 
