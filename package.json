@@ -12,6 +12,7 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "test:e2e": "pnpm --filter @mos/e2e test:e2e",
+    "bench:data": "tsx tools/bench/data.ts",
     "lint": "pnpm -r --if-present lint",
     "skills": "node scripts/link-skills.mjs",
     "mcp": "pnpm --filter @mos/mcp start",
