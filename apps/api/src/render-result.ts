@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import {
-  Deliverable, MAX_UPLOAD_BYTES, RenderJobInput, Revision, settleFinalRender, verifiedRender,
+  Deliverable, MAX_UPLOAD_BYTES, RenderJobInput, Revision, renderTargetBlocker, settleFinalRender, verifiedRender,
   type ContentItem, type Job, type RenderKind,
 } from "@mos/schemas";
 import { objectKey, StorageUnavailable, type ObjectStorage } from "@mos/storage";
@@ -9,7 +9,7 @@ import type { Actor } from "./auth.ts";
 import { ApiFailure, conflict, invalid } from "./errors.ts";
 import { compareAndPut, getRow } from "./operations.ts";
 import type { Transaction } from "./repo.ts";
-import { planDigest, releaseRendering, staleVersion } from "./versions.ts";
+import { assertAllowed, planDigest, releaseRendering, staleVersion } from "./versions.ts";
 
 const RenderOutput = z.object({
   deliverable: Deliverable,
@@ -47,15 +47,10 @@ export async function assertRenderObject(
   if (bytes !== file.sizeBytes || hash.digest("hex") !== file.sha256) throw mismatch();
 }
 
-/** A render only lands on the version as it was when it was asked for. */
+/** A render only lands on the version as it was when it was asked for, and an HQ file never replaces another. */
 function assertRenderTarget(kind: RenderKind, input: RenderJobInput & { planSha256?: unknown }, content: ContentItem, revision: Revision) {
-  const { id } = revision;
-  const changed = kind === "preview"
-    ? content.currentRevisionId !== id || content.inUseRevisionId === id || content.pendingUseRevisionId === id
-      || (input.mode === "replace" && revision.preview?.id !== input.replacesPreviewId)
-    // An HQ render belongs to the version it was chosen from, whichever version is current now.
-    : typeof input.planSha256 === "string" && input.planSha256 !== planDigest(revision.editPlan);
-  if (changed) throw staleVersion();
+  const samePlan = typeof input.planSha256 !== "string" || input.planSha256 === planDigest(revision.editPlan);
+  assertAllowed(renderTargetBlocker(kind, input, content, revision, samePlan));
 }
 
 type RenderOutcome =
@@ -89,10 +84,7 @@ export async function publishRender(tx: Transaction, actor: Actor, job: Job, res
   const qaFailed = {
     status: "failed", error: { code: "qa_failed", message: "La vista previa no superó los controles de calidad.", retryable: false },
   } as const;
-  if (kind === "final") {
-    if (!passed) throw new ApiFailure(409, "qa_failed", "El entregable final requiere controles de calidad aprobados.");
-    if (verifiedRender(revision.data, "final")) throw new ApiFailure(409, "final_exists", "La revisión ya tiene un entregable final.");
-  }
+  if (kind === "final" && !passed) throw new ApiFailure(409, "qa_failed", "El entregable final requiere controles de calidad aprobados.");
   const rework = kind === "preview" && mode === "replace";
   if (!rework || passed) {
     const previous = await tx.get("deliverable", deliverable.id, true);

@@ -1,5 +1,5 @@
 import {
-  EditPlan, Revision, StyleRule, chooseVersion, feedbackBlocker, newId, settledContentStatus, useBlocker, verifiedRender, withFeedback,
+  EditPlan, Revision, StyleRule, chooseVersion, feedbackBlocker, isJobActive, newId, settledContentStatus, useBlocker, verifiedRender, withFeedback,
   type ContentItem, type FeedbackBody, type Job, type JobHandle, type VersionBlocker,
 } from "@mos/schemas";
 import type { z } from "zod";
@@ -36,8 +36,7 @@ export async function contentVersion(tx: Transaction, actor: Actor, contentId: s
 
 /** A preview render that is queued, running, or failed and waiting for its automatic retry. */
 export function isActivePreview(job: Job) {
-  return job.type === "render_preview" && (["queued", "analyzing", "processing"].includes(job.status)
-    || (job.status === "failed" && job.error?.retryable === true && job.attempts < job.maxAttempts));
+  return job.type === "render_preview" && isJobActive(job);
 }
 
 async function previewJobs(tx: Transaction, businessId: string, contentId: string, revisionId?: string) {

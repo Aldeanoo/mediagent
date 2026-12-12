@@ -20,6 +20,7 @@ import {
   Transcript,
   TranscriptSelection,
   AssetId,
+  calendarEntryBlocker,
   canTransition,
   newId,
   settledContentStatus,
@@ -544,9 +545,8 @@ export class Workspace {
         if (!entry.format.trim() || !content || content.businessId !== b.id) {
           throw new WorkspaceError("invalid", `La entrada del calendario no coincide con un contenido elegible (${entry.contentId}).`);
         }
-        if (entry.status === "confirmed" && !content.inUseRevisionId) {
-          throw new WorkspaceError("invalid", `Elige una versión en uso de «${content.title}» antes de confirmar su fecha (${entry.contentId}).`);
-        }
+        const blocker = calendarEntryBlocker(entry, content);
+        if (blocker) throw new WorkspaceError("invalid", `${blocker} (${entry.contentId})`);
       }
       if (published.size) throw new WorkspaceError("invalid", "Conserva las entradas publicadas al actualizar el calendario.");
       await writeJson(this.p("calendar.json"), next);

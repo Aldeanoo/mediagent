@@ -1,11 +1,12 @@
-import type { ContentItem, ContentStatus, Deliverable, Revision } from "./content.ts";
+import type { Calendar, ContentItem, ContentStatus, Deliverable, Revision } from "./content.ts";
 import type { RenderKind } from "./edit-plan.ts";
+import type { Job } from "./jobs.ts";
 
 /**
  * Rules of the versions of a content, shared by the local core and the API.
  * Pure: callers read the records, check their own files or locks, and store the result.
  */
-export type VersionErrorCode = "content_rendering" | "stale_revision" | "version_in_use" | "preview_required";
+export type VersionErrorCode = "content_rendering" | "stale_revision" | "version_in_use" | "preview_required" | "final_exists";
 export interface VersionBlocker { code: VersionErrorCode; message: string }
 
 const rendering: VersionBlocker = {
@@ -46,12 +47,75 @@ export function feedbackBlocker(content: ContentItem, revisionId: string): Versi
   return content.currentRevisionId !== revisionId ? stale : newVersionBlocker(content);
 }
 
-/** Why this version cannot be chosen. It can while ANOTHER version renders, never while its own files may change. */
-export function useBlocker(content: ContentItem, revision: Revision): VersionBlocker | undefined {
-  if (content.status === "rendering" && content.currentRevisionId === revision.id) return rendering;
+/** Why this version cannot be in use or waiting to be: it needs a preview or HQ file that passed QA. */
+export function checkedFileBlocker(revision: Revision): VersionBlocker | undefined {
   if (!verifiedRender(revision, "preview") && !verifiedRender(revision, "final")) {
     return { code: "preview_required", message: "Esta versión no tiene una vista previa que haya superado los controles de calidad." };
   }
+}
+
+/** Why this version cannot be chosen. It can while ANOTHER version renders, never while its own files may change. */
+export function useBlocker(content: ContentItem, revision: Revision): VersionBlocker | undefined {
+  if (content.status === "rendering" && content.currentRevisionId === revision.id) return rendering;
+  return checkedFileBlocker(revision);
+}
+
+/**
+ * Why a finished render can no longer land on its version. A preview only lands on the current version while it is
+ * neither in use nor pending (a rework also on the preview it replaces). An HQ file lands on the version it was chosen
+ * from, whichever is current, when that version still has the plan it was asked for (`samePlan`) and no HQ file yet.
+ */
+export function renderTargetBlocker(
+  kind: RenderKind, input: { mode?: unknown; replacesPreviewId?: unknown }, content: ContentItem, revision: Revision, samePlan: boolean,
+): VersionBlocker | undefined {
+  const { id } = revision;
+  const changed = kind === "preview"
+    ? content.currentRevisionId !== id || content.inUseRevisionId === id || content.pendingUseRevisionId === id
+      || (input.mode === "replace" && revision.preview?.id !== input.replacesPreviewId)
+    : !samePlan;
+  if (changed) return { code: "stale_revision", message: "La tarea corresponde a una versión que ya cambió." };
+  if (kind === "final" && verifiedRender(revision, "final")) {
+    return { code: "final_exists", message: "La revisión ya tiene un entregable final." };
+  }
+}
+
+/** Why a calendar entry cannot be saved for this content: a confirmed date needs a version in use. */
+export function calendarEntryBlocker(
+  entry: Pick<Calendar["entries"][number], "status">, content: Pick<ContentItem, "title" | "inUseRevisionId">,
+): string | undefined {
+  if (entry.status === "confirmed" && !content.inUseRevisionId) {
+    return `Elige una versión en uso de «${content.title}» antes de confirmar su fecha.`;
+  }
+}
+
+const ACTIVE_JOB_STATUSES: readonly Job["status"][] = ["queued", "analyzing", "processing"];
+
+/** A job that is queued, running, or failed and waiting for its automatic retry. */
+export function isJobActive(job: Pick<Job, "status" | "attempts" | "maxAttempts" | "error">): boolean {
+  return ACTIVE_JOB_STATUSES.includes(job.status)
+    || (job.status === "failed" && job.error?.retryable === true && job.attempts < job.maxAttempts);
+}
+
+/** The latest HQ render asked for this version, if any. */
+export function latestFinalJob<J extends Pick<Job, "type" | "input" | "createdAt" | "updatedAt">>(jobs: readonly J[], revisionId: string): J | undefined {
+  return jobs
+    .filter((job) => job.type === "render_final" && job.input.revisionId === revisionId)
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || b.updatedAt.localeCompare(a.updatedAt))[0];
+}
+
+/** HQ state of a version waiting to be in use. */
+export type PendingUseState = "preparing" | "failed";
+
+/**
+ * HQ state of the version waiting to be in use: "preparing" while its render may still finish,
+ * "failed" when only the person can start it again.
+ */
+export function pendingUseState(content: Pick<ContentItem, "pendingUseRevisionId">, jobs: readonly Job[]): PendingUseState | undefined {
+  const revisionId = content.pendingUseRevisionId;
+  if (!revisionId) return undefined;
+  const job = latestFinalJob(jobs, revisionId);
+  // A completed job means the content is about to show the new version in use.
+  return job && !isJobActive(job) && (job.status === "failed" || job.status === "cancelled") ? "failed" : "preparing";
 }
 
 /** The person chose a version. Without an HQ file it waits as pending, and the version in use stays in use. */

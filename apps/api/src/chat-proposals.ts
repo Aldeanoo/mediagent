@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { AddRuleBody, BusinessId, Calendar, CalendarEntry, ContentId, FeedbackBody, feedbackBlocker } from "@mos/schemas";
+import { AddRuleBody, BusinessId, Calendar, CalendarEntry, ContentId, FeedbackBody, calendarEntryBlocker, feedbackBlocker, type ContentItem } from "@mos/schemas";
 import { z } from "zod";
 import type { Actor } from "./auth.ts";
 import type { buildChatContext } from "./chat-context.ts";
@@ -18,7 +18,11 @@ const SignedProposal = z.object({
   action: ProposalAction, businessId: BusinessId, principal: z.string(), version: z.number(), expiresAt: z.number(),
 });
 type ChatData = Awaited<ReturnType<typeof buildChatContext>>["data"];
-const notInUse = (title: string) => invalid("Elige una versión en uso de «" + title + "» antes de confirmar su fecha.");
+/** A calendar proposal confirms its date, so its content needs a version in use. */
+function assertInUse(content: Pick<ContentItem, "title" | "inUseRevisionId">) {
+  const blocker = calendarEntryBlocker({ status: "confirmed" }, content);
+  if (blocker) throw invalid(blocker);
+}
 const stale = () => new ApiFailure(409, "proposal_stale", "El negocio cambió desde que se creó la propuesta. Pide una propuesta actualizada.");
 const subject = (actor?: Actor) => actor?.kind === "user" ? "user:" + actor.userId
   : actor?.kind === "device" ? "device:" + actor.deviceId : "demo";
@@ -45,7 +49,7 @@ export function chatProposals(signingSecret?: string) {
             ? "\nAprender como regla: " + (action.review.ruleText || action.review.feedback) : "");
           version = content.version;
         } else {
-          if (!content.inUseRevisionId) throw notInUse(content.title);
+          assertInUse(content);
           description = content.title + " · " + action.entry.platform + " · " + action.entry.format + " · " + action.entry.date
             + (action.entry.note ? " · " + action.entry.note : "");
           version = data.calendarVersion;
@@ -81,7 +85,7 @@ export function chatProposals(signingSecret?: string) {
           await recordFeedback(tx, actor, contentId, action.review);
           return { status: "applied", contentId };
         }
-        if (!content.data.inUseRevisionId) throw notInUse(content.data.title);
+        assertInUse(content.data);
         const current = await tx.get("calendar", businessId, true);
         const calendar = current?.data ?? Calendar.parse({ businessId });
         if ((current?.version ?? 0) !== version) throw stale();

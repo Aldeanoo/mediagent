@@ -1,5 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { Business, BusinessId, IsoDate, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse, type Deliverable } from "@mos/schemas";
+import {
+  Business, BusinessId, IsoDate, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse,
+  calendarEntryBlocker, checkedFileBlocker, type Calendar, type ContentItem, type Deliverable,
+} from "@mos/schemas";
 import type { ObjectStorage } from "@mos/storage";
 import { z } from "zod";
 import type { Actor } from "./auth.ts";
@@ -45,6 +48,36 @@ function comparable(entity: Entity, input: object) {
   return data;
 }
 
+/**
+ * The versions a pushed content points at must be versions of that content with a file that passed QA.
+ * Only pointers that changed are checked: rows stored before this rule keep syncing.
+ */
+async function assertChosenVersions(tx: Transaction, content: ContentItem, previous: ContentItem | undefined) {
+  for (const key of ["inUseRevisionId", "pendingUseRevisionId"] as const) {
+    const revisionId = content[key];
+    if (!revisionId || revisionId === previous?.[key]) continue;
+    const revision = await tx.get("revision", revisionId);
+    if (!revision || revision.businessId !== content.businessId || revision.data.contentId !== content.id) {
+      throw invalid("La versión elegida de «" + content.title + "» no es una versión de esa pieza.");
+    }
+    const blocker = checkedFileBlocker(revision.data);
+    if (blocker) throw new ApiFailure(409, blocker.code, blocker.message);
+  }
+}
+
+/** A confirmed date needs a content of the business with a version in use, as in the local workspace. */
+async function assertCalendar(tx: Transaction, businessId: string, calendar: Calendar) {
+  for (const entry of calendar.entries) {
+    if (entry.status !== "confirmed") continue;
+    const content = await tx.get("content", entry.contentId);
+    if (!content || content.businessId !== businessId) {
+      throw invalid("La entrada del calendario no coincide con un contenido elegible (" + entry.contentId + ").");
+    }
+    const blocker = calendarEntryBlocker(entry, content.data);
+    if (blocker) throw invalid(blocker);
+  }
+}
+
 export async function pushChanges(
   tx: Transaction, actor: Actor, input: Push, storage?: Pick<ObjectStorage, "objectSize" | "readObject">,
 ): Promise<PushResponse> {
@@ -53,6 +86,8 @@ export async function pushChanges(
   const items = input.changes.map((change) => ({ change, data: parseChange(change, businessId) }));
   items.sort((a, b) => order.indexOf(a.change.entity) - order.indexOf(b.change.entity));
   const result: PushResponse = { applied: [], conflicts: [] };
+  // Checked once every change is in place: a content may arrive with the revisions it points at.
+  const checks: Array<() => Promise<void>> = [];
 
   const checkFile = async (file: Deliverable, previous?: Deliverable) => {
     if (previous?.id === file.id && (previous.sha256 !== file.sha256 || previous.sizeBytes !== file.sizeBytes
@@ -99,6 +134,7 @@ export async function pushChanges(
     const now = await tx.now();
     let value = entities[entity].parse(data);
     let updateRevision: (() => Promise<unknown>) | undefined;
+    let check: (() => Promise<void>) | undefined;
     if (entity === "asset") {
       const asset = entities.asset.parse(value);
       const previous = current && entities.asset.parse(current.data);
@@ -135,6 +171,12 @@ export async function pushChanges(
       const content = entities.content.parse(value);
       await ensureParent(tx, "campaign", content.campaignId, businessId);
       value = { ...content, updatedAt: now };
+      const previous = current && entities.content.parse(current.data);
+      check = () => assertChosenVersions(tx, content, previous);
+    }
+    if (entity === "calendar") {
+      const calendar = entities.calendar.parse(value);
+      check = () => assertCalendar(tx, businessId, calendar);
     }
     if (entity === "revision") {
       const revision = entities.revision.parse(value);
@@ -181,12 +223,14 @@ export async function pushChanges(
     const saved = await tx.put(entity, id, businessId, value, expectedVersion);
     if (saved) {
       await updateRevision?.();
+      if (check) checks.push(check);
       result.applied.push({ ...ref, version: saved.version });
     } else {
       const latest = await tx.get(entity, id);
       result.conflicts.push({ ...ref, current: latest?.businessId === businessId ? conflictData(latest.data, latest.version) : null });
     }
   }
+  for (const check of checks) await check();
   return result;
 }
 

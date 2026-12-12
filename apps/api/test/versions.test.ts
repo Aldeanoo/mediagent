@@ -347,3 +347,38 @@ test("accepts a re-sent revision whose only change is the empty feedback history
   const again = api.syncPush.res.parse(await (await push(stored!.version)).json());
   expect(again).toEqual({ applied: [{ entity: "revision", id: revisionId, version: stored!.version + 1 }], conflicts: [] });
 });
+
+test("sync refuses a content pointing at a foreign or unchecked version and a confirmed date without a version in use", async () => {
+  const h = await harness();
+  const ready = await h.seedContent();
+  await h.previewReady(ready.contentId, ready.revisionId);
+  const draft = await h.seedContent();
+  const row = (contentId: string) => h.repo.run(async (tx) => (await tx.get("content", contentId))!);
+  const push = (changes: object[]) => h.request("POST", api.syncPush.path, { businessId: h.businessId, changes });
+  const pushContent = async (contentId: string, patch: Partial<ContentItem>) => {
+    const { data, version } = await row(contentId);
+    return push([{ entity: "content", id: contentId, expectedVersion: version, data: { ...data, ...patch } }]);
+  };
+  const refused = async (response: Response, status: number, code: string) => {
+    expect(response.status).toBe(status);
+    expect(await h.errorCode(response)).toBe(code);
+  };
+
+  // The version of another content, and a version without a checked file, cannot be in use or pending.
+  await refused(await pushContent(draft.contentId, { inUseRevisionId: ready.revisionId }), 400, "validation_error");
+  await refused(await pushContent(draft.contentId, { pendingUseRevisionId: draft.revisionId }), 409, "preview_required");
+  expect((await row(draft.contentId)).data.inUseRevisionId).toBeUndefined();
+  expect((await row(draft.contentId)).data.pendingUseRevisionId).toBeUndefined();
+
+  const calendar = (contentId: string) => push([{
+    entity: "calendar", id: h.businessId, expectedVersion: 1,
+    data: { businessId: h.businessId, entries: [{ date: "2026-12-10T12:00:00+01:00", contentId, platform: "instagram", format: "9:16", status: "confirmed" }] },
+  }]);
+  await refused(await calendar(ready.contentId), 400, "validation_error");
+  expect((await h.repo.run((tx) => tx.get("calendar", h.businessId)))?.version).toBe(1);
+
+  // Its own version with a checked preview can wait for its HQ file, and once in use its date can be confirmed.
+  const applied = api.syncPush.res.parse(await (await pushContent(ready.contentId, { inUseRevisionId: ready.revisionId })).json());
+  expect(applied.conflicts).toEqual([]);
+  expect(api.syncPush.res.parse(await (await calendar(ready.contentId)).json()).applied).toMatchObject([{ entity: "calendar", version: 2 }]);
+});

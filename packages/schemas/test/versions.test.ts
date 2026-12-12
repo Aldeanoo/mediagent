@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   API_ROUTES, Campaign, ContentItem, Job, JobStatus, PanelDecision, ReviseContentBody, Revision, canTransition,
   chooseVersion, feedbackBlocker, newId, newVersionBlocker, reworkBlocker, settleFinalRender, settledContentStatus,
-  useBlocker, verifiedRender, withFeedback,
+  useBlocker, verifiedRender, withFeedback, calendarEntryBlocker, pendingUseState, renderTargetBlocker,
 } from "../src/index.ts";
 
 const NOW = "2026-12-01T10:00:00.000Z";
@@ -129,5 +129,37 @@ describe("version rules", () => {
     const once = withFeedback(revision(first), "Más corto", rule);
     expect(withFeedback(once, "Más corto", rule)).toEqual(once);
     expect(withFeedback(once, "Más lento")).toMatchObject({ feedback: "Más lento", previousFeedback: ["Más corto"], learnedRuleIds: [rule] });
+  });
+});
+
+describe("shared checks of the API, the local core and the demo", () => {
+  it("lands a render only on the version as it was asked for", () => {
+    const current = content({ status: "rendering", currentRevisionId: first });
+    const rev = revision(first, { preview: true });
+    expect(renderTargetBlocker("preview", {}, current, rev, true)).toBeUndefined();
+    expect(renderTargetBlocker("preview", { mode: "replace", replacesPreviewId: "other" }, current, rev, true)?.code).toBe("stale_revision");
+    expect(renderTargetBlocker("preview", {}, { ...current, pendingUseRevisionId: first }, rev, true)?.code).toBe("stale_revision");
+    expect(renderTargetBlocker("final", {}, { ...current, currentRevisionId: second }, rev, true)).toBeUndefined();
+    expect(renderTargetBlocker("final", {}, current, rev, false)?.code).toBe("stale_revision");
+    expect(renderTargetBlocker("final", {}, current, revision(first, { final: true }), true)?.code).toBe("final_exists");
+  });
+
+  it("confirms a calendar date only for a content with a version in use", () => {
+    expect(calendarEntryBlocker({ status: "confirmed" }, content({ pendingUseRevisionId: first }))).toMatch(/versión en uso de «Reel»/);
+    expect(calendarEntryBlocker({ status: "confirmed" }, content({ inUseRevisionId: first }))).toBeUndefined();
+    expect(calendarEntryBlocker({ status: "proposed" }, content())).toBeUndefined();
+  });
+
+  it("reads the HQ state of the pending version from its latest render", () => {
+    const job = (status: string, createdAt: string, error?: object) => Job.parse({
+      id: newId("job"), businessId: newId("business"), type: "render_final", status, idempotencyKey: createdAt,
+      input: { revisionId: first }, createdAt, updatedAt: createdAt, attempts: 1, ...(error && { error }),
+    });
+    const pending = content({ pendingUseRevisionId: first });
+    const stopped = job("failed", NOW, { code: "qa_failed", message: "QA", retryable: false });
+    expect(pendingUseState(content(), [stopped])).toBeUndefined();
+    expect(pendingUseState(pending, [stopped])).toBe("failed");
+    expect(pendingUseState(pending, [job("failed", NOW, { code: "lease", message: "Reintento", retryable: true })])).toBe("preparing");
+    expect(pendingUseState(pending, [stopped, job("queued", "2026-12-01T10:01:00.000Z")])).toBe("preparing");
   });
 });

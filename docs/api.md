@@ -82,7 +82,7 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `linkStart` | `POST` | `/v1/link/start` | Usuario | Emite un código temporal de un solo uso. |
 | `linkComplete` | `POST` | `/v1/link/complete` | Código de enlace | Canjea el código por credenciales de dispositivo y guarda `capabilities` opcionales. |
 | `syncPull` | `GET` | `/v1/sync/pull` | Ámbito | Descarga cambios paginados. Admite `businessId`, `since`, `limit` y `page`. |
-| `syncPush` | `POST` | `/v1/sync/push` | Ámbito | Aplica cambios por versión y devuelve conflictos. |
+| `syncPush` | `POST` | `/v1/sync/push` | Ámbito | Aplica cambios por versión y devuelve conflictos. Rechaza una pieza cuya versión en uso o pendiente no es suya o no tiene un archivo con QA válida, y una fecha `confirmed` de una pieza sin versión en uso. |
 | `chat` | `POST` | `/v1/chat` | Demo pública o ámbito | Devuelve un stream de AI SDK para Fuoco Lento o el negocio activo. |
 | Estado de chat | `GET` | `/v1/chat/status` | Pública | Devuelve `available`, `label` y `maxInputChars`. |
 | Confirmación de chat | `POST` | `/v1/chat/confirm` | Demo pública o ámbito | Valida una propuesta firmada y devuelve su estado. |
