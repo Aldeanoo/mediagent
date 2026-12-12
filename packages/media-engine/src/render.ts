@@ -1,4 +1,4 @@
-import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { RenderKind, type EditPlan, type MediaEngine } from "@mos/schemas";
 import { buildBlurMaskFilters } from "./blur-masks.ts";
@@ -168,7 +168,14 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
 
   const outputs = [outputPath, posterPath, ...storyboardPaths].map((path) => ({ path, draft: draftPath(path) }));
   const rawAudio = draftPath(join(ctx.outDir, kind + "-mix.wav"));
+  const stillsDir = await mkdtemp(join(ctx.outDir, ".mos-stills-"));
   const [video, poster, ...frames] = outputs;
+  const totalFrames = contentFrames(plan) + cardFrames(plan);
+  const clampFrame = (time: number) => Math.max(0, Math.min(totalFrames - 1, Math.floor(time * plan.fps)));
+  const posterTime = Math.min(1, contentDuration / 3);
+  const posterFrame = clampFrame(posterTime);
+  const storyboardFrames = storyboardTimes.map(clampFrame);
+  const uniqueStillFrames = [...new Set([posterFrame, ...storyboardFrames])].sort((a, b) => a - b);
   let progress = 0;
   const report = (value: number, label?: string) => {
     if (value >= progress) ctx.onProgress?.(progress = value, label);
@@ -181,28 +188,47 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
     await run(ffmpeg, mixCommand, { signal: ctx.signal });
     const mastering = await masterFilter(rawAudio, commands, ctx.signal);
     graph.push("[" + musicIndex + ":a:0]" + mastering + ",apad,atrim=duration=" + duration + "[sound]");
+    graph.push("[pictured]split=2[vout][vstills]");
+    graph.push("[vstills]select='" + uniqueStillFrames.map((frame) => "eq(n\\," + frame + ")").join("+") + "'[stills]");
     await writeOutput(filterPath, (draft) => writeFile(draft, graph.join(";\n"), "utf8"));
     report(.12, "Renderizando desde los originales");
+    const stillsPattern = join(stillsDir, "still-%03d.jpg");
     const encoder = await encodeH264((accelerate) => [
       ...args,
       ...videoInputs.flatMap((source) => [
         ...videoThreads, "-an", "-sn", "-dn",
         ...(accelerate && videoInputs.length <= 8 && source.cuda ? cudaDecode : []), ...source.args,
       ]),
-      ...fileInput, "-i", rawAudio, "-/filter_complex", filterPath, "-map", "[pictured]", "-map", "[sound]",
+      ...fileInput, "-i", rawAudio, "-/filter_complex", filterPath, "-map", "[vout]", "-map", "[sound]",
     ],
-      [...aac, ...mp4, "-t", String(duration), video!.draft], {
+      [
+        ...aac, ...mp4, "-t", String(duration), video!.draft,
+        "-map", "[stills]", "-fps_mode", "passthrough", "-f", "image2",
+        "-pix_fmt", "yuvj420p", "-color_range", "pc", "-q:v", "2", "-start_number", "0", stillsPattern,
+      ], {
         preview: kind === "preview", signal: ctx.signal, commands,
         onLine: progressReader(duration, (value) => report(.12 + value * .78, "Renderizando desde los originales")),
       });
-    const still = async (time: number, path: string) => {
-      const argv = frameArgs(video!.draft, Math.floor(time * plan.fps) / plan.fps, path);
+    const stillByFrame = new Map<number, string>();
+    for (const [index, frame] of uniqueStillFrames.entries()) {
+      const candidate = join(stillsDir, "still-" + String(index).padStart(3, "0") + ".jpg");
+      if (await stat(candidate).then((info) => info.size > 0, () => false)) {
+        stillByFrame.set(frame, candidate);
+      }
+    }
+    const materializeStill = async (frameIndex: number, time: number, targetDraft: string) => {
+      const extracted = stillByFrame.get(frameIndex);
+      if (extracted) {
+        await copyFile(extracted, targetDraft);
+        return;
+      }
+      const argv = frameArgs(video!.draft, Math.floor(time * plan.fps) / plan.fps, targetDraft);
       commands.push(argv);
       await run(ffmpeg, argv, { signal: ctx.signal });
     };
-    await still(Math.min(1, contentDuration / 3), poster!.draft);
+    await materializeStill(posterFrame, posterTime, poster!.draft);
     for (const [index, frame] of frames.entries()) {
-      await still(storyboardTimes[index]!, frame.draft);
+      await materializeStill(storyboardFrames[index]!, storyboardTimes[index]!, frame.draft);
       report(0.9 + 0.09 * (index + 1) / frames.length, "Extrayendo storyboard");
     }
     const result = await probe(video!.draft);
@@ -224,6 +250,9 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
       outputPath, posterPath, storyboardPaths, commands,
     };
   } finally {
-    await Promise.all([rawAudio, ...outputs.map(({ draft }) => draft)].map((draft) => rm(draft, { force: true })));
+    await Promise.all([
+      rm(stillsDir, { recursive: true, force: true }),
+      ...[rawAudio, ...outputs.map(({ draft }) => draft)].map((draft) => rm(draft, { force: true })),
+    ]);
   }
 };

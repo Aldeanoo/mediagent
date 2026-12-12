@@ -27,7 +27,7 @@ vi.mock("../src/process.ts", () => ({
   run: vi.fn(),
 }));
 
-it("falls back automatically from GPU scale_cuda HDR proxy to CPU zscale path on runtime failure", async () => {
+it("falls back automatically from GPU scale_cuda HDR proxy to CPU zscale path and writes poster in-pass", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mos-proxy-fallback-"));
   try {
     const src = join(dir, "input.mov");
@@ -48,22 +48,20 @@ it("falls back automatically from GPU scale_cuda HDR proxy to CPU zscale path on
     mockedRun
       .mockRejectedValueOnce(new Error("CUDA scale_cuda unsupported pixel format"))
       .mockImplementationOnce(async (_bin, args) => {
-        await writeFile(args.at(-1)!, "proxy-bytes");
-        return "";
-      })
-      .mockImplementationOnce(async (_bin, args) => {
-        await writeFile(args.at(-1)!, "poster-bytes");
+        const proxyDraft = args.find((arg) => arg.endsWith(".mp4"))!;
+        const posterDraft = args.find((arg) => arg.endsWith(".jpg"))!;
+        await writeFile(proxyDraft, "proxy-bytes");
+        await writeFile(posterDraft, "poster-bytes");
         return "";
       });
 
     const result = await makeProxy(asset, join(dir, "out"));
     expect(result.proxyPath).toMatch(/\.mp4$/);
     expect(result.posterPath).toMatch(/\.jpg$/);
-    expect(mockedRun).toHaveBeenCalledTimes(3);
-    // 1st call: GPU scale_cuda attempt
+    // 1 failed GPU call + 1 CPU fallback call that emits both MP4 and poster JPG in a single invocation
+    expect(mockedRun).toHaveBeenCalledTimes(2);
     expect(mockedRun.mock.calls[0]![1]).toContain("-hwaccel_output_format");
     expect(mockedRun.mock.calls[0]![1].join(" ")).toContain("scale_cuda");
-    // 2nd call: CPU zscale fallback
     expect(mockedRun.mock.calls[1]![1]).not.toContain("-hwaccel_output_format");
     expect(mockedRun.mock.calls[1]![1].join(" ")).toContain("scale=w=");
     expect(mockedRun.mock.calls[1]![1].join(" ")).toContain("zscale=tin=arib-std-b67");

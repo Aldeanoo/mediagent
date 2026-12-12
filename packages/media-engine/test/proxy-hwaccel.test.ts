@@ -51,7 +51,7 @@ describe("GPU HDR proxy capability probing and argument building", () => {
     const args = buildGpuProxyArgs(asset, "C:/clip.mov", 540, fullCaps);
     expect(args).not.toBeNull();
     expect(args).toEqual(expect.arrayContaining(["-display_rotation:v:0", "0", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]));
-    const vf = args![args!.indexOf("-vf") + 1]!;
+    const vf = args![args!.indexOf("-filter_complex") + 1]!;
     expect(vf).toContain("scale_cuda=w=960:h=540:format=p010:interp_algo=lanczos");
     expect(vf).toContain("hwdownload,format=p010,transpose=1");
     expect(vf).toContain("zscale=tin=arib-std-b67");

@@ -1,11 +1,12 @@
-import { join } from "node:path";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { AssetId, type MediaAsset, type MediaEngine } from "@mos/schemas";
 import { detectHardware, detectVideoAcceleration, type VideoAccelerationCaps } from "./hardware.ts";
 import { requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
 import {
-  aac, checkOutputs, colorParams, cudaDecode, cudaVideo, encodeFlags, encodeH264,
-  fileInput, frameArgs, mp4, original, toneMap, videoFilters, videoThreads, writeOutput,
+  aac, checkOutputs, colorParams, cudaDecode, cudaVideo, draftPath, encodeFlags, encodeH264,
+  fileInput, frameArgs, mp4, original, toneMap, videoFilters, videoThreads,
 } from "./video.ts";
 
 export function rotationFilters(rotation: number | undefined): string[] | null {
@@ -17,11 +18,20 @@ export function rotationFilters(rotation: number | undefined): string[] | null {
   return null;
 }
 
+function proxyFilterGraph(filters: string[], posterFrame: number): string {
+  return "[0:V:0]" + filters.join(",") + ",split=2[vmp4][vimg];[vimg]select='eq(n\\," + posterFrame + ")',setpts=PTS-STARTPTS[poster]";
+}
+
+function posterOutputArgs(posterDraft: string): string[] {
+  return ["-map", "[poster]", "-frames:v", "1", "-pix_fmt", "yuvj420p", "-color_range", "pc", "-q:v", "2", "-update", "1", posterDraft];
+}
+
 export function buildGpuProxyArgs(
   asset: MediaAsset,
   input: string,
   short: number,
   caps: VideoAccelerationCaps,
+  posterFrame = 0,
 ): string[] | null {
   if (process.env.MOS_DISABLE_GPU_PROXY === "1") return null;
   if (!caps.cudaDecode) return null;
@@ -69,10 +79,12 @@ export function buildGpuProxyArgs(
       ];
 
   return [
-    ...ffmpegBase, "-filter_threads", "4", "-progress", "pipe:1", ...videoThreads,
+    ...ffmpegBase, "-filter_complex_threads", "4", "-progress", "pipe:1", ...videoThreads,
     ...(normalizedRot !== 0 ? ["-display_rotation:v:0", "0"] : []),
     "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
-    ...fileInput, "-i", input, "-map", "0:V:0", "-map", "0:a:0?", "-vf", filters.join(","),
+    ...fileInput, "-i", input,
+    "-filter_complex", proxyFilterGraph(filters, posterFrame),
+    "-map", "[vmp4]", "-map", "0:a:0?",
   ];
 }
 
@@ -89,6 +101,7 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
     ...videoFilters(asset.probe.hdr, "'if(gte(iw,ih),-2," + short + ")'", "'if(gte(iw,ih)," + short + ",-2)'"),
   ];
   const duration = asset.probe.durationSec ?? 0;
+  const posterFrame = Math.max(0, Math.floor(Math.min(1, duration / 4) * 30));
   let progress = 0;
   onProgress?.(0, "Codificando proxy");
   const report = progressReader(duration, (value, label) => {
@@ -96,26 +109,41 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
   }, "Codificando proxy");
 
   const [hw, accel] = await Promise.all([detectHardware(), detectVideoAcceleration()]);
-  const gpuArgs = hw.preferred === "h264_nvenc" ? buildGpuProxyArgs(asset, input, short, accel) : null;
+  const gpuArgs = hw.preferred === "h264_nvenc" ? buildGpuProxyArgs(asset, input, short, accel, posterFrame) : null;
 
-  await writeOutput(proxyPath, async (draft) => {
-    const tail = [...aac, ...mp4, draft];
+  await mkdir(dirname(proxyPath), { recursive: true });
+  const proxyDraft = draftPath(proxyPath);
+  const posterDraft = draftPath(posterPath);
+  try {
+    const tail = [...aac, ...mp4, proxyDraft, ...posterOutputArgs(posterDraft)];
+    let gpuSucceeded = false;
     if (gpuArgs) {
       try {
         await run(ffmpeg, [...gpuArgs, ...encodeFlags("h264_nvenc", true), ...tail], { onLine: report });
-        return;
+        gpuSucceeded = true;
       } catch {
         // Automatic fallback to the CPU zscale/scale pipeline (which still tries NVENC -> libx264).
       }
     }
-    await encodeH264((accelerate) => [
-      ...ffmpegBase, "-filter_threads", "4", "-progress", "pipe:1", ...videoThreads,
-      ...(accelerate && cudaVideo(asset.probe.videoCodec) ? cudaDecode : []),
-      ...fileInput, "-i", input, "-map", "0:V:0", "-map", "0:a:0?", "-vf", cpuFilters.join(","),
-    ], tail, { preview: true, onLine: report });
-  });
-  const posterTime = Math.floor(Math.min(1, duration / 4) * 30) / 30;
-  await writeOutput(posterPath, (draft) => run(ffmpeg, frameArgs(proxyPath, posterTime, draft)));
+    if (!gpuSucceeded) {
+      await encodeH264((accelerate) => [
+        ...ffmpegBase, "-filter_complex_threads", "4", "-progress", "pipe:1", ...videoThreads,
+        ...(accelerate && cudaVideo(asset.probe.videoCodec) ? cudaDecode : []),
+        ...fileInput, "-i", input,
+        "-filter_complex", proxyFilterGraph(cpuFilters, posterFrame),
+        "-map", "[vmp4]", "-map", "0:a:0?",
+      ], tail, { preview: true, onLine: report });
+    }
+    // Safety net if a very short clip had fewer frames than posterFrame.
+    const posterReady = await stat(posterDraft).then((info) => info.size > 0, () => false);
+    if (!posterReady) {
+      await run(ffmpeg, frameArgs(proxyDraft, 0, posterDraft));
+    }
+    await rename(posterDraft, posterPath);
+    await rename(proxyDraft, proxyPath);
+  } finally {
+    await Promise.all([rm(proxyDraft, { force: true }), rm(posterDraft, { force: true })]);
+  }
   onProgress?.(1, "Proxy listo");
   return { proxyPath, posterPath };
 };
