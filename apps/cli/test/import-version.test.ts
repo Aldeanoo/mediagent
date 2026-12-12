@@ -65,6 +65,11 @@ test("downloads the uploaded video into the attempt, publishes its preview and k
       preview: { outputPath: join(outDir, "preview.mp4"), deliverable: deliverable("preview", preview) },
       posterPath: join(outDir, "poster.jpg"), storyboardPaths: [join(outDir, "storyboard", "01.jpg")], commands: [],
     };
+    const capped = { ...job, input: { ...job.input, maxFinalBytes: 10 } };
+    await expect(publishImport(client, capped, { workspaceDir: deps.workspaceDir, outDir, imported }))
+      .rejects.toMatchObject({ code: "storage_size_limit", retryable: false });
+    expect(tickets).toEqual([]);
+
     const result = await publishImport(client, job, { workspaceDir: deps.workspaceDir, outDir, imported });
     const base = `jobs/${job.id}/1/`;
     expect(result).toMatchObject({

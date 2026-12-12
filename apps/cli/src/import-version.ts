@@ -1,10 +1,10 @@
 import { rename } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
-  ImportVersionJobInput, ImportVersionJobResult, MAX_VERSION_UPLOAD_BYTES, keptAsUploaded, newId, uploadRefusal,
+  ImportVersionJobInput, ImportVersionJobResult, MAX_VERSION_UPLOAD_BYTES, keptAsUploaded, newId, uploadRefusal, versionStorageLimitIssue,
   type ImportedVersion, type Job, type UploadedFile,
 } from "@mos/schemas";
-import type { createApiClient } from "@mos/sync";
+import { ApiClientError, type createApiClient } from "@mos/sync";
 import { uploadRender } from "./upload.ts";
 import { JobSetupError } from "./worker-context.ts";
 
@@ -20,7 +20,11 @@ export async function publishImport(client: Client, job: Job, input: {
 }): Promise<ImportVersionJobResult> {
   const { workspaceDir, outDir, imported, signal } = input;
   if (!imported.ok) throw new JobSetupError("upload_rejected", uploadRefusal(imported.blockers));
-  const source = ImportVersionJobInput.parse(job.input).source;
+  const { source, maxFinalBytes = MAX_VERSION_UPLOAD_BYTES } = ImportVersionJobInput.parse(job.input);
+  if ([imported.final, imported.preview].some(({ deliverable }) => deliverable.sizeBytes > maxFinalBytes)) {
+    const issue = versionStorageLimitIssue(maxFinalBytes);
+    throw new JobSetupError(issue.code, issue.message);
+  }
   if (source.location !== "remote") throw new JobSetupError("invalid_job_input", "La tarea no identifica un vídeo subido válido.");
   const inWorkspace = (path: string) => {
     const rest = relative(workspaceDir, path);
@@ -41,8 +45,10 @@ export async function publishImport(client: Client, job: Job, input: {
   }
   const upload = <D extends Parameters<typeof uploadRender>[1]["deliverable"]>(deliverable: D, posterPath?: string, maxBytes?: number) =>
     uploadRender(client, { businessId: job.businessId, workspaceDir, deliverable, posterPath, job, signal, maxBytes }).catch((error: unknown) => {
-      const code = error instanceof Error && "code" in error ? " (" + String(error.code) + ")" : "";
-      throw new JobSetupError("upload_failed", "No se pudo subir el vídeo procesado" + code + ".", true);
+      if (error instanceof ApiClientError && error.status === 400) {
+        throw new JobSetupError(error.code, error.message);
+      }
+      throw new JobSetupError("upload_failed", "No se pudo subir el vídeo procesado.", true);
     });
   const preview = await upload(file(imported.preview, newId("deliverable"), imported.preview.outputPath), inWorkspace(imported.posterPath));
   const final = !kept

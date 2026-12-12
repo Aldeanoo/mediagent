@@ -1,7 +1,7 @@
 import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  MAX_VERSION_UPLOAD_BYTES, UPLOAD_BLOCKERS, checkUploadedVideo, needsRemux, type ImportedVersion, type MediaEngine, type MediaProbe, type QaReport, type UploadedFile,
+  MAX_VERSION_UPLOAD_BYTES, UPLOAD_BLOCKERS, checkUploadedVideo, needsRemux, versionStorageLimitIssue, type ImportedVersion, type MediaEngine, type MediaProbe, type QaReport, type UploadedFile,
 } from "@mos/schemas";
 import { sampleTimes } from "./contact-sheet.ts";
 import { containerFacts, hashFile, mediaFacts, readMedia, readMediaOrNothing, requireAbsolute } from "./probe.ts";
@@ -49,6 +49,9 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   ]);
   const facts: MediaProbe | undefined = data && mediaFacts(data);
   const check = checkUploadedVideo(facts);
+  const outputLimit = maxFinalBytes < MAX_VERSION_UPLOAD_BYTES
+    ? versionStorageLimitIssue(maxFinalBytes)
+    : UPLOAD_BLOCKERS.too_large_converted;
   const refused = (list = check.blockers): ImportedVersion => ({ ok: false, sha256, sizeBytes, blockers: list, warnings: check.warnings });
   if (check.blockers.length || !facts || !data) return refused();
   const remux = !check.convert && needsRemux(facts, containerFacts(data));
@@ -99,7 +102,7 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
     const bitrate = duration > 0
       ? cappedBitrate({ durationSec: duration, width, height, fps: facts.fps }, maxFinalBytes, facts.hasAudio ? AAC_BITS_PER_SECOND : 0)
       : undefined;
-    if (bitrate !== undefined && bitrate.peak < MIN_CAPPED_BITRATE) return refused([UPLOAD_BLOCKERS.too_large_converted]);
+    if (bitrate !== undefined && bitrate.peak < MIN_CAPPED_BITRATE) return refused([outputLimit]);
     onProgress?.(0.2, "Convirtiendo a H.264");
     const filters = videoFilters(facts.hdr, width, height);
     let encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, bitrate);
@@ -108,13 +111,13 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
       onProgress?.(0.2, "Convirtiendo a H.264");
       encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, bitrate, "libx264");
     }
-    if (await tooLarge(finalPath)) return refused([UPLOAD_BLOCKERS.too_large_converted]);
+    if (await tooLarge(finalPath)) return refused([outputLimit]);
     final = await deliverable(finalPath, "final", await verifyFile(finalPath, { audio, color: "bt709" }, { signal }), encoder);
   } else if (remux) {
     onProgress?.(0.2, "Reempaquetando en MP4");
     await repackage(finalPath);
     // Sound converted to AAC can make the repackaged file larger than the upload.
-    if (await tooLarge(finalPath)) return refused([UPLOAD_BLOCKERS.too_large_converted]);
+    if (await tooLarge(finalPath)) return refused([outputLimit]);
     final = await deliverable(finalPath, "final", await verifyFile(finalPath, { audio, color: "sdr" }, { signal }), undefined);
   } else {
     final = await deliverable(input, "final", kept, undefined);

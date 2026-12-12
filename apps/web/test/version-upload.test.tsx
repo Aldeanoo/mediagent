@@ -143,6 +143,18 @@ it.each([
   expect(screen.getByRole("button", { name: "Subir vídeo" })).toBeEnabled();
 });
 
+it("explains the configured size limit when the API rejects the ticket before the upload", async () => {
+  const { sent } = stubPut();
+  const message = "El vídeo supera el límite de almacenamiento de 50 MB. Exporta un archivo más pequeño.";
+  vi.mocked(api.requestVersionUpload).mockRejectedValue(new ApiClientError(422, "upload_rejected", message));
+  renderDetail(content());
+  await screen.findByRole("button", { name: "Subir vídeo" });
+  pick(mp4());
+  expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  expect(sent).toHaveLength(0);
+  expect(api.completeVersionUpload).not.toHaveBeenCalled();
+});
+
 it.each(Object.values(UPLOAD_BLOCKERS).filter(({ code }) => code !== "too_large"))("shows the message of the API when it refuses the video ($code)", async (blocker) => {
   const { sent } = stubPut();
   vi.mocked(api.requestVersionUpload).mockResolvedValue({ objectKey: "biz/deliverable/dlv/reel.mp4", uploadUrl: "https://storage.example.test/put", expiresAt: future() });

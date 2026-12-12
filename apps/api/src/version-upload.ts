@@ -1,6 +1,6 @@
 import {
   Deliverable, DeliverableId, ImportVersionJobInput, ImportVersionJobResult, MAX_VERSION_UPLOAD_BYTES, Revision, UploadIssue,
-  checkUploadedVideo, keptAsUploaded, newId, newVersionBlocker, settledContentStatus, uploadRefusal, uploadSizeBlocker, verifiedRender,
+  checkUploadedVideo, keptAsUploaded, newId, newVersionBlocker, settledContentStatus, uploadRefusal, uploadSizeBlocker, verifiedRender, versionStorageLimitIssue,
   type CompleteVersionUploadBody, type Job, type RequestVersionUploadBody, type SignedUrl, type UploadTicket, type UploadVersionResult,
 } from "@mos/schemas";
 import { objectKey, type ObjectStorage } from "@mos/storage";
@@ -24,7 +24,7 @@ import { assertAllowed, releaseRendering, staleVersion } from "./versions.ts";
  * is the uploaded object itself.
  */
 
-type Storage = Pick<ObjectStorage, "upload" | "objectSize" | "readObject" | "signedUrl" | "remove">;
+type Storage = Pick<ObjectStorage, "upload" | "objectSize" | "readObject" | "signedUrl" | "remove" | "versionUploadMaxBytes">;
 
 /** Reading 500 MB to hash and probe it needs more than the default minute. */
 const READ_TIMEOUT_MS = 10 * 60_000;
@@ -68,8 +68,9 @@ export async function requestVersionUpload(
     return row;
   });
   if (!storage) throw storageMissing();
+  if (body.sizeBytes > storage.versionUploadMaxBytes) throw uploadRejected([versionStorageLimitIssue(storage.versionUploadMaxBytes)]);
   const id = newId("deliverable");
-  const ticket = await storage.upload(content.businessId, "deliverable", id, body, { maxBytes: MAX_VERSION_UPLOAD_BYTES });
+  const ticket = await storage.upload(content.businessId, "deliverable", id, body, { maxBytes: storage.versionUploadMaxBytes });
   // The key is only good for this content: `completeVersionUpload` requires this record.
   await repo.run(async (tx) => {
     if (!await tx.put("version_upload", id, content.businessId, { ...body, id, contentId, expiresAt: ticket.expiresAt }, null)) {
@@ -149,6 +150,7 @@ async function confirmUpload(
   };
   const tooLarge = uploadSizeBlocker(sizeBytes);
   if (tooLarge) throw await refuse([tooLarge]);
+  if (sizeBytes > storage.versionUploadMaxBytes) throw await refuse([versionStorageLimitIssue(storage.versionUploadMaxBytes)]);
   const { sha256, check } = await withObjectCopy(storage, { businessId, kind: "deliverable", id, file, sizeBytes },
     async (path, sha256) => ({ sha256, check: checkUploadedVideo(await probeVideo(path)) }), { timeoutMs: READ_TIMEOUT_MS });
   if (check.blockers.length) throw await refuse(check.blockers);
@@ -157,7 +159,9 @@ async function confirmUpload(
     const current = await lookup(tx, true);
     if (current.job) return answer(current.job);
     assertAllowed(newVersionBlocker(current.content.data));
-    const input: ImportVersionJobInput = { contentId, source: { location: "remote", objectKey: key }, fileName: file, sizeBytes, sha256 };
+    const input: ImportVersionJobInput = { contentId, source: { location: "remote", objectKey: key }, fileName: file, sizeBytes, sha256,
+      maxFinalBytes: storage.versionUploadMaxBytes,
+    };
     const created = await enqueue(tx, {
       type: "import_version", businessId, compute: "local", idempotencyKey: importKey(contentId, id),
       // The warnings of the probe travel with the job so that a repeated confirmation shows them again.

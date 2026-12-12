@@ -44,7 +44,7 @@ import { onboardingResearchPath, type minimaxOnboardingResearch } from "./onboar
 export interface AppOptions {
   repo: Repo;
   verifyUser: VerifyUser;
-  storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject" | "remove">;
+  storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject" | "remove" | "versionUploadMaxBytes">;
   webOrigin?: string;
   chat?: ReturnType<typeof minimaxChat>;
   onboardingResearch?: ReturnType<typeof minimaxOnboardingResearch>;
@@ -708,6 +708,7 @@ export function createApp(options: AppOptions) {
     // Only the converted file of an uploaded version (checked with its job below) may be larger.
     if (body.sizeBytes > MAX_UPLOAD_BYTES && !(kind === "deliverable" && c.req.query("jobId") && body.fileName === "final.mp4")) throw tooLarge();
     let maxBytes = MAX_UPLOAD_BYTES;
+    let versionUpload = false;
     const objectId = kind === "asset"
       ? newId("asset")
       : (kind === "asset-poster" || kind === "intake-media" ? AssetId : kind === "revision-image" ? RevisionId : kind === "website" ? JobId : DeliverableId).parse(c.req.query("id"));
@@ -756,7 +757,8 @@ export function createApp(options: AppOptions) {
             || (expected.length && body.fileName === "poster.jpg" && body.mime === "image/jpeg"))) {
             throw invalid("El archivo no corresponde al render reservado.");
           }
-          if (job.data.type === "import_version" && body.fileName === "final.mp4") maxBytes = MAX_VERSION_UPLOAD_BYTES;
+          versionUpload = job.data.type === "import_version";
+          if (versionUpload && body.fileName === "final.mp4") maxBytes = MAX_VERSION_UPLOAD_BYTES;
           if (body.sizeBytes > maxBytes) throw tooLarge();
           upload = { ...body, fileName: renderAttemptFile(job.data, body.fileName) };
         }
@@ -777,7 +779,7 @@ export function createApp(options: AppOptions) {
         if (!valid || body.mime !== "image/jpeg") throw invalid("La imagen debe ser JPEG y usar el nombre de archivo de su vista previa.");
       }
       if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para solicitar una subida.");
-      const ticket = await options.storage.upload(businessId, kind, objectId, upload, { maxBytes });
+      const ticket = await options.storage.upload(businessId, kind, objectId, upload, { maxBytes, versionUpload });
       if (kind === "asset" && !await tx.put("asset_upload", objectId, businessId, {
         ...body, id: objectId, expiresAt: ticket.expiresAt,
       }, null)) throw conflict(null);

@@ -2,6 +2,7 @@ import { isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { mediaEngine } from "@mos/media-engine";
 import {
+  ImportVersionJobInput,
   AssetId, EditPlan, Job, type IntakeDerivative, type MediaAsset, type MediaEngine, type ProgressFn, type RenderContext,
 } from "@mos/schemas";
 
@@ -110,7 +111,8 @@ export async function runJob(input: Job, deps: LocalWorkerDeps) {
       if (!provided || [provided.sourcePath, provided.outDir].some((path) => !isAbsolute(path) || !inside(workspaceDir, path))) {
         throw new Error("Falta el vídeo subido dentro del espacio de trabajo de la tarea.");
       }
-      return engine.importVersion(provided.sourcePath, provided.outDir, { onProgress, signal });
+      const { maxFinalBytes } = ImportVersionJobInput.parse(job.input);
+      return engine.importVersion(provided.sourcePath, provided.outDir, { onProgress, signal, maxFinalBytes });
     }
     case "photo_enhance": {
       const { assetId, aspect } = photoInput.parse(job.input);

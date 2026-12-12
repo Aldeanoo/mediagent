@@ -60,6 +60,13 @@ export const UPLOAD_BLOCKERS = {
   too_small: blocker("too_small", "El vídeo debe medir al menos 720×1280."),
 } as const satisfies Record<UploadBlockerCode, UploadIssue>;
 
+/** The remote object limit can be lower than the local video limit. */
+export function versionStorageLimitIssue(maxBytes: number): UploadIssue {
+  const size = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 6 }).format(maxBytes / 1_000_000);
+  return { code: "storage_size_limit",
+    message: "El vídeo supera el límite de almacenamiento de " + size + " MB. Exporta un archivo más pequeño o añádelo desde el equipo enlazado." };
+}
+
 /** Why a file of this size cannot be uploaded as a version. */
 export function uploadSizeBlocker(sizeBytes: number): UploadIssue | undefined {
   return sizeBytes > MAX_VERSION_UPLOAD_BYTES ? UPLOAD_BLOCKERS.too_large : undefined;

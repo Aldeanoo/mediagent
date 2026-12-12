@@ -732,7 +732,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    /** Ticket to PUT a finished video (MP4 or MOV, up to 500 MB) that becomes the next version of this content. */
+    /** Ticket to PUT a finished video (MP4 or MOV, within the configured storage cap) that becomes the next version of this content. */
     async requestVersionUpload(contentId: string, body: RequestVersionUploadBody): Promise<UploadTicketResult> {
       if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API real para subir un vídeo.");
       return request("requestVersionUpload", {

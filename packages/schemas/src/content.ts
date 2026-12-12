@@ -131,6 +131,8 @@ export const ImportVersionJobInput = z.object({
   ]),
   fileName: z.string().min(1).max(255),
   sizeBytes: z.number().int().positive().max(MAX_VERSION_UPLOAD_BYTES),
+  /** Object limit of a remote version upload at confirmation. Local and older jobs may omit it. */
+  maxFinalBytes: z.number().int().positive().max(MAX_VERSION_UPLOAD_BYTES).optional(),
   /** of the file when it was chosen; other bytes later mean it changed */
   sha256: Sha256,
 });

@@ -55,7 +55,7 @@ El corazón de Marketing OS es el ciclo editorial verificable: cada reel pasa po
 
 ### Paso 5. Subir un vídeo ya editado
 
-1. Si ya tienes el vídeo terminado (montado en otra app), pulsa **Subir vídeo** en la ficha de la pieza y elige un MP4 o MOV vertical 9:16 de hasta 500 MiB.
+1. Si ya tienes el vídeo terminado (montado en otra app), pulsa **Subir vídeo** en la ficha de la pieza y elige un MP4 o MOV vertical 9:16 de hasta 50 MB con la configuración predeterminada. Para archivos mayores puedes añadir hasta 500 MiB localmente desde MCP o el panel Deska.
 2. Un vídeo que no se puede usar (no vertical, dañado, menor de `720 × 1280`) se rechaza al momento sin crear nada. Si se acepta, la ficha muestra **Procesando vídeo** y la versión en uso no cambia.
 3. Al terminar aparece la versión siguiente marcada como subida, con sus avisos (sin audio, duración, cadencia…). Si era HEVC, HDR u otro formato, se convierte una vez a H.264 SDR.
 4. Una versión subida no tiene plan: pasa a **En uso** al momento con **Usar esta versión** y no se puede rehacer. Para cambiarla, crea otra versión (parte del plan de la última versión generada) o sube otro vídeo.

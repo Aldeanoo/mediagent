@@ -32,7 +32,7 @@ El panel usa el permiso `agent`, funciona sin acceso directo a la red y recibe s
 
 ## 5. API y almacenamiento
 
-Hono implementa [`API_ROUTES`](api.md) en el puerto 8787 por defecto. La Web App usa un JWT de Supabase y la CLI usa un token revocable de dispositivo. El bucket privado `marketing-os` usa URLs firmadas y un límite de 500 MiB por archivo, el de un vídeo subido como versión. La API limita el resto de subidas a 50 MiB. El tamaño total disponible depende de la cuota del proyecto. Los archivos que solo existen en el equipo se marcan como «Solo local». [Configuración de API](../apps/api/README.md).
+Hono implementa [`API_ROUTES`](api.md) en el puerto 8787 por defecto. La Web App usa un JWT de Supabase y la CLI usa un token revocable de dispositivo. El bucket privado `marketing-os` usa URLs firmadas y un límite configurable con `MOS_STORAGE_MAX_OBJECT_MB` para los vídeos subidos como versión desde la Web App, de 50 MB por defecto. El tamaño total disponible depende de la cuota del proyecto. Los archivos que solo existen en el equipo se marcan como «Solo local». [Configuración de API](../apps/api/README.md).
 
 ## 6. Negocio de demostración
 

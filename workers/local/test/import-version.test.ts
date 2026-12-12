@@ -28,11 +28,15 @@ afterAll(async () => {
   if (workspaceDir) await rm(workspaceDir, { recursive: true, force: true });
 });
 
-async function importVersion(sourcePath: string) {
+async function importVersion(sourcePath: string, maxFinalBytes?: number) {
   const now = new Date().toISOString();
   const job = Job.parse({
     id: newId("job"), businessId: newId("business"), type: "import_version", status: "processing", attempts: 1,
-    input: {}, idempotencyKey: "import:" + sourcePath, createdAt: now, updatedAt: now,
+    input: {
+      contentId: newId("content"), source: { location: "local", path: sourcePath }, fileName: "fixture.mp4",
+      sizeBytes: 1, sha256: await hashFile(sourcePath), maxFinalBytes,
+    },
+    idempotencyKey: "import:" + sourcePath, createdAt: now, updatedAt: now,
   });
   const outDir = join(workspaceDir, "jobs", job.id, "1");
   await mkdir(outDir, { recursive: true });
@@ -52,11 +56,12 @@ it("keeps an H.264 upload as is and converts an HEVC one to H.264 on the worker"
   expect(kept.result.preview.deliverable.qa?.passed).toBe(true);
 
   const hevc = await clip("hevc.mp4", ["-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", "log-level=error"]);
-  const converted = await importVersion(hevc);
+  const converted = await importVersion(hevc, 3_000_000);
   if (!converted.result.ok) throw new Error(JSON.stringify(converted.result.blockers));
   expect(converted.result).toMatchObject({ converted: true, probe: { videoCodec: "hevc" } });
   expect(converted.result.final.outputPath).toBe(join(converted.outDir, "final.mp4"));
   expect(converted.result.final.deliverable.qa?.passed).toBe(true);
+  expect(converted.result.final.deliverable.sizeBytes).toBeLessThanOrEqual(3_000_000);
   expect(mediaFacts(await readMedia(converted.result.final.outputPath))).toMatchObject({ videoCodec: "h264", width: 720, height: 1280 });
 }, 120_000);
 

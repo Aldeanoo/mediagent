@@ -46,7 +46,7 @@ afterAll(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
-async function harness() {
+async function harness(maxObjectMB = "") {
   let now = startAt;
   const repo = new MemoryRepo(() => now);
   const objects = new Map<string, Buffer>();
@@ -65,7 +65,7 @@ async function harness() {
   }, async (url) => {
     reads++;
     return new Response(new Uint8Array(objects.get(keyOf(String(url)))!));
-  });
+  }, maxObjectMB);
   const app = createApp({ repo, storage, verifyUser: async (token) => [owner, stranger].includes(token) ? token : null });
   const request = (method: string, url: string, body?: unknown, token = owner, attempt?: number) => app.request(url, {
     method,
@@ -176,8 +176,39 @@ async function harness() {
 }
 
 describe("a finished video uploaded from the browser as a version", () => {
-  test("gives a 500 MB ticket only to version uploads and refuses larger or non-video files early", async () => {
-    const h = await harness();
+  test.each([["", 50], ["8", 8]])("rejects above the configured storage cap (%s) before signing another ticket", async (config, limit) => {
+    const h = await harness(config);
+    const { path, contentId } = await h.seedContent();
+    const body = { fileName: "reel.mp4", sizeBytes: limit * 1_000_000, mime: "video/mp4" };
+    expect((await h.ticket(path, body)).status).toBe(200);
+    const refused = await h.ticket(path, { ...body, sizeBytes: body.sizeBytes + 1 });
+    expect(refused.status).toBe(422);
+    expect(await h.errorOf(refused)).toMatchObject({
+      code: "upload_rejected", message: expect.stringContaining(limit + " MB"),
+      details: { blockers: [{ code: "storage_size_limit" }] },
+    });
+    expect(await h.repo.run((tx) => tx.list("version_upload", [h.businessId]))).toHaveLength(1);
+    expect(await h.claim()).toBeNull();
+    expect((await h.view(contentId)).revisions).toHaveLength(1);
+  });
+
+  test("passes the cap to the worker and rejects oversized derivatives before signing", async () => {
+    const h = await harness("8");
+    const { path } = await h.seedContent();
+    const { response } = await h.upload(path, clips.valid);
+    expect(response.status).toBe(200);
+    const job = (await h.claim())!;
+    expect(job.input.maxFinalBytes).toBe(8_000_000);
+    const url = "/v1/businesses/" + h.businessId + "/uploads?kind=deliverable&id=" + newId("deliverable") + "&jobId=" + job.id;
+    for (const fileName of ["final.mp4", "preview.mp4"]) {
+      const rejected = await h.request("POST", url, { fileName, sizeBytes: 8_000_001, mime: "video/mp4" }, h.deviceToken, job.attempts);
+      expect(rejected.status).toBe(400);
+      expect((await h.errorOf(rejected)).message).toContain("8 MB");
+    }
+  });
+
+  test("gives a 500 MiB ticket to version uploads with a large enough bucket", async () => {
+    const h = await harness("524.288");
     const { path, contentId } = await h.seedContent();
     const accepted = await h.ticket(path, { fileName: "reel.mp4", sizeBytes: MAX_VERSION_UPLOAD_BYTES, mime: "video/mp4" });
     expect(accepted.status).toBe(200);

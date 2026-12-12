@@ -1,9 +1,10 @@
-import { BusinessId, MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
+import { BusinessId, MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, UploadRequestBody, SignedUrl, UploadTicket, versionStorageLimitIssue } from "@mos/schemas";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 export { MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES };
 /** No ticket allows a larger object: only version uploads (and their published files) reach it. */
 const MAX_OBJECT_BYTES = MAX_VERSION_UPLOAD_BYTES;
+const BYTES_PER_MB = 1_000_000;
 const downloadSeconds = 120;
 
 interface SignedObject {
@@ -78,13 +79,25 @@ export class SupabaseStorageProvider implements StorageProvider {
 
 /** Apply Marketing OS object naming, upload limits, and signed URL policies to a provider. */
 export class ObjectStorage {
-  constructor(private provider: StorageProvider, private request: typeof fetch = fetch) {}
+  readonly versionUploadMaxBytes: number;
+
+  constructor(private provider: StorageProvider, private request: typeof fetch = fetch,
+    maxObjectMB = process.env.MOS_STORAGE_MAX_OBJECT_MB) {
+    const bytes = Math.floor(Number(maxObjectMB?.trim() || 50) * BYTES_PER_MB);
+    if (!Number.isSafeInteger(bytes) || bytes < 1) {
+      throw new Error("MOS_STORAGE_MAX_OBJECT_MB debe ser un tamaño positivo en MB.");
+    }
+    this.versionUploadMaxBytes = Math.min(bytes, MAX_OBJECT_BYTES);
+  }
 
   /** `maxBytes` raises the 50 MB limit for a version upload, up to `MAX_VERSION_UPLOAD_BYTES`. */
   async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string },
-    options: { maxBytes?: number } = {}) {
+    options: { maxBytes?: number; versionUpload?: boolean } = {}) {
     const { fileName, sizeBytes, mime } = UploadRequestBody.parse(input);
     const maxBytes = Math.min(options.maxBytes ?? MAX_UPLOAD_BYTES, MAX_OBJECT_BYTES);
+    if (options.versionUpload && sizeBytes > this.versionUploadMaxBytes) {
+      throw new StorageInputError(versionStorageLimitIssue(this.versionUploadMaxBytes).message);
+    }
     if (sizeBytes > maxBytes) {
       throw new StorageInputError(maxBytes > MAX_UPLOAD_BYTES ? "El vídeo supera 500 MB."
         : "El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");

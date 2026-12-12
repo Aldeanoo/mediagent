@@ -143,7 +143,7 @@ describe("an H.264 upload that is not a clean MP4", () => {
     ]);
     const target = out("quicktime-large");
     const result = await mediaEngine.importVersion(source, target, { maxFinalBytes: 1_000 });
-    expect(result).toMatchObject({ ok: false, blockers: [{ code: "too_large_converted" }] });
+    expect(result).toMatchObject({ ok: false, blockers: [{ code: "storage_size_limit" }] });
     expect(await readdir(target).catch(() => [])).toEqual([]);
   }, 60_000);
 
@@ -218,7 +218,7 @@ describe("a conversion bounded by the version limit", () => {
     const source = await noisyHevc();
     const target = out("too-long");
     const result = await mediaEngine.importVersion(source, target, { maxFinalBytes: 500_000 });
-    expect(result).toMatchObject({ ok: false, blockers: [{ code: "too_large_converted" }] });
+    expect(result).toMatchObject({ ok: false, blockers: [{ code: "storage_size_limit" }] });
     expect(await readdir(target).catch(() => [])).toEqual([]);
   }, 60_000);
 });
