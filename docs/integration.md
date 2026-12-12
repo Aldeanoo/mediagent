@@ -10,7 +10,7 @@ Los [contratos Zod](../packages/schemas/README.md) son la referencia normativa d
 | Motor multimedia y trabajador local con Python | `packages/media-engine`, `workers/local` | Agente de medios |
 | Supabase, API, sincronización, almacenamiento y CLI | `supabase/`, `apps/api`, `apps/cli`, `packages/sync`, `packages/storage` | Agente de datos |
 | Web App | `apps/web` | Agente web |
-| Community Panel de Deska | `apps/deska-panel` | Agente del panel |
+| Community Panel de Deska | `apps/deska-panel`, `tools/deska-panel-dev` | Agente del panel |
 
 Registra solicitudes para otra área en `docs/requests/<tu-area>.md`.
 

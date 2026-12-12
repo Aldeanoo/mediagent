@@ -63,7 +63,7 @@ flowchart LR
    4. Pulsa **Cargar descomprimida** y elige `<repo>/extension/marketing-os`.
 
    Para actualizarla tras cambios, vuelve a ejecutar `pnpm extension:release` y pulsa **Recargar** en la ficha de la extensión. [Guía completa de la extensión](docs/browser-extension.md).
-7. Para **Deska**, abre **Marketplace → Yours → My panels → Create a panel → Load a folder** y elige `apps/deska-panel`. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
+7. Para **Deska**, ejecuta `pnpm panel:release` y carga la carpeta `extension/deska-panel` (**Marketplace → Yours → My panels → Create a panel → Load a folder**), añádelo al canvas y permite su MCP. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
 
 ## Demo de Pizzeria Fuoco Lento
 
