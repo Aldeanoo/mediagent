@@ -27,19 +27,17 @@ En Deska prioriza una ruta local del equipo que tiene los originales. Conserva l
 
 El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas existentes a carpetas autorizadas y descartan enlaces, rutas del sistema y rutas de dispositivo o de red en Windows. Configura `MOS_IMPORT_ROOTS` en el equipo que lee los archivos para sustituir las raíces permitidas por defecto. Separa las rutas con `;` en Windows y `:` en macOS o Linux. Las raíces protegidas siempre quedan excluidas. La vista previa admite hasta 500 medios.
 
-## Producción, revisión y trabajos
+## Producción, versiones y trabajos
 
 | Herramienta | Entrada | Salida |
 | --- | --- | --- |
 | `create_campaign` | `title`, `objective`, `sourceAssetIds?` | Campaña. |
 | `create_content` | `campaignId`, `kind`, `title`, `concept?`, `platforms?`, `caption?`, `hashtags?` | Pieza. |
-| `render_preview` | `contentId`, `plan`, `transcriptModel?` | Trabajo y `revision: { id, number }`. |
-| `get_content` | `contentId` | Pieza y revisiones con entregas, QA y feedback. |
-| `list_contents` | `campaignId?` | Campañas y resumen de piezas con su estado y revisiones. |
-| `request_changes` | `contentId`, `revisionId`, `feedback`, `learnRule?`, `ruleText?`, `ruleScope?` | Pieza con el estado actualizado y regla cuando procede. `learnRule` vale `true` por defecto. |
-| `approve_revision` | `contentId`, `revisionId` | Pieza aprobada. |
-| `render_final` | `contentId` | Trabajo de máster de la revisión aprobada. |
-| `reopen_legacy_revision` | `contentId`, `revisionId` | Pieza devuelta a borrador para proponer otra vista previa. |
+| `render_preview` | `contentId`, `plan`, `mode?` (`new` por defecto o `replace`), `transcriptModel?` | Trabajo y `revision: { id, number }`. `new` crea otra versión. `replace` rehace la actual, que conserva su plan y su vista previa hasta que el render termina bien. Una versión en uso o pendiente de uso no se rehace (`version_in_use`). |
+| `get_content` | `contentId` | Pieza y versiones con entregas, QA y feedback. `inUseRevisionId` es la versión en uso y `pendingUseRevisionId` la elegida que espera su alta calidad. |
+| `list_contents` | `campaignId?` | Campañas y resumen de piezas con su estado, versión actual, versión en uso y versión pendiente de uso. |
+| `request_changes` | `contentId`, `revisionId`, `feedback`, `learnRule?`, `ruleText?`, `ruleScope?` | Pieza y regla cuando procede. Guarda la corrección en la versión actual, también si está en uso, sin cambiar el estado de la pieza. `learnRule` vale `true` por defecto. |
+| `use_revision` | `contentId`, `revisionId` | `content` y, si falta el archivo en alta calidad, `job` con su render desde los originales. Sirve cualquier versión con vista previa verificada. Con la alta calidad lista queda en uso al momento. Sin ella espera en `pendingUseRevisionId` y sustituye a la versión en uso cuando el trabajo termina bien. Si el trabajo falla, vuelve a llamar a la herramienta. |
 | `get_job_status` | `jobIds?` | `jobs` con estado, progreso, resultado y error cuando corresponda. |
 | `wait_for_jobs` | `jobIds`, `seconds?` (1–50, por defecto 40) | `done` y `jobs`. |
 | `retry_job` | `jobId` | Estado del trabajo reencolado, si admite reintento. |
@@ -50,7 +48,7 @@ El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas ex
 | Herramienta | Entrada | Salida |
 | --- | --- | --- |
 | `get_calendar` | Selector de negocio | Calendario local con versión. |
-| `set_calendar` | `entries`, `expectedVersion` | Calendario guardado. |
+| `set_calendar` | `entries`, `expectedVersion` | Calendario guardado. Una entrada `confirmed` exige que la pieza tenga una versión en uso. |
 | `write_report` | `name`, `markdown`, `kind?`, `periodStart?`, `periodEnd?`, `metrics?`, `recommendations?` | Informe con ID y ruta. |
 | `list_reports` | Selector de negocio | `reports` con el historial. |
 | `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |

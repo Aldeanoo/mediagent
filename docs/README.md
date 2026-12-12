@@ -4,7 +4,7 @@
 | --- | --- |
 | [Configuración](setup.md) | Requisitos, modos de ejecución, Supabase, MCP y Deska. |
 | [Demo de cinco minutos](demo-runbook.md) | Preparación y guion de Fuoco Lento. |
-| [Arquitectura](architecture.md) | Revisión editorial, trabajos y sincronización entre equipos. |
+| [Arquitectura](architecture.md) | Versiones de cada pieza, trabajos y sincronización entre equipos. |
 | [Herramientas MCP](mcp-tools.md) | Entradas y salidas de las herramientas locales. |
 | [API HTTP](api.md) | Métodos, rutas, autenticación y operaciones. |
 | [Modelo de datos](data-model.md) | Archivos locales, tablas, migraciones y Storage. |
@@ -21,6 +21,8 @@
 | [Solicitudes de integración](requests/README.md) | Historial de propuestas y pendientes. |
 
 ## Pruebas de skills
+
+Son informes fechados. Describen el flujo de aprobación que existía entonces (revisión aprobada, `approveRevision`, `final_ready`). Hoy una pieza tiene versiones y como mucho una en uso, según la [arquitectura](architecture.md#del-inventario-al-máster).
 
 | Informe | Contenido |
 | --- | --- |

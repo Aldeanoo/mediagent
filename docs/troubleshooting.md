@@ -13,7 +13,7 @@
 | La UI enseña fixtures al enlazar un equipo | Para usar Supabase Auth y la API, inicia la Web App con `NEXT_PUBLIC_API_MOCK=0`. La Web App de demostración se identifica en pantalla. |
 | La UI indica «Solo local» | Comprueba que el worker terminó y sincronizó la entrega. El límite de 50 MiB puede dejar el resultado en el equipo. Si hay objeto privado y la URL venció, solicita una nueva desde la UI. |
 | El panel muestra una revisión pero su vídeo falta | Recarga el paquete que contiene el MP4 y vuelve a enviar el snapshot correspondiente. Consulta las acciones y la rotación de medios. |
-| Revisión desfasada o HTTP 409 | Vuelve a leer la pieza o el registro antes de aprobar o guardar. Para sincronización, identifica las dos versiones y resuelve con el comando de la CLI. |
+| Versión desfasada, `version_in_use` o HTTP 409 | Vuelve a leer la pieza o el registro antes de usar una versión o guardar. Una versión en uso o pendiente de uso no se rehace: crea otra versión. Para sincronización, identifica las dos versiones y resuelve con el comando de la CLI. |
 
 ```powershell
 Get-Command tar, ffmpeg, ffprobe

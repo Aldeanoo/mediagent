@@ -5,12 +5,16 @@ El [esquema general](../README.md#arquitectura) muestra las dos colas. MCP opera
 ## Del inventario al máster
 
 1. Autoriza una carpeta local y registra los originales por ruta y SHA-256. FFprobe obtiene los datos técnicos. Los proxies, hojas de contacto y transcripciones permiten seleccionar tomas sin editar los archivos de origen. El agente aporta análisis semántico y decide el montaje.
-2. Crea una campaña y una pieza. Propón un `EditPlan` con cortes, audio, subtítulos, cierre y referencias a las reglas activas. La revisión local fija los insumos de render, incluidas las versiones pertinentes de transcripción y los archivos auxiliares.
+2. Crea una campaña y una pieza. Propón un `EditPlan` con cortes, audio, subtítulos, cierre y referencias a las reglas activas. La versión local fija los insumos de render, incluidas las versiones pertinentes de transcripción y los archivos auxiliares.
 3. Renderiza la vista previa y presenta el MP4, el storyboard y la QA. En el recorrido vertical de la demo son 720 × 1280. El informe está vinculado al hash de la salida.
-4. Si el usuario pide cambios, guarda el feedback en la revisión revisada y, cuando se solicite, una `StyleRule` en preferencias con el origen de la corrección. Presenta un plan nuevo que aplique esa regla. La Web App puede preparar esa revisión mediante `reviseContent` tras guardar el feedback.
-5. Aprueba explícitamente la revisión actual con QA válida. Queda referenciada por `approvedRevisionId`. Renderiza el máster desde los originales con los insumos de esa revisión y verifica el archivo final. La pieza llega a `final_ready` cuando se completa el trabajo con QA válida.
+4. Si el usuario pide cambios, guarda la corrección en la versión actual y, cuando se solicite, una `StyleRule` en preferencias con el origen de la corrección. Guardar una corrección no cambia el estado de la pieza. Si ya había una corrección distinta, pasa a `previousFeedback`. Presenta un plan que aplique esa regla. Por defecto crea otra versión (`mode: "new"`). Con `mode: "replace"` rehace la versión actual, que conserva su plan y su vista previa hasta que el render nuevo termina bien. Una versión en uso o pendiente de uso no se rehace (error `version_in_use`): crea otra. La Web App usa `reviseContent` con el mismo `mode` tras guardar el feedback.
+5. Cuando la persona elige una versión («Usar esta versión»), `use_revision` la pone en uso. Sirve cualquier versión cuya vista previa superó la QA, no solo la actual. Si la versión ya tiene su archivo en alta calidad verificado, pasa a `inUseRevisionId` en el acto. Si no, queda en `pendingUseRevisionId` («Preparando alta calidad») y se encola un trabajo `render_final` que la renderiza desde los originales con sus insumos fijados. La versión en uso no cambia hasta que ese render supera la QA. Si falla, la versión sigue pendiente y volver a elegirla reintenta el render («Reintentar alta calidad»).
 
-Cada plan nuevo obtiene otro `rev_…` y un número de revisión dentro de la pieza. Los planes e insumos históricos y los archivos ya revisados se conservan. Se añaden el feedback, la aprobación y los metadatos de entrega al registro correspondiente. En revisiones locales antiguas sin insumos fijados, `reopen_legacy_revision` devuelve la pieza a borrador. Después `render_preview` crea la revisión nueva para revisar y aprobar.
+Cada versión nueva obtiene otro `rev_…` y el número siguiente dentro de la pieza. Los planes, los insumos y los archivos revisados de las demás versiones se conservan. Una pieza tiene como mucho una versión en uso. Ninguna versión se marca como aprobada, final o con cambios pedidos.
+
+El estado de la pieza (`ContentStatus`) describe solo su versión actual: `draft` («Borrador», sin vista previa verificada), `rendering` («Generando», su vista previa está en cola o en curso) y `ready` («Lista», su vista previa superó la QA). El render en alta calidad no cambia el estado. La versión en uso es un dato aparte: la web, el calendario, las analíticas y las entregas del panel leen `inUseRevisionId`, nunca la versión actual ni el estado. Una entrada `confirmed` del calendario exige que la pieza tenga una versión en uso.
+
+Los registros guardados antes de este modelo se normalizan al leerlos en [`legacy.ts`](../packages/schemas/src/legacy.ts): `approvedRevisionId` pasa a `inUseRevisionId` y los estados antiguos de la pieza pasan a `draft` o `ready`. Una versión antigua sin insumos fijados ni archivo en alta calidad no se puede usar. En ese caso, crea otra versión.
 
 ## Trabajos
 
@@ -19,15 +23,13 @@ El estado del trabajo y el de la pieza se guardan por separado. Estas son las tr
 | Estado | Siguientes estados permitidos |
 | --- | --- |
 | `queued` | `analyzing`, `processing`, `failed`, `cancelled` |
-| `analyzing` | `processing`, `review`, `completed`, `failed`, `cancelled` |
-| `processing` | `review`, `completed`, `failed`, `cancelled`, `queued` |
-| `review` | `approved`, `processing`, `cancelled` |
-| `approved` | `processing`, `completed` |
+| `analyzing` | `processing`, `completed`, `failed`, `cancelled` |
+| `processing` | `completed`, `failed`, `cancelled`, `queued` |
 | `completed` | Terminal |
 | `failed` | `queued` |
 | `cancelled` | Terminal |
 
-Un trabajo de vista previa correcto puede terminar en `completed` y dejar la **pieza** a la espera de revisión. Sigue el `jobId` en MCP o HTTP. En la cola de la API, el dispositivo reclama una concesión temporal y envía heartbeats. La API valida el número de intento antes de aceptar progreso o resultados. Si se agotan los intentos de un máster y se vuelve a solicitar, puede generarse un nuevo `jobId`. El historial conserva el fallo.
+Un trabajo de vista previa correcto termina en `completed` y deja la pieza en `ready`. Si falla o se cancela, la pieza sale de `rendering` según la vista previa que conserve su versión actual, también al recuperar la cola tras un reinicio. Los estados antiguos `review` y `approved` se leen como `completed`. Sigue el `jobId` en MCP o HTTP. En la cola de la API, el dispositivo reclama una concesión temporal y envía heartbeats. La API valida el número de intento antes de aceptar progreso o resultados. Si se agotan los intentos de un render en alta calidad y se vuelve a elegir la versión, puede generarse un nuevo `jobId`. El historial conserva el fallo.
 
 ## Local-first y conflictos
 

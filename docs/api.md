@@ -55,11 +55,10 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `completeAssetUpload` | `POST` | `/v1/businesses/:businessId/uploads/complete` | Ámbito | Verifica la subida y registra un recurso remoto. |
 | `listCampaigns` | `GET` | `/v1/businesses/:businessId/campaigns` | Ámbito | Lista campañas. |
 | `getCampaign` | `GET` | `/v1/campaigns/:campaignId` | Ámbito | Devuelve campaña y piezas. |
-| `getContent` | `GET` | `/v1/contents/:contentId` | Ámbito | Devuelve pieza e historial de revisiones. |
-| `reviseContent` | `POST` | `/v1/contents/:contentId/revise` | Usuario | Valida o prepara el plan siguiente y encola otro preview. |
-| `sendFeedback` | `POST` | `/v1/contents/:contentId/feedback` | Ámbito | Guarda feedback y, si se solicita, una regla. |
-| `approve` | `POST` | `/v1/contents/:contentId/approve` | Ámbito | Aprueba una revisión con vista previa y QA válidas. |
-| `renderFinal` | `POST` | `/v1/revisions/:revisionId/render-final` | Ámbito | Encola el máster de la revisión aprobada. |
+| `getContent` | `GET` | `/v1/contents/:contentId` | Ámbito | Devuelve la pieza y todas sus versiones. |
+| `reviseContent` | `POST` | `/v1/contents/:contentId/revise` | Usuario | Valida o prepara el plan siguiente y encola su vista previa. `mode: "new"` (por defecto) crea otra versión. `mode: "replace"` rehace la actual y devuelve `409 version_in_use` si está en uso o pendiente de uso. |
+| `sendFeedback` | `POST` | `/v1/contents/:contentId/feedback` | Ámbito | Guarda la corrección en la versión actual y, si se solicita, una regla. No cambia el estado de la pieza. |
+| `useRevision` | `POST` | `/v1/contents/:contentId/use` | Ámbito | Recibe `{ revisionId }` de una versión con vista previa y QA válidas y devuelve `{ content, job? }`. Con el archivo en alta calidad verificado, la versión queda en uso. Sin él, queda en `pendingUseRevisionId` y `job` sigue su render en alta calidad. |
 | `deliverableUrl` | `GET` | `/v1/deliverables/:deliverableId/url` | Ámbito | Firma un entregable o informa que está en local. |
 | `assetPosterUrl` | `GET` | `/v1/assets/:assetId/poster-url` | Ámbito | Firma el póster de inventario. |
 | `revisionImageUrl` | `GET` | `/v1/revisions/:revisionId/image-url` | Ámbito | Firma el póster o un fotograma del storyboard. |
@@ -92,11 +91,11 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 
 - `GET /v1/jobs/:jobId/compute/output` también está implementada en Hono. Devuelve una URL firmada del resultado remoto disponible. [Contrato del proveedor](requests/compute.md).
 - Las respuestas de error usan `{ error: { code, message, details? } }`. Para `409 version_conflict`, consulta `error.details.current` si la operación lo devuelve.
-- Un trabajo encolado devuelve `{ jobId, status }`. Sigue ese ID. Al pedir de nuevo un final con intentos agotados, la API puede devolver un ID nuevo.
+- Un trabajo encolado devuelve `{ jobId, status }`. Sigue ese ID. Si el render en alta calidad agotó sus intentos, volver a usar la versión puede devolver un ID nuevo. `createJob` no acepta `render_final`: la alta calidad se encola con `useRevision`.
 - `requestUpload` devuelve un ticket. Para originales de inventario, completa el PUT firmado y llama después a `completeAssetUpload`. Las lecturas de medios devuelven URL temporal o `{ location: "local" }`.
 - `chat` recibe hasta 24 turnos `user` / `assistant` con `parts: [{ type: "text", text }]`. El último debe ser del usuario. Con `businessId` y autorización válida se comprueba la pertenencia al negocio. Sin `businessId` se usa el ejemplo público Fuoco Lento. Un identificador privado requiere autorización.
-- El asistente entrega texto en streaming y propuestas como partes `data-proposal`. `get_business`, `list_contents`, `get_content`, `list_rules`, `get_calendar`, `list_assets`, `get_job_status` y `search` son herramientas de lectura. La búsqueda comparte implementación con la ruta existente. Si el usuario pide aprobar una pieza lista para revisión, la parte `data-review` abre su ficha en Estudio para que decida allí. El servidor incorpora el resumen de «Sobre Marketing OS» de la documentación del repo.
-- La confirmación recibe `{ token, demo? }`. El token firmado vence en 15 minutos. El servidor valida sesión, negocio, versión y referencias antes de crear la regla, solicitar cambios en la revisión o añadir la entrada de calendario. Una propuesta obsoleta devuelve `409`. En el ejemplo público devuelve `demo_confirmed` y la interfaz conserva esa decisión en el historial del navegador.
+- El asistente entrega texto en streaming y propuestas como partes `data-proposal`. `get_business`, `list_contents`, `get_content`, `list_rules`, `get_calendar`, `list_assets`, `get_job_status` y `search` son herramientas de lectura. La búsqueda comparte implementación con la ruta existente. Si el usuario quiere usar una versión con QA válida, la herramienta `use_revision` emite una parte `data-review` que abre su ficha en Estudio para que decida allí. La herramienta solo consulta. El servidor incorpora el resumen de «Sobre Marketing OS» de la documentación del repo.
+- La confirmación recibe `{ token, demo? }`. El token firmado vence en 15 minutos. El servidor valida sesión, negocio, versión y referencias antes de crear la regla, solicitar cambios en la versión o añadir la entrada de calendario. Una propuesta obsoleta devuelve `409`. En el ejemplo público devuelve `demo_confirmed` y la interfaz conserva esa decisión en el historial del navegador.
 - Una solicitud aceptada consume cuota aunque se detenga desde el cliente. Al llegar al límite, el servidor devuelve `429` y el número de segundos restantes en `Retry-After`. Sin MiniMax, devuelve `503`. [Configuración del asistente](setup.md#asistente-minimax-y-prueba-abierta).
 - Las credenciales de Umami (`apiKey`, `token`, `password`) se guardan exclusivamente en servidor (`analytics_integrations.secrets` o `analytics/integrations.secret.json`) y nunca se devuelven al navegador. Consulta [Proveedores de analíticas y Umami](analytics-providers.md).
 
