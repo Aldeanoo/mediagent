@@ -1,8 +1,8 @@
 import { PanelSnapshotInput, PanelContentCard, PanelJob, PanelDecision, PanelWebsiteState,
-  PanelIntakeBatch, PanelIntakeCatalog, PanelIntakePreview } from "../../../packages/schemas/src/panel.ts";
+  PanelIntakeBatch, PanelIntakeCatalog, PanelIntakePreview } from "../../packages/schemas/src/panel.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const manifestUrl = new URL("../panel.json", import.meta.url);
+const manifestUrl = new URL("../../apps/deska-panel/panel.json", import.meta.url);
 
 function toSchema(contract) {
   function stripMetadata(node) {

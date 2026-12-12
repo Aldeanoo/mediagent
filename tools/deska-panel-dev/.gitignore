@@ -1,0 +1,8 @@
+/artifact/
+/artifact.html
+/artifact-media.js
+node_modules/
+.mos-panel-browser/
+/screenshots/*.png
+/screenshots/new-york/
+/screenshots/v4/

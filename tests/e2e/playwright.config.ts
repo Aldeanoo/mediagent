@@ -49,7 +49,7 @@ export default defineConfig({
       NEXT_TELEMETRY_DISABLED: "1",
     },
   }, {
-    command: `node ../../apps/deska-panel/dev/serve.mjs ${panelPort}`,
+    command: `node ../../tools/deska-panel-dev/serve.mjs ${panelPort}`,
     url: `http://127.0.0.1:${panelPort}/dev/harness.html`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import manifest from "../panel.json" with { type: "json" };
-import { actionErrors, createStore, enqueueDecision, enqueueWebsiteBuild, execute, activeJobs, isActionAnswer, outcomeForCard, responseFits } from "../state.js";
-import { reviewState } from "../views.js";
+import manifest from "../../apps/deska-panel/panel.json" with { type: "json" };
+import { actionErrors, createStore, enqueueDecision, enqueueWebsiteBuild, execute, activeJobs, isActionAnswer, outcomeForCard, responseFits } from "../../apps/deska-panel/state.js";
+import { reviewState } from "../../apps/deska-panel/views.js";
 import { card, job, rules, snapshot, storyboardFiles, website } from "./fixtures.js";
-import { toPanelTransport } from "../../../packages/core/src/panel.ts";
+import { toPanelTransport } from "../../packages/core/src/panel.ts";
 
 function fixture(initial) {
   let persisted = initial;

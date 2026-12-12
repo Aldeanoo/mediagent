@@ -3,23 +3,27 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { card, storyboardFiles } from "./fixtures.js";
 
 const bundle = new URL("artifact/", import.meta.url);
-const source = new URL("../", import.meta.url);
+const panelSource = new URL("../../apps/deska-panel/", import.meta.url);
+const devSource = new URL("./", import.meta.url);
 for (const dir of ["dev/", "fonts/"]) mkdirSync(new URL(dir, bundle), { recursive: true });
 
 for (const file of [
-  "panel.css", "panel.js", "state.js", "views.js",
-  "dev/fixtures.js", "dev/harness.css", "dev/harness.js",
+  "panel.css", "panel.js", "panel.json", "state.js", "views.js", "intake.js",
   "fonts/fraunces-latin-wght-normal.woff2", "fonts/fraunces-OFL.txt",
   "fonts/plus-jakarta-sans-latin-wght-normal.woff2", "fonts/plus-jakarta-sans-OFL.txt",
   "fonts/jetbrains-mono-latin-wght-normal.woff2", "fonts/jetbrains-mono-OFL.txt",
-]) copyFileSync(new URL(file, source), new URL(file, bundle));
+]) copyFileSync(new URL(file, panelSource), new URL(file, bundle));
+
+for (const file of [
+  "fixtures.js", "harness.css", "harness.js",
+]) copyFileSync(new URL(file, devSource), new URL("dev/" + file, bundle));
 
 const write = (file, content) => writeFileSync(new URL(file, bundle), content);
 
 // Package the demo media with the HTML for the artifact publisher.
 const assets = Object.fromEntries([...new Set([card.videoFile, card.posterFile, ...storyboardFiles])]
   .map(path => [path, { type: path.endsWith(".mp4") ? "video/mp4" : "image/jpeg",
-    base64: readFileSync(new URL(path, source), "base64") }]));
+    base64: readFileSync(new URL(path, panelSource), "base64") }]));
 write("dev/artifact-media.js", [
   "const assets = new Map(Object.entries(" + JSON.stringify(assets) + ").map(([path, { type, base64 }]) => {",
   "  const bytes = Uint8Array.from(atob(base64), character => character.charCodeAt(0));",
