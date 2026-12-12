@@ -109,6 +109,7 @@ function isInRuleTab(rule: StyleRule, tab: RuleTab) {
 
 /** `/app/rules?new=1` opens the "Nueva regla" form (used by the global search). */
 const NEW_RULE_PARAM = "new";
+const LEGACY_NEW_RULE_HASH = "#new-rule-text";
 
 function RulesPageInner() {
   const { activeBusinessId, activeBundle, loading, isMock, refreshAll } = useWorkspace();
@@ -117,6 +118,7 @@ function RulesPageInner() {
   const nav = usePageTabs(RULE_TABS);
 
   const [formOpen, setFormOpen] = React.useState(false);
+  const newRuleButton = React.useRef<HTMLButtonElement>(null);
   const [newText, setNewText] = React.useState("");
   const [newScope, setNewScope] = React.useState<StyleRule["scope"]>("video");
   const [showNewAttachments, setShowNewAttachments] = React.useState(false);
@@ -131,7 +133,7 @@ function RulesPageInner() {
   const [listError, setListError] = React.useState<string | null>(null);
 
   // A `?new=1` link keeps the form open until it closes, which leaves the plain page URL behind.
-  const formShown = formOpen || searchParams.has(NEW_RULE_PARAM);
+  const formShown = formOpen || searchParams.get(NEW_RULE_PARAM) === "1";
   const setFormShown = (next: boolean) => {
     setFormOpen(next);
     if (next) return;
@@ -140,6 +142,19 @@ function RulesPageInner() {
     url.searchParams.delete(NEW_RULE_PARAM);
     window.history.replaceState(null, "", url);
   };
+
+  React.useEffect(() => {
+    const openLegacyRuleForm = () => {
+      if (window.location.hash !== LEGACY_NEW_RULE_HASH) return;
+      const url = new URL(window.location.href);
+      url.hash = "";
+      url.searchParams.set(NEW_RULE_PARAM, "1");
+      window.history.replaceState(null, "", url);
+    };
+    openLegacyRuleForm();
+    window.addEventListener("hashchange", openLegacyRuleForm);
+    return () => window.removeEventListener("hashchange", openLegacyRuleForm);
+  }, []);
 
   React.useEffect(() => {
     if (!highlightedRuleId) return;
@@ -268,7 +283,7 @@ function RulesPageInner() {
           </ToneBadge>
         }
         actions={
-          <Button type="button" size="sm" onClick={() => setFormShown(true)}>
+          <Button ref={newRuleButton} type="button" size="sm" onClick={() => setFormShown(true)}>
             <Plus aria-hidden="true" data-icon="inline-start" />
             Nueva regla
           </Button>
@@ -283,7 +298,14 @@ function RulesPageInner() {
           setFormShown(open);
         }}
       >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-xl">
+        <DialogContent
+          className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-xl"
+          onCloseAutoFocus={(event) => {
+            if (!newRuleButton.current) return;
+            event.preventDefault();
+            newRuleButton.current.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Añadir regla manual</DialogTitle>
             <DialogDescription>

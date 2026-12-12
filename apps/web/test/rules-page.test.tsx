@@ -66,7 +66,8 @@ it("opens the rule form from Nueva regla, keeps its validation and closes it onc
   expect(within(dialog).getByText("Escribe una regla clara de al menos 3 caracteres.")).toBeInTheDocument();
   expect(addRule).not.toHaveBeenCalled();
 
-  await user.type(within(dialog).getByLabelText("Indicación"), "mbrar siempre el horno");
+  await user.click(within(dialog).getByLabelText("Indicación"));
+  await user.paste("mbrar siempre el horno");
   await user.click(within(dialog).getByRole("button", { name: "Añadir" }));
   expect(addRule).toHaveBeenCalledWith(bundle.business.id, {
     text: "nombrar siempre el horno",
@@ -96,7 +97,8 @@ it("drops the ?new=1 parameter once a rule from that link is saved", async () =>
   render(<RulesPage />);
 
   const dialog = await screen.findByRole("dialog", { name: "Añadir regla manual" });
-  await user.type(within(dialog).getByLabelText("Indicación"), "nombrar siempre el horno");
+  await user.click(within(dialog).getByLabelText("Indicación"));
+  await user.paste("nombrar siempre el horno");
   await user.click(within(dialog).getByRole("button", { name: "Añadir" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(window.location.search).toBe("");
