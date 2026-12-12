@@ -27,6 +27,8 @@ async function correctionContext(tx: Transaction, actor: Actor, contentId: strin
   const currentId = content.data.currentRevisionId;
   const { feedback } = base.data;
   let { editPlan } = base.data;
+  /** The version whose plan the new one starts from: the current one, or the latest generated one after an upload. */
+  let planSourceId = base.id;
   const request = reworkRequest(input, feedback);
   if (input.mode === "replace") {
     const running = await activeRework(tx, content.businessId, contentId, base.id);
@@ -45,6 +47,7 @@ async function correctionContext(tx: Transaction, actor: Actor, contentId: strin
     const source = planBase(revisions, currentId);
     assertAllowed(source.blocker);
     editPlan = source.base?.editPlan;
+    planSourceId = source.base?.id ?? base.id;
   }
   if (!editPlan || (!input.editPlan && !feedback?.trim())) {
     throw new ApiFailure(409, "correction_missing", "Describe los cambios de esta versión antes de preparar otra.");
@@ -62,7 +65,7 @@ async function correctionContext(tx: Transaction, actor: Actor, contentId: strin
   const assets = inventory.map(({ data }) => data).filter(({ id, kind }) =>
     allowedIds.has(id) && (kind === "video" || kind === "live-photo-motion"));
   const rules = (preferences?.data.rules ?? []).filter(({ active, scope }) => active && ["video", "all"].includes(scope));
-  return { content, base, plan: editPlan, feedback: feedback ?? "", request, preferencesVersion: preferences?.version, rules, assets };
+  return { content, base, planSourceId, plan: editPlan, feedback: feedback ?? "", request, preferencesVersion: preferences?.version, rules, assets };
 }
 
 type Context = Extract<Awaited<ReturnType<typeof correctionContext>>, { plan: EditPlan }>;
@@ -160,7 +163,7 @@ export async function reviseContent(repo: Repo, actor: Actor, contentId: string,
     const job = await enqueue(tx, {
       businessId, compute: "local", type: "render_preview",
       idempotencyKey: previewKey(current.base.id),
-      input: { contentId, revisionId: revision.id, basedOnRevisionId: current.base.id, plan: parsedPlan, mode: "new" },
+      input: { contentId, revisionId: revision.id, basedOnRevisionId: current.planSourceId, plan: parsedPlan, mode: "new" },
     });
     return { revision, job: handle(job) };
   });

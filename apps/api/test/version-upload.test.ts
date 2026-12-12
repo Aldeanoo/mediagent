@@ -269,8 +269,11 @@ describe("a finished video uploaded from the browser as a version", () => {
     expect(await h.errorOf(repeated)).toMatchObject({ code: "validation_error", message: expect.stringContaining("repite el montaje") });
     const next = await h.request("POST", path + "/revise", { revisionId: v2.id, editPlan: h.plan(2) });
     expect(next.status).toBe(202);
-    const { revision: v3 } = api.reviseContent.res.parse(await next.json());
+    const { revision: v3, job: render } = api.reviseContent.res.parse(await next.json());
     expect(v3).toMatchObject({ number: 3, origin: "generated", editPlan: h.plan(2) });
+    // The job records the version whose plan it started from (v1), not the uploaded one it was asked from.
+    const renderJob = Job.parse(await (await h.request("GET", "/v1/jobs/" + render!.jobId)).json());
+    expect(renderJob.input).toMatchObject({ revisionId: v3.id, basedOnRevisionId: v1, mode: "new" });
     expect((await h.view(contentId)).revisions.find(({ id }) => id === v1)?.editPlan).toEqual(h.plan(0));
   }, 30_000);
 
