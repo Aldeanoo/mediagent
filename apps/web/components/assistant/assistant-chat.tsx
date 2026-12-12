@@ -163,11 +163,13 @@ export function AssistantChat({ variant, pathname, headingId, actions }: {
   const historyKey = "mos.assistant.v1:" + (demo ? "fuoco-lento-demo" : `${userEmail ?? "cuenta"}:${businessId}`);
   const { status, failed, retry } = useAssistantStatus();
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
+  // On /app/chat this is the page title; in the drawer it sits under the host page's h1.
+  const Heading = variant === "page" ? "h1" : "h2";
   return (
     <section aria-labelledby={headingId} className={cn(
       "flex min-w-0 flex-col overflow-hidden bg-background text-foreground",
-      // The page variant sits under the page header and leaves room for it.
-      variant === "page" ? "h-[max(36rem,calc(100dvh-15.5rem))] rounded-2xl border" : "h-full",
+      // The page variant fills the flex column its host gives it; only the message list scrolls.
+      variant === "page" ? "min-h-0 flex-1" : "h-full",
     )}>
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b px-4 py-4 sm:px-5">
         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -175,7 +177,7 @@ export function AssistantChat({ variant, pathname, headingId, actions }: {
             <Sparkles aria-hidden="true" className="size-4" />
           </span>
           <div className="flex min-w-0 flex-col items-start gap-1.5">
-            <h2 id={headingId} className="text-base leading-tight font-semibold">Asistente del proyecto</h2>
+            <Heading id={headingId} className="text-base leading-tight font-semibold">Asistente del proyecto</Heading>
             <Badge variant={status?.available ? "secondary" : "outline"} className="h-auto max-w-full whitespace-normal text-left">
               {status?.available ? <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" /> : null}
               {status ? `Prueba ${status.label} · ${status.available ? "API habilitada" : "API no configurada"}`

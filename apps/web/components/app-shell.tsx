@@ -678,6 +678,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeBusiness = activeBundle?.business;
   const crumbs = resolveBreadcrumbs(pathname);
   const fluid = ["/app", "/app/settings", "/app/studio", "/app/website", "/app/rules", "/app/calendar", "/app/analytics"].includes(pathname);
+  // The chat takes the whole area under the top bar, without page padding or a max width.
+  const fullScreen = pathname === "/app/chat";
 
   const handleResetDemo = () => {
     resetMockState();
@@ -690,8 +692,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.push("/auth/login");
   };
 
-  if (!isMock && pathname === "/app/chat" && !authenticated) {
-    return <main className="mx-auto w-full max-w-4xl px-3 py-4 sm:px-6 sm:py-8">{children}</main>;
+  if (!isMock && fullScreen && !authenticated) {
+    return <main className="flex h-dvh min-h-72 flex-col">{children}</main>;
   }
 
   if (!isMock && (!authChecked || (!authenticated && !error))) {
@@ -705,6 +707,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const dockedToasts = usesToastDock(pathname);
+  // These routes pin the shell to the viewport and scroll inside it.
+  const viewportHeight = dockedToasts || fullScreen;
 
   return (
     <AssistantDrawerProvider>
@@ -721,15 +725,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onResetDemo={handleResetDemo}
       />
 
-      <SidebarInset className={cn("min-w-0 bg-background", dockedToasts && "h-dvh overflow-clip")}>
-        <div className={cn("flex min-w-0 flex-1 flex-col", dockedToasts && "min-h-0 overflow-y-auto scroll-pt-14")}>
+      <SidebarInset className={cn("min-w-0 bg-background", viewportHeight && "h-dvh overflow-clip")}>
+        <div className={cn("flex min-w-0 flex-1 flex-col", viewportHeight && "min-h-0 overflow-y-auto scroll-pt-14")}>
           {/* Discreet demo banner */}
           {isMock ? (
             <div
               role="status"
               className="border-b border-border bg-secondary/70 px-4 py-1.5 text-xs text-muted-foreground"
             >
-              <div className={cn("mx-auto flex w-full flex-wrap items-center justify-between gap-2", !fluid && "max-w-6xl")}>
+              <div className={cn("mx-auto flex w-full flex-wrap items-center justify-between gap-2", !fluid && !fullScreen && "max-w-6xl")}>
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span
                     aria-hidden="true"
@@ -827,21 +831,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <main
             id="main-content"
             tabIndex={-1}
-            className={cn("flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 outline-none", fluid && "workspace-fluid @container 2xl:px-10")}
+            className={cn(
+              "flex-1 min-w-0 outline-none",
+              // The minimum height lets very short viewports scroll instead of clipping the composer.
+              fullScreen ? "flex min-h-72 flex-col" : "px-4 py-6 sm:px-6 lg:px-8",
+              fluid && "workspace-fluid @container 2xl:px-10",
+            )}
           >
             <div
               key={activeBusinessId ?? "no-business"}
-              className={cn("mx-auto w-full", !fluid && "max-w-6xl")}
+              className={cn("mx-auto w-full", fullScreen ? "flex min-h-0 flex-1 flex-col" : !fluid && "max-w-6xl")}
             >
               {error && pathname !== "/app" ? (
                 <ErrorBanner
                   message={error}
                   onRetry={() => void refreshAll()}
-                  className="mb-6"
+                  className={fullScreen ? "m-4 w-auto shrink-0" : "mb-6"}
                 />
               ) : null}
               {loading && activeBusinessId && !activeBundle ? (
-                <LoadingSkeleton rows={3} />
+                <LoadingSkeleton rows={3} className={fullScreen ? "p-4" : undefined} />
               ) : (
                 children
               )}
