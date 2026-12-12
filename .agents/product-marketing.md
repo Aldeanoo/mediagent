@@ -14,8 +14,8 @@
 
 **Product category:** Sistema operativo de marketing guiado por agentes (agent-first marketing OS) para negocios locales y de oficio; vive entre editores de vídeo cortos asistidos por IA y agencias de contenido mensual.
 
-**Product type:** Núcleo open-source local-first (monorepo TypeScript + adaptador Python) accesible desde tres superficies que comparten los mismos IDs, estados y versiones:
-1. Repositorio local con tu propio agente por servidor MCP (`@mos/mcp`, 25 herramientas sobre stdio) y CLI (`marketing-os`).
+**Product type:** Núcleo local-first de código propietario (monorepo TypeScript + adaptador Python) accesible desde tres superficies que comparten los mismos IDs, estados y versiones:
+1. Repositorio local con tu propio agente por servidor MCP (`@mos/mcp`, 41 herramientas sobre stdio) y CLI (`marketing-os`).
 2. Web App en navegador (`apps/web`, Next.js) respaldada por API Hono (`apps/api`, puerto 8787) y Supabase Auth/Storage/Realtime.
 3. Community Panel de Deska (`apps/deska-panel`), con revisión sin red y cola local de decisiones.
 
@@ -28,7 +28,7 @@
 **Target companies:** Pequeños negocios con oficio visible que ya graban material real en su jornada: hostelería artesanal (pizzerías, panaderías, obradores, cafeterías de especialidad, trattorias), talleres (cerámica, carpintería, sastrería, floristería), comercio local de producto propio y estudios de servicios presenciales. Equipos de 1 a 15 personas sin departamento de marketing interno.
 
 **Decision-makers:**
-- **Dueño/a u operador principal** (por ejemplo, el pizzaiolo o la fundadora del taller): graba el material, aprueba o corrige las piezas y paga la solución.
+- **Dueño/a u operador principal** (por ejemplo, el pizzaiolo o la fundadora del taller): graba el material, revisa las versiones, elige cuál está en uso y paga la solución.
 - **Socio técnico, familiar o consultor/agencia pequeña**: instala el repositorio, vincula el equipo local con el worker o configura el agente en Deska/MCP para el negocio.
 
 **Primary use case:** Convertir una carpeta semanal de tomas grabadas con el móvil durante el servicio en reels verticales listos para publicar, fotos editadas, calendario por canal y una web estática actualizada, sin repetir cada semana las mismas correcciones de estilo ni perder horas montando vídeo a mano.
@@ -50,8 +50,8 @@
 
 | Persona | Cares about | Challenge | Value we promise |
 |---|---|---|---|
-| **Dueño de negocio con oficio** (Decision Maker / Reviewer) | Llenar mesas entre semana, recibir encargos, sonar auténtico y no dedicar la noche a editar vídeo | Graba en el móvil durante el servicio, pero los clips mueren en la galería; las agencias son caras y genéricas, y editar a mano le quita horas de oficio | Revisa previews de 720p en minutos desde la Web App o el panel de Deska, corrige en su idioma y solo aprueba lo que representa su casa |
-| **Operador técnico / Creador con agente** (Technical Influencer / Implementer) | Control local de archivos, reproducibilidad, contratos estrictos y cero caja negra | Conectar FFmpeg, transcripciones, versiones y webs a mano para un cliente o negocio familiar es frágil y se rompe entre herramientas | Un núcleo con esquemas Zod, 25 herramientas MCP, worker local con leases e idempotencia y proyecto Astro reproducible en ZIP |
+| **Dueño de negocio con oficio** (Decision Maker / Reviewer) | Llenar mesas entre semana, recibir encargos, sonar auténtico y no dedicar la noche a editar vídeo | Graba en el móvil durante el servicio, pero los clips mueren en la galería; las agencias son caras y genéricas, y editar a mano le quita horas de oficio | Revisa previews de 720p en minutos desde la Web App o el panel de Deska, corrige en su idioma y solo pone en uso la versión que representa su casa |
+| **Operador técnico / Creador con agente** (Technical Influencer / Implementer) | Control local de archivos, reproducibilidad, contratos estrictos y cero caja negra | Conectar FFmpeg, transcripciones, versiones y webs a mano para un cliente o negocio familiar es frágil y se rompe entre herramientas | Un núcleo con esquemas Zod, 41 herramientas MCP, worker local con leases e idempotencia y proyecto Astro reproducible en ZIP |
 | **Micro-agencia / Freelance de redes** (Champion) | Escalar cuentas locales sin rehacer el briefing cada lunes | Cada cliente repite las mismas correcciones de tono, encuadre y subtítulos por WhatsApp | Memoria editorial por negocio (`preferences.json` con `StyleRule` versionadas) y trazabilidad por ID desde la toma original hasta el informe |
 
 ---
@@ -107,7 +107,7 @@
 |---|---|
 | «La IA hace vídeos falsos o genéricos que no parecen de mi negocio» | Marketing OS no genera vídeos sintéticos: edita exclusivamente las tomas reales que tú grabas en tu local, conserva tu voz y tu color natural (`colorProfile: "natural"` con conversión HLG→SDR BT.709) y obliga a mantener al protagonista real cuando así lo define tu marca (`mustAppear: true`). |
 | «No quiero que una herramienta publique cosas sin mi permiso ni que invente precios u horarios» | Ninguna versión pasa a alta calidad ni se confirma en el calendario sin que la elijas tú (`use_revision`). Una versión nueva no sustituye a la que está en uso hasta que la eliges. Los campos que no rellenas van a `pending` y la web los muestra como «pendiente de confirmar», nunca inventados. |
-| «No tengo tiempo ni perfil técnico para aprender otro editor ni usar la terminal» | Si llevas el local, apruebas o pides cambios en español natural desde la Web App (móvil o escritorio) o desde el panel de Deska. La CLI y el servidor MCP quedan para quien prefiera trabajar con su propio agente en local. |
+| «No tengo tiempo ni perfil técnico para aprender otro editor ni usar la terminal» | Si llevas el local, revisas cada versión, pides otra en español natural y eliges «Usar esta versión» desde la Web App (móvil o escritorio) o desde el panel de Deska. La CLI y el servidor MCP quedan para quien prefiera trabajar con su propio agente en local. |
 | «Me da miedo que borre o estropee mis vídeos originales de 4K» | Las carpetas de origen autorizadas son estrictamente de solo lectura (`add_source_folder`). Todo lo derivado (proxies, previews, storyboards, exportaciones y web) se escribe en `workspaces/<slug>/` sin tocar los originales. |
 
 **Anti-persona (quién NO encaja):**
@@ -225,7 +225,7 @@ Perfil construido a partir del tono ya presente en `AGENTS.md`, `README.md`, `do
 *Solo hechos verificables en este repositorio y en el workspace de ejemplo Fuoco Lento (marcado `isExample: true`).*
 
 **Metrics (técnicas verificadas en el repo):**
-- **25 herramientas MCP** en `packages/mcp/src/server.ts` cubriendo onboarding, inventario, transcripción, producción, revisión con aprendizaje de reglas, Website Studio, calendario, informes y panel de Deska.
+- **41 herramientas MCP** en `packages/mcp/src/server.ts` cubriendo onboarding, inventario, transcripción, producción, revisión con aprendizaje de reglas, Website Studio, calendario, informes y panel de Deska.
 - **3 superficies sobre un mismo núcleo** (`@mos/schemas` + `@mos/core` + `@mos/workspace`): agente local (MCP/CLI), Web App (Next.js + Hono + Supabase) y Community Panel de Deska sin red.
 - **21 comprobaciones automáticas de QA** ejecutadas sobre la v2 elegida del reel real «Dal banco al forno» (`cnt_01M9HVSFDJ713KNY193AW061VN`, 34,13 s, 1080×1920, H.264 NVENC, SDR BT.709, 41 palabras verificadas sin cortes internos, −13,8 LUFS, pico real −1,4 dBTP; 20 en verde y 1 aviso no bloqueante de pausa de 2,43 s).
 - **Caso de ejemplo real end-to-end (Pizzeria Fuoco Lento, `isExample: true`):** lote de 12 tomas reales grabadas en cocina (4 clips 4K HEVC HLG 60 fps + 8 Live Photos, 2 descartadas automáticamente por objetivo tapado), 6 reglas activas (5 de onboarding + 1 aprendida de corrección en v1→v2: abrir con la pizza entrando al horno en los 3 primeros segundos), máster 1080p verificado y sitio web Astro estático generado a partir de la versión en uso.
