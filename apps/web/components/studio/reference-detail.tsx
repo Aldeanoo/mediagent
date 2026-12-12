@@ -751,7 +751,6 @@ export function ReferenceDetailView({
                 >
                   <div className="relative aspect-[9/16] w-full overflow-hidden bg-muted">
                     {src ? (
-                      // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={src}
                         alt={`Fotograma ${index + 1} en ${formatTimecode(frame.atSec)}`}
@@ -1023,7 +1022,6 @@ export function ReferenceDetailView({
 
               <div className="relative flex min-h-56 items-center justify-center overflow-hidden rounded-lg border border-border bg-code">
                 {resolveKeyframeImageUrl(activeLightbox.path) ? (
-                  // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={resolveKeyframeImageUrl(activeLightbox.path)!}
                     alt={`Fotograma ampliado ${lightboxIndex + 1}`}

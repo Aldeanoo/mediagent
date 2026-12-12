@@ -71,8 +71,20 @@ export function validateStyleVideoFile(
   };
 }
 
+async function readFileBytes(file: File): Promise<ArrayBuffer> {
+  if (typeof file.arrayBuffer === "function") {
+    return file.arrayBuffer();
+  }
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(new Error("No se pudo leer el archivo de vídeo."));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
 export async function computeFileSha256(file: File): Promise<string> {
-  const buffer = await file.arrayBuffer();
+  const buffer = await readFileBytes(file);
   if (typeof crypto !== "undefined" && crypto.subtle) {
     const digest = await crypto.subtle.digest("SHA-256", buffer);
     return Array.from(new Uint8Array(digest))

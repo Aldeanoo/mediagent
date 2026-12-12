@@ -490,7 +490,6 @@ export function StylesTab({
                     {/* Compact thumbnail / media column */}
                     <div className="sm:w-32 shrink-0 bg-muted/50 border-b sm:border-b-0 sm:border-r border-border flex items-center justify-center overflow-hidden">
                       {thumbSrc ? (
-                        // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={thumbSrc}
                           alt={`Fotograma de ${title}`}

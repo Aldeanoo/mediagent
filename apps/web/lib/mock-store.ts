@@ -532,7 +532,7 @@ export const mockStore = {
             activeWordColor: profile.subtitles.highlightColor ?? "#E53935",
           },
           overlays: [],
-          closingCard: { enabled: false, durationSec: 0 },
+          closingCard: { enabled: false, durationSec: 2 },
           colorProfile: profile.color.preset,
           styleGrade: profile.color.grade,
           style: {
