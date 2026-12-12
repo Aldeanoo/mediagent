@@ -6,6 +6,7 @@ import { z } from "zod";
 import { readBody, type AppContext, type AppOptions } from "./app.ts";
 import type { Actor } from "./auth.ts";
 import { buildChatContext, createDemoChatData } from "./chat-context.ts";
+import { classifyChatIntent, selectChatContext, selectChatTools } from "./chat-context-selector.ts";
 import { abusiveInput, chatLimits, clientIp, createChatLimiter } from "./chat-limits.ts";
 import { aboutMarketingOs } from "./chat-product.ts";
 import { chatProposals, ProposalInput } from "./chat-proposals.ts";
@@ -109,6 +110,7 @@ export function minimaxChat(config: {
     const businessId = demo?.businessId ?? body.businessId!;
     const wantsWebMetrics = /\b(web|umami|visitas|visitantes|tr[aá]fico|sesiones)\b/iu.test(last.content);
     const { data, context, tools } = await buildChatContext(repo, reader, businessId, isDemo ? undefined : options.analyticsService, wantsWebMetrics);
+    const intent = classifyChatIntent(last.content);
     const searchTerm = !useTools && last.content.match(/["«“]([^"»”]{2,100})["»”]/u)?.[1];
     const searchResults = searchTerm ? await repo.run((tx) => searchBusiness(tx, reader, businessId, searchTerm, 6)) : undefined;
     const system = [
@@ -121,7 +123,7 @@ export function minimaxChat(config: {
       "Las ideas o calendarios semanales orientativos pueden redactarse como texto. Para entradas concretas usa ID real de pieza, fecha ISO con zona horaria y plataforma.",
       "Fecha actual UTC: " + new Date().toISOString().slice(0, 10),
       aboutMarketingOs,
-      JSON.stringify({ ...context, searchResults }),
+      JSON.stringify({ ...selectChatContext(context, intent), ...(searchResults ? { searchResults } : {}) }),
     ].join("\n").replaceAll(secret, "[redactado]");
     const stream = createUIMessageStream({
       onError: () => genericError,
@@ -147,23 +149,18 @@ export function minimaxChat(config: {
             };
           },
           tools: useTools ? {
-            ...tools,
-            approve: tool({
+            ...selectChatTools({ ...tools, approve: tool({
               description: "Abre la ficha de revisión con QA para que el usuario decida si la aprueba. Esta herramienta solo consulta.",
               inputSchema: z.object({ contentId: ContentId, revisionId: RevisionId }),
               execute: async ({ contentId, revisionId }) => {
                 const content = data.contents.find(({ id }) => id === contentId);
                 const revision = data.revisions.find((item) => item.id === revisionId && item.contentId === contentId);
-                if (content?.currentRevisionId !== revisionId || content.status !== "in_review" || !revision?.preview?.qa?.passed) {
-                  return { status: "review_not_ready" };
-                }
-                const review = { contentId, revisionId, title: content.title.slice(0, 350).replaceAll(secret, "[redactado]"),
-                  status: "awaiting_confirmation" };
+                if (content?.currentRevisionId !== revisionId || content.status !== "in_review" || !revision?.preview?.qa?.passed) return { status: "review_not_ready" };
+                const review = { contentId, revisionId, title: content.title.slice(0, 350).replaceAll(secret, "[redactado]"), status: "awaiting_confirmation" };
                 writer.write({ type: "data-review", id: randomUUID(), data: review });
                 return review;
               },
-            }),
-            propose_change: tool({
+            }), propose_change: tool({
               description: "Prepara una propuesta que el usuario tendrá que confirmar. No modifica datos.",
               inputSchema: ProposalInput,
               execute: async (input) => {
@@ -174,11 +171,9 @@ export function minimaxChat(config: {
                     ...proposal, description: proposal.description.replaceAll(secret, "[redactado]"),
                   } });
                   return { status: "awaiting_confirmation", demo: isDemo };
-                } catch {
-                  return { status: "invalid_proposal" };
-                }
+                } catch { return { status: "invalid_proposal" }; }
               },
-            }),
+            }) }, intent),
           } : undefined,
         });
         writer.merge(result.toUIMessageStream({ sendReasoning: false, onError: () => genericError }).pipeThrough(projectChatStream(secret)));
