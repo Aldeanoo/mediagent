@@ -2,8 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, parse } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validateLocalSource } from "@mos/core";
-import { Business, Job, PathPreviewResult, PathWorkerImportResult, newId } from "@mos/schemas";
+import { inspectSourceFolder, previewSourceFolder, validateLocalSource } from "@mos/core";
+import { Business, Job, PathPreviewResult, PathWorkerImportResult, newId, type MediaEngine } from "@mos/schemas";
 import { Workspace } from "@mos/workspace";
 import { expect, test, vi } from "vitest";
 import { runJob } from "../src/index.ts";
@@ -86,6 +86,65 @@ test("previews and indexes a temporary source without copying originals, fencing
     const alias = join(root, "alias");
     await symlink(source, alias, "junction");
     await expect(validateLocalSource(alias)).rejects.toThrow("carpeta protegida");
+  } finally {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 20_000);
+
+test("reuses workspace derivatives on unchanged intake while preserving the manifest fence", async () => {
+  const root = await realpath(await mkdtemp(fileURLToPath(new URL("../../../node_modules/mos-intake-cache-", import.meta.url))));
+  vi.stubEnv("MOS_IMPORT_ROOTS", root);
+  try {
+    const source = join(root, "source");
+    await mkdir(source);
+    await writeFile(join(source, "one.mov"), "first clip");
+    await writeFile(join(source, "two.mov"), "second clip");
+    const business = Business.omit({ id: true, createdAt: true, updatedAt: true, version: true }).parse({ slug: "intake-cache", name: "Intake cache" });
+    const ws = await Workspace.create({ business }, join(root, "workspaces"));
+    const businessId = (await ws.business()).id;
+    const manifest = (await inspectSourceFolder(source, false)).manifest;
+    const job = (input: Record<string, unknown>) => {
+      const stamp = new Date().toISOString();
+      return Job.parse({ id: newId("job"), businessId, type: "import_path", input, status: "queued",
+        idempotencyKey: randomUUID(), createdAt: stamp, updatedAt: stamp });
+    };
+    const counts = { probe: 0, proxy: 0, sheet: 0 };
+    const engine = {
+      probe: async (path: string) => {
+        counts.probe++;
+        const bytes = await readFile(path);
+        return { sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.length, kind: "video" as const,
+          probe: { durationSec: 5, width: 720, height: 1280, hasAudio: false } };
+      },
+      makeProxy: async (asset: { id: string }, outDir: string) => {
+        counts.proxy++;
+        await mkdir(outDir, { recursive: true });
+        const proxyPath = join(outDir, asset.id + ".mp4");
+        const posterPath = join(outDir, asset.id + ".jpg");
+        await writeFile(proxyPath, "proxy");
+        await writeFile(posterPath, "poster");
+        return { proxyPath, posterPath };
+      },
+      makeContactSheet: async (_asset: unknown, outPath: string) => {
+        counts.sheet++;
+        await mkdir(dirname(outPath), { recursive: true });
+        await writeFile(outPath, "sheet");
+        return { path: outPath, timestamps: [0] };
+      },
+    } as unknown as MediaEngine;
+    const deps = { workspaceDir: ws.dir, getAsset: (id: string) => ws.asset(id), engine };
+    const input = { path: source, deviceId: newId("device"), requestId: randomUUID(), recursive: false,
+      phase: "import", manifest, proxies: true, contactSheets: true };
+    const first = await runJob(job(input), deps) as { assets: unknown[] };
+    const cachedPreview = await previewSourceFolder(await inspectSourceFolder(source, false), undefined, undefined, ws);
+    expect(cachedPreview.files.every(({ durationSec }) => durationSec === 5)).toBe(true);
+    const warm = await runJob(job(input), deps) as { assets: unknown[] };
+    expect(first.assets).toHaveLength(2);
+    expect(warm.assets).toHaveLength(2);
+    expect(counts).toEqual({ probe: 2, proxy: 2, sheet: 2 });
+    await writeFile(join(source, "three.mov"), "new clip");
+    await expect(runJob(job(input), deps)).rejects.toThrow(/La carpeta cambi/);
   } finally {
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });

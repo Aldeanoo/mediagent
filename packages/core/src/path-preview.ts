@@ -4,7 +4,8 @@ import { relative } from "node:path";
 import { mediaFacts, readMedia } from "@mos/media-engine";
 import { MAX_PATH_IMPORT_FILES, PathPreviewResult, type ProgressFn } from "@mos/schemas";
 import { validateLocalSource } from "./local-source.ts";
-import { scanFolder } from "./ops.ts";
+import { cachedImportProbe, scanFolder } from "./ops.ts";
+import type { Workspace } from "@mos/workspace";
 
 export async function inspectSourceFolder(path: string, recursive: boolean, signal?: AbortSignal) {
   const directory = await validateLocalSource(path);
@@ -20,12 +21,13 @@ export async function inspectSourceFolder(path: string, recursive: boolean, sign
   return { directory, entries, manifest };
 }
 
-export async function previewSourceFolder(scan: Awaited<ReturnType<typeof inspectSourceFolder>>, signal?: AbortSignal, onProgress?: ProgressFn) {
+export async function previewSourceFolder(scan: Awaited<ReturnType<typeof inspectSourceFolder>>, signal?: AbortSignal, onProgress?: ProgressFn, ws?: Workspace) {
   const files = [];
   for (const [index, { file, name, sizeBytes }] of scan.entries.entries()) {
     signal?.throwIfAborted();
     await validateLocalSource(file, "file");
-    const durationSec = await readMedia(file, signal).then((data) => mediaFacts(data).durationSec).catch(() => undefined);
+    const cached = ws ? await cachedImportProbe(ws, file) : undefined;
+    const durationSec = cached ? cached.durationSec : await readMedia(file, signal).then((data) => mediaFacts(data).durationSec).catch(() => undefined);
     signal?.throwIfAborted();
     files.push({ name, sizeBytes, durationSec });
     onProgress?.((index + 1) / scan.entries.length, "Leyendo metadatos de la carpeta");

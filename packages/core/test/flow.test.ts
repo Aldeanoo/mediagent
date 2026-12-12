@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, writeFile, mkdir, truncate, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, mkdir, truncate, readdir, utimes, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -38,6 +38,42 @@ async function fixture() {
   const content = await ws.createContent({ campaignId: campaign.id, kind: "reel", title: "Prueba" });
   return { ws, content, asset: asset!, original, plan: { title: "Reel", clips: [{ assetId: asset!.id, start: 0, end: 6 }] } };
 }
+
+it("reuses cached probe metadata only after verifying the original content hash", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mos-import-cache-"));
+  const priorImportRoots = process.env.MOS_IMPORT_ROOTS;
+  process.env.MOS_IMPORT_ROOTS = root;
+  try {
+  const source = join(root, "source");
+  await mkdir(source);
+  const original = join(source, "clip.mov");
+  await writeFile(original, "a".repeat(2048));
+  const ws = await Workspace.create({ business: { slug: "import-cache", name: "Import cache" } as never }, root);
+  await ws.addSource(source);
+  const engine = fakeEngine();
+  const probe = engine.probe.bind(engine);
+  let probes = 0;
+  engine.probe = async (path) => { probes++; return probe(path); };
+
+  const first = await importFiles(ws, [original], undefined, { engine, validatePath: true });
+  expect(first.skipped).toEqual([]);
+  const warm = await importFiles(ws, [original], undefined, { engine, validatePath: true });
+  expect(probes).toBe(1);
+  expect(warm.imported[0]?.id).toBe(first.imported[0]?.id);
+  expect(await readFile(ws.p("inventory", "import-metadata.json"), "utf8")).toContain(first.imported[0]!.sha256);
+
+  await writeFile(original, "b".repeat(2048));
+  await utimes(original, new Date("2024-01-02T00:00:00Z"), new Date("2024-01-02T00:00:00Z"));
+  const changed = await importFiles(ws, [original], undefined, { engine, validatePath: true });
+  expect(probes).toBe(2);
+  expect(changed.imported[0]?.sha256).not.toBe(first.imported[0]?.sha256);
+  expect(await ws.assets()).toHaveLength(2);
+  } finally {
+    if (priorImportRoots === undefined) delete process.env.MOS_IMPORT_ROOTS;
+    else process.env.MOS_IMPORT_ROOTS = priorImportRoots;
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 describe("local review loop", () => {
   it("import → preview → changes (rule learned) → new revision → approve → final → panel", async () => {
