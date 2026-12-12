@@ -1,5 +1,5 @@
 import {
-  AddRuleBody, Brand, Business, BusinessId, Calendar, CreateBusinessBody, Preferences, RuleAttachment, StyleRule, UpdateBrandBody, UpdateBusinessBody, UpdateRuleAttachmentBody, newId,
+  AddRuleBody, Brand, Business, BusinessId, Calendar, Campaign, CreateBusinessBody, type CreateCampaignBody, Preferences, RuleAttachment, StyleRule, UpdateBrandBody, UpdateBusinessBody, UpdateRuleAttachmentBody, newId,
   type BusinessBundle,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -105,6 +105,14 @@ export async function addRule(tx: Transaction, actor: Actor, id: string, input: 
   const rule = StyleRule.parse({ ...fields, id: newId("rule"), source: { kind: "manual" }, createdAt: await tx.now() });
   await compareAndPut(tx, "preferences", row, { ...row.data, rules: [...row.data.rules, rule] }, expected);
   return rule;
+}
+
+export async function createCampaign(tx: Transaction, actor: Actor, businessId: string, body: CreateCampaignBody) {
+  await requireScope(tx, actor, businessId);
+  const now = await tx.now();
+  const campaign = Campaign.parse({ ...body, id: newId("campaign"), businessId, createdAt: now, updatedAt: now });
+  if (!await tx.put("campaign", campaign.id, businessId, campaign, null)) throw conflict(null);
+  return campaign;
 }
 
 export async function attachRuleImageToPreferences(

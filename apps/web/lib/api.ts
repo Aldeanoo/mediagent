@@ -20,6 +20,7 @@ import {
   type ComputeCapabilities,
   type ContentItem,
   type CreatePieceRequest,
+  type CreateCampaignBody,
   type ConfirmManualPreparationBody,
   type CreateBusinessBody,
   type CreateJobBody,
@@ -780,6 +781,16 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("listCampaigns", {
         params: { businessId },
         resSchema: API_ROUTES.listCampaigns.res,
+      });
+    },
+
+    async createCampaign(businessId: string, body: CreateCampaignBody): Promise<Campaign> {
+      if (resolveMockMode()) return mockStore.createCampaign(businessId, API_ROUTES.createCampaign.body.parse(body));
+      return request("createCampaign", {
+        params: { businessId },
+        body,
+        bodySchema: API_ROUTES.createCampaign.body,
+        resSchema: API_ROUTES.createCampaign.res,
       });
     },
 

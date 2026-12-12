@@ -229,6 +229,25 @@ export const AddRuleBody = z.object({
   attachments: z.array(RuleAttachment).max(20).optional(),
 });
 
+/**
+ * Single owner of the input rules to open a campaign (API body, core and MCP). Only the input is
+ * constrained: `Campaign.title`/`objective` stay lax so stored data keeps parsing.
+ */
+export const CampaignInputFields = {
+  title: Campaign.shape.title.trim().min(1).max(120),
+  objective: Campaign.shape.objective.trim().min(1).max(1000),
+};
+
+/** Minimum fields to open a campaign; id, status, timestamps and version are set by the API. */
+export const CreateCampaignBody = z.object(CampaignInputFields).strict();
+
+/** Core/MCP input: the API fields plus the optional source assets. */
+export const CreateCampaignInput = z.object({
+  ...CampaignInputFields,
+  sourceAssetIds: Campaign.shape.sourceAssetIds.optional(),
+}).strict();
+export type CreateCampaignInput = z.input<typeof CreateCampaignInput>;
+
 export const RequestRuleAttachmentUploadBody = z.object({
   fileName: z.string().min(1).max(255),
   sizeBytes: z.number().int().positive().max(MAX_RULE_ATTACHMENT_BYTES),
@@ -280,6 +299,7 @@ export type CreateBusinessBody = z.infer<typeof CreateBusinessBody>;
 export type UpdateBusinessBody = z.infer<typeof UpdateBusinessBody>;
 export type UpdateBrandBody = z.infer<typeof UpdateBrandBody>;
 export type AddRuleBody = z.infer<typeof AddRuleBody>;
+export type CreateCampaignBody = z.infer<typeof CreateCampaignBody>;
 export type FeedbackBody = z.infer<typeof FeedbackBody>;
 export type UploadRequestBody = z.infer<typeof UploadRequestBody>;
 export type UploadTicket = z.infer<typeof UploadTicket>;
@@ -355,6 +375,7 @@ export const API_ROUTES = {
   requestUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads", body: UploadRequestBody, res: UploadTicket },
   completeAssetUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads/complete", body: CompleteAssetUploadBody, res: MediaAsset },
   listCampaigns: { method: "GET", path: "/v1/businesses/:businessId/campaigns", res: z.array(Campaign) },
+  createCampaign: { method: "POST", path: "/v1/businesses/:businessId/campaigns", body: CreateCampaignBody, res: Campaign },
   getCampaign: { method: "GET", path: "/v1/campaigns/:campaignId", res: z.object({ campaign: Campaign, contents: z.array(ContentItem) }) },
   getContent: { method: "GET", path: "/v1/contents/:contentId", res: z.object({ content: ContentItem, revisions: z.array(Revision), style: RenderStyle.optional() }) },
   reviseContent: { method: "POST", path: "/v1/contents/:contentId/revise", body: ReviseContentBody, res: ReviseContentResult },

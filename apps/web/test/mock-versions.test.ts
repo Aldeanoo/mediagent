@@ -249,3 +249,19 @@ describe("mock store versions (same rules as the API)", () => {
     expect(content).toMatchObject({ status: "ready", currentRevisionId: DEMO_IDS.revOven2 });
   });
 });
+
+describe("mock store createCampaign", () => {
+  beforeEach(() => resetMockState());
+
+  it("persists a planning campaign for the business and lists it", () => {
+    const campaign = mockStore.createCampaign(DEMO_IDS.business, { title: "Verano", objective: "Abrir la terraza" });
+    expect(campaign).toMatchObject({ businessId: DEMO_IDS.business, title: "Verano", status: "planning", contentIds: [], sourceAssetIds: [], version: 1 });
+    expect(mockStore.listCampaigns(DEMO_IDS.business).map(({ id }) => id)).toContain(campaign.id);
+  });
+
+  it("refuses an unknown business without writing", () => {
+    const before = mockStore.listCampaigns(DEMO_IDS.business).length;
+    expect(refusal(() => mockStore.createCampaign("business_unknown", { title: "Verano", objective: "x" })).status).toBe(404);
+    expect(mockStore.listCampaigns(DEMO_IDS.business)).toHaveLength(before);
+  });
+});

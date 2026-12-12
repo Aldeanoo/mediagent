@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, Clapperboard, Film, FolderOpen, Megaphone, Palette } from "lucide-react";
+import { ArrowUpRight, Clapperboard, Film, FolderOpen, Megaphone, Palette, Plus } from "lucide-react";
 import type { BusinessBundle, Campaign, ContentItem, MediaAsset } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import { CreateCampaignDialog } from "@/components/studio/create-campaign";
 import { ContentDetail } from "@/components/studio/content-detail";
 import { InventoryGrid } from "@/components/studio/inventory-grid";
 import { IntakeActions, readIntakeBatch } from "@/components/studio/intake-actions";
@@ -224,6 +225,18 @@ function BusinessStudio({
     };
   }, [businessId, revision, selectedCampaignId]);
 
+  const [creatingCampaign, setCreatingCampaign] = React.useState(false);
+  const handleCampaignCreated = (campaign: Campaign) => {
+    nav.select("campaigns");
+    setCampaigns((current) => current.some(({ id }) => id === campaign.id) ? current : [...current, campaign]);
+    setContents([]);
+    setSelectedContentId(null);
+    setContentError(null);
+    setContentsLoading(true);
+    setSelectedCampaignId(campaign.id);
+    void loadCampaigns();
+  };
+
   const handleSelectCampaign = (campaignId: string) => {
     if (selectedCampaignId === campaignId) return;
     setContents([]);
@@ -250,15 +263,19 @@ function BusinessStudio({
         description="Revisa tus piezas, compara versiones de vídeo y elige la versión en uso."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-          <IntakeActions businessId={businessId} jobs={jobs}
-            onChange={() => { void loadAssets(); void refreshAll(); }}
-            onCreated={(item) => {
-              nav.select("campaigns");
-              setSelectedCampaignId(item.campaignId);
-              setSelectedContentId(item.id);
-              refreshCampaignContents();
-              void loadCampaigns();
-            }} />
+            <Button type="button" variant="outline" onClick={() => setCreatingCampaign(true)}>
+              <Plus aria-hidden="true" data-icon="inline-start" /> Crear campaña
+            </Button>
+            <IntakeActions businessId={businessId} jobs={jobs}
+              onChange={() => { void loadAssets(); void refreshAll(); }}
+              onCampaignCreated={handleCampaignCreated}
+              onCreated={(item) => {
+                nav.select("campaigns");
+                setSelectedCampaignId(item.campaignId);
+                setSelectedContentId(item.id);
+                refreshCampaignContents();
+                void loadCampaigns();
+              }} />
           </div>
         }
       />
@@ -299,7 +316,12 @@ function BusinessStudio({
           <EmptyStateCard
             icon={FolderOpen}
             title="Sin campañas todavía"
-            description="Este negocio aún no tiene campañas creadas. Pide al agente en el Chat que proponga el primer lote a partir de tu inventario."
+            description="Una campaña agrupa las piezas que persiguen un mismo objetivo. Crea la primera para empezar a preparar piezas."
+            action={
+              <Button type="button" onClick={() => setCreatingCampaign(true)}>
+                <Plus aria-hidden="true" data-icon="inline-start" /> Crear campaña
+              </Button>
+            }
           />
         ) : campaigns.length > 0 ? (
           <>
@@ -440,6 +462,12 @@ function BusinessStudio({
           }}
         />
       </PageSubview>
+      <CreateCampaignDialog
+        businessId={businessId}
+        open={creatingCampaign}
+        onOpenChange={setCreatingCampaign}
+        onCreated={handleCampaignCreated}
+      />
     </div>
   );
 }
