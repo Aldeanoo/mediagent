@@ -6,7 +6,7 @@ import type { createApiClient } from "@mos/sync";
 
 type Client = ReturnType<typeof createApiClient>;
 
-async function localBytes(directory: string, file: string) {
+async function localBytes(directory: string, file: string, maxBytes = MAX_UPLOAD_BYTES) {
   const path = await realpath(resolve(directory, file));
   const suffix = relative(await realpath(directory), path);
   if (!suffix || isAbsolute(suffix) || suffix === ".." || suffix.startsWith(".." + sep)) {
@@ -15,7 +15,7 @@ async function localBytes(directory: string, file: string) {
   const handle = await open(path, "r");
   try {
     const info = await handle.stat();
-    if (!info.isFile() || !info.size || info.size > MAX_UPLOAD_BYTES) return;
+    if (!info.isFile() || !info.size || info.size > maxBytes) return;
     // Bound the read even if another process replaces or grows the local file.
     const bytes = Buffer.alloc(info.size + 1);
     let offset = 0;
@@ -71,14 +71,18 @@ export async function uploadIntakeDerivative(client: Client, job: Job, workspace
   return bytes.length;
 }
 
-export async function uploadRender(client: Client, input: {
-  businessId: string; workspaceDir: string; deliverable: Deliverable; posterPath?: string;
-  job?: { id: string; attempts: number }; signal?: AbortSignal;
-}): Promise<Deliverable> {
-  const { businessId, workspaceDir, deliverable, posterPath, job, signal } = input;
-  if (deliverable.objectKey || !deliverable.path || deliverable.sizeBytes > MAX_UPLOAD_BYTES) return deliverable;
+/**
+ * Uploads a rendered video (and the poster of a preview). Files above `maxBytes` stay local; only the converted file
+ * of an uploaded version may reach 500 MB.
+ */
+export async function uploadRender<D extends Omit<Deliverable, "revisionId">>(client: Client, input: {
+  businessId: string; workspaceDir: string; deliverable: D; posterPath?: string;
+  job?: { id: string; attempts: number }; signal?: AbortSignal; maxBytes?: number;
+}): Promise<D> {
+  const { businessId, workspaceDir, deliverable, posterPath, job, signal, maxBytes = MAX_UPLOAD_BYTES } = input;
+  if (deliverable.objectKey || !deliverable.path || deliverable.sizeBytes > maxBytes) return deliverable;
 
-  const video = await localBytes(workspaceDir, deliverable.path);
+  const video = await localBytes(workspaceDir, deliverable.path, maxBytes);
   if (!video || video.length !== deliverable.sizeBytes || sha256(video) !== deliverable.sha256) {
     throw new Error("El vídeo local no coincide con los metadatos del render.");
   }
@@ -89,7 +93,8 @@ export async function uploadRender(client: Client, input: {
       headers: job && { "X-Job-Attempt": String(job.attempts) },
       body: { fileName, sizeBytes: bytes.length, mime }, signal,
     });
-    const timeout = AbortSignal.timeout(180_000);
+    // About 1 MB/s at least: a 500 MB file gets more than the three minutes of a render.
+    const timeout = AbortSignal.timeout(Math.max(180_000, bytes.length / 1000));
     const uploadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const response = await putSigned(uploadUrl, bytes, mime, uploadSignal);
     if (!response.ok) {

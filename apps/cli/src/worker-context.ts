@@ -5,7 +5,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ApiClientError } from "@mos/sync";
-import { Deliverable, EditPlan, Job, RenderJobInput, RevisionId, newId,
+import { Deliverable, EditPlan, ImportVersionJobInput, Job, RenderJobInput, RevisionId, newId,
   MAX_UPLOAD_BYTES, type ContentItem, type IntakeDerivative, type MediaAsset, type RenderContext, type Revision, type SourceFolder, type Transcript,
 } from "@mos/schemas";
 import type { createApiClient } from "@mos/sync";
@@ -27,6 +27,8 @@ export interface WorkerDeps {
   onProgress(progress: number, label?: string): void;
   getAsset(assetId: string): Promise<MediaAsset>;
   getRenderContext?: (job: Job) => Promise<RenderContext>;
+  /** `import_version`: downloads the uploaded video into the attempt folder, checking its size and SHA-256 */
+  getVersionSource?: (job: Job) => Promise<{ sourcePath: string; outDir: string }>;
   uploadWebsite?: (archive: string, sizeBytes: number) => Promise<void>;
   uploadIntakeDerivative?: (assetId: string, kind: IntakeDerivative, path: string) => Promise<number | undefined>;
   cleanupSources?: () => Promise<void>;
@@ -76,37 +78,45 @@ async function localWorkspace(job: Job, workspaceDir?: string) {
   }
 }
 
-async function downloadSource(asset: MediaAsset, url: string, directory: string, signal: AbortSignal) {
-  const suffix = extname(asset.fileName).toLowerCase();
-  if (!/^\.[a-z0-9]{1,6}$/.test(suffix) || asset.sizeBytes <= 0 || asset.sizeBytes > MAX_UPLOAD_BYTES) {
-    throw new JobSetupError("invalid_remote_source", "Los metadatos del original remoto no son válidos.");
-  }
-  const destination = join(directory, asset.id + suffix);
+/** Downloads `url` to `destination` with exactly `sizeBytes` bytes of that SHA-256, or nothing. */
+async function downloadVerified(url: string, destination: string, expected: { sizeBytes: number; sha256: string }, options: {
+  signal: AbortSignal; timeoutMs: number; what: string;
+}) {
   const temporary = destination + "." + randomUUID() + ".part";
-  const invalid = () => new JobSetupError("invalid_remote_source", "El original remoto no coincide con su tamaño o SHA-256.");
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(90_000)]), redirect: "error" }).catch(() => undefined);
+  const invalid = () => new JobSetupError("invalid_remote_source", options.what + " remoto no coincide con su tamaño o SHA-256.");
+  const response = await fetch(url, { signal: AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs)]), redirect: "error" })
+    .catch(() => undefined);
   if (!response?.ok || !response.body) {
     await response?.body?.cancel();
-    throw new JobSetupError("source_download_failed", "No se pudo descargar el original remoto.", true);
+    throw new JobSetupError("source_download_failed", "No se pudo descargar " + options.what.toLowerCase() + " remoto.", true);
   }
   let size = 0;
   const hash = createHash("sha256");
   const measure = new Transform({
     transform(chunk: Buffer, _encoding, done) {
       size += chunk.length;
-      if (size > asset.sizeBytes) return done(invalid());
+      if (size > expected.sizeBytes) return done(invalid());
       hash.update(chunk);
       done(null, chunk);
     },
   });
   try {
-    await pipeline(response.body, measure, createWriteStream(temporary, { flags: "wx", mode: 0o600 }), { signal });
-    if (size !== asset.sizeBytes || hash.digest("hex") !== asset.sha256) throw invalid();
+    await pipeline(response.body, measure, createWriteStream(temporary, { flags: "wx", mode: 0o600 }), { signal: options.signal });
+    if (size !== expected.sizeBytes || hash.digest("hex") !== expected.sha256) throw invalid();
     await rename(temporary, destination);
-    return { ...asset, originalPath: destination };
+    return destination;
   } finally {
     await rm(temporary, { force: true });
   }
+}
+
+async function downloadSource(asset: MediaAsset, url: string, directory: string, signal: AbortSignal) {
+  const suffix = extname(asset.fileName).toLowerCase();
+  if (!/^\.[a-z0-9]{1,6}$/.test(suffix) || asset.sizeBytes <= 0 || asset.sizeBytes > MAX_UPLOAD_BYTES) {
+    throw new JobSetupError("invalid_remote_source", "Los metadatos del original remoto no son válidos.");
+  }
+  const originalPath = await downloadVerified(url, join(directory, asset.id + suffix), asset, { signal, timeoutMs: 90_000, what: "El original" });
+  return { ...asset, originalPath };
 }
 
 export async function prepareLocalJob(client: Client, job: Job, options: {
@@ -132,14 +142,7 @@ export async function prepareLocalJob(client: Client, job: Job, options: {
     if (remote.asset.id !== id || remote.asset.businessId !== job.businessId) {
       throw new JobSetupError("invalid_remote_source", "El original remoto no pertenece a este negocio.");
     }
-    sourceDirectory ??= (async () => {
-      await assertOutputLocation(workspaceDir, sourceDir);
-      await mkdir(sourceDir, { recursive: true });
-      if (await realpath(sourceDir) !== sourceDir) {
-        throw new JobSetupError("invalid_path", "Las copias de trabajo deben quedar en la carpeta del intento.");
-      }
-    })();
-    await sourceDirectory;
+    await ensureSourceDir();
     return downloadSource(remote.asset, remote.source.url, sourceDir, options.signal);
   };
   const getAsset = async (id: string) => {
@@ -165,6 +168,35 @@ export async function prepareLocalJob(client: Client, job: Job, options: {
     if (await realpath(sourceDir) === sourceDir) await rm(sourceDir, { recursive: true, force: true });
   } };
   await assertOutputLocation(workspaceDir, join(workspaceDir, "inventory"));
+  const ensureSourceDir = () => sourceDirectory ??= (async () => {
+    await assertOutputLocation(workspaceDir, sourceDir);
+    await mkdir(sourceDir, { recursive: true });
+    if (await realpath(sourceDir) !== sourceDir) {
+      throw new JobSetupError("invalid_path", "Las copias de trabajo deben quedar en la carpeta del intento.");
+    }
+  })();
+  if (job.type === "import_version") {
+    const input = ImportVersionJobInput.safeParse(job.input);
+    if (!input.success || input.data.source.location !== "remote") {
+      throw new JobSetupError("invalid_job_input", "La tarea no identifica un vídeo subido válido.");
+    }
+    const { sizeBytes, sha256, fileName } = input.data;
+    deps.getVersionSource = async () => {
+      const { source } = await client("workerVersionSource", {
+        params: { jobId: job.id }, headers: { "X-Job-Attempt": String(job.attempts) }, signal: options.signal,
+      });
+      if (source.location !== "remote") throw new JobSetupError("original_missing", "El vídeo subido ya no está en el almacenamiento.");
+      await ensureSourceDir();
+      const suffix = extname(fileName).toLowerCase();
+      const destination = join(sourceDir, "upload" + (/^\.[a-z0-9]{1,6}$/.test(suffix) ? suffix : ".mp4"));
+      // Up to 500 MB: a slow link needs more than the minute and a half of an original.
+      const sourcePath = await downloadVerified(source.url, destination, { sizeBytes, sha256 }, {
+        signal: options.signal, timeoutMs: 20 * 60_000, what: "El vídeo subido",
+      });
+      return { sourcePath, outDir };
+    };
+    return { job, deps };
+  }
   if (job.type !== "render_preview" && job.type !== "render_final") return { job, deps };
 
   const input = RenderJobInput.safeParse(job.input);

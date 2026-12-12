@@ -1,8 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { Job, LocalWorkerJobType, type MediaEngine } from "@mos/schemas";
+import { Job, LocalWorkerJobType, type ImportedVersion, type MediaEngine } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
 import { z } from "zod";
 import { detectDeviceCapabilities, workspaceModule } from "./modules.ts";
+import { publishImport } from "./import-version.ts";
 import { uploadIntakeDerivative, uploadRender, uploadWebsite } from "./upload.ts";
 import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps } from "./worker-context.ts";
 
@@ -47,11 +48,31 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
       },
     });
     cleanupSources = prepared.deps.cleanupSources;
-    if (job.type === "render_preview" || job.type === "render_final") {
+    const engine = async () => {
       const core = await workspaceModule("@mos/core", "packages/core");
       const getEngine = core?.getEngine as (() => Promise<MediaEngine>) | undefined;
       if (!getEngine) throw new JobSetupError("engine_missing", "Falta el motor de render de @mos/core.");
-      const result = await handler(prepared.job, { ...prepared.deps, engine: await getEngine() });
+      return getEngine();
+    };
+    if (job.type === "import_version") {
+      let outDir: string | undefined;
+      const imported = await handler(prepared.job, {
+        ...prepared.deps, engine: await engine(),
+        getVersionSource: async (claimed) => {
+          const source = await prepared.deps.getVersionSource!(claimed);
+          outDir = source.outDir;
+          return source;
+        },
+      });
+      if (!outDir || !imported || typeof imported !== "object" || typeof (imported as { ok?: unknown }).ok !== "boolean") {
+        throw new JobSetupError("handler_result_invalid", "El ejecutor local no procesó el vídeo subido.");
+      }
+      label = "Subiendo el vídeo";
+      outcome = await publishImport(client, job, {
+        workspaceDir: prepared.deps.workspaceDir, outDir, imported: imported as ImportedVersion, signal,
+      });
+    } else if (job.type === "render_preview" || job.type === "render_final") {
+      const result = await handler(prepared.job, { ...prepared.deps, engine: await engine() });
       const normalized = normalizeRenderResult(prepared.job, prepared.deps, result);
       label = "Subiendo el render";
       const deliverable = await uploadRender(client, {
@@ -83,6 +104,9 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
       failure = { code: "handler_validation", message: "La entrada o salida del ejecutor local no es válida.", retryable: false };
     } else if (error instanceof Error && error.name === "PathIntakeError") {
       failure = { code: "path_intake", message: error.message, retryable: false };
+    } else if (error instanceof Error && (error as { code?: unknown }).code === "qa_failed") {
+      // A file made here failed its own checks: running it again gives the same result.
+      failure = { code: "qa_failed", message: error.message.slice(0, 2000), retryable: false };
     } else if (error instanceof Error && error.name === "UnsupportedLocalJobError") {
       failure = { code: "handler_missing", message: "Falta un ejecutor local para " + job.type + ".", retryable: false };
     } else {
