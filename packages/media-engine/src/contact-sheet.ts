@@ -2,6 +2,8 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import sharp from "sharp";
 import type { MediaEngine } from "@mos/schemas";
+import { cacheKey, fileFingerprint, lookupDerivativeCache, storeDerivativeCache } from "./derivative-cache.ts";
+import { getFfmpegVersion } from "./hardware.ts";
 import { requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, run } from "./process.ts";
 import { checkOutputs, fileInput, frameArgs, original, toneMap, writeOutput } from "./video.ts";
@@ -47,7 +49,27 @@ export const makeContactSheet: MediaEngine["makeContactSheet"] = async (asset, o
   if (!Number.isInteger(count) || count < 1 || count > 100) throw new RangeError("El mosaico admite entre 1 y 100 fotogramas.");
   const duration = asset.probe.durationSec;
   if (!duration || !Number.isFinite(duration)) throw new Error("Se requiere la duración del vídeo para crear el mosaico.");
-  await checkOutputs([outPath], [input]);
+  const cachePath = outPath + ".cache.json";
+  await checkOutputs([outPath, cachePath], [input]);
+  const [toolVersion, srcFp] = await Promise.all([getFfmpegVersion(), fileFingerprint(input, asset.sha256)]);
+  const key = cacheKey({
+    op: "contact-sheet-v1",
+    toolVersion,
+    input: srcFp,
+    params: {
+      count,
+      duration,
+      width: asset.probe.width ?? null,
+      height: asset.probe.height ?? null,
+      hdr: asset.probe.hdr ?? null,
+      fps: asset.probe.fps ?? 30,
+      rotation: asset.probe.rotation ?? 0,
+    },
+  });
+  const cached = await lookupDerivativeCache<{ timestamps: number[] }>(cachePath, key, toolVersion, { sheet: outPath });
+  if (cached && Array.isArray(cached.timestamps) && cached.timestamps.length === count) {
+    return { path: outPath, timestamps: cached.timestamps };
+  }
   const lastFrame = duration - 1 / (asset.probe.fps ?? 30);
   const timestamps = sampleTimes(duration, count).map((time) => Math.max(0, Math.min(time, lastFrame)));
   const portrait = (asset.probe.width ?? 1) < (asset.probe.height ?? 1);
@@ -123,7 +145,9 @@ export const makeContactSheet: MediaEngine["makeContactSheet"] = async (asset, o
       create: { width, height, channels: 3, background: "#151515" },
     }).composite([...tiles.map(({ input, left, top }) => ({ input, left, top })), { input: overlay }])
       .jpeg({ quality: 89 }).toFile(draft));
-    return { path: outPath, timestamps: tiles.map(({ time }) => time) };
+    const finalTimestamps = tiles.map(({ time }) => time);
+    await storeDerivativeCache(cachePath, key, toolVersion, { sheet: outPath }, { timestamps: finalTimestamps });
+    return { path: outPath, timestamps: finalTimestamps };
   } finally {
     await rm(staging, { recursive: true, force: true });
   }

@@ -29,17 +29,27 @@ let pending: Promise<HardwareReport> | undefined;
 let cachedReport: { tempDir: string; report: HardwareReport } | undefined;
 let pendingAccel: Promise<VideoAccelerationCaps> | undefined;
 let cachedAccel: { tempDir: string; caps: VideoAccelerationCaps } | undefined;
+let cachedVersion: Promise<string> | undefined;
 let cachedIdentity: Promise<FfmpegIdentity> | undefined;
+
+export function getFfmpegVersion(force = false): Promise<string> {
+  if (!force && cachedVersion) return cachedVersion;
+  const load = run(ffmpeg, ["-version"], { timeoutMs: 10_000 }).then((version) => version.split(/\r?\n/)[0] ?? version);
+  cachedVersion = load.catch((error) => {
+    if (cachedVersion === load) cachedVersion = undefined;
+    throw error;
+  });
+  return cachedVersion;
+}
 
 function getIdentity(force: boolean): Promise<FfmpegIdentity> {
   if (!force && cachedIdentity) return cachedIdentity;
   const load = (async () => {
-    const [version, gpuNames] = await Promise.all([
-      run(ffmpeg, ["-version"], { timeoutMs: 10_000 }),
+    const [ffmpegVersion, gpuNames] = await Promise.all([
+      getFfmpegVersion(force),
       run("nvidia-smi", ["--query-gpu=name", "--format=csv,noheader"], { timeoutMs: 5_000 })
         .catch(() => ""),
     ]);
-    const ffmpegVersion = version.split(/\r?\n/)[0] ?? version;
     const gpus = gpuNames.trim().split(/\r?\n/).filter(Boolean);
     const key = createHash("sha256")
       .update(JSON.stringify([hostname(), ffmpeg, ffmpegVersion, gpus, python()]))

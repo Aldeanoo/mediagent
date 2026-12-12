@@ -3,6 +3,10 @@ import { dirname, join } from "node:path";
 import { RenderKind, type EditPlan, type MediaEngine } from "@mos/schemas";
 import { buildBlurMaskFilters } from "./blur-masks.ts";
 import { sampleTimes } from "./contact-sheet.ts";
+import {
+  cacheKey, derivativeCacheDisabled, fileFingerprint, lookupAudioMixCache, storeAudioMixCache,
+} from "./derivative-cache.ts";
+import { detectHardware } from "./hardware.ts";
 import { masterFilter } from "./loudness.ts";
 import { probe } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
@@ -182,11 +186,51 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
   };
   report(0, "Mezclando el audio");
   try {
-    const mixCommand = [...audioArgs, "-/filter_complex", audioFilterPath, "-map", "[mix]",
-      "-c:a", "pcm_f32le", "-rf64", "auto", "-map_metadata", "-1", rawAudio];
-    commands.push(mixCommand);
-    await run(ffmpeg, mixCommand, { signal: ctx.signal });
-    const mastering = await masterFilter(rawAudio, commands, ctx.signal);
+    const hw = await detectHardware();
+    const [clipFingerprints, musicFp, closingFp] = await Promise.all([
+      Promise.all(plan.clips.map(async (clip) => {
+        const asset = assets.get(clip.assetId)!;
+        return {
+          file: await fileFingerprint(original(asset), asset.sha256),
+          start: clip.start, end: clip.end, speed: clip.speed,
+          keepAudio: clip.keepAudio, volumeDb: clip.volumeDb, hasAudio: asset.probe.hasAudio,
+        };
+      })),
+      music ? fileFingerprint(music) : Promise.resolve(undefined),
+      closing ? fileFingerprint(closing.path) : Promise.resolve(undefined),
+    ]);
+    const audioCacheKey = cacheKey({
+      op: "audio-mix-v1",
+      toolVersion: hw.ffmpegVersion,
+      audioGraph: audioGraph.join(";\n"),
+      duration,
+      clips: clipFingerprints,
+      music: musicFp,
+      closing: closingFp && { file: closingFp, hasAudio: closing!.probe.hasAudio, frames: cardFrames(plan) },
+    });
+    const cachedAudio = await lookupAudioMixCache(ctx.workspaceDir, audioCacheKey, hw.ffmpegVersion);
+    let audioInputPath: string;
+    let mastering: string;
+    if (cachedAudio) {
+      audioInputPath = cachedAudio.wavPath;
+      mastering = cachedAudio.mastering;
+    } else {
+      const mixCommand = [...audioArgs, "-/filter_complex", audioFilterPath, "-map", "[mix]",
+        "-c:a", "pcm_f32le", "-rf64", "auto", "-map_metadata", "-1", rawAudio];
+      commands.push(mixCommand);
+      await run(ffmpeg, mixCommand, { signal: ctx.signal });
+      mastering = await masterFilter(rawAudio, commands, ctx.signal);
+      if (derivativeCacheDisabled()) {
+        audioInputPath = rawAudio;
+      } else {
+        const stored = await storeAudioMixCache(ctx.workspaceDir, audioCacheKey, hw.ffmpegVersion, mastering, async (draft) => {
+          await rename(rawAudio, draft).catch(async () => {
+            await copyFile(rawAudio, draft);
+          });
+        });
+        audioInputPath = stored.wavPath;
+      }
+    }
     graph.push("[" + musicIndex + ":a:0]" + mastering + ",apad,atrim=duration=" + duration + "[sound]");
     graph.push("[pictured]split=2[vout][vstills]");
     graph.push("[vstills]select='" + uniqueStillFrames.map((frame) => "eq(n\\," + frame + ")").join("+") + "'[stills]");
@@ -199,7 +243,7 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
         ...videoThreads, "-an", "-sn", "-dn",
         ...(accelerate && videoInputs.length <= 8 && source.cuda ? cudaDecode : []), ...source.args,
       ]),
-      ...fileInput, "-i", rawAudio, "-/filter_complex", filterPath, "-map", "[vout]", "-map", "[sound]",
+      ...fileInput, "-i", audioInputPath, "-/filter_complex", filterPath, "-map", "[vout]", "-map", "[sound]",
     ],
       [
         ...aac, ...mp4, "-t", String(duration), video!.draft,
@@ -232,7 +276,10 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
       report(0.9 + 0.09 * (index + 1) / frames.length, "Extrayendo storyboard");
     }
     const result = await probe(video!.draft);
-    const receipt = await renderReceipt({ plan, kind, ctx, assets, ass, music, closing: closing?.path, fileSha256: result.sha256 });
+    const receipt = await renderReceipt({
+      plan, kind, ctx, assets, ass, music, musicSha256: musicFp?.sha256,
+      closing: closing?.path, closingSha256: closingFp?.sha256, fileSha256: result.sha256,
+    });
     ctx.signal?.throwIfAborted();
     for (const { path, draft } of [...outputs.slice(1), video!]) {
       await mkdir(dirname(path), { recursive: true });

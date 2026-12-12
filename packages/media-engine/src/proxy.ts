@@ -1,6 +1,7 @@
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { AssetId, type MediaAsset, type MediaEngine } from "@mos/schemas";
+import { cacheKey, fileFingerprint, lookupDerivativeCache, storeDerivativeCache } from "./derivative-cache.ts";
 import { detectHardware, detectVideoAcceleration, type VideoAccelerationCaps } from "./hardware.ts";
 import { requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
@@ -94,7 +95,8 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
   const id = AssetId.parse(asset.id);
   const proxyPath = join(outDir, id + ".mp4");
   const posterPath = join(outDir, id + ".jpg");
-  await checkOutputs([proxyPath, posterPath], [input]);
+  const cachePath = proxyPath + ".cache.json";
+  await checkOutputs([proxyPath, posterPath, cachePath], [input]);
   const short = Math.max(2, 2 * Math.floor(Math.min(540, asset.probe.width ?? 540, asset.probe.height ?? 540) / 2));
   const cpuFilters = [
     "fps=30",
@@ -108,8 +110,35 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
     if (value > progress) onProgress?.(progress = value, label);
   }, "Codificando proxy");
 
-  const [hw, accel] = await Promise.all([detectHardware(), detectVideoAcceleration()]);
+  const [hw, accel, srcFp] = await Promise.all([
+    detectHardware(),
+    detectVideoAcceleration(),
+    fileFingerprint(input, asset.sha256),
+  ]);
   const gpuArgs = hw.preferred === "h264_nvenc" ? buildGpuProxyArgs(asset, input, short, accel, posterFrame) : null;
+  const toolVersion = hw.ffmpegVersion ?? accel.ffmpegVersion ?? "unknown";
+  const key = cacheKey({
+    op: "proxy-v1",
+    toolVersion,
+    input: srcFp,
+    params: {
+      short,
+      hdr: asset.probe.hdr ?? null,
+      rotation: asset.probe.rotation ?? 0,
+      width: asset.probe.width ?? null,
+      height: asset.probe.height ?? null,
+      durationSec: asset.probe.durationSec ?? null,
+      hasAudio: asset.probe.hasAudio ?? false,
+      fps: 30,
+      posterFrame,
+      gpuMode: Boolean(gpuArgs),
+    },
+  });
+  const cached = await lookupDerivativeCache(cachePath, key, toolVersion, { proxy: proxyPath, poster: posterPath });
+  if (cached !== null) {
+    onProgress?.(1, "Proxy listo");
+    return { proxyPath, posterPath };
+  }
 
   await mkdir(dirname(proxyPath), { recursive: true });
   const proxyDraft = draftPath(proxyPath);
@@ -141,6 +170,7 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
     }
     await rename(posterDraft, posterPath);
     await rename(proxyDraft, proxyPath);
+    await storeDerivativeCache(cachePath, key, toolVersion, { proxy: proxyPath, poster: posterPath }, {});
   } finally {
     await Promise.all([rm(proxyDraft, { force: true }), rm(posterDraft, { force: true })]);
   }
