@@ -31,7 +31,12 @@ test("uploads a finished video as the next version and uses it at once", async (
   await expect(v3).toHaveAttribute("data-state", "on");
   await expect(v2).toContainText("En uso");
   await expect(page.getByText("reel-final.mp4", { exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Plan de edición/ })).toHaveCount(0);
+  const sections = page.getByRole("navigation", { name: "Secciones de la pieza" });
+  await sections.getByRole("link", { name: "Plan de edición" }).click();
+  const plan = page.getByRole("region", { name: "Plan de edición" });
+  await expect(plan.getByText("Las versiones subidas no tienen plan de edición.")).toBeVisible();
+  await sections.getByRole("link", { name: "Revisión" }).click();
+  await expect(v3).toHaveAttribute("data-state", "on");
   await expect(page.getByText("Este contenido solo tiene vídeos subidos.")).toHaveCount(0);
   await expect(page.getByText("Crear otra versión parte de v2, la última versión generada.")).toBeVisible();
   await shot(page, "p2-e2e-02-v3-subida");

@@ -905,7 +905,7 @@ export function WebAnalyticsTab({
         description="Activa Umami Cloud o conecta tu propia instancia desde el estudio web. El sitio Astro incorporará el seguimiento de visitas sin cookies."
         action={
           <Button size="sm" asChild>
-            <Link href="/app/website#umami">
+            <Link href="/app/website?tab=umami">
               <Settings2 aria-hidden="true" data-icon="inline-start" />
               Configurar Umami en el estudio web
             </Link>
@@ -935,7 +935,7 @@ export function WebAnalyticsTab({
           </Alert>
           <div>
             <Button variant="outline" size="sm" asChild>
-              <Link href="/app/website#umami">Revisar configuración en el estudio web</Link>
+              <Link href="/app/website?tab=umami">Revisar configuración en el estudio web</Link>
             </Button>
           </div>
         </CardContent>
@@ -975,7 +975,7 @@ export function WebAnalyticsTab({
               </Button>
             ) : (
               <Button variant="outline" size="sm" asChild>
-                <Link href="/app/website#umami">Abrir Estudio web</Link>
+                <Link href="/app/website?tab=umami">Abrir Estudio web</Link>
               </Button>
             )
           }
@@ -1030,7 +1030,7 @@ export function WebAnalyticsTab({
           ) : null}
         </div>
         <Button variant="outline" size="xs" asChild>
-          <Link href="/app/website#umami">Gestionar en el estudio web</Link>
+          <Link href="/app/website?tab=umami">Gestionar en el estudio web</Link>
         </Button>
       </div>
 

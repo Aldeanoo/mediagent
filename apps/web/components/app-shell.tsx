@@ -714,7 +714,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onResetDemo={handleResetDemo}
       />
 
-      <SidebarInset className={cn("min-w-0 bg-background", dockedToasts && "h-dvh")}>
+      <SidebarInset className={cn("min-w-0 bg-background", dockedToasts && "h-dvh overflow-clip")}>
         <div className={cn("flex min-w-0 flex-1 flex-col", dockedToasts && "min-h-0 overflow-y-auto scroll-pt-14")}>
           {/* Discreet demo banner */}
           {isMock ? (

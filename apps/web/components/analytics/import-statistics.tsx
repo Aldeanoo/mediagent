@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowUpRight, ChevronDown, FileUp } from "lucide-react";
 import type { AnalyticsFileImportBody, AnalyticsFileImportResult, CsvImportProvider } from "@mos/schemas";
 import { Button } from "@/components/ui/button";
+import { PAGE_SUBNAV_SCROLL_MARGIN } from "@/components/workspace/page-subnav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { api } from "@/lib/api";
@@ -83,7 +84,7 @@ export function ImportStatistics({ businessId, onSaved }: { businessId: string; 
   }
 
   return (
-    <Card id="importar-estadisticas" className="scroll-mt-20 min-w-0">
+    <Card id="importar-estadisticas" className={`${PAGE_SUBNAV_SCROLL_MARGIN} min-w-0`}>
       <CardHeader>
         <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
           <FileUp aria-hidden="true" className="size-4 shrink-0 text-primary" />
@@ -94,7 +95,7 @@ export function ImportStatistics({ businessId, onSaved }: { businessId: string; 
       <CardContent className="flex flex-col gap-5">
         <div className="grid gap-2 sm:grid-cols-2 sm:items-start">
           {guides.map((guide) => (
-            <details key={guide.key} id={"red-" + guide.key} className="group scroll-mt-20 rounded-lg border">
+            <details key={guide.key} id={"red-" + guide.key} className={`group ${PAGE_SUBNAV_SCROLL_MARGIN} rounded-lg border`}>
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium outline-offset-2">
                 {guide.name}<ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform duration-150 group-open:rotate-180" />
               </summary>

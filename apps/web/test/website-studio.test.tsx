@@ -11,6 +11,7 @@ const { latestWebsiteBuild, buildWebsite, websiteZipUrl, listIntegrations, saveU
   saveUmamiConfig: vi.fn(),
 }));
 
+vi.mock("next/navigation", () => import("./history-search-params.ts"));
 vi.mock("@/components/providers/workspace-provider", () => ({
   useWorkspace: () => ({
     activeBusinessId: "fuoco-test",
@@ -25,6 +26,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/app/website");
   vi.resetAllMocks();
   listIntegrations.mockResolvedValue([]);
 });
@@ -89,7 +91,7 @@ it("does not trigger a build on mount and requires confirmation before generatin
   expect(buildWebsite.mock.calls[1]).toEqual(buildWebsite.mock.calls[0]);
 });
 
-it("expands the Analítica Umami accordion, saves Umami Cloud config, and queues website rebuild", async () => {
+it("opens Analítica web from the page bar, saves Umami Cloud config, and queues website rebuild", async () => {
   const user = userEvent.setup();
   latestWebsiteBuild.mockResolvedValue(null);
   saveUmamiConfig.mockResolvedValue({
@@ -116,7 +118,12 @@ it("expands the Analítica Umami accordion, saves Umami Cloud config, and queues
 
   render(<WebsiteStudioPage />);
 
-  await user.click(screen.getByRole("button", { name: /Analítica Umami/i }));
+  // Compilación is the default view; the Umami block waits in its own sub-view.
+  expect(screen.getByRole("link", { name: "Compilación" })).toHaveAttribute("aria-current", "page");
+  expect(screen.queryByRole("switch", { name: /Activar analítica web con Umami/i })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: "Analítica web" }));
+  expect(window.location.search).toBe("?tab=umami");
+  expect(screen.getByRole("heading", { name: "Analítica Umami" })).toBeVisible();
 
   await user.click(screen.getByRole("switch", { name: /Activar analítica web con Umami/i }));
   await user.type(
@@ -142,4 +149,27 @@ it("expands the Analítica Umami accordion, saves Umami Cloud config, and queues
     })
   );
   expect(await screen.findByText(/Umami activado/)).toBeVisible();
+});
+
+it("opens Analítica web from an older #umami link without adding a history entry", async ({ onTestFinished }) => {
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true });
+  onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"); });
+  latestWebsiteBuild.mockResolvedValue(null);
+  window.history.replaceState(null, "", "/app/website#umami");
+  const entries = window.history.length;
+  render(<WebsiteStudioPage />);
+
+  expect(await screen.findByRole("switch", { name: /Activar analítica web con Umami/i })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Analítica web" })).toHaveAttribute("aria-current", "page");
+  expect(window.location.search).toBe("?tab=umami");
+  expect(window.history.length).toBe(entries);
+  await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" }));
+
+  // Leaving the view drops #umami, so following an older #umami link again reopens it.
+  await userEvent.setup().click(screen.getByRole("link", { name: "Compilación" }));
+  expect(`${window.location.search}${window.location.hash}`).toBe("?tab=build");
+  window.location.hash = "umami";
+  await waitFor(() => expect(window.location.search).toBe("?tab=umami"));
+  expect(screen.getByRole("link", { name: "Analítica web" })).toHaveAttribute("aria-current", "page");
 });

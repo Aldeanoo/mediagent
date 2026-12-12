@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   Globe,
+  Hammer,
   Terminal,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -22,6 +23,14 @@ import {
   type UmamiWebsiteConfig,
 } from "@mos/schemas";
 import { PageBody } from "@/components/workspace/page-layout";
+import {
+  PAGE_TAB_PARAM,
+  PageSubnav,
+  PageSubview,
+  usePageTabs,
+  type PageTabList,
+  type PageTabs,
+} from "@/components/workspace/page-subnav";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   EmptyStateCard,
@@ -32,12 +41,6 @@ import {
   PageHeader,
   ToneBadge,
 } from "@/components/studio/ui-primitives";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -65,6 +68,13 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isExpired } from "@/lib/signed-media";
 import { api } from "@/lib/api";
 import { formatBytes, formatDateShort } from "@/lib/utils";
+
+const WEBSITE_TABS = [
+  { id: "build", label: "Compilación", icon: Hammer },
+  { id: "umami", label: "Analítica web", icon: BarChart3 },
+] as const satisfies PageTabList<string>;
+
+type WebsiteTab = (typeof WEBSITE_TABS)[number]["id"];
 
 function isRunning(build: LatestWebsiteBuild | undefined) {
   return build?.status === "queued" || build?.status === "processing" || build?.status === "analyzing";
@@ -559,12 +569,14 @@ function UmamiAnalyticsSection({
 }
 
 function WebsiteBuilds({
+  nav,
   businessId,
   business,
   initialUmami,
   defaultDomain,
   isMock,
 }: {
+  nav: PageTabs<WebsiteTab>;
   businessId: string;
   business?: Business;
   initialUmami?: UmamiWebsiteConfig;
@@ -586,14 +598,15 @@ function WebsiteBuilds({
     usableAssets: 0,
     loaded: false,
   });
-  const [openSections, setOpenSections] = useState<string[]>(() => {
-    if (typeof window !== "undefined" && window.location.hash === "#umami") {
-      return ["generate", "umami"];
-    }
-    return ["generate"];
-  });
 
   const mounted = useRef(false);
+  const umamiAnchor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (nav.active !== "umami" || window.location.hash !== "#umami") return;
+    const frame = requestAnimationFrame(() => umamiAnchor.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [nav.active]);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -601,17 +614,6 @@ function WebsiteBuilds({
     };
   }, []);
   const submission = useRef<{ key: string; settings: string } | null>(null);
-
-  useEffect(() => {
-    const syncHash = () => {
-      if (window.location.hash === "#umami") {
-        setOpenSections((prev) => (prev.includes("umami") ? prev : [...prev, "umami"]));
-      }
-    };
-    syncHash();
-    window.addEventListener("hashchange", syncHash);
-    return () => window.removeEventListener("hashchange", syncHash);
-  }, []);
 
   // Read-only status poll of existing build (never triggers a new generation automatically).
   useEffect(() => {
@@ -801,28 +803,21 @@ function WebsiteBuilds({
         />
       ) : null}
 
-      <Accordion
-        type="multiple"
-        value={openSections}
-        onValueChange={setOpenSections}
-        className="flex flex-col gap-4"
-      >
-        <AccordionItem value="generate" id="generar-sitio" className="scroll-mt-20">
-          <AccordionTrigger>
-            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 pr-2">
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="flex items-center gap-2 text-base font-semibold text-foreground">
-                  <Globe aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                  Generar sitio
-                </span>
-                <span className="text-xs font-normal text-muted-foreground">
-                  Configura el idioma, estilo visual y lanza la compilación Astro con confirmación previa.
-                </span>
-              </span>
-              {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
-            </span>
-          </AccordionTrigger>
-          <AccordionContent className="flex flex-col gap-4">
+      <PageSubview nav={nav} id="build" className="workspace-view-enter">
+        <div id="generar-sitio" className="rounded-xl border border-border bg-card text-card-foreground shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <Globe aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                Generar sitio
+              </h2>
+              <p className="text-xs font-normal text-muted-foreground">
+                Configura el idioma, estilo visual y lanza la compilación Astro con confirmación previa.
+              </p>
+            </div>
+            {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
+          </div>
+          <div className="flex flex-col gap-4 border-t border-border px-5 pb-5 pt-4 text-sm">
             <form onSubmit={requestGeneration} className="flex flex-col gap-3.5">
               <fieldset
                 disabled={submitting || running}
@@ -1023,27 +1018,28 @@ function WebsiteBuilds({
                 </>
               ) : null}
             </div>
-          </AccordionContent>
-        </AccordionItem>
+          </div>
+        </div>
+      </PageSubview>
 
-        <AccordionItem value="umami" id="umami" className="scroll-mt-20">
-          <AccordionTrigger>
-            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 pr-2">
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="flex items-center gap-2 text-base font-semibold text-foreground">
-                  <BarChart3 aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                  Analítica Umami
-                </span>
-                <span className="text-xs font-normal text-muted-foreground">
-                  Conecta Umami Cloud o tu propia instancia autoalojada para medir visitas sin cookies.
-                </span>
-              </span>
-              <ToneBadge tone={umamiEnabled ? "success" : "neutral"} dot>
-                {umamiEnabled ? "Activa" : "Desactivada"}
-              </ToneBadge>
-            </span>
-          </AccordionTrigger>
-          <AccordionContent>
+      <PageSubview nav={nav} id="umami" className="workspace-view-enter">
+        {/* The shell's scroll padding already clears the main header. */}
+        <div id="umami" ref={umamiAnchor} className="scroll-mt-16 rounded-xl border border-border bg-card text-card-foreground shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
+                <BarChart3 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                Analítica Umami
+              </h2>
+              <p className="text-xs font-normal text-muted-foreground">
+                Conecta Umami Cloud o tu propia instancia autoalojada para medir visitas sin cookies.
+              </p>
+            </div>
+            <ToneBadge tone={umamiEnabled ? "success" : "neutral"} dot>
+              {umamiEnabled ? "Activa" : "Desactivada"}
+            </ToneBadge>
+          </div>
+          <div className="border-t border-border px-5 pb-5 pt-4 text-sm">
             <UmamiAnalyticsSection
               businessId={businessId}
               initialUmami={initialUmami}
@@ -1055,9 +1051,9 @@ function WebsiteBuilds({
                 void refreshAll();
               }}
             />
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+          </div>
+        </div>
+      </PageSubview>
 
       <Dialog
         open={Boolean(pendingBuild)}
@@ -1143,10 +1139,35 @@ function WebsiteBuilds({
 }
 
 export default function WebsiteStudioPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={2} />}>
+      <WebsiteStudio />
+    </Suspense>
+  );
+}
+
+function WebsiteStudio() {
   const { activeBusinessId, activeBundle, isMock, loading } = useWorkspace();
+  const nav = usePageTabs(WEBSITE_TABS);
+
+  // Links that predate the page bar (and the search index) point at #umami:
+  // open the Umami view in place, without adding a history entry.
+  useEffect(() => {
+    const openUmamiFromHash = (event?: HashChangeEvent) => {
+      if (window.location.hash !== "#umami") return;
+      const url = new URL(window.location.href);
+      if (!event && url.searchParams.has(PAGE_TAB_PARAM)) return;
+      url.searchParams.set(PAGE_TAB_PARAM, "umami");
+      window.history.replaceState(null, "", url);
+    };
+    openUmamiFromHash();
+    window.addEventListener("hashchange", openUmamiFromHash);
+    return () => window.removeEventListener("hashchange", openUmamiFromHash);
+  }, []);
 
   return (
     <PageBody className="workspace-view-enter">
+      {activeBusinessId ? <PageSubnav nav={nav} label="Secciones del estudio web" /> : null}
       <PageHeader
         icon={Globe}
         title="Estudio web"
@@ -1155,6 +1176,7 @@ export default function WebsiteStudioPage() {
       {activeBusinessId ? (
         <WebsiteBuilds
           key={activeBusinessId}
+          nav={nav}
           businessId={activeBusinessId}
           business={activeBundle?.business}
           initialUmami={activeBundle?.business.website?.umami}

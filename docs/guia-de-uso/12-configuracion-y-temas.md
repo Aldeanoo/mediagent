@@ -1,10 +1,10 @@
 # 12. Configuración y temas
 
-La pantalla **Configuración** (`/app/settings`) reúne en una barra de navegación lateral **9 secciones** para gestionar el perfil del negocio, la apariencia de la aplicación, tus equipos vinculados, la extensión del navegador y tu cuenta.
+La barra superior de **Configuración** (`/app/settings`) reúne **9 secciones** para gestionar el perfil del negocio, la apariencia de la aplicación, tus equipos vinculados, la extensión del navegador y tu cuenta.
 
 ## Las 9 secciones de Configuración
 
-| Pestaña | Ruta directa | Qué puedes hacer |
+| Sección | Ruta directa | Qué puedes hacer |
 | --- | --- | --- |
 | **Negocio** | `/app/settings?tab=profile` | Editar nombre, sector, oferta, público, idiomas de interfaz/contenido, ubicación, horarios, teléfono, correo, web y **Enlaces de redes sociales**. Si hay campos dejados como pendientes en el alta, verás un aviso arriba. Incluye protección frente a conflictos de versión (**Cargar versión actual**). |
 | **Marca** | `/app/settings?tab=brand` | Editar el **Tono de voz** (**Guardar tono de marca**) y consultar los **Colores** y **Protagonistas** registrados. |
