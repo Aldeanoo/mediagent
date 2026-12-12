@@ -26,7 +26,7 @@ Invoke-RestMethod http://127.0.0.1:8787/v1/health
 | `STORAGE_PROVIDER`, `SUPABASE_STORAGE_BUCKET` | Valores predeterminados `supabase` y `marketing-os`. El bucket privado tiene un límite de 50 MB por archivo. |
 | `MOS_FFPROBE` | Ejecutable opcional. Por defecto usa `ffprobe` del PATH del servidor para validar subidas. |
 | `MINIMAX_API_KEY` | Habilita el chat. La ruta devuelve `503 minimax_unavailable` si falta. |
-| `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto `https://api.minimax.io/v1` y `MiniMax-M3.1-Flash`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
+| `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto: `https://api.minimax.io/v1`; `MiniMax-M4` en `/v1/chat` y `MiniMax-M3.1-Flash` en el planificador `/revise`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
 | `MOS_DEV_TOKEN` | Token elegido por el operador, de 32 caracteres o más, para ejecutar en memoria sin Supabase Auth. Requiere que la API escuche en loopback. |
 | `MOS_API_URL`, `MOS_WORKSPACES_DIR`, `MOS_WORKSPACE_ADAPTER`, `MOS_PYTHON` | URL de la API, raíz local de espacios, módulo de sincronización e intérprete de la CLI. |
@@ -105,7 +105,7 @@ El recurso aparece en inventario y se descarga como metadatos al sincronizar. El
 
 ## Chat
 
-`POST /v1/chat` recibe `businessId` y `messages` en formato UI de AI SDK y devuelve un stream de UI Messages. Autentica la cuenta o el dispositivo y restringe las herramientas al negocio elegido. Puede consultar archivos, contenidos y trabajos, guardar la corrección solicitada, aprobar la revisión actual y pedir un render final.
+`POST /v1/chat` recibe `businessId` (opcional para la demo pública Fuoco Lento) y `messages` en formato UI de AI SDK y devuelve un stream de UI Messages. Autentica la cuenta o el dispositivo cuando se indica un negocio privado y restringe las herramientas al negocio elegido. Consulta negocio, archivos, contenidos, reglas, calendario y trabajos en solo lectura, emite propuestas firmadas (`data-proposal` para `add_rule`, `request_changes` y `add_calendar_entry`) que se aplican únicamente tras confirmación en `POST /v1/chat/confirm`, y devuelve tarjetas `data-review` para revisar y aprobar piezas en Estudio de contenido.
 
 Las pruebas usan memoria, Postgres embebido y respuestas locales de prueba del proveedor de chat. Ejecutar contra las cuentas de la nube requiere sus credenciales.
 

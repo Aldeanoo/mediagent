@@ -28,7 +28,7 @@ Abre `http://localhost:3000`. La interfaz identifica los datos de demostración 
 
 ## API y Web App con Supabase
 
-1. En un proyecto Supabase aplica las [migraciones](../supabase/README.md) en orden (`001` a `009_device_capabilities.sql`), mediante el SQL Editor o mediante `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` conectado directamente o por el pooler en modo sesión. Para actualizar un proyecto que ya tiene `001`–`007`, aplica en orden `008_analytics_ingest.sql`, `008_content_intake.sql` y `009_device_capabilities.sql` (o el archivo combinado idempotente `supabase/migrations/apply-v5.sql` generado en local). En Storage crea un bucket privado llamado `marketing-os` con límite de 50 MiB por archivo. Comprueba que `SUPABASE_STORAGE_BUCKET` coincida.
+1. En un proyecto Supabase aplica las 10 [migraciones](../supabase/README.md) en orden (`001_schema.sql` a `009_device_capabilities.sql`, incluidas `008_analytics_ingest.sql` y `008_content_intake.sql`), mediante el SQL Editor o mediante `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` conectado directamente o por el pooler en modo sesión. Para actualizar un proyecto que ya tiene `001`–`007`, aplica en orden `008_analytics_ingest.sql`, `008_content_intake.sql` y `009_device_capabilities.sql`. En Storage crea un bucket privado llamado `marketing-os` con límite de 50 MiB por archivo. Comprueba que `SUPABASE_STORAGE_BUCKET` coincida.
 2. Configura `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` en el `.env` raíz. La Web App usa la URL y la clave pública desde `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY` cuando están definidas, o sus equivalentes de servidor para esos dos valores. Para habilitar botones OAuth sociales en `/auth/login` y `/auth/register`, define `NEXT_PUBLIC_AUTH_PROVIDERS` (por ejemplo `google,discord`) y `NEXT_PUBLIC_SITE_URL` según la [guía de proveedores de acceso](auth-providers.md). La URL local de la API por defecto es `http://localhost:8787`. Usa la clave de servicio solo en el servidor.
 3. Deja `NEXT_PUBLIC_API_MOCK=0` y arranca cada servicio en una terminal. Registra la cuenta en la Web App. Si Supabase exige confirmación por correo, confírmala y entra antes de crear un negocio o cargar el seed SQL para ese usuario.
 
@@ -55,7 +55,7 @@ En despliegue, configura `MINIMAX_API_KEY` únicamente en el entorno de ejecuci�
 | Variable del servidor | Valor por defecto | Uso |
 | --- | --- | --- |
 | `MINIMAX_API_KEY` | Vacío | Credencial de MiniMax en el servidor desplegado. |
-| `MINIMAX_MODEL` | `MiniMax-M4` | Identificador enviado al proveedor. |
+| `MINIMAX_MODEL` | `MiniMax-M4` (chat) / `MiniMax-M3.1-Flash` (`/revise`) | Identificador enviado al proveedor. Si se define, se aplica a ambos flujos. |
 | `MINIMAX_MODEL_LABEL` | `MiniMax M4` | Etiqueta visible del asistente. Ajústala si se cambia el modelo. |
 | `MINIMAX_BASE_URL` | `https://api.minimax.io/v1` | Endpoint compatible con Chat Completions. |
 | `MINIMAX_FUNCTION_TOOLS` | `1` | Usa `0` para un modelo que solo acepte texto. En ese caso el asistente responde con contexto recuperado en servidor. |
