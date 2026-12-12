@@ -1,6 +1,6 @@
 import {
-  EditPlan, Revision, StyleRule, chooseVersion, feedbackBlocker, isJobActive, newId, settledContentStatus, useBlocker, verifiedRender, withFeedback,
-  type ContentItem, type FeedbackBody, type Job, type JobHandle, type VersionBlocker,
+  EditPlan, Revision, StyleRule, chooseVersion, feedbackBlocker, isJobActive, isUploadedVersion, newId, settledContentStatus, useBlocker,
+  verifiedRender, withFeedback, type ContentItem, type FeedbackBody, type Job, type JobHandle, type VersionBlocker,
 } from "@mos/schemas";
 import type { z } from "zod";
 import { hash, type Actor } from "./auth.ts";
@@ -44,6 +44,11 @@ async function previewJobs(tx: Transaction, businessId: string, contentId: strin
     && data.input.contentId === contentId && (revisionId === undefined || data.input.revisionId === revisionId));
 }
 
+/** Processing of an uploaded video for this content (`import_version`): it holds the content until it ends. */
+async function importJobs(tx: Transaction, businessId: string, contentId: string) {
+  return (await tx.list("job", [businessId])).filter(({ data }) => data.type === "import_version" && data.input.contentId === contentId);
+}
+
 /** The running rework of this version, if any. */
 export async function activeRework(tx: Transaction, businessId: string, contentId: string, revisionId: string) {
   return (await previewJobs(tx, businessId, contentId, revisionId))
@@ -57,9 +62,11 @@ export async function activeRework(tx: Transaction, businessId: string, contentI
 export async function releaseRendering(tx: Transaction, content: Row<"content">, finishing?: string): Promise<ContentItem> {
   if (content.data.status !== "rendering") return content.data;
   const currentId = content.data.currentRevisionId;
-  const active = currentId && (await previewJobs(tx, content.businessId, content.id, currentId))
-    .some(({ id, data }) => id !== finishing && isActivePreview(data));
-  if (active) return content.data;
+  const holding = [
+    ...currentId ? (await previewJobs(tx, content.businessId, content.id, currentId)).filter(({ data }) => isActivePreview(data)) : [],
+    ...(await importJobs(tx, content.businessId, content.id)).filter(({ data }) => isJobActive(data)),
+  ];
+  if (holding.some(({ id }) => id !== finishing)) return content.data;
   const current = currentId ? await tx.get("revision", currentId) : undefined;
   return compareAndPut(tx, "content", content, {
     ...content.data, status: settledContentStatus(current?.data), updatedAt: await tx.now(),
@@ -67,27 +74,31 @@ export async function releaseRendering(tx: Transaction, content: Row<"content">,
 }
 
 /**
- * Release contents whose preview render ended without passing through the API, for example when the queue
- * marks a job as failed after its last lease expired. Contents without any API preview job are left alone:
- * a local workspace may be rendering them.
+ * Release contents whose preview render or uploaded video processing ended without passing through the API, for
+ * example when the queue marks a job as failed after its last lease expired. Contents without any such API job are
+ * left alone: a local workspace may be rendering them. An ended upload only counts when nothing changed the content
+ * after it ended.
  */
 export async function releaseEndedPreviews(tx: Transaction, businessId: string) {
   const rendering = (await tx.list("content", [businessId])).filter(({ data }) => data.status === "rendering");
   if (!rendering.length) return;
-  const jobs = (await tx.list("job", [businessId])).filter(({ data }) => data.type === "render_preview");
+  const jobs = (await tx.list("job", [businessId])).filter(({ data }) => data.type === "render_preview" || data.type === "import_version");
   for (const { id, data } of rendering) {
-    const own = jobs.filter((job) => job.data.input.contentId === id && job.data.input.revisionId === data.currentRevisionId);
-    if (!own.length || own.some((job) => isActivePreview(job.data))) continue;
+    const own = jobs.filter((job) => job.data.input.contentId === id && (job.data.type === "render_preview"
+      ? job.data.input.revisionId === data.currentRevisionId
+      : isJobActive(job.data) || Date.parse(job.data.updatedAt) >= Date.parse(data.updatedAt)));
+    if (!own.length || own.some((job) => isJobActive(job.data))) continue;
     const content = await tx.get("content", id, true);
     if (content) await releaseRendering(tx, content);
   }
 }
 
-/** A preview job ended as failed in this transaction. */
+/** A preview job, or the processing of an uploaded video, ended as failed in this transaction. */
 export async function releaseFailedPreview(tx: Transaction, job: Job) {
-  if (job.type !== "render_preview" || typeof job.input.contentId !== "string") return;
+  if ((job.type !== "render_preview" && job.type !== "import_version") || typeof job.input.contentId !== "string") return;
   const content = await tx.get("content", job.input.contentId, true);
-  if (content?.businessId === job.businessId && content.data.currentRevisionId === job.input.revisionId) {
+  // An upload creates its version only when it succeeds, so it held the content whatever its current version is.
+  if (content?.businessId === job.businessId && (job.type === "import_version" || content.data.currentRevisionId === job.input.revisionId)) {
     await releaseRendering(tx, content);
   }
 }
@@ -127,6 +138,10 @@ const legacyVersion = () => new ApiFailure(409, "render_inputs_missing",
 export async function useRevision(tx: Transaction, actor: Actor, contentId: string, revisionId: string) {
   const { content, revision } = await contentVersion(tx, actor, contentId, revisionId);
   const hasFinal = Boolean(verifiedRender(revision.data, "final"));
+  // An uploaded version is used with its own file: it has no plan to render one from.
+  if (!hasFinal && isUploadedVersion(revision.data)) {
+    throw new ApiFailure(409, "upload_missing", "El vídeo subido de esta versión no superó sus controles. Súbelo otra vez.");
+  }
   if (!hasFinal && !revision.data.editPlan) throw legacyVersion();
   assertAllowed(useBlocker(content.data, revision.data));
   // Queue first: a choice without its job would wait forever, a job without its choice only stores a file.

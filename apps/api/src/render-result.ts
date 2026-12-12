@@ -19,17 +19,23 @@ const RenderOutput = z.object({
 
 export const renderAttemptFile = (job: Pick<Job, "id" | "attempts">, file: string) => job.id + "-" + job.attempts + "-" + file;
 
+/**
+ * The stored object of a deliverable has its size and bytes. Only the file of an uploaded version may exceed 50 MB
+ * (`maxBytes`), and reading it then takes longer (`timeoutMs`).
+ */
 export async function assertRenderObject(
-  storage: Pick<ObjectStorage, "objectSize" | "readObject"> | undefined, businessId: string, file: Deliverable, expectedName: string,
+  storage: Pick<ObjectStorage, "objectSize" | "readObject"> | undefined, businessId: string,
+  file: Pick<Deliverable, "id" | "objectKey" | "sizeBytes" | "sha256">, expectedName: string,
+  options: { maxBytes?: number; timeoutMs?: number } = {},
 ) {
   if (!file.objectKey) return;
-  if (file.objectKey !== objectKey(businessId, "deliverable", file.id, expectedName) || file.sizeBytes > MAX_UPLOAD_BYTES) {
+  if (file.objectKey !== objectKey(businessId, "deliverable", file.id, expectedName) || file.sizeBytes > (options.maxBytes ?? MAX_UPLOAD_BYTES)) {
     throw invalid("La clave del vídeo no corresponde al entregable.");
   }
   if (!storage) throw new StorageUnavailable("Configura Supabase Storage para verificar el vídeo.");
   const mismatch = () => invalid("El vídeo remoto no coincide con los metadatos del render.");
   if (await storage.objectSize(businessId, "deliverable", file.id, expectedName) !== file.sizeBytes) throw mismatch();
-  const stream = await storage.readObject(businessId, "deliverable", file.id, expectedName);
+  const stream = await storage.readObject(businessId, "deliverable", file.id, expectedName, { timeoutMs: options.timeoutMs });
   const reader = stream.getReader();
   const hash = createHash("sha256");
   let bytes = 0;

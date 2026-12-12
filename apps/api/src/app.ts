@@ -2,7 +2,7 @@ import { analyticsProfiles, dailyAtLocal } from "@mos/analytics";
 import { AnalyticsIngestBatch } from "@mos/schemas";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { deviceLink } from "./link.ts";
-import { StorageInputError, StorageUnavailable, MAX_UPLOAD_BYTES, type ObjectStorage } from "@mos/storage";
+import { StorageInputError, StorageUnavailable, MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, type ObjectStorage } from "@mos/storage";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -11,7 +11,7 @@ import {
   API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
   EditPlan, LocalWorkerJobType, WebsiteBuildResult,
   INTAKE_DERIVATIVES, PathIntakeJobInput, type IntakeDerivative,
-  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, reworkBlocker, websiteArchive,
+  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, reworkBlocker, websiteArchive, type Job,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
@@ -35,6 +35,9 @@ import { inspectRuleAttachment, ruleAttachmentKeyParts, validateRuleAttachmentFo
 import { searchBusiness } from "./search.ts";
 import { completePath, confirmPath, createPiece, intakeMediaFile, previewPath, saveBrowserBatch } from "./intake.ts";
 import { chatPaths, type minimaxChat } from "./chat.ts";
+import {
+  assertImportObjects, completeVersionUpload, importResult, publishUploadedVersion, requestVersionUpload, versionSource,
+} from "./version-upload.ts";
 import { CHAT_BODY_BYTES } from "./chat-limits.ts";
 
 export interface AppOptions {
@@ -485,8 +488,11 @@ export function createApp(options: AppOptions) {
   route("requestUpload", async (c) => {
     const businessId = id(c, "businessId");
     const body = await readBody(c, r.requestUpload.body);
-    if (body.sizeBytes > MAX_UPLOAD_BYTES) throw invalid("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
     const kind = z.enum(["asset", "deliverable", "asset-poster", "intake-media", "revision-image", "website"]).default("asset").parse(c.req.query("kind"));
+    const tooLarge = () => invalid("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
+    // Only the converted file of an uploaded version (checked with its job below) may be larger.
+    if (body.sizeBytes > MAX_UPLOAD_BYTES && !(kind === "deliverable" && c.req.query("jobId") && body.fileName === "final.mp4")) throw tooLarge();
+    let maxBytes = MAX_UPLOAD_BYTES;
     const objectId = kind === "asset"
       ? newId("asset")
       : (kind === "asset-poster" || kind === "intake-media" ? AssetId : kind === "revision-image" ? RevisionId : kind === "website" ? JobId : DeliverableId).parse(c.req.query("id"));
@@ -527,12 +533,16 @@ export function createApp(options: AppOptions) {
           const job = await getRow(tx, device, "job", jobId, true);
           if (job.businessId !== businessId) throw missing();
           await assertLease(tx, job.data, device.deviceId, attempt(c));
-          const expected = job.data.type === "render_preview" ? "preview.mp4"
-            : job.data.type === "render_final" ? "final.mp4" : undefined;
-          if (!expected || !((body.fileName === expected && body.mime === "video/mp4")
-            || (body.fileName === "poster.jpg" && body.mime === "image/jpeg"))) {
+          const expected = job.data.type === "render_preview" ? ["preview.mp4"]
+            : job.data.type === "render_final" ? ["final.mp4"]
+              // An uploaded version publishes its preview and, only when it was converted, a new final file.
+              : job.data.type === "import_version" ? ["preview.mp4", "final.mp4"] : [];
+          if (!((expected.includes(body.fileName) && body.mime === "video/mp4")
+            || (expected.length && body.fileName === "poster.jpg" && body.mime === "image/jpeg"))) {
             throw invalid("El archivo no corresponde al render reservado.");
           }
+          if (job.data.type === "import_version" && body.fileName === "final.mp4") maxBytes = MAX_VERSION_UPLOAD_BYTES;
+          if (body.sizeBytes > maxBytes) throw tooLarge();
           upload = { ...body, fileName: renderAttemptFile(job.data, body.fileName) };
         }
         if (!jobId) {
@@ -552,7 +562,7 @@ export function createApp(options: AppOptions) {
         if (!valid || body.mime !== "image/jpeg") throw invalid("La imagen debe ser JPEG y usar el nombre de archivo de su vista previa.");
       }
       if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para solicitar una subida.");
-      const ticket = await options.storage.upload(businessId, kind, objectId, upload);
+      const ticket = await options.storage.upload(businessId, kind, objectId, upload, { maxBytes });
       if (kind === "asset" && !await tx.put("asset_upload", objectId, businessId, {
         ...body, id: objectId, expiresAt: ticket.expiresAt,
       }, null)) throw conflict(null);
@@ -622,6 +632,15 @@ export function createApp(options: AppOptions) {
     const { revisionId } = await readBody(c, r.useRevision.body);
     return repo.run((tx) => useRevision(tx, actor(c), id(c, "contentId"), revisionId));
   });
+  route("requestVersionUpload", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const body = await readBody(c, r.requestVersionUpload.body);
+    return requestVersionUpload(repo, options.storage, actor(c), id(c, "contentId"), body);
+  });
+  route("completeVersionUpload", async (c) => {
+    const body = await readBody(c, r.completeVersionUpload.body);
+    return completeVersionUpload(repo, options.storage, actor(c), id(c, "contentId"), body);
+  }, 202);
   route("deliverableUrl", async (c) => {
     const deliverableId = id(c, "deliverableId");
     const record = await repo.run((tx) => findDeliverable(tx, actor(c), deliverableId));
@@ -632,7 +651,8 @@ export function createApp(options: AppOptions) {
       return options.storage.signedUrl(record.businessId, "deliverable", deliverableId,
         file === "video" ? record.file.kind + ".mp4" : "poster.jpg");
     }
-    if (!record.file.objectKey || record.file.location === "local" || staysLocal(record.file)) return { location: "local" };
+    // Up to 500 MB: the file of an uploaded version may be that large.
+    if (!record.file.objectKey || record.file.location === "local" || record.file.sizeBytes > MAX_VERSION_UPLOAD_BYTES) return { location: "local" };
     if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para abrir el entregable.");
     return options.storage.deliverableUrl(record.businessId, deliverableId, record.file.objectKey);
   });
@@ -710,12 +730,13 @@ export function createApp(options: AppOptions) {
         return buildWebsite(tx, actor(c), body.businessId, BuildWebsiteBody.parse(body.input), body.idempotencyKey);
       }
       if (type === "render_final") throw invalid("La alta calidad se prepara al usar una versión.");
+      if (type === "import_version") throw invalid("Sube el vídeo desde las versiones del contenido.");
       if (type === "render_preview") {
         const revision = await getRow(tx, actor(c), "revision", RevisionId.parse(body.input.revisionId));
         if (revision.businessId !== body.businessId) throw missing();
         const content = await getRow(tx, actor(c), "content", revision.data.contentId, true);
         // Renders the preview of the current version as it is; a rework goes through the revise route.
-        assertAllowed(reworkBlocker({ ...content.data, status: "draft" }, revision.id));
+        assertAllowed(reworkBlocker({ ...content.data, status: "draft" }, revision.data));
         if (await activeRework(tx, content.businessId, content.id, revision.id)) {
           throw new ApiFailure(409, "content_rendering", "La versión actual se está generando. Espera a que termine.");
         }
@@ -786,6 +807,18 @@ export function createApp(options: AppOptions) {
       return { asset, source };
     });
   });
+  route("workerVersionSource", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const device = worker(c);
+    const claimedAttempt = attempt(c);
+    const job = await repo.run(async (tx) => {
+      await guardDevice(tx, device);
+      const row = await getRow(tx, device, "job", id(c, "jobId"), true);
+      await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+      return row.data;
+    });
+    return { source: await versionSource(options.storage, job) };
+  });
   route("jobProgress", async (c) => {
     const body = await readBody(c, r.jobProgress.body);
     const device = worker(c);
@@ -804,12 +837,21 @@ export function createApp(options: AppOptions) {
     const device = worker(c);
     const claimedAttempt = attempt(c);
     const completionReceipt = { deviceId: device.deviceId, digest: completionDigest(body) };
+    const repeated = (job: Job) => job.attempts === claimedAttempt && job.completionReceipt?.deviceId === device.deviceId
+      && job.completionReceipt.digest === completionReceipt.digest && (job.status === "completed" || job.status === "failed");
+    // The files of an uploaded version are checked before the transaction that publishes them (up to 500 MB).
+    const claimed = await repo.run(async (tx) => {
+      await guardDevice(tx, device);
+      return (await getRow(tx, device, "job", id(c, "jobId"))).data;
+    });
+    if (claimed.type === "import_version" && !repeated(claimed)) {
+      await repo.run(async (tx) => assertLease(tx, claimed, device.deviceId, claimedAttempt));
+      await assertImportObjects(options.storage, claimed, importResult(body.result));
+    }
     return repo.run(async (tx) => {
       await guardDevice(tx, device);
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
-      if (row.data.attempts === claimedAttempt && row.data.completionReceipt?.deviceId === device.deviceId
-        && row.data.completionReceipt.digest === completionReceipt.digest
-        && (row.data.status === "completed" || row.data.status === "failed")) return row.data;
+      if (repeated(row.data)) return row.data;
       await assertLease(tx, row.data, device.deviceId, claimedAttempt);
       if (row.data.type === "analytics_public_sync") {
         const batches = z.object({ batches: z.array(AnalyticsIngestBatch).max(2) }).parse(body.result).batches;
@@ -837,6 +879,11 @@ export function createApp(options: AppOptions) {
         }
         const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
         return finishJob(tx, row, now, { status: "completed", result, completionReceipt });
+      }
+      if (row.data.type === "import_version") {
+        const outcome = await publishUploadedVersion(tx, device, row.data, importResult(body.result));
+        const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+        return finishJob(tx, row, now, { ...outcome, completionReceipt });
       }
       const render = row.data.type === "render_preview" || row.data.type === "render_final";
       if (render) {
