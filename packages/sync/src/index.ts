@@ -43,6 +43,58 @@ export interface SyncOptions extends ApiOptions {
 }
 
 const reference = (change: { entity: string; id: string }) => change.entity + ":" + change.id;
+/** Largest push the API accepts. */
+const BATCH_SIZE = 500;
+/** Send order: each change after the records it needs. A content, its versions and their files share a rank. */
+const RANK: Record<LocalChange["entity"], number> = {
+  business: 0, brand: 1, preferences: 2, asset: 3, campaign: 4, content: 5, revision: 5, deliverable: 5, job: 6, calendar: 7, rule: 8,
+};
+const UNIT_ORDER: readonly LocalChange["entity"][] = ["content", "revision", "deliverable"];
+
+/**
+ * Split pending changes into pushes the API checks on their own. A content travels in the same push as its versions and
+ * their files, since the API checks the versions it points at once that push is in place, and a confirmed date travels
+ * after every content. The queue order does not matter: a change edited again keeps its old place in the queue.
+ */
+export function planBatches(changes: readonly LocalChange[], size = BATCH_SIZE): LocalChange[][] {
+  const contentOfRevision = new Map<string, string>();
+  for (const change of changes) {
+    if (change.entity === "revision" && typeof change.data.contentId === "string") contentOfRevision.set(change.id, change.data.contentId);
+  }
+  const unitOf = (change: LocalChange): string => {
+    const { entity, id, data } = change;
+    if (entity === "content") return "content:" + id;
+    if (entity === "revision" && typeof data.contentId === "string") return "content:" + data.contentId;
+    if (entity === "deliverable" && typeof data.revisionId === "string") {
+      const contentId = contentOfRevision.get(data.revisionId);
+      return contentId ? "content:" + contentId : "revision:" + data.revisionId;
+    }
+    return reference(change);
+  };
+  const units = new Map<string, LocalChange[]>();
+  for (const change of changes.toSorted((a, b) => RANK[a.entity] - RANK[b.entity])) {
+    const key = unitOf(change);
+    units.set(key, [...units.get(key) ?? [], change]);
+  }
+  const batches: LocalChange[][] = [];
+  let batch: LocalChange[] = [];
+  for (const unit of units.values()) {
+    if (batch.length && batch.length + unit.length > size) {
+      batches.push(batch);
+      batch = [];
+    }
+    // A unit larger than a push is split in API order; the API then refuses the pointer alone until the rest arrives.
+    for (const change of unit.toSorted((a, b) => UNIT_ORDER.indexOf(a.entity) - UNIT_ORDER.indexOf(b.entity))) {
+      batch.push(change);
+      if (batch.length === size) {
+        batches.push(batch);
+        batch = [];
+      }
+    }
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
+}
 
 /** Exchange versioned changes for one business through a workspace adapter. */
 export class SyncClient {
@@ -99,9 +151,7 @@ export class SyncClient {
     queue.pending = [...pending.values()];
     await this.save(queue);
     const result: PushResponse = { applied: [], conflicts: [] };
-    const snapshot = queue.pending.slice();
-    for (let offset = 0; offset < snapshot.length; offset += 500) {
-      const batch = snapshot.slice(offset, offset + 500);
+    for (const batch of planBatches(queue.pending)) {
       const response = await this.call("syncPush", { body: { businessId: this.businessId, changes: batch } });
       const sent = new Map(batch.map((change) => [reference(change), change]));
       const applied = response.applied.map((change) => {
