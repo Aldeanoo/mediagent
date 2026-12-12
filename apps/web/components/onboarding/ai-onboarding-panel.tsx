@@ -535,7 +535,7 @@ export function AiOnboardingPanel({
             {researchError ? (
               <Alert variant="destructive" role="alert" aria-live="assertive">
                 <AlertCircle aria-hidden="true" />
-                <AlertTitle>No se pudo iniciar la investigación</AlertTitle>
+                <AlertTitle>No se pudo completar la investigación</AlertTitle>
                 <AlertDescription className="flex flex-col gap-3">
                   <span>{researchError.message}</span>
                   {researchError.code === "minimax_unavailable" || researchError.code === "network_error" ? (
