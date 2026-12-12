@@ -7,7 +7,10 @@ import { api } from "../lib/api.ts";
 import { createInitialMockState } from "../lib/mock-data.ts";
 
 const { useWorkspace, query } = vi.hoisted(() => ({ useWorkspace: vi.fn(), query: new URLSearchParams() }));
-vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace }));
+vi.mock("@/components/providers/workspace-provider", async (load) => ({
+  ...await load<typeof import("../components/providers/workspace-provider.tsx")>(),
+  useWorkspace,
+}));
 vi.mock("next/navigation", () => ({ useSearchParams: () => query }));
 vi.mock("@/lib/api", async (load) => ({
   ...await load<typeof import("../lib/api.ts")>(),
