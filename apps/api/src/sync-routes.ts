@@ -139,18 +139,23 @@ export async function pushChanges(
     if (entity === "revision") {
       const revision = entities.revision.parse(value);
       const previous = current && entities.revision.parse(current.data);
+      // The version in use, or the one waiting for its HQ file, keeps its plan and its files.
+      const chosen = content?.inUseRevisionId === id || content?.pendingUseRevisionId === id;
       if (previous) {
-        if (!isDeepStrictEqual(previous.editPlan, revision.editPlan) || previous.contentId !== revision.contentId
+        const replanned = !isDeepStrictEqual(previous.editPlan, revision.editPlan);
+        // A rework replaces the plan together with a new preview and without the old HQ file.
+        const reworked = !chosen && revision.preview?.id !== previous.preview?.id && !revision.final;
+        if ((replanned && !reworked) || previous.contentId !== revision.contentId
           || previous.number !== revision.number || previous.createdAt !== revision.createdAt) {
-          throw new ApiFailure(409, "immutable_revision", "Crea una revisión nueva para cambiar el plan de edición.");
+          throw new ApiFailure(409, "immutable_revision", "Crea otra versión para cambiar el plan de edición de esta.");
         }
       }
       for (const kind of ["preview", "final"] as const) {
         const deliverable = revision[kind];
         const prior = previous?.[kind];
-        if (content?.approvedRevisionId === id && prior && (!deliverable || deliverable.id !== prior.id
+        if (chosen && prior && (!deliverable || deliverable.id !== prior.id
           || !isDeepStrictEqual(prior.qa, deliverable.qa))) {
-          throw new ApiFailure(409, "immutable_deliverable", "La revisión aprobada conserva sus entregables y sus controles.");
+          throw new ApiFailure(409, "immutable_deliverable", "La versión en uso conserva sus archivos y sus controles.");
         }
         if (deliverable && (deliverable.revisionId !== id || deliverable.kind !== kind)) {
           throw invalid("El entregable no coincide con su revisión.");

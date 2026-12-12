@@ -25,7 +25,7 @@ server.post("/minimax-mock/chat/completions", async (c) => {
     } else {
       await write({ content: continuation ? "La propuesta está preparada." : "**Dal banco al forno** está listo." });
       await stream.sleep(950);
-      await write({ content: continuation ? " Puedes confirmarla desde el chat." : "\n\nLa revisión final pasó QA.\n\n```text\nfinal_ready\n```" }, "stop");
+      await write({ content: continuation ? " Puedes confirmarla desde el chat." : "\n\nLa versión en uso pasó QA.\n\n```text\nready\n```" }, "stop");
     }
     await stream.writeSSE({ data: "[DONE]" });
   });

@@ -11,18 +11,20 @@ import {
   API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
   EditPlan, LocalWorkerJobType, WebsiteBuildResult,
   INTAKE_DERIVATIVES, PathIntakeJobInput, type IntakeDerivative,
-  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, websiteArchive,
+  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, reworkBlocker, websiteArchive,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BrandPatch, CreateBusinessInput, RuleBody, addRule, approve, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, feedback, getRow,
-  patchBrand, patchBusiness, renderFinal, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
+import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, getRow,
+  patchBrand, patchBusiness, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
 } from "./operations.ts";
+import { activeRework, assertAllowed, isActivePreview, recordFeedback, releaseEndedPreviews, releaseFailedPreview, useRevision } from "./versions.ts";
 import { assertLease, enqueue, enqueueRender, finishJob, guardDevice } from "./queue.ts";
 import { assertRenderObject, publishRender, renderAttemptFile } from "./render-result.ts";
 import { pullChanges, pushChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
+import { digest } from "./digest.ts";
 import { reviseContent, type RevisionPlanner } from "./revise.ts";
 import { editorialAnalytics } from "./analytics-report.ts";
 import { createAnalyticsService, type AnalyticsService } from "./analytics-service.ts";
@@ -78,7 +80,10 @@ function worker(c: AppContext) {
 
 const attempt = (c: AppContext) => z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).parse(c.req.header("X-Job-Attempt"));
 const objectData = z.record(z.string(), z.unknown());
-const completeBody = z.object({ status: z.enum(["completed", "review"]).default("completed"), result: objectData.optional() });
+// Workers that are not updated yet still report "review" when a preview is done.
+const completeBody = z.object({
+  status: z.enum(["completed", "review"]).default("completed").transform(() => "completed" as const), result: objectData.optional(),
+});
 const imageFile = z.string().regex(/^(?:poster|storyboard-(?:0[1-9]|10))$/);
 const assetJobInput = z.object({ assetId: AssetId }).passthrough();
 const assetJobInputs = {
@@ -88,9 +93,7 @@ const assetJobInputs = {
   photo_enhance: assetJobInput.extend({ aspect: z.enum(["4:5", "1:1", "9:16", "original"]).optional() }),
 };
 
-const completionDigest = (body: z.output<typeof completeBody>) => hash(JSON.stringify(body, (_key, value: unknown) =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value));
+const completionDigest = (body: z.output<typeof completeBody>) => digest(body);
 
 async function findDeliverable(tx: Transaction, who: Actor, deliverableId: string) {
   const row = await tx.get("deliverable", deliverableId);
@@ -611,15 +614,14 @@ export function createApp(options: AppOptions) {
   }));
   route("sendFeedback", async (c) => {
     const body = await readBody(c, r.sendFeedback.body);
-    return repo.run((tx) => feedback(tx, actor(c), id(c, "contentId"), body));
+    return repo.run((tx) => recordFeedback(tx, actor(c), id(c, "contentId"), body));
   });
   route("reviseContent", async (c) => reviseContent(repo, actor(c), id(c, "contentId"),
     await readBody(c, r.reviseContent.body), { planner: options.revisionPlanner, signal: c.req.raw.signal }), 202);
-  route("approve", async (c) => {
-    const { revisionId } = await readBody(c, r.approve.body);
-    return repo.run((tx) => approve(tx, actor(c), id(c, "contentId"), revisionId));
+  route("useRevision", async (c) => {
+    const { revisionId } = await readBody(c, r.useRevision.body);
+    return repo.run((tx) => useRevision(tx, actor(c), id(c, "contentId"), revisionId));
   });
-  route("renderFinal", (c) => repo.run((tx) => renderFinal(tx, actor(c), id(c, "revisionId"))), 202);
   route("deliverableUrl", async (c) => {
     const deliverableId = id(c, "deliverableId");
     const record = await repo.run((tx) => findDeliverable(tx, actor(c), deliverableId));
@@ -707,24 +709,25 @@ export function createApp(options: AppOptions) {
       if (type === "build_website") {
         return buildWebsite(tx, actor(c), body.businessId, BuildWebsiteBody.parse(body.input), body.idempotencyKey);
       }
-      if (type === "render_final") {
-        const revisionId = RevisionId.parse(body.input.revisionId);
-        const revision = await getRow(tx, actor(c), "revision", revisionId);
-        if (revision.businessId !== body.businessId) throw missing();
-        return renderFinal(tx, actor(c), revisionId, body.input);
-      }
+      if (type === "render_final") throw invalid("La alta calidad se prepara al usar una versión.");
       if (type === "render_preview") {
         const revision = await getRow(tx, actor(c), "revision", RevisionId.parse(body.input.revisionId));
         if (revision.businessId !== body.businessId) throw missing();
         const content = await getRow(tx, actor(c), "content", revision.data.contentId, true);
-        if (content.data.currentRevisionId !== revision.id || content.data.approvedRevisionId === revision.id) {
-          throw new ApiFailure(409, "stale_revision", "El render requiere una revisión actual pendiente de aprobación.");
+        // Renders the preview of the current version as it is; a rework goes through the revise route.
+        assertAllowed(reworkBlocker({ ...content.data, status: "draft" }, revision.id));
+        if (await activeRework(tx, content.businessId, content.id, revision.id)) {
+          throw new ApiFailure(409, "content_rendering", "La versión actual se está generando. Espera a que termine.");
         }
         const plan = EditPlan.parse(revision.data.editPlan);
-        const existing = (await tx.list("job", [body.businessId])).find(({ data }) =>
-          data.type === type && data.compute === "local" && data.input.revisionId === revision.id && data.status !== "cancelled");
-        const job = await enqueueRender(tx, { ...body, compute: "local", input: { ...body.input, revisionId: revision.id, contentId: content.id, plan },
+        const existing = (await tx.list("job", [body.businessId])).find(({ data }) => data.type === type && data.compute === "local"
+          && data.input.revisionId === revision.id && data.input.mode !== "replace" && data.status !== "cancelled");
+        const job = await enqueueRender(tx, { ...body, compute: "local", input: { ...body.input, revisionId: revision.id, contentId: content.id, plan, mode: "new" },
           idempotencyKey: existing?.data.idempotencyKey ?? "render_preview:" + body.businessId + ":" + hash(revision.id) });
+        // A retry renders again: the content waits for it.
+        if (isActivePreview(job) && content.data.status !== "rendering") {
+          await compareAndPut(tx, "content", content, { ...content.data, status: "rendering", updatedAt: await tx.now() });
+        }
         return { jobId: job.id, status: job.status };
       }
       const input = assetJobInputs[type].parse(body.input);
@@ -749,10 +752,15 @@ export function createApp(options: AppOptions) {
         if (!(error instanceof ApiFailure && error.status === 404)) throw error;
       }
     }
-    return repo.run(async (tx) => ({ job: await tx.claimJob({
-      ...body, types: body.types.filter((type) => LocalWorkerJobType.safeParse(type).success),
-      worker: device.deviceId, businessIds: [device.businessId],
-    }) }));
+    return repo.run(async (tx) => {
+      const job = await tx.claimJob({
+        ...body, types: body.types.filter((type) => LocalWorkerJobType.safeParse(type).success),
+        worker: device.deviceId, businessIds: [device.businessId],
+      });
+      // Claiming can end jobs whose last lease expired.
+      await releaseEndedPreviews(tx, device.businessId);
+      return { job };
+    });
   });
   route("workerAssetSource", async (c) => {
     c.header("Cache-Control", "no-store");
@@ -801,7 +809,7 @@ export function createApp(options: AppOptions) {
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
       if (row.data.attempts === claimedAttempt && row.data.completionReceipt?.deviceId === device.deviceId
         && row.data.completionReceipt.digest === completionReceipt.digest
-        && ["completed", "review", "approved"].includes(row.data.status)) return row.data;
+        && (row.data.status === "completed" || row.data.status === "failed")) return row.data;
       await assertLease(tx, row.data, device.deviceId, claimedAttempt);
       if (row.data.type === "analytics_public_sync") {
         const batches = z.object({ batches: z.array(AnalyticsIngestBatch).max(2) }).parse(body.result).batches;
@@ -836,7 +844,7 @@ export function createApp(options: AppOptions) {
         const name = row.data.type === "render_preview" ? "preview.mp4" : "final.mp4";
         await assertRenderObject(options.storage, row.businessId, deliverable, renderAttemptFile(row.data, name));
       }
-      const outcome = render ? await publishRender(tx, device, row.data, body.result) : { ...body, result: body.result };
+      const outcome = render ? await publishRender(tx, device, row.data, body.result) : { status: body.status, result: body.result };
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
       return finishJob(tx, row, now, { ...outcome, completionReceipt });
     });
@@ -849,7 +857,9 @@ export function createApp(options: AppOptions) {
       await guardDevice(tx, device);
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
-      return finishJob(tx, row, now, { status: "failed", error: error.error });
+      const failed = await finishJob(tx, row, now, { status: "failed", error: error.error });
+      await releaseFailedPreview(tx, failed);
+      return failed;
     });
   });
   route("listNotifications", (c) => repo.run(async (tx) => {

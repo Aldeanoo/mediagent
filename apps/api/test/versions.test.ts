@@ -1,0 +1,349 @@
+import {
+  API_ROUTES, ApiError, BusinessBundle, Campaign, ContentItem, Deliverable, EditPlan, Job, JobHandle, LinkCompleteResponse, LinkStartResponse,
+  MediaAsset, Revision, newId,
+} from "@mos/schemas";
+import { expect, test } from "vitest";
+import { createApp } from "../src/app.ts";
+import { MemoryRepo } from "../src/memory-repo.ts";
+
+const api = API_ROUTES;
+const owner = "owner";
+const stranger = "stranger";
+const startAt = Date.parse("2026-07-14T11:00:00Z");
+const ts = new Date(startAt).toISOString();
+
+async function harness() {
+  let now = startAt;
+  const repo = new MemoryRepo(() => now);
+  const app = createApp({ repo, verifyUser: async (token) => [owner, stranger].includes(token) ? token : null });
+  const request = (method: string, url: string, body?: unknown, token = owner, attempt?: number) => app.request(url, {
+    method,
+    headers: {
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(attempt ? { "X-Job-Attempt": String(attempt) } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = async (response: Response | Promise<Response>) => (await response).json();
+
+  async function business(token = owner, slug = "fuoco") {
+    const created = await request("POST", api.createBusiness.path, { business: { name: "Fuoco", slug } }, token);
+    return BusinessBundle.parse(await created.json()).business.id;
+  }
+  const businessId = await business();
+  const { code } = LinkStartResponse.parse(await json(request("POST", api.linkStart.path, { businessId })));
+  const { deviceToken } = LinkCompleteResponse.parse(await json(request("POST", api.linkComplete.path, { code, deviceName: "Local" }, "")));
+
+  const assetId = newId("asset");
+  const plan = (start: number) => EditPlan.parse({ title: "Forno", clips: [{ assetId, start, end: 9 }] });
+  async function seedContent(id = businessId, extra: Record<string, unknown> = {}) {
+    const campaignId = newId("campaign"), contentId = newId("content"), revisionId = newId("revision");
+    await repo.run(async (tx) => {
+      await tx.put("campaign", campaignId, id, Campaign.parse({
+        id: campaignId, businessId: id, title: "Lancio", objective: "Reels", sourceAssetIds: [assetId], createdAt: ts, updatedAt: ts,
+      }), null);
+      if (!await tx.get("asset", assetId)) {
+        await tx.put("asset", assetId, id, MediaAsset.parse({
+          id: assetId, businessId: id, fileName: "forno.mov", sha256: "a".repeat(64), kind: "video", importedAt: ts, sizeBytes: 120, probe: { durationSec: 10 },
+        }), null);
+      }
+      await tx.put("content", contentId, id, ContentItem.parse({
+        id: contentId, businessId: id, campaignId, kind: "reel", title: "Margherita", status: "draft", currentRevisionId: revisionId,
+        createdAt: ts, updatedAt: ts, ...extra,
+      }), null);
+      await tx.put("revision", revisionId, id, Revision.parse({ id: revisionId, contentId, number: 1, editPlan: plan(0), createdAt: ts }), null);
+    });
+    return { contentId, revisionId, path: "/v1/contents/" + contentId };
+  }
+
+  const view = async (contentId: string) => api.getContent.res.parse(await json(request("GET", "/v1/contents/" + contentId)));
+  const revision = async (contentId: string, revisionId: string) => (await view(contentId)).revisions.find(({ id }) => id === revisionId)!;
+  async function claim(type: "render_preview" | "render_final", leaseSeconds?: number) {
+    const body = { types: [type], ...(leaseSeconds && { leaseSeconds }) };
+    return api.workerClaim.res.parse(await json(request("POST", api.workerClaim.path, body, deviceToken))).job;
+  }
+  function deliverable(job: Job, passed = true): Deliverable {
+    const kind = job.type === "render_preview" ? "preview" : "final";
+    return Deliverable.parse({
+      id: newId("deliverable"), revisionId: job.input.revisionId, kind, path: `jobs/${job.id}/${kind}.mp4`, width: 720, height: 1280,
+      sizeBytes: 120, sha256: "c".repeat(64), createdAt: ts, qa: { passed, checks: [], at: ts },
+    });
+  }
+  const complete = (job: Job, body: object = { result: { deliverable: deliverable(job) } }) =>
+    request("POST", "/v1/jobs/" + job.id + "/complete", body, deviceToken, job.attempts);
+  const fail = (job: Job, retryable = false) => request("POST", "/v1/jobs/" + job.id + "/fail",
+    { error: { code: "renderer_failed", message: "Fallo de render", retryable } }, deviceToken, job.attempts);
+  /** Claims the next job of that type and finishes it with a render that passed (or failed) QA. */
+  async function render(type: "render_preview" | "render_final", passed = true) {
+    const job = (await claim(type))!;
+    const response = await complete(job, { result: { deliverable: deliverable(job, passed) } });
+    expect(response.status).toBe(200);
+    return Job.parse(await response.json());
+  }
+  async function previewReady(contentId: string, revisionId: string) {
+    expect((await request("POST", api.createJob.path, { businessId, type: "render_preview", input: { revisionId }, idempotencyKey: "p" + revisionId })).status).toBe(202);
+    expect((await view(contentId)).content.status).toBe("rendering");
+    expect((await render("render_preview")).status).toBe("completed");
+    expect((await view(contentId)).content.status).toBe("ready");
+  }
+  const use = (path: string, revisionId: string, token = owner) => request("POST", path + "/use", { revisionId }, token);
+  const used = async (path: string, revisionId: string) => api.useRevision.res.parse(await json(use(path, revisionId)));
+  const revise = (path: string, body: object) => request("POST", path + "/revise", body);
+  const errorCode = async (response: Response) => ApiError.parse(await response.json()).error.code;
+  return {
+    repo, request, business, businessId, plan, seedContent, view, revision, claim, complete, fail, render, previewReady,
+    use, used, revise, errorCode, deliverable, jump: (ms: number) => { now += ms; },
+  };
+}
+
+test("creates another version and records feedback while a version is in use, and blocks both while rendering", async () => {
+  const h = await harness();
+  const { contentId, revisionId: v1, path } = await h.seedContent();
+  await h.previewReady(contentId, v1);
+  const chosen = await h.used(path, v1);
+  expect(chosen.content).toMatchObject({ pendingUseRevisionId: v1 });
+  expect(chosen.content.inUseRevisionId).toBeUndefined();
+  await h.render("render_final");
+  expect((await h.view(contentId)).content).toMatchObject({ inUseRevisionId: v1, status: "ready" });
+  expect((await h.view(contentId)).content.pendingUseRevisionId).toBeUndefined();
+
+  // Feedback on the version in use (it used to answer 409 not_in_review) never changes the content.
+  const before = (await h.view(contentId)).content;
+  expect((await h.request("POST", path + "/feedback", { revisionId: v1, feedback: "Más corto.", learnRule: false })).status).toBe(200);
+  expect((await h.request("POST", path + "/feedback", { revisionId: v1, feedback: "Más corto.", learnRule: false })).status).toBe(200);
+  expect((await h.request("POST", path + "/feedback", { revisionId: v1, feedback: "Sin música.", learnRule: false })).status).toBe(200);
+  expect(await h.revision(contentId, v1)).toMatchObject({ feedback: "Sin música.", previousFeedback: ["Más corto."] });
+  expect((await h.view(contentId)).content).toEqual(before);
+
+  const created = await h.revise(path, { revisionId: v1, editPlan: h.plan(2) });
+  expect(created.status).toBe(202);
+  const { revision: v2 } = api.reviseContent.res.parse(await created.json());
+  expect((await h.view(contentId)).content).toMatchObject({ currentRevisionId: v2.id, inUseRevisionId: v1, status: "rendering" });
+
+  for (const blocked of [
+    h.request("POST", path + "/feedback", { revisionId: v2.id, feedback: "Otro cambio." }),
+    h.revise(path, { revisionId: v2.id, editPlan: h.plan(3) }),
+    h.revise(path, { revisionId: v2.id, editPlan: h.plan(3), mode: "replace" }),
+    h.use(path, v2.id),
+  ]) {
+    const response = await blocked;
+    expect(response.status).toBe(409);
+    expect(await h.errorCode(response)).toBe("content_rendering");
+  }
+  // Another version can be chosen while the current one renders.
+  expect((await h.used(path, v1)).job).toBeUndefined();
+  await h.render("render_preview");
+  expect((await h.view(contentId)).content).toMatchObject({ status: "ready", inUseRevisionId: v1, currentRevisionId: v2.id });
+});
+
+test("reworks the current version only when its render succeeds and passes QA", async () => {
+  const h = await harness();
+  const { contentId, revisionId, path } = await h.seedContent();
+  await h.previewReady(contentId, revisionId);
+  const original = await h.revision(contentId, revisionId);
+  const final = Deliverable.parse({ ...original.preview!, id: newId("deliverable"), kind: "final", path: "old-final.mp4" });
+  await h.repo.run(async (tx) => {
+    const row = (await tx.get("revision", revisionId))!;
+    await tx.put("revision", revisionId, row.businessId, { ...row.data, final }, row.version);
+  });
+
+  const submit = () => h.revise(path, { revisionId, editPlan: h.plan(2), mode: "replace" });
+  const first = api.reviseContent.res.parse(await (await submit()).json());
+  expect(first.revision).toMatchObject({ id: revisionId, number: 1 });
+  // A double submit gets the running job back.
+  expect(api.reviseContent.res.parse(await (await submit()).json()).job).toEqual(first.job);
+  expect((await h.view(contentId)).content.status).toBe("rendering");
+  expect(await h.revision(contentId, revisionId)).toMatchObject({ editPlan: original.editPlan, preview: { id: original.preview!.id } });
+
+  const job = await h.render("render_preview");
+  expect(job.id).toBe(first.job.jobId);
+  const reworked = await h.revision(contentId, revisionId);
+  expect(reworked.editPlan).toEqual(h.plan(2));
+  expect(reworked.preview?.id).not.toBe(original.preview!.id);
+  expect(reworked.final).toBeUndefined();
+  expect((await h.view(contentId)).content).toMatchObject({ status: "ready", currentRevisionId: revisionId });
+
+  // A later rework is a new job. A failed render keeps the version as it was.
+  const failing = api.reviseContent.res.parse(await (await h.revise(path, { revisionId, editPlan: h.plan(3), mode: "replace" })).json());
+  expect(failing.job.jobId).not.toBe(first.job.jobId);
+  expect((await h.fail((await h.claim("render_preview"))!)).status).toBe(200);
+  expect(await h.revision(contentId, revisionId)).toEqual(reworked);
+  expect((await h.view(contentId)).content.status).toBe("ready");
+
+  // A render that fails QA fails its job and changes nothing either.
+  await h.revise(path, { revisionId, editPlan: h.plan(4), mode: "replace" });
+  const rejected = await h.render("render_preview", false);
+  expect(rejected).toMatchObject({ status: "failed", error: { code: "qa_failed", retryable: false } });
+  expect(await h.revision(contentId, revisionId)).toEqual(reworked);
+  expect((await h.view(contentId)).content.status).toBe("ready");
+});
+
+test("does not rework a version in use or waiting for its HQ file", async () => {
+  const h = await harness();
+  const pending = await h.seedContent();
+  await h.previewReady(pending.contentId, pending.revisionId);
+  await h.used(pending.path, pending.revisionId);
+  const inUse = await h.seedContent(h.businessId, { inUseRevisionId: undefined });
+  await h.previewReady(inUse.contentId, inUse.revisionId);
+  await h.repo.run(async (tx) => {
+    const row = (await tx.get("content", inUse.contentId))!;
+    await tx.put("content", row.id, row.businessId, { ...row.data, inUseRevisionId: inUse.revisionId }, row.version);
+  });
+  for (const { path, revisionId, contentId } of [pending, inUse]) {
+    const response = await h.revise(path, { revisionId, editPlan: h.plan(2), mode: "replace" });
+    expect(response.status).toBe(409);
+    expect(await h.errorCode(response)).toBe("version_in_use");
+    expect((await h.view(contentId)).content.status).toBe("ready");
+    // Creating another version is still allowed.
+    expect((await h.revise(path, { revisionId, editPlan: h.plan(2) })).status).toBe(202);
+  }
+});
+
+test("uses any version with a verified preview and follows the latest choice while HQ renders", async () => {
+  const h = await harness();
+  const { contentId, revisionId: v1, path } = await h.seedContent();
+  await h.previewReady(contentId, v1);
+  const { revision: v2 } = api.reviseContent.res.parse(await (await h.revise(path, { revisionId: v1, editPlan: h.plan(2) })).json());
+  await h.render("render_preview");
+
+  const withoutPreview = await h.seedContent();
+  const refused = await h.use(withoutPreview.path, withoutPreview.revisionId);
+  expect(refused.status).toBe(409);
+  expect(await h.errorCode(refused)).toBe("preview_required");
+
+  // v1 is not the current version. Choosing it twice waits on the same HQ job.
+  const first = await h.used(path, v1);
+  expect(await h.used(path, v1)).toEqual(first);
+  expect(first.content).toMatchObject({ pendingUseRevisionId: v1, currentRevisionId: v2.id });
+  // The person changes their mind while v1 renders: v1's file is stored, v2 stays pending.
+  const second = await h.used(path, v2.id);
+  expect(second.content.pendingUseRevisionId).toBe(v2.id);
+  const firstJob = (await h.claim("render_final"))!;
+  expect(firstJob.id).toBe(first.job!.jobId);
+  expect((await h.complete(firstJob)).status).toBe(200);
+  let state = await h.view(contentId);
+  expect(state.content).toMatchObject({ pendingUseRevisionId: v2.id });
+  expect(state.content.inUseRevisionId).toBeUndefined();
+  expect(state.revisions.find(({ id }) => id === v1)?.final).toBeDefined();
+
+  // v2's HQ render fails for good: nothing is in use, v2 stays pending so the person can retry.
+  const secondJob = (await h.claim("render_final"))!;
+  expect(secondJob.id).toBe(second.job!.jobId);
+  await h.fail(secondJob);
+  state = await h.view(contentId);
+  expect(state.content.pendingUseRevisionId).toBe(v2.id);
+  expect(state.content.inUseRevisionId).toBeUndefined();
+  const retry = await h.used(path, v2.id);
+  expect(retry.job?.jobId).not.toBe(secondJob.id);
+  expect(await h.used(path, v2.id)).toEqual(retry);
+  await h.render("render_final");
+  expect((await h.view(contentId)).content).toMatchObject({ inUseRevisionId: v2.id, status: "ready" });
+
+  // Going back to v1, whose HQ file exists, is immediate and clears nothing else.
+  const back = await h.used(path, v1);
+  expect(back.job).toBeUndefined();
+  expect(back.content.inUseRevisionId).toBe(v1);
+  expect(back.content.pendingUseRevisionId).toBeUndefined();
+});
+
+test("puts a version in use when its HQ render lands even if another version became current", async () => {
+  const h = await harness();
+  const { contentId, revisionId: v1, path } = await h.seedContent();
+  await h.previewReady(contentId, v1);
+  await h.used(path, v1);
+  const { revision: v2 } = api.reviseContent.res.parse(await (await h.revise(path, { revisionId: v1, editPlan: h.plan(2) })).json());
+  await h.render("render_final");
+  expect((await h.view(contentId)).content).toMatchObject({ inUseRevisionId: v1, currentRevisionId: v2.id, status: "rendering" });
+  expect((await h.view(contentId)).content.pendingUseRevisionId).toBeUndefined();
+});
+
+test("releases rendering when a preview job ends without a preview, and a retry renders again", async () => {
+  const h = await harness();
+  const { contentId, revisionId } = await h.seedContent();
+  const queue = () => h.request("POST", api.createJob.path, { businessId: h.businessId, type: "render_preview", input: { revisionId }, idempotencyKey: "x" });
+  const handle = JobHandle.parse(await (await queue()).json());
+  // A retryable failure waits for the automatic retry: the content keeps rendering.
+  await h.fail((await h.claim("render_preview"))!, true);
+  expect((await h.view(contentId)).content.status).toBe("rendering");
+  // A final failure releases it.
+  await h.fail((await h.claim("render_preview"))!);
+  expect((await h.view(contentId)).content.status).toBe("draft");
+  // A retry queues the same job again.
+  expect(JobHandle.parse(await (await queue()).json())).toEqual({ jobId: handle.jobId, status: "queued" });
+  expect((await h.view(contentId)).content.status).toBe("rendering");
+
+  // The last lease expires: the queue fails the job when it is claimed next, and that releases the content.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    expect(await h.claim("render_preview", 30)).not.toBeNull();
+    h.jump(31_000);
+  }
+  expect(await h.claim("render_preview", 30)).toBeNull();
+  expect(Job.parse(await (await h.request("GET", "/v1/jobs/" + handle.jobId)).json()).error?.code).toBe("lease_expired");
+  expect((await h.view(contentId)).content.status).toBe("draft");
+});
+
+test("reads rows stored before versions in use and accepts workers that still report review", async () => {
+  const h = await harness();
+  const { contentId, revisionId, path } = await h.seedContent();
+  await h.previewReady(contentId, revisionId);
+  const legacyRevision = newId("revision");
+  await h.repo.run(async (tx) => {
+    const row = (await tx.get("content", contentId))!;
+    const { inUseRevisionId: _, ...data } = row.data;
+    // Raw rows, as an older API wrote them.
+    await tx.put("revision", legacyRevision, row.businessId, {
+      id: legacyRevision, contentId, number: 1, createdAt: ts, storyboardPaths: [], learnedRuleIds: [],
+      preview: { ...(await tx.get("revision", revisionId))!.data.preview!, revisionId: legacyRevision },
+    } as never, null);
+    await tx.put("content", contentId, row.businessId, { ...data, status: "final_ready", approvedRevisionId: legacyRevision } as never, row.version);
+  });
+  const legacy = await h.view(contentId);
+  expect(legacy.content).toMatchObject({ status: "ready", inUseRevisionId: legacyRevision });
+  expect(legacy.revisions.find(({ id }) => id === legacyRevision)?.previousFeedback).toEqual([]);
+  // Without a plan and without an HQ file it cannot be rendered in high quality.
+  const refused = await h.use(path, legacyRevision);
+  expect(refused.status).toBe(409);
+  expect(await h.errorCode(refused)).toBe("render_inputs_missing");
+
+  const { revision: next } = api.reviseContent.res.parse(await (await h.revise(path, { revisionId, editPlan: h.plan(2) })).json());
+  expect(next.number).toBe(2);
+  const job = (await h.claim("render_preview"))!;
+  const body = { status: "review", result: { deliverable: h.deliverable(job) } };
+  const saved = Job.parse(await (await h.complete(job, body)).json());
+  expect(saved.status).toBe("completed");
+  expect(Job.parse(await (await h.complete(job, body)).json())).toEqual(saved);
+  expect((await h.view(contentId)).content).toMatchObject({ status: "ready", inUseRevisionId: legacyRevision });
+});
+
+test("keeps the use route inside the business of the caller", async () => {
+  const h = await harness();
+  const { contentId, revisionId, path } = await h.seedContent();
+  await h.previewReady(contentId, revisionId);
+  expect((await h.use(path, revisionId, stranger)).status).toBe(404);
+  const otherBusiness = await h.business(stranger, "other");
+  const foreign = await h.seedContent(otherBusiness);
+  // A version of another content, or of another business, is not found.
+  expect((await h.use(path, foreign.revisionId)).status).toBe(404);
+  expect((await h.use(foreign.path, revisionId, stranger)).status).toBe(404);
+  expect((await h.view(contentId)).content.pendingUseRevisionId).toBeUndefined();
+});
+
+test("accepts a re-sent revision whose only change is the empty feedback history", async () => {
+  const h = await harness();
+  const { contentId, revisionId } = await h.seedContent();
+  const stored = await h.repo.run(async (tx) => {
+    const row = (await tx.get("revision", revisionId))!;
+    const { previousFeedback: _, ...legacy } = row.data;
+    return tx.put("revision", revisionId, row.businessId, legacy as never, row.version);
+  });
+  const data = { ...(await h.revision(contentId, revisionId)), previousFeedback: [] };
+  const push = (expectedVersion: number) => h.request("POST", api.syncPush.path, {
+    businessId: h.businessId, changes: [{ entity: "revision", id: revisionId, expectedVersion, data }],
+  });
+  const applied = api.syncPush.res.parse(await (await push(stored!.version)).json());
+  expect(applied).toEqual({ applied: [{ entity: "revision", id: revisionId, version: stored!.version + 1 }], conflicts: [] });
+  // A client that lost the response sends it again with its old base.
+  const again = api.syncPush.res.parse(await (await push(stored!.version)).json());
+  expect(again).toEqual({ applied: [{ entity: "revision", id: revisionId, version: stored!.version + 1 }], conflicts: [] });
+});

@@ -53,13 +53,14 @@ export async function assertLease(tx: Transaction, job: Job, worker: string, att
 
 export async function finishJob(
   tx: Transaction, row: Row<"job">, now: string,
-  outcome: { status: "completed" | "review"; result: Job["result"]; completionReceipt: Job["completionReceipt"] }
-    | { status: "failed"; error: z.output<typeof JobError> },
+  outcome: { status: "completed"; result: Job["result"]; completionReceipt: Job["completionReceipt"] }
+    | { status: "failed"; error: z.output<typeof JobError>; completionReceipt?: Job["completionReceipt"] },
 ): Promise<Job> {
   const data = Job.parse({
     ...transition(row.data, outcome.status),
     ...(outcome.status === "failed"
-      ? { error: { ...outcome.error, retryable: outcome.error.retryable && row.data.attempts < row.data.maxAttempts } }
+      ? { error: { ...outcome.error, retryable: outcome.error.retryable && row.data.attempts < row.data.maxAttempts },
+        completionReceipt: outcome.completionReceipt }
       : { result: outcome.result, completionReceipt: outcome.completionReceipt }),
     ...(outcome.status === "failed" ? {} : { progress: 1 }),
     updatedAt: now,

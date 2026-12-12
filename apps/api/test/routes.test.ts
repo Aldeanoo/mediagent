@@ -389,7 +389,7 @@ test("claims once, renews custom leases, fences stale attempts and limits retrie
   expect(Notification.parse(await note.json()).read).toBe(true);
 });
 
-test("publishes render metadata through review, approval and final readiness", async () => {
+test("publishes render metadata for the preview and for the HQ file of the version in use", async () => {
   const ts = new Date(startAt).toISOString();
   const objects = new Map<string, Uint8Array>();
   const signed = (key: string) => ({ url: "https://storage.example/" + encodeURIComponent(key), expiresAt: ts });
@@ -408,15 +408,16 @@ test("publishes render metadata through review, approval and final readiness", a
   await repo.run(async (tx) => {
     await tx.put("campaign", campaignId, b.id, Campaign.parse({ id: campaignId, businessId: b.id, title: "Lancio", objective: "Reels", createdAt: ts, updatedAt: ts }), null);
     await tx.put("content", contentId, b.id, ContentItem.parse({
-      id: contentId, campaignId, businessId: b.id, kind: "reel", title: "Margherita", status: "in_review", currentRevisionId: revisionId,
+      id: contentId, campaignId, businessId: b.id, kind: "reel", title: "Margherita", status: "ready", currentRevisionId: revisionId,
       createdAt: ts, updatedAt: ts,
     }), null);
     await tx.put("revision", revisionId, b.id, Revision.parse({ id: revisionId, contentId, number: 1, createdAt: ts, editPlan }), null);
   });
   const contentUrl = "/v1/contents/" + contentId;
-  const renderUrl = "/v1/revisions/" + revisionId + "/render-final";
-  expect((await request("POST", renderUrl, {})).status).toBe(409);
-  const withoutPreview = await request("POST", contentUrl + "/approve", { revisionId });
+  const use = () => request("POST", contentUrl + "/use", { revisionId });
+  expect((await request("POST", "/v1/revisions/" + revisionId + "/render-final", {})).status).toBe(404);
+  expect((await request("POST", contentUrl + "/approve", { revisionId })).status).toBe(404);
+  const withoutPreview = await use();
   expect(withoutPreview.status).toBe(409);
   expect(await withoutPreview.json()).toMatchObject({ error: { code: "preview_required" } });
   async function complete(kind: "preview" | "final") {
@@ -438,9 +439,10 @@ test("publishes render metadata through review, approval and final readiness", a
           const row = (await tx.get("revision", revisionId))!;
           await tx.put("revision", revisionId, b.id, { ...row.data, preview: { ...deliverable, qa } }, row.version);
         });
-        const response = await request("POST", contentUrl + "/approve", { revisionId });
+        // The version's own preview is still rendering: it cannot be chosen yet.
+        const response = await use();
         expect(response.status).toBe(409);
-        expect(await response.json()).toMatchObject({ error: { code: "qa_failed" } });
+        expect(await response.json()).toMatchObject({ error: { code: "content_rendering" } });
       }
       const upload = "/v1/businesses/" + b.id + "/uploads?kind=deliverable&id=" + deliverable.id + "&jobId=" + job.id;
       const ticket = api.requestUpload.res.parse(await (await request("POST", upload,
@@ -456,7 +458,7 @@ test("publishes render metadata through review, approval and final readiness", a
     const response = await finish();
     expect(response.status).toBe(200);
     const saved = Job.parse(await response.json());
-    expect(saved.status).toBe(kind === "preview" ? "review" : "completed");
+    expect(saved.status).toBe("completed");
     expect(await (await finish()).json()).toEqual(saved);
     const file = await request("GET", "/v1/deliverables/" + deliverable.id + "/url");
     expect(await file.json()).toMatchObject({ location: kind === "preview" ? "remote" : "local" });
@@ -467,9 +469,9 @@ test("publishes render metadata through review, approval and final readiness", a
   });
   expect(submitted.status).toBe(202);
   await complete("preview");
-  const approved = await request("POST", contentUrl + "/approve", { revisionId });
-  expect(ContentItem.parse(await approved.json()).status).toBe("approved");
-  const firstFinal = JobHandle.parse(await (await request("POST", renderUrl, {})).json());
+  const chosen = api.useRevision.res.parse(await (await use()).json());
+  expect(chosen.content).toMatchObject({ status: "ready", pendingUseRevisionId: revisionId });
+  const firstFinal = chosen.job!;
   const runner = api.workerClaim.res.parse(await (await request("POST", api.workerClaim.path,
     { types: ["render_final"] }, deviceToken)).json()).job!;
   expect(runner.id).toBe(firstFinal.jobId);
@@ -478,19 +480,22 @@ test("publishes render metadata through review, approval and final readiness", a
   expect(terminal.status).toBe(200);
   const failed = Job.parse(await terminal.json());
   expect(failed.status).toBe("failed");
-  const retries = await Promise.all([request("POST", renderUrl, {}), request("POST", renderUrl, {})]);
-  const [retry, duplicate] = await Promise.all(retries.map(async (response) => JobHandle.parse(await response.json())));
+  const retries = await Promise.all([use(), use()]);
+  const [retry, duplicate] = await Promise.all(retries.map(async (response) => api.useRevision.res.parse(await response.json()).job));
   expect(retry).toEqual(duplicate);
   expect(retry!.jobId).not.toBe(runner.id);
   expect(retry!.status).toBe("queued");
   expect(await (await request("GET", "/v1/jobs/" + runner.id)).json()).toEqual(failed);
   expect((await request("POST", "/v1/jobs/" + runner.id + "/complete", {}, deviceToken, runner.attempts)).status).toBe(409);
   expect(await complete("final")).toBe(retry!.jobId);
-  expect(await (await request("POST", renderUrl, {})).json()).toEqual({ ...retry, status: "completed" });
+  const inUse = api.useRevision.res.parse(await (await use()).json());
+  expect(inUse.job).toBeUndefined();
+  expect(inUse.content).toMatchObject({ inUseRevisionId: revisionId });
   const finals = await repo.run((tx) => tx.list("deliverable", [b.id]));
   expect(finals.filter(({ data }) => data.kind === "final")).toHaveLength(1);
   const view = api.getContent.res.parse(await (await request("GET", contentUrl)).json());
-  expect(view.content.status).toBe("final_ready");
+  expect(view.content).toMatchObject({ status: "ready", inUseRevisionId: revisionId });
+  expect(view.content.pendingUseRevisionId).toBeUndefined();
   expect(view.revisions[0]?.final?.path).toBe("final.mp4");
   expect(await (await request("GET", "/v1/revisions/" + revisionId + "/image-url?file=storyboard-10")).json()).toEqual({ location: "local" });
   expect((await request("GET", "/v1/revisions/" + revisionId + "/image-url?file=storyboard-11")).status).toBe(400);
@@ -499,7 +504,7 @@ test("publishes render metadata through review, approval and final readiness", a
   await repo.run(async (tx) => {
     await tx.put("revision", nextId, b.id, Revision.parse({ id: nextId, contentId, number: 2, createdAt: ts }), null);
     const item = (await tx.get("content", contentId))!;
-    await tx.put("content", contentId, b.id, { ...item.data, status: "in_review", currentRevisionId: nextId }, item.version);
+    await tx.put("content", contentId, b.id, { ...item.data, status: "ready", currentRevisionId: nextId }, item.version);
   });
   const feedback = { revisionId: nextId, feedback: "Mantener el sonido de la cocina." };
   const corrected = await request("POST", contentUrl + "/feedback", feedback);

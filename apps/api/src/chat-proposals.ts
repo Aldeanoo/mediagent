@@ -1,10 +1,11 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { AddRuleBody, BusinessId, Calendar, CalendarEntry, ContentId, FeedbackBody } from "@mos/schemas";
+import { AddRuleBody, BusinessId, Calendar, CalendarEntry, ContentId, FeedbackBody, feedbackBlocker } from "@mos/schemas";
 import { z } from "zod";
 import type { Actor } from "./auth.ts";
 import type { buildChatContext } from "./chat-context.ts";
 import { ApiFailure, invalid, missing } from "./errors.ts";
-import { addRule, compareAndPut, feedback, requireScope, RuleBody } from "./operations.ts";
+import { addRule, compareAndPut, requireScope, RuleBody } from "./operations.ts";
+import { recordFeedback } from "./versions.ts";
 import type { Repo } from "./repo.ts";
 
 const ProposalAction = z.discriminatedUnion("kind", [
@@ -17,6 +18,7 @@ const SignedProposal = z.object({
   action: ProposalAction, businessId: BusinessId, principal: z.string(), version: z.number(), expiresAt: z.number(),
 });
 type ChatData = Awaited<ReturnType<typeof buildChatContext>>["data"];
+const notInUse = (title: string) => invalid("Elige una versión en uso de «" + title + "» antes de confirmar su fecha.");
 const stale = () => new ApiFailure(409, "proposal_stale", "El negocio cambió desde que se creó la propuesta. Pide una propuesta actualizada.");
 const subject = (actor?: Actor) => actor?.kind === "user" ? "user:" + actor.userId
   : actor?.kind === "device" ? "device:" + actor.deviceId : "demo";
@@ -37,13 +39,13 @@ export function chatProposals(signingSecret?: string) {
         const content = data.contents.find(({ id }) => id === contentId);
         if (!content) throw missing();
         if (action.kind === "request_changes") {
-          if (content.currentRevisionId !== action.review.revisionId || content.status !== "in_review") {
-            throw invalid("La pieza no tiene esa revisión pendiente de cambios.");
-          }
+          const blocker = feedbackBlocker(content, action.review.revisionId);
+          if (blocker) throw invalid(blocker.message);
           description = content.title + " · " + action.review.feedback + (action.review.learnRule
             ? "\nAprender como regla: " + (action.review.ruleText || action.review.feedback) : "");
           version = content.version;
         } else {
+          if (!content.inUseRevisionId) throw notInUse(content.title);
           description = content.title + " · " + action.entry.platform + " · " + action.entry.format + " · " + action.entry.date
             + (action.entry.note ? " · " + action.entry.note : "");
           version = data.calendarVersion;
@@ -76,9 +78,10 @@ export function chatProposals(signingSecret?: string) {
         if (!content || content.businessId !== businessId) throw missing();
         if (action.kind === "request_changes") {
           if (content.version !== version) throw stale();
-          await feedback(tx, actor, contentId, action.review);
+          await recordFeedback(tx, actor, contentId, action.review);
           return { status: "applied", contentId };
         }
+        if (!content.data.inUseRevisionId) throw notInUse(content.data.title);
         const current = await tx.get("calendar", businessId, true);
         const calendar = current?.data ?? Calendar.parse({ businessId });
         if ((current?.version ?? 0) !== version) throw stale();
