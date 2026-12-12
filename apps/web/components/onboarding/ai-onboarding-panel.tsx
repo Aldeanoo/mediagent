@@ -416,12 +416,16 @@ export function AiOnboardingPanel({
     }
   }, [stopVoice]);
 
-  const initialDemoFired = React.useRef(false);
   React.useEffect(() => {
-    if (initialDemo && !initialDemoFired.current) {
-      initialDemoFired.current = true;
-      void runResearch({ demo: true });
-    }
+    if (!initialDemo) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (active) void runResearch({ demo: true });
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [initialDemo, runResearch]);
 
   const handleStartResearch = (e: React.FormEvent) => {
@@ -699,11 +703,11 @@ export function AiOnboardingPanel({
             </FieldGroup>
           </CardContent>
 
-          <CardFooter className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-5">
+          <CardFooter className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-5">
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="ghost" size="sm" onClick={onBackToManual}>
                 <ArrowLeft data-icon="inline-start" aria-hidden="true" />
-                Volver al formulario manual
+                Formulario manual
               </Button>
               <Button
                 type="button"
@@ -711,7 +715,7 @@ export function AiOnboardingPanel({
                 size="sm"
                 onClick={() => void runResearch({ demo: true })}
               >
-                Probar ejemplo: La Fonda de Mario
+                Probar ejemplo
               </Button>
             </div>
 
