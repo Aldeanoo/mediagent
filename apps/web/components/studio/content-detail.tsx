@@ -1475,22 +1475,28 @@ export function ContentDetail({
           </PageSubview>
           {INSPECTOR_TABS.map(({ id, label }) => (
             <PageSubview key={id} nav={nav} id={id} className="flex flex-col gap-3">
-              {activeRevision && inspector ? (
-                <>
-                  <SectionHeading
-                    title={label}
-                    action={
-                      <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                        Revisión v{activeRevision.number}
-                      </span>
-                    }
-                  />
-                  <Card className="py-0 gap-0">
-                    <CardContent className="p-4 sm:p-5">{inspector[id]}</CardContent>
-                  </Card>
-                  {id === "plan" ? inspector.technical : null}
-                </>
-              ) : null}
+              <SectionHeading
+                title={label}
+                action={
+                  activeRevision ? (
+                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                      Revisión v{activeRevision.number}
+                    </span>
+                  ) : null
+                }
+              />
+              <Card className="py-0 gap-0">
+                <CardContent className="p-4 sm:p-5">
+                  {inspector ? (
+                    inspector[id]
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      Esta pieza todavía no tiene revisiones.
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+              {id === "plan" ? inspector?.technical : null}
             </PageSubview>
           ))}
         </>

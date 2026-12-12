@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EditPlan, newId, type Job, type MediaAsset } from "@mos/schemas";
 import StudioPage from "../app/app/studio/page.tsx";
-import { ContentDetail } from "../components/studio/content-detail.tsx";
+import { ContentDetail, PIECE_TABS } from "../components/studio/content-detail.tsx";
+import { usePageTabs } from "../components/workspace/page-subnav.tsx";
 import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
 import { loadUploadSession, uploadIntakeFile } from "../lib/intake-upload.ts";
@@ -261,6 +262,23 @@ it("never uses an expired URL, recovers playback and shows pending execution aft
   expect(api.sendFeedback).toHaveBeenCalledWith(content.id,
     expect.objectContaining({ revisionId: content.currentRevisionId, feedback: "Acorta el inicio" }));
 });
+
+it.each(PIECE_TABS.filter((tab) => tab.id !== "review"))(
+  "says the piece has no revision yet in its $label view",
+  async ({ id, label }) => {
+    const content = { ...inReviewContent(), currentRevisionId: undefined };
+    vi.mocked(api.getContent).mockResolvedValue({ content, revisions: [] });
+    query.set("tab", id);
+    function PiecePage() {
+      const nav = usePageTabs(PIECE_TABS);
+      return <ContentDetail nav={nav} standalone contentId={content.id} businessId={content.businessId} jobs={[]} rules={[]} />;
+    }
+
+    render(<PiecePage />);
+    const view = await screen.findByRole("region", { name: label });
+    expect(view).toHaveTextContent("Esta pieza todavía no tiene revisiones.");
+  },
+);
 
 it("prepares a new preview from the feedback saved on the current revision", async () => {
   const content = inReviewContent();
