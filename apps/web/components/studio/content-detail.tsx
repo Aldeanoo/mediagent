@@ -15,6 +15,7 @@ import {
   MessageSquarePlus,
   RefreshCw,
   ShieldCheck,
+  Upload,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -27,8 +28,12 @@ import type {
   Revision,
   RevisionMode,
   StyleRule,
+  UploadIssue,
+  UploadVersionResult,
 } from "@mos/schemas";
-import { isJobActive, newVersionBlocker, pendingUseState, reworkBlocker, useBlocker, verifiedRender } from "@mos/schemas";
+import {
+  isJobActive, isUploadedVersion, newVersionBlocker, pendingUseState, planBase, reworkBlocker, useBlocker, verifiedRender,
+} from "@mos/schemas";
 import { api, ApiClientError } from "@/lib/api";
 import { useSignedMedia } from "@/hooks/use-signed-media";
 import { isExpired } from "@/lib/signed-media";
@@ -72,6 +77,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { FeedbackForm, type FeedbackFormPayload } from "./feedback-form.tsx";
 import { RevisionRecovery } from "./revision-recovery.tsx";
+import { UploadedVersionSummary, UploadNoticeList, useVersionUpload, VersionUploadProgress } from "./version-upload.tsx";
 import {
   ContentKindBadge,
   EntityStatusBadge,
@@ -207,6 +213,8 @@ export function ContentDetail({
   const [recovery, setRecovery] = React.useState<{ revisionId: string; mode: RevisionMode } | null>(null);
   /** HQ render this view just started. It counts as preparing until the job list of the workspace shows it. */
   const [startedFinal, setStartedFinal] = React.useState<{ revisionId: string; jobId: string } | null>(null);
+  /** Processing of a video this view just uploaded, with the warnings of its probe, until the content leaves rendering. */
+  const [startedUpload, setStartedUpload] = React.useState<{ jobId: string; warnings: UploadIssue[] } | null>(null);
 
   const contentRequest = React.useRef(0);
   const mutationInFlight = React.useRef(false);
@@ -413,6 +421,17 @@ export function ContentDetail({
     }
   };
 
+  const versionUpload = useVersionUpload(contentId, async (result: UploadVersionResult) => {
+    setActionError(null);
+    setActionMessage(null);
+    setStartedUpload({ jobId: result.job.jobId, warnings: result.warnings });
+    toast.success("Vídeo subido. Procesando vídeo");
+    if (!mounted.current) return;
+    setSelectedRevId(null);
+    await loadContent(true);
+    if (mounted.current) onDataChanged?.();
+  });
+
   const noticeRendering = Boolean(
     renderNotice && content?.status === "rendering" && content.currentRevisionId === renderNotice.revisionId
   );
@@ -420,6 +439,11 @@ export function ContentDetail({
   React.useEffect(() => {
     if (renderNotice && content && !noticeRendering) setRenderNotice(null);
   }, [renderNotice, content, noticeRendering]);
+
+  const uploadSettled = Boolean(startedUpload && content && content.status !== "rendering");
+  React.useEffect(() => {
+    if (uploadSettled) setStartedUpload(null);
+  }, [uploadSettled]);
 
   // The demo has no live updates: while a simulated render runs, read the piece again.
   const waitingForRender = Boolean(
@@ -477,10 +501,22 @@ export function ContentDetail({
     && !jobs.some((job) => job.id === startedFinal.jobId));
   const highQuality = startedUnlisted ? "preparing" : pendingUseState(content, jobs);
   const createBlocker = newVersionBlocker(content);
-  const replaceBlocker = activeRevision ? reworkBlocker(content, activeRevision.id) : undefined;
+  const replaceBlocker = activeRevision ? reworkBlocker(content, activeRevision) : undefined;
+  // Another version starts from the plan of the current one, or of the latest generated one after an upload.
+  const planSource = planBase(revisions, content.currentRevisionId);
+  const activeUploaded = isUploadedVersion(activeRevision ?? undefined);
+  const latestImport = relatedJobs
+    .filter((job) => job.type === "import_version")
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const processingUpload = content.status === "rendering"
+    && Boolean(startedUpload || (latestImport && isJobActive(latestImport)));
+  const uploading = versionUpload.state.phase === "uploading";
   const useReason = activeRevision ? useBlocker(content, activeRevision) : undefined;
   const showUse = Boolean(activeRevision) && !isPendingUse && !(isInUse && hasVerifiedFinal);
   const currentRev = revisions.find((rev) => rev.id === content.currentRevisionId);
+
+  // A new version starts from the plan of its base; a rework from the plan of the version itself.
+  const recoveryPlan = recovery?.mode === "new" && isCurrentRevision ? planSource.base?.editPlan : activeRevision?.editPlan;
 
   const firstRev = revisions[0];
   const latestRev = revisions.at(-1);
@@ -565,6 +601,11 @@ export function ContentDetail({
                       <span className="text-muted-foreground"> · {formatDuration(dur)}</span>
                     ) : null}
                   </span>
+                  {isUploadedVersion(rev) ? (
+                    <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                      Subida
+                    </span>
+                  ) : null}
                   {inUse ? (
                     <span className="rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">
                       En uso
@@ -758,9 +799,11 @@ export function ContentDetail({
                     </CardTitle>
                     <CardDescription className="text-xs tabular-nums">
                       Creada el {formatDateShort(activeRevision.createdAt)}
-                      {activeRevision.editPlan
-                        ? ` · ${activeRevision.editPlan.clips.length} clips · ${appliedRuleIds.length} reglas`
-                        : ""}
+                      {activeUploaded
+                        ? " · Vídeo subido"
+                        : activeRevision.editPlan
+                          ? ` · ${activeRevision.editPlan.clips.length} clips · ${appliedRuleIds.length} reglas`
+                          : ""}
                     </CardDescription>
                   </div>
                   {qa ? (
@@ -810,6 +853,18 @@ export function ContentDetail({
                   </div>
                 ) : null}
 
+                {activeUploaded ? <UploadedVersionSummary upload={activeRevision.upload} /> : null}
+
+                {processingUpload ? (
+                  <div
+                    role="status"
+                    className="flex flex-col gap-2 rounded-lg border border-border bg-secondary/35 px-3.5 py-2.5 text-xs text-foreground"
+                  >
+                    <p>Procesando vídeo. La versión nueva aparecerá cuando termine; la versión en uso no cambia.</p>
+                    <UploadNoticeList notices={startedUpload?.warnings ?? []} />
+                  </div>
+                ) : null}
+
                 {pendingRevision && highQuality === "preparing" ? (
                   <p role="status" className="text-xs text-muted-foreground">
                     Preparando alta calidad de v{pendingRevision.number}. La versión en uso no cambia hasta que esté lista.
@@ -853,7 +908,7 @@ export function ContentDetail({
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={actionBusy || !isCurrentRevision || Boolean(createBlocker)}
+                        disabled={actionBusy || uploading || !isCurrentRevision || Boolean(createBlocker) || Boolean(planSource.blocker)}
                       >
                         <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />
                         Crear otra versión
@@ -862,16 +917,19 @@ export function ContentDetail({
                     <DialogContent className="sm:max-w-lg">
                       <DialogHeader>
                         <DialogTitle className="font-sans text-base">
-                          Crear otra versión a partir de v{activeRevision.number}
+                          Crear otra versión a partir de v{planSource.base?.number ?? activeRevision.number}
                         </DialogTitle>
                         <DialogDescription>
+                          {activeUploaded && planSource.base
+                            ? `v${activeRevision.number} es un vídeo subido: la nueva versión parte de v${planSource.base.number}, la última generada. `
+                            : ""}
                           Describe los cambios. La versión en uso no cambia hasta que elijas «Usar esta versión».
                         </DialogDescription>
                       </DialogHeader>
                       <FeedbackForm
                         key={activeRevision.id}
                         revisionId={activeRevision.id}
-                        revisionNumber={activeRevision.number}
+                        revisionNumber={planSource.base?.number ?? activeRevision.number}
                         disabled={actionBusy}
                         withMode
                         replaceBlockedReason={
@@ -884,13 +942,57 @@ export function ContentDetail({
                       />
                     </DialogContent>
                   </Dialog>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={actionBusy || uploading || Boolean(createBlocker)}
+                    onClick={() => {
+                      versionUpload.clearError();
+                      versionUpload.pick();
+                    }}
+                  >
+                    <Upload aria-hidden="true" data-icon="inline-start" />
+                    {uploading
+                      ? `Subiendo… ${Math.round((versionUpload.state.phase === "uploading" ? versionUpload.state.progress : 0) * 100)} %`
+                      : processingUpload
+                        ? "Procesando vídeo"
+                        : "Subir vídeo"}
+                  </Button>
+                  {versionUpload.input}
+                  {uploading ? (
+                    <Button type="button" variant="ghost" size="sm" onClick={versionUpload.cancel}>
+                      Cancelar subida
+                    </Button>
+                  ) : null}
                 </div>
+
+                {versionUpload.state.phase === "uploading" ? (
+                  <VersionUploadProgress
+                    fileName={versionUpload.state.fileName}
+                    sizeBytes={versionUpload.state.sizeBytes}
+                    progress={versionUpload.state.progress}
+                  />
+                ) : versionUpload.state.error ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {versionUpload.state.error}
+                  </p>
+                ) : null}
 
                 {showUse && useReason ? (
                   <p className="text-xs text-muted-foreground">{useReason.message}</p>
                 ) : null}
-                {isCurrentRevision && createBlocker ? (
+                {isCurrentRevision && createBlocker && !processingUpload ? (
                   <p className="text-xs text-muted-foreground">{createBlocker.message}</p>
+                ) : null}
+                {isCurrentRevision && !createBlocker && planSource.blocker ? (
+                  <p className="text-xs text-muted-foreground">{planSource.blocker.message}</p>
+                ) : null}
+                {isCurrentRevision && !createBlocker && activeUploaded && planSource.base ? (
+                  <p className="text-xs text-muted-foreground">
+                    Crear otra versión parte de v{planSource.base.number}, la última versión generada.
+                  </p>
                 ) : null}
                 {!isCurrentRevision && currentRev ? (
                   <p className="text-xs text-muted-foreground">
@@ -985,10 +1087,10 @@ export function ContentDetail({
                   </div>
                 ) : null}
 
-                {recovery?.revisionId === activeRevision.id && activeRevision.editPlan ? (
+                {recovery?.revisionId === activeRevision.id && recoveryPlan ? (
                   <RevisionRecovery
                     key={activeRevision.id + recovery.mode}
-                    plan={activeRevision.editPlan}
+                    plan={recoveryPlan}
                     rules={rules}
                     busy={actionBusy}
                     onGenerate={async (plan) => {
@@ -1001,7 +1103,7 @@ export function ContentDetail({
 
             {/* 2. Secondary Inspector using shadcn Tabs */}
             <Card className="overflow-hidden py-0 gap-0">
-              <Tabs defaultValue="qa" className="gap-0">
+              <Tabs key={activeUploaded ? "upload" : "generated"} defaultValue="qa" className="gap-0">
                 <div className="border-b border-border bg-secondary/40 px-3 py-2">
                   <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full flex-wrap justify-start border-0 bg-transparent p-0 gap-1">
                     <TabsTrigger
@@ -1016,6 +1118,7 @@ export function ContentDetail({
                         </span>
                       ) : null}
                     </TabsTrigger>
+                    {activeUploaded ? null : (
                     <TabsTrigger
                       value="rules"
                       className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
@@ -1026,6 +1129,7 @@ export function ContentDetail({
                         {appliedRuleIds.length}
                       </span>
                     </TabsTrigger>
+                    )}
                     <TabsTrigger
                       value="storyboard"
                       className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
@@ -1036,6 +1140,7 @@ export function ContentDetail({
                         {activeRevision.storyboardPaths.length}
                       </span>
                     </TabsTrigger>
+                    {activeUploaded ? null : (
                     <TabsTrigger
                       value="plan"
                       className="flex-none h-8 gap-1.5 px-2.5 text-xs data-[state=active]:bg-card data-[state=active]:shadow-2xs"
@@ -1048,6 +1153,7 @@ export function ContentDetail({
                         </span>
                       ) : null}
                     </TabsTrigger>
+                    )}
                   </TabsList>
                 </div>
 
@@ -1284,6 +1390,7 @@ export function ContentDetail({
                 { label: "Pieza", value: content.id },
                 { label: "Revisión", value: activeRevision.id },
                 { label: "Entregable", value: activeDeliverable?.id },
+                { label: "Archivo subido", value: activeRevision.upload?.fileName, copyable: false },
                 {
                   label: "SHA-256",
                   value: activeDeliverable?.sha256,
@@ -1331,7 +1438,7 @@ function RevisionComparePanel({
       rev: base,
       dlv: baseDlv,
       tag: base.id === inUseRevisionId ? "En uso" : "Anterior",
-      hook: base.editPlan?.clips[0]?.note ?? "Apertura original",
+      hook: isUploadedVersion(base) ? "Vídeo subido" : base.editPlan?.clips[0]?.note ?? "Apertura original",
       rulesLabel: `${baseRules} reglas`,
       durLabel: formatDurationPrecise(baseDur),
     },
@@ -1339,7 +1446,7 @@ function RevisionComparePanel({
       rev: next,
       dlv: nextDlv,
       tag: next.id === inUseRevisionId ? "En uso" : "Actual",
-      hook: next.editPlan?.clips[0]?.note ?? "Apertura actualizada",
+      hook: isUploadedVersion(next) ? "Vídeo subido" : next.editPlan?.clips[0]?.note ?? "Apertura actualizada",
       rulesLabel:
         nextRules > baseRules
           ? `${nextRules} reglas (+${nextRules - baseRules} aprendida)`
@@ -1401,7 +1508,7 @@ function RevisionComparePanel({
                   </div>
                   <p className="text-xs text-foreground leading-snug line-clamp-2">{hook}</p>
                   <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                    {durLabel} · {rev.editPlan?.clips.length ?? 0} clips · {rulesLabel}
+                    {durLabel} · {isUploadedVersion(rev) ? "sin plan de edición" : `${rev.editPlan?.clips.length ?? 0} clips · ${rulesLabel}`}
                   </p>
                   {dlv ? (
                     <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
