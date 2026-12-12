@@ -54,6 +54,10 @@ interface RobotsRules {
 
 const robotsCache = new Map<string, RobotsRules>();
 
+export function clearRobotsCache(): void {
+  robotsCache.clear();
+}
+
 export function isPrivateOrReservedIp(ip: string): boolean {
   const normalized = ip.replace(/^::ffff:/i, "").toLowerCase();
   const kind = isIP(normalized);
