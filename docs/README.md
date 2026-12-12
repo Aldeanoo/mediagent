@@ -12,6 +12,7 @@
 | [Diagnóstico](troubleshooting.md) | Windows, FFmpeg, HDR, NVENC y servicios externos. |
 | [Contribuir](contributing.md) | Ámbito, ramas, convenciones y pruebas. |
 | [Website Studio](website-studio.md) | Generación, ZIP reproducible y prueba remota. |
+| [Onboarding asistido por IA](onboarding.md) | Camino rápido con MiniMax M4, extracción JSON-LD/OG, búsqueda web y verificación antes de guardar. |
 | [Proveedores de acceso y OAuth](auth-providers.md) | Configuración de `NEXT_PUBLIC_AUTH_PROVIDERS`, callbacks PKCE de Supabase y páginas legales. |
 | [Proveedores de analíticas y Umami](analytics-providers.md) | Importación CSV/XLSX, extensión de navegador, respaldo público y configuración de Umami. |
 | [Extensión para Chrome y Edge](browser-extension.md) | Instalación, emparejamiento, métricas, permisos y registro de lecturas. |
