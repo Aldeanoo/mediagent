@@ -3,6 +3,8 @@ import { getDictionary, getLocalizedPath, getRouteAlternates, type Locale, type 
 
 const origin = process.env.NEXT_PUBLIC_SITE_URL || process.env.VERCEL_PROJECT_PRODUCTION_URL;
 export const siteUrl = origin ? new URL(origin.includes("://") ? origin : `https://${origin}`) : undefined;
+/** Base for relative metadata URLs; falls back to the local dev origin so builds never warn. */
+export const metadataBaseUrl = siteUrl ?? new URL("http://localhost:3000");
 
 function toUrlString(path: string): string {
   return siteUrl ? new URL(path, siteUrl).href : path;
@@ -22,7 +24,7 @@ export function publicMetadata(
   const ogUrl = siteUrl ? new URL(currentPath, siteUrl) : undefined;
 
   return {
-    metadataBase: siteUrl,
+    metadataBase: metadataBaseUrl,
     title,
     description,
     alternates: {

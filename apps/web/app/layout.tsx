@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { metadataBaseUrl } from "@/components/landing/public-metadata";
 import { PageToaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LOCALE_HEADER, isLocale } from "@/lib/i18n/config";
@@ -29,6 +30,7 @@ const codeFont = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: metadataBaseUrl,
   referrer: "no-referrer",
   title: "Marketing OS — De tus grabaciones al reel final",
   description:
