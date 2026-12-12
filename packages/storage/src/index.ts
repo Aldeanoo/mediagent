@@ -1,7 +1,9 @@
-import { BusinessId, MAX_UPLOAD_BYTES, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
+import { BusinessId, MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export { MAX_UPLOAD_BYTES };
+export { MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES };
+/** No ticket allows a larger object: only version uploads (and their published files) reach it. */
+const MAX_OBJECT_BYTES = MAX_VERSION_UPLOAD_BYTES;
 const downloadSeconds = 120;
 
 interface SignedObject {
@@ -78,10 +80,14 @@ export class SupabaseStorageProvider implements StorageProvider {
 export class ObjectStorage {
   constructor(private provider: StorageProvider, private request: typeof fetch = fetch) {}
 
-  async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string }) {
+  /** `maxBytes` raises the 50 MB limit for a version upload, up to `MAX_VERSION_UPLOAD_BYTES`. */
+  async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string },
+    options: { maxBytes?: number } = {}) {
     const { fileName, sizeBytes, mime } = UploadRequestBody.parse(input);
-    if (sizeBytes > MAX_UPLOAD_BYTES) {
-      throw new StorageInputError("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
+    const maxBytes = Math.min(options.maxBytes ?? MAX_UPLOAD_BYTES, MAX_OBJECT_BYTES);
+    if (sizeBytes > maxBytes) {
+      throw new StorageInputError(maxBytes > MAX_UPLOAD_BYTES ? "El vídeo supera 500 MB."
+        : "El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
     }
     if (!/^[\w.+-]+\/[\w.+-]+$/u.test(mime)) throw new StorageInputError("El tipo de archivo no es válido.");
     const key = objectKey(businessId, kind, id, fileName);
@@ -92,7 +98,7 @@ export class ObjectStorage {
   async signedUrl(businessId: string, kind: string, id: string, file: string) {
     const key = objectKey(businessId, kind, id, file);
     const object = await this.provider.head(key);
-    if (!object || object.sizeBytes > MAX_UPLOAD_BYTES) return SignedUrl.parse({ location: "local" });
+    if (!object || object.sizeBytes > MAX_OBJECT_BYTES) return SignedUrl.parse({ location: "local" });
     return SignedUrl.parse({ location: "remote", ...await this.provider.presignGet(key, downloadSeconds) });
   }
 
@@ -100,10 +106,12 @@ export class ObjectStorage {
     return (await this.provider.head(objectKey(businessId, kind, id, file)))?.sizeBytes ?? null;
   }
 
-  async readObject(businessId: string, kind: string, id: string, file: string) {
+  /** `timeoutMs` bounds the whole read, body included; a 500 MB version needs more than the default minute. */
+  async readObject(businessId: string, kind: string, id: string, file: string, options: { timeoutMs?: number } = {}) {
     const key = objectKey(businessId, kind, id, file);
-    const signed = await this.provider.presignGet(key, downloadSeconds);
-    const response = await this.request(signed.url, { signal: AbortSignal.timeout(60_000), redirect: "error" }).catch(() => {
+    const timeoutMs = options.timeoutMs ?? 60_000;
+    const signed = await this.provider.presignGet(key, Math.max(downloadSeconds, Math.ceil(timeoutMs / 1000)));
+    const response = await this.request(signed.url, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" }).catch(() => {
       throw unavailable();
     });
     if (!response.ok || !response.body) {
