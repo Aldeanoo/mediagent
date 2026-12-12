@@ -29,7 +29,7 @@ beforeEach(() => {
   listIntegrations.mockResolvedValue([]);
 });
 
-it("keeps the request key on retry and shows the compiled site's private download", async () => {
+it("does not trigger a build on mount and requires confirmation before generating or retrying", async () => {
   const user = userEvent.setup();
   latestWebsiteBuild.mockResolvedValueOnce(null).mockResolvedValue({
     jobId: "job-1",
@@ -54,10 +54,29 @@ it("keeps the request key on retry and shows the compiled site's private downloa
 
   const submit = screen.getByRole("button", { name: "Generar sitio web" });
   await waitFor(() => expect(submit).toBeEnabled());
+  expect(buildWebsite).not.toHaveBeenCalled();
+
   await user.selectOptions(screen.getByLabelText("Idioma del sitio"), "it");
   await user.click(submit);
-  expect(await screen.findByRole("alert")).toHaveTextContent("La conexión se interrumpió.");
+
+  // Confirmation dialog appears before any build request is sent
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Confirmar generación del sitio");
+  expect(dialog).toHaveTextContent("Italiano");
+  expect(dialog).toHaveTextContent("No incluida (desactivada)");
+  expect(buildWebsite).not.toHaveBeenCalled();
+
+  // Cancelling does not trigger buildWebsite
+  await user.click(screen.getByRole("button", { name: "Cancelar" }));
+  expect(buildWebsite).not.toHaveBeenCalled();
+
+  // Confirming triggers buildWebsite; retrying keeps the idempotency key
   await user.click(submit);
+  await user.click(await screen.findByRole("button", { name: "Generar sitio" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("La conexión se interrumpió.");
+
+  await user.click(submit);
+  await user.click(await screen.findByRole("button", { name: "Generar sitio" }));
 
   expect(await screen.findByRole("button", { name: /descargar ZIP/i })).toBeEnabled();
   expect(screen.getByText(/proyecto Astro editable/)).toBeVisible();
@@ -70,7 +89,7 @@ it("keeps the request key on retry and shows the compiled site's private downloa
   expect(buildWebsite.mock.calls[1]).toEqual(buildWebsite.mock.calls[0]);
 });
 
-it("saves Umami Cloud config, previews the defer script, and queues website rebuild", async () => {
+it("expands the Analítica Umami accordion, saves Umami Cloud config, and queues website rebuild", async () => {
   const user = userEvent.setup();
   latestWebsiteBuild.mockResolvedValue(null);
   saveUmamiConfig.mockResolvedValue({
@@ -96,6 +115,8 @@ it("saves Umami Cloud config, previews the defer script, and queues website rebu
   });
 
   render(<WebsiteStudioPage />);
+
+  await user.click(screen.getByRole("button", { name: /Analítica Umami/i }));
 
   await user.click(screen.getByRole("switch", { name: /Activar analítica web con Umami/i }));
   await user.type(
