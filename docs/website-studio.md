@@ -16,9 +16,9 @@ Si falta `locale`, la web usa `business.languages.content` cuando hay traducció
 
 ## Medios y compilación
 
-La web solo toma medios de la revisión identificada por `approvedRevisionId`. El vídeo de portada requiere el máster local de esa revisión. La galería puede usar fotos, pósteres y fotogramas de la misma revisión. Se descartan los archivos de un render con QA fallido, las rutas fuera de la revisión y los enlaces simbólicos. El logotipo configurado se transforma en una imagen dentro del proyecto.
+La web solo toma medios de la versión en uso de cada pieza (`inUseRevisionId`). La versión actual, una versión pendiente de uso y el estado de la pieza no cuentan. El vídeo de portada requiere el máster local en alta calidad de esa versión. En una versión subida, ese máster es el vídeo subido o su conversión a H.264. La galería puede usar fotos, pósteres y fotogramas de la misma versión. Se descartan los archivos de un render con QA fallido, las rutas fuera de la versión y los enlaces simbólicos. El logotipo configurado se transforma en una imagen dentro del proyecto.
 
-Si faltan medios aprobados, la portada usa el nombre y el monograma del negocio, y la imagen Open Graph se genera con su identidad visual. Los proxies, las hojas de contacto y la tarjeta de cierre del inventario quedan en el espacio de trabajo. El sitio incorpora un vídeo de hasta 8 MB y hasta seis imágenes de galería con un máximo de 1600 píxeles por lado y 1 MB por imagen.
+Si ninguna pieza tiene una versión en uso con medios disponibles, la portada usa el nombre y el monograma del negocio, y la imagen Open Graph se genera con su identidad visual. Los proxies, las hojas de contacto y la tarjeta de cierre del inventario quedan en el espacio de trabajo. El sitio incorpora un vídeo de hasta 8 MB y hasta seis imágenes de galería con un máximo de 1600 píxeles por lado y 1 MB por imagen.
 
 El worker ejecuta Astro en un proceso separado con un entorno reducido, una plantilla limpia y directorios temporales propios. La compilación recibe el contenido ya preparado para la web. El empaquetado incluye solo los archivos del proyecto y `dist/`. El ZIP no incluye variables privadas, archivos `.env`, dependencias instaladas ni cachés. El worker limpia el intento local si la compilación, el empaquetado o la subida fallan.
 
@@ -34,4 +34,4 @@ Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. P
 
 Ejecuta `pnpm exec tsx scripts/e2e-remote.ts` con `MOS_E2E_ENV_FILE` apuntando al archivo de entorno del proyecto. Usa `MOS_E2E_PORT` para elegir un puerto libre y `MOS_DEMO_WORKSPACE` si el espacio de demostración no está junto al archivo de entorno. La prueba necesita FFmpeg, FFprobe, tar, los originales autorizados y las transcripciones locales del negocio de ejemplo. Usa una cuenta dedicada y crea una organización, negocio y archivos de prueba independientes por ejecución. Al terminar retira esos datos temporales y revoca el dispositivo.
 
-La prueba comprueba la revisión, la aprobación y el máster mediante la API, inspecciona el máster con FFprobe y verifica el ZIP de Astro y su descarga firmada. Registra los identificadores, tamaños y tiempos sin mostrar credenciales ni enlaces firmados.
+La prueba comprueba la versión, su elección con `useRevision` y su máster en alta calidad mediante la API, inspecciona el máster con FFprobe y verifica el ZIP de Astro y su descarga firmada. Registra los identificadores, tamaños y tiempos sin mostrar credenciales ni enlaces firmados.

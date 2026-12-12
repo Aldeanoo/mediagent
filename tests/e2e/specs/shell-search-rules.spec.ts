@@ -55,6 +55,8 @@ test.describe("Shell footer, global Ctrl+K search, and rule image attachments", 
       .first();
     await expect(pieceResult).toBeVisible();
 
+    await expect(searchDialog.getByRole("listbox").getByRole("status")).toHaveCount(0);
+
     // Accessibility check while command palette is open with results
     const axeResults = await makeAxeBuilder().analyze();
     expect(axeResults.violations, JSON.stringify(axeResults.violations, null, 2)).toEqual([]);

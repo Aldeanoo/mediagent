@@ -20,6 +20,7 @@ const migrations = [
   "010_device_capabilities.sql",
   "011_device_extension_metadata.sql",
   "012_data_read_indexes.sql",
+  "013_version_uploads.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {
@@ -327,6 +328,13 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
       op: "put", entity: "asset_upload", id: assetId, businessId: cloudBusiness.id, data: reservation, expected: null,
     }])]);
     expect((await db.query("select data from public.asset_uploads where id = $1", [assetId])).rows).toEqual([{ data: reservation }]);
+    const uploadId = newId("deliverable");
+    const ticket = { id: uploadId, contentId: newId("content"), fileName: "reel.mp4", sizeBytes: 120, mime: "video/mp4", expiresAt: now };
+    await db.query("select public.mos_commit_ops($1::jsonb)", [JSON.stringify([{
+      op: "put", entity: "version_upload", id: uploadId, businessId: cloudBusiness.id, data: ticket, expected: null,
+    }])]);
+    expect((await db.query("select data, content_id from public.version_uploads where id = $1", [uploadId])).rows)
+      .toEqual([{ data: ticket, content_id: ticket.contentId }]);
 
     const linkHash = "a".repeat(64);
     const device = newId("device");
@@ -511,7 +519,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     for (const table of [
       "organizations", "members", "businesses", "assets", "campaigns", "contents", "revisions",
       "deliverables", "jobs", "notifications", "publications", "reports", "calendar",
-      "devices", "link_codes", "asset_uploads",
+      "devices", "link_codes", "asset_uploads", "version_uploads",
       "analytics_integrations", "analytics_daily_snapshots", "analytics_post_snapshots", "rule_attachments",
     ]) {
       await expect(db.query(`select 1 from public.${table}`)).rejects.toThrow("permission denied");

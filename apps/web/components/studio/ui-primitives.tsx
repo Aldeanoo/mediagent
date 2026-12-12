@@ -177,21 +177,13 @@ type UnifiedStatusKind =
 const CONTENT_STATUS_TONES: Record<ContentStatus, SemanticTone> = {
   draft: "neutral",
   rendering: "warning",
-  in_review: "warning",
-  changes_requested: "warning",
-  approved: "success",
-  final_ready: "success",
-  scheduled: "primary",
-  published: "success",
-  rejected: "destructive",
+  ready: "success",
 };
 
 const JOB_STATUS_TONES: Record<JobStatus, SemanticTone> = {
   queued: "neutral",
   analyzing: "warning",
   processing: "warning",
-  review: "warning",
-  approved: "success",
   completed: "success",
   failed: "destructive",
   cancelled: "neutral",
@@ -200,8 +192,6 @@ const JOB_STATUS_TONES: Record<JobStatus, SemanticTone> = {
 const CAMPAIGN_STATUS_TONES: Record<string, SemanticTone> = {
   planning: "neutral",
   producing: "warning",
-  in_review: "warning",
-  approved: "success",
   scheduled: "primary",
   done: "success",
   archived: "neutral",

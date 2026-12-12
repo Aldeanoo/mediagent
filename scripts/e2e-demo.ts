@@ -221,27 +221,29 @@ async function runReel(ws: Workspace, assets: MediaAsset[]) {
   assert.equal((await ws.revision(contentId, first.revision.id)).preview?.sha256, first.deliverable.sha256);
   await publish(ws, contentId, second.revision, second.deliverable);
   if (through === "correction") return;
-  await call("approve_revision", { contentId, revisionId: second.revision.id });
-  assert.equal((await ws.content(contentId)).approvedRevisionId, second.revision.id);
-  if (through === "approve") return;
-  const finalJob = await call<JobView>("render_final", { contentId });
-  await wait([finalJob]);
+  // Choosing the corrected version renders its HQ file; it is in use once that render passes QA.
+  const chosen = await call<{ content: ContentItem; job?: JobView }>("use_revision", { contentId, revisionId: second.revision.id });
+  assert.equal(chosen.content.pendingUseRevisionId, second.revision.id);
+  assert(chosen.job, "La versión elegida debe generar su alta calidad.");
+  if (through === "use") return;
+  await wait([chosen.job]);
   const { content, revisions } = await getContent();
   const revision = revisions.find(({ id }) => id === second.revision.id);
   assert(revision);
   assert.deepEqual((await ws.revision(contentId, revision.id)).renderInputs, second.revision.renderInputs);
   const final = await checkDeliverable(ws, revision.final, 1080);
-  assert.equal(content.status, "final_ready");
+  assert.equal(content.inUseRevisionId, second.revision.id);
+  assert.equal(content.pendingUseRevisionId, undefined);
   assert.notEqual(second.deliverable.path, final.path);
   await publish(ws, contentId, revision, final);
 }
 
 try {
-  assert(["prepare", "preview", "correction", "approve", "final"].includes(through), "Usa prepare, preview, correction, approve o final.");
+  assert(["prepare", "preview", "correction", "use", "final"].includes(through), "Usa prepare, preview, correction, use o final.");
   await server.connect(serverTransport);
   await client.connect(clientTransport);
   const ws = await Workspace.open(slug);
-  assert((await ws.business()).isExample, "La aprobación automática solo se ejecuta en el negocio ficticio de la demo");
+  assert((await ws.business()).isExample, "La elección automática de versión solo se ejecuta en el negocio ficticio de la demo");
   const assets = await prepare(ws);
   if (through !== "prepare") {
     await analyze(assets);

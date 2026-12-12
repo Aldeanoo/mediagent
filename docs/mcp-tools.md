@@ -27,19 +27,18 @@ En Deska prioriza una ruta local del equipo que tiene los originales. Conserva l
 
 El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas existentes a carpetas autorizadas y descartan enlaces, rutas del sistema y rutas de dispositivo o de red en Windows. Configura `MOS_IMPORT_ROOTS` en el equipo que lee los archivos para sustituir las raíces permitidas por defecto. Separa las rutas con `;` en Windows y `:` en macOS o Linux. Las raíces protegidas siempre quedan excluidas. La vista previa admite hasta 500 medios.
 
-## Producción, revisión y trabajos
+## Producción, versiones y trabajos
 
 | Herramienta | Entrada | Salida |
 | --- | --- | --- |
 | `create_campaign` | `title`, `objective`, `sourceAssetIds?` | Campaña. |
 | `create_content` | `campaignId`, `kind`, `title`, `concept?`, `platforms?`, `caption?`, `hashtags?` | Pieza. |
-| `render_preview` | `contentId`, `plan`, `transcriptModel?` | Trabajo y `revision: { id, number }`. |
-| `get_content` | `contentId` | Pieza y revisiones con entregas, QA y feedback. |
-| `list_contents` | `campaignId?` | Campañas y resumen de piezas con su estado y revisiones. |
-| `request_changes` | `contentId`, `revisionId`, `feedback`, `learnRule?`, `ruleText?`, `ruleScope?` | Pieza con el estado actualizado y regla cuando procede. `learnRule` vale `true` por defecto. |
-| `approve_revision` | `contentId`, `revisionId` | Pieza aprobada. |
-| `render_final` | `contentId` | Trabajo de máster de la revisión aprobada. |
-| `reopen_legacy_revision` | `contentId`, `revisionId` | Pieza devuelta a borrador para proponer otra vista previa. |
+| `render_preview` | `contentId`, `plan`, `mode?` (`new` por defecto o `replace`), `transcriptModel?` | Trabajo y `revision: { id, number }`. `new` crea otra versión. `replace` rehace la actual, que conserva su plan y su vista previa hasta que el render termina bien. Una versión en uso o pendiente de uso no se rehace (`version_in_use`). Una versión subida tampoco (`uploaded_version`). Si la versión actual es un vídeo subido, el plan parte de `planBaseRevisionId`. Si no hay ninguna versión generada, devuelve `no_generated_version`. |
+| `upload_version` | `contentId`, `path` (ruta absoluta del MP4 o MOV en este equipo) | Trabajo `import_version` y `warnings`. Sube un vídeo terminado como la versión siguiente. La carpeta del vídeo debe estar autorizada con `add_source_folder`. El original se copia al espacio de trabajo y no se toca. Un vídeo que no se puede usar se rechaza al momento con `upload_rejected` y sin crear nada. La versión aparece con `origin: "upload"` cuando el trabajo termina. No pasa a estar en uso sola. [Reglas de la subida](architecture.md#del-inventario-al-máster). |
+| `get_content` | `contentId` | Pieza y versiones con entregas, QA y feedback. `origin: "upload"` marca un vídeo subido, sin plan, con `upload` (archivo, conversión y avisos). `inUseRevisionId` es la versión en uso y `pendingUseRevisionId` la elegida que espera su alta calidad. `planBaseRevisionId` es la versión de cuyo plan parte otra versión, y `planBaseBlocker` explica por qué no hay ninguna. |
+| `list_contents` | `campaignId?` | Campañas y resumen de piezas con su estado, versión actual, versión en uso y versión pendiente de uso. |
+| `request_changes` | `contentId`, `revisionId`, `feedback`, `learnRule?`, `ruleText?`, `ruleScope?` | Pieza y regla cuando procede. Guarda la corrección en la versión actual, también si está en uso, sin cambiar el estado de la pieza. `learnRule` vale `true` por defecto. |
+| `use_revision` | `contentId`, `revisionId` | `content` y, si falta el archivo en alta calidad, `job` con su render desde los originales. Sirve cualquier versión con vista previa verificada. Con la alta calidad lista queda en uso al momento, como una versión subida. Sin ella espera en `pendingUseRevisionId` y sustituye a la versión en uso cuando el trabajo termina bien. Si el trabajo falla, vuelve a llamar a la herramienta. |
 | `get_job_status` | `jobIds?` | `jobs` con estado, progreso, resultado y error cuando corresponda. |
 | `wait_for_jobs` | `jobIds`, `seconds?` (1–50, por defecto 40) | `done` y `jobs`. |
 | `retry_job` | `jobId` | Estado del trabajo reencolado, si admite reintento. |
@@ -50,11 +49,11 @@ El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas ex
 | Herramienta | Entrada | Salida |
 | --- | --- | --- |
 | `get_calendar` | Selector de negocio | Calendario local con versión. |
-| `set_calendar` | `entries`, `expectedVersion` | Calendario guardado. |
+| `set_calendar` | `entries`, `expectedVersion` | Calendario guardado. Una entrada `confirmed` exige que la pieza tenga una versión en uso. |
 | `write_report` | `name`, `markdown`, `kind?`, `periodStart?`, `periodEnd?`, `metrics?`, `recommendations?` | Informe con ID y ruta. |
 | `list_reports` | Selector de negocio | `reports` con el historial. |
 | `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `umami?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |
 | `preview_website` | `port?` | `url`, `port`, `distDir` de la vista local. |
-| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setIntakeCatalog`, `setRules` y `setWebsite` cuando proceda. También prepara medios para empaquetar localmente. |
+| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setIntakeCatalog`, `setRules` y `setWebsite` cuando proceda. Cada ficha con versión pendiente lleva `highQuality`: `preparing` mientras su alta calidad puede terminar y `failed` cuando solo la persona puede reintentarla. También prepara medios para empaquetar localmente. |
 
 Las acciones `get_pending_decisions`, `ack_decisions` y `get_website_request` pertenecen al panel. El agente llama a las herramientas MCP adecuadas y comunica el resultado al panel. [Acciones y protocolo](../apps/deska-panel/README.md#acciones).

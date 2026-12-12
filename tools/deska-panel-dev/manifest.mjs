@@ -10,6 +10,17 @@ function toSchema(contract) {
     if (node.items) stripMetadata(node.items);
     delete node.$schema;
     delete node.default;
+    // Zod writes the safe-integer range on every int. It says nothing the panel does not
+    // already enforce (state.js accepts only Number.isSafeInteger), and every byte of
+    // schema counts against Deska's 8 KB panels_connected listing.
+    // Zod writes no maxLength on an enum, and Deska requires one on every string.
+    if (node.type === "string" && node.enum && node.maxLength === undefined) {
+      node.maxLength = Math.max(...node.enum.map(value => value.length));
+    }
+    if (node.type === "integer") {
+      if (node.minimum === -Number.MAX_SAFE_INTEGER) delete node.minimum;
+      if (node.maximum === Number.MAX_SAFE_INTEGER) delete node.maximum;
+    }
     return node;
   }
   return stripMetadata(contract.toJSONSchema({ io: "input" }));
@@ -28,10 +39,9 @@ const card = toSchema(PanelContentCard);
 const { contentId, revision } = card.properties;
 const reference = object({ contentId, revision });
 const decision = toSchema(PanelDecision);
-decision.properties.decision.maxLength = Math.max(...decision.properties.decision.enum.map(value => value.length));
 const error = { type: "string", maxLength: 7, enum: ["failed", "invalid"] };
 const businessId = snapshot.properties.business.properties.id;
-const decisionId = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER };
+const decisionId = { type: "integer", minimum: 1 };
 const decisionItem = object({ ...decision.properties, decisionId }, [...decision.required, "decisionId"]);
 const outcome = { type: "string", maxLength: 9, enum: ["applied", "stale", "not_found", "rejected"] };
 const resolution = object({ contentId, revision, decisionId, outcome }, ["contentId", "revision"]);
@@ -47,14 +57,34 @@ const scoped = schema => ({ ...schema, properties: { ...schema.properties, busin
 const batch = toSchema(PanelIntakeBatch);
 batch.properties.status.maxLength = 10;
 
+// Order matters. Deska holds the whole panels_connected listing to 8 KB and keeps actions in
+// this order while they fit; the rest are withheld from the listing but still answer through
+// panel_action. The 15 schemas need about 12 KB, so they cannot all be listed. First come the
+// decision and website reads and the inputs the agent builds itself for the panel's requests
+// (intake, jobs, focus). Last come get_panel_state, a diagnostic read, and the payloads that
+// get_panel_snapshot hands over ready to send (setRules, setSnapshot), whose action names the
+// core tool's description already gives. validate-manifest.mjs prints the listed and withheld
+// actions and fails when Deska would withhold a different set than withheldFromListing.
 const actions = [
-  ["get_pending_decisions", "Lee hasta cuatro decisiones del negocio activo. Usa el último decisionId como afterDecisionId para continuar tras un fallo transitorio.",
+  ["get_pending_decisions", "Lee hasta tres decisiones del negocio activo. Para seguir, envía su businessId y el último decisionId como afterDecisionId.",
     object({ businessId, afterDecisionId: decisionId }, []),
-    object({ businessId, decisions: list(decisionItem, 4), hasMore: { type: "boolean" },
+    object({ businessId, decisions: list(decisionItem, 3), hasMore: { type: "boolean" },
       error: { ...error, maxLength: 8, enum: [...error.enum, "conflict"] } }, ["decisions", "hasMore"])],
-  ["ack_decisions", "Confirma las decisiones tras consultar el núcleo. Envía el businessId leído y cada decisionId con applied, stale, not_found o rejected. Deja en cola los fallos transitorios.",
+  ["ack_decisions", "Confirma decisiones tramitadas en el núcleo, con el businessId leído y el outcome de cada decisionId. Los fallos transitorios no se confirman.",
     scoped(object({ decisions: list(resolution, 100) }))],
-  ["get_panel_state", "Consulta el negocio activo, los recuentos, las revisiones visibles y la ficha abierta.",
+  ["get_website_request", "Lee la solicitud de Generar sitio web, con su negocio y su hora. El resultado va con set_website.",
+    object(), object({ request: websiteRequest, error }, [])],
+  ["set_intake_preview", "Entrega la vista previa de una carpeta local, o su error, para la solicitud de ingesta activa.", toSchema(PanelIntakePreview)],
+  ["set_intake_batch", "Muestra el progreso o el resultado de una importación de medios.", batch],
+  ["set_job", "Añade o actualiza un trabajo. Los terminados se ven cinco minutos.", scoped(toSchema(PanelJob))],
+  ["focus_content", "Abre una ficha e intenta reproducir su vídeo si autoplay es true.", scoped(object({ contentId, autoplay: { type: "boolean" } }))],
+  ["remove_content", "Retira una ficha de la vista.", scoped(object({ contentId }))],
+  ["set_calendar", "Reemplaza las entradas del calendario.", scoped(object({ entries: snapshot.properties.calendar }))],
+  ["set_website", "Muestra la generación del sitio, la ruta local de index.html y una captura opcional de media/.",
+    toSchema(PanelWebsiteState)],
+  ["upsert_content", "Añade o actualiza una ficha con sus medios de media/, incluidos los storyboardFiles.", scoped(card)],
+  ["set_intake_catalog", "Actualiza las campañas, los medios y los equipos disponibles para crear piezas o importar.", toSchema(PanelIntakeCatalog)],
+  ["get_panel_state", "Lee el negocio activo, los recuentos, las fichas visibles con su revisión y la ficha abierta.",
     object(), object({
       businessId,
       counts: object({
@@ -66,23 +96,14 @@ const actions = [
       unassignedDecisions: count,
       error,
     }, ["counts", "contents"])],
-  ["set_snapshot", "Reemplaza la vista del negocio. Envía storyboardFiles por separado con upsert_content.", snapshot],
-  ["upsert_content", "Añade o actualiza una ficha con medios locales opcionales. Envía businessId para acotar la escritura al negocio.", scoped(card)],
-  ["remove_content", "Retira una ficha de la vista.", scoped(object({ contentId }))],
-  ["set_job", "Añade o actualiza un trabajo. Los trabajos cerrados siguen visibles durante cinco minutos.", scoped(toSchema(PanelJob))],
-  ["set_rules", "Reemplaza las reglas que se muestran para el negocio y sus miniaturas locales opcionales.", scoped(object({ rules: snapshot.properties.rules, attachments: list(ruleAttachment, 50) }, ["rules"]))],
-  ["set_calendar", "Reemplaza las entradas del calendario que se muestran.", scoped(object({ entries: snapshot.properties.calendar }))],
-  ["focus_content", "Abre una ficha e intenta reproducir su vídeo si se solicita.", scoped(object({ contentId, autoplay: { type: "boolean" } }))],
-  ["get_website_request", "Lee la solicitud de Generar sitio web. Llama a generate_website en Marketing OS para ese negocio y envía el estado del trabajo con set_website.",
-    object(), object({ request: websiteRequest, error }, [])],
-  ["set_website", "Muestra el estado de la generación, la ruta local de index.html y una captura opcional desde media/.",
-    toSchema(PanelWebsiteState)],
-  ["set_intake_preview", "Entrega el resultado de inspeccionar una ruta para la solicitud activa del panel.", toSchema(PanelIntakePreview)],
-  ["set_intake_batch", "Actualiza el progreso o resultado de una ingestión local en el negocio activo.", batch],
-  ["set_intake_catalog", "Actualiza campañas, medios y equipos disponibles para crear piezas o usar una ruta local.", toSchema(PanelIntakeCatalog)],
+  ["set_rules", "Reemplaza las reglas del negocio y sus miniaturas opcionales de media/.", scoped(object({ rules: snapshot.properties.rules, attachments: list(ruleAttachment, 50) }, ["rules"]))],
+  ["set_snapshot", "Reemplaza la vista completa del negocio. Las fichas con storyboardFiles se completan después con upsert_content.", snapshot],
 ].map(([name, description, input, output]) => ({
   name, description, kind: output ? "read" : "write", input, ...(output && { output }),
 }));
+
+/** Actions knowingly left past Deska's 8 KB listing. They stay callable through panel_action. */
+export const withheldFromListing = ["get_panel_state", "set_rules", "set_snapshot"];
 
 export const manifest = {
   schema: 1,
@@ -96,7 +117,7 @@ export const manifest = {
   sdk: 8,
   contributes: { panel: { entry: "index.html", scope: "global", size: { width: 480, height: 720 } } },
   agent: {
-    summary: "Envía el estado del negocio y consulta las decisiones guardadas en el panel.",
+    summary: "Muestra el estado de un negocio de Marketing OS y guarda sus decisiones de revisión. Una escritura con businessId solo se aplica a ese negocio.",
     actions,
   },
 };

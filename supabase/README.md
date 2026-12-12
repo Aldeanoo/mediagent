@@ -1,8 +1,8 @@
 # Supabase
 
-Supabase aporta Auth, Postgres, Realtime y Storage privado. Ejecuta las 11 migraciones desde `001_schema.sql` hasta `011_device_extension_metadata.sql` en orden mediante SQL Editor. Como alternativa usa `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` en el entorno. Crea un bucket privado `marketing-os` en Storage, con límite de 50 MiB por archivo.
+Supabase aporta Auth, Postgres, Realtime y Storage privado. Ejecuta las 13 migraciones desde `001_schema.sql` hasta [013_version_uploads.sql](migrations/013_version_uploads.sql) en orden mediante SQL Editor. Como alternativa usa `pnpm --filter @mos/api db:migrate` con `SUPABASE_DB_URL` en el entorno. Crea el bucket privado `marketing-os`. Configura `MOS_STORAGE_MAX_OBJECT_MB` con el menor límite entre el bucket y el proyecto, en MB decimales. El valor predeterminado es 50 (50 000 000 bytes), compatible con el plan gratuito. La API rechaza el vídeo por encima de ese límite antes de firmar la subida. El flujo local de MCP y Deska admite hasta 500 MiB.
 
-Si la base ya tiene las migraciones `001`–`010`, ejecuta `011_device_extension_metadata.sql`. `apply-settings.sql` contiene esa misma migración para aplicarla desde el SQL Editor; úsalo solo si todavía no has aplicado la migración `011`.
+Si la base ya tiene `012_data_read_indexes.sql`, aplica solo [013_version_uploads.sql](migrations/013_version_uploads.sql). Crea las reservas de subida y amplía `mos_commit_ops`. La migración es idempotente y no cambia Storage. Si faltan migraciones anteriores, aplícalas en orden. `apply-perf.sql` reproduce la 012 y `apply-settings.sql` reproduce la 011.
 
 Para cargar el [seed SQL](seed.sql) en un proyecto de prueba, crea primero un usuario de Supabase Auth. En el editor SQL, ejecuta esta sentencia seguida del contenido de `seed.sql` en la misma sesión.
 

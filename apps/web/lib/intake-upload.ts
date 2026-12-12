@@ -127,14 +127,34 @@ async function resumeFile(file: File, ticket: UploadTicketResult, mime: string, 
   });
 }
 
+/**
+ * Sends the file to `ticket` unless it already arrived: one PUT up to 6 MB, a resumable TUS upload
+ * above. `save` keeps the session so that a later attempt resumes.
+ */
+export async function transferFile(file: File, ticket: UploadTicketResult, mime: string, session: UploadSession,
+  progress: (value: number) => void, signal: AbortSignal, save: () => void) {
+  if (!session.uploaded) {
+    if (file.size > CHUNK) await resumeFile(file, ticket, mime, session, progress, signal, save);
+    else await putFile(file, ticket.uploadUrl, mime, progress, signal);
+    session.uploaded = true;
+    save();
+  }
+  progress(1);
+}
+
+/** The demo stores no file: it only shows the progress of an upload. */
+export async function demoTransfer(progress: (value: number) => void, signal: AbortSignal) {
+  for (const value of [.25, .65, .95]) {
+    await new Promise((resolve) => setTimeout(resolve, 85));
+    signal.throwIfAborted();
+    progress(value);
+  }
+}
+
 export async function uploadIntakeFile(businessId: string, file: File, session: UploadSession,
   progress: (value: number) => void, signal: AbortSignal) {
   if (api.isMock) {
-    for (const value of [.25, .65, .95]) {
-      await new Promise((resolve) => setTimeout(resolve, 85));
-      signal.throwIfAborted();
-      progress(value);
-    }
+    await demoTransfer(progress, signal);
     return api.demoIntakeUpload(businessId, file);
   }
   const mime = file.type || "application/octet-stream";
@@ -142,15 +162,7 @@ export async function uploadIntakeFile(businessId: string, file: File, session: 
     session.ticket = await api.requestUpload(businessId, { fileName: file.name, sizeBytes: file.size, mime });
     session.offsetUrl = undefined;
   }
-  const save = () => checkpoint(businessId, file, session);
-  if (!session.uploaded) {
-    const ticket = session.ticket;
-    if (file.size > CHUNK) await resumeFile(file, ticket, mime, session, progress, signal, save);
-    else await putFile(file, ticket.uploadUrl, mime, progress, signal);
-    session.uploaded = true;
-    save();
-  }
-  progress(1);
+  await transferFile(file, session.ticket, mime, session, progress, signal, () => checkpoint(businessId, file, session));
   try {
     const asset = await api.completeAssetUpload(businessId, session.ticket.objectKey);
     checkpoint(businessId, file);

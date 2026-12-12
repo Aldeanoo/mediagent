@@ -44,6 +44,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { resetMockState } from "@/lib/mock-store";
+import { REVISION_STATUS_LABELS, revisionSearchStatus } from "@/lib/versions";
 import {
   highlightSegments,
   readRecentSearches,
@@ -135,8 +136,11 @@ function iconForKind(kind: string): React.ComponentType<{ className?: string }> 
 
 function statusBadgeForResult(kind: string, status?: string): string | undefined {
   if (!status) return undefined;
-  if (kind === "content" || kind === "revision") {
+  if (kind === "content") {
     return (CONTENT_STATUS_LABELS as Record<string, string>)[status] ?? status;
+  }
+  if (kind === "revision") {
+    return (REVISION_STATUS_LABELS as Record<string, string>)[status] ?? status;
   }
   if (kind === "campaign") {
     return CAMPAIGN_STATUS_LABELS[status] ?? status;
@@ -666,7 +670,7 @@ export function GlobalSearch() {
           subtitle: rev.feedback
             ? `Corrección: ${rev.feedback}`
             : `Revisión v${rev.number} · ${formatDateShort(rev.createdAt)}`,
-          badge: rev.final ? "Final listo" : rev.preview ? "En revisión" : "Borrador",
+          badge: REVISION_STATUS_LABELS[revisionSearchStatus(parent, rev)],
           href,
           keywords: [
             `v${rev.number}`,
@@ -934,16 +938,16 @@ export function GlobalSearch() {
           value={query}
           onValueChange={setQuery}
         />
+        {searchingRemote && query.trim().length >= 2 ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground"
+          >
+            <Spinner className="size-3.5" />
+            <span>Buscando en transcripciones e inventario…</span>
+          </div>
+        ) : null}
         <CommandList>
-          {searchingRemote && query.trim().length >= 2 ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground"
-            >
-              <Spinner className="size-3.5" />
-              <span>Buscando en transcripciones e inventario…</span>
-            </div>
-          ) : null}
 
           {orderedGroupEntries.length === 0 && query.trim().length > 0 ? (
             <div className="flex flex-col items-center gap-3 px-6 py-8 text-center">

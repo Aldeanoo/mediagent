@@ -23,7 +23,7 @@ El informe y su descarga Markdown incluyen fuente, fecha de consulta, intervalo 
 
 ## Preparación manual
 
-`POST /v1/businesses/:businessId/analytics/manual-preparation` recibe `contentId`, `revisionId`, `platform`, `scheduledFor`, `copy` y `confirmed: true`. Requiere una sesión de usuario y la revisión aprobada vigente.
+`POST /v1/businesses/:businessId/analytics/manual-preparation` recibe `contentId`, `revisionId`, `platform`, `scheduledFor`, `copy` y `confirmed: true`. Requiere una sesión de usuario y que `revisionId` sea la versión en uso de la pieza (`inUseRevisionId`).
 
 La API devuelve un comprobante `prepared` con ID, fecha, usuario que confirmó, versión de la pieza, texto, plataforma y fecha prevista en UTC en la pantalla. Descárgalo para conservarlo. La preparación se realiza sin conexión a la plataforma y el comprobante se guarda por descarga local. Usa `MOS_ANALYTICS_MANUAL_PREPARATION=0` para desactivarla.
 

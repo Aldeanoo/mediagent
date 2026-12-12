@@ -87,8 +87,8 @@ const THEME_LABELS: Record<string, string> = {
   bold: "Expresivo",
 };
 
-interface ApprovedMediaSummary {
-  approvedPieces: number;
+interface InUseMediaSummary {
+  piecesInUse: number;
   usableAssets: number;
   loaded: boolean;
 }
@@ -581,8 +581,8 @@ function WebsiteBuilds({
   const [copiedCmd, setCopiedCmd] = useState(false);
   const [umamiState, setUmamiState] = useState<UmamiWebsiteConfig | undefined>(initialUmami);
   const [pendingBuild, setPendingBuild] = useState<BuildWebsiteBody | null>(null);
-  const [mediaSummary, setMediaSummary] = useState<ApprovedMediaSummary>({
-    approvedPieces: 0,
+  const [mediaSummary, setMediaSummary] = useState<InUseMediaSummary>({
+    piecesInUse: 0,
     usableAssets: 0,
     loaded: false,
   });
@@ -637,7 +637,7 @@ function WebsiteBuilds({
     };
   }, [businessId, refresh]);
 
-  // Read-only approved content/media count for the confirmation dialog summary.
+  // Read-only count of pieces with a version in use and usable media for the confirmation dialog summary.
   useEffect(() => {
     if (
       typeof api.listAssets !== "function" ||
@@ -657,10 +657,8 @@ function WebsiteBuilds({
       if (!active) return;
       const usableAssets = assets.filter((a) => a.analysis?.quality !== "unusable").length;
       const contents = campaigns.flatMap((c) => c?.contents ?? []);
-      const approvedPieces = contents.filter((c) =>
-        ["approved", "final_ready", "scheduled", "published"].includes(c.status),
-      ).length;
-      setMediaSummary({ approvedPieces, usableAssets, loaded: true });
+      const piecesInUse = contents.filter((c) => c.inUseRevisionId).length;
+      setMediaSummary({ piecesInUse, usableAssets, loaded: true });
     });
     return () => {
       active = false;
@@ -1087,11 +1085,11 @@ function WebsiteBuilds({
               <dd className="text-right font-medium text-foreground">{resolvedPages}</dd>
             </div>
             <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-xs text-muted-foreground">Medios aprobados</dt>
+              <dt className="text-xs text-muted-foreground">Versiones en uso</dt>
               <dd className="text-right font-medium text-foreground">
                 {mediaSummary.loaded
-                  ? `${mediaSummary.approvedPieces} ${mediaSummary.approvedPieces === 1 ? "pieza aprobada" : "piezas aprobadas"} · ${mediaSummary.usableAssets} ${mediaSummary.usableAssets === 1 ? "archivo utilizable" : "archivos utilizables"}`
-                  : "Material aprobado del negocio"}
+                  ? `${mediaSummary.piecesInUse} ${mediaSummary.piecesInUse === 1 ? "pieza con versión en uso" : "piezas con versión en uso"} · ${mediaSummary.usableAssets} ${mediaSummary.usableAssets === 1 ? "archivo utilizable" : "archivos utilizables"}`
+                  : "Versiones en uso del negocio"}
               </dd>
             </div>
             <div className="flex items-baseline justify-between gap-4">
@@ -1152,7 +1150,7 @@ export default function WebsiteStudioPage() {
       <PageHeader
         icon={Globe}
         title="Estudio web"
-        description="Compila una web estática en Astro con la marca, el perfil, las piezas aprobadas y analítica Umami sin cookies."
+        description="Compila una web estática en Astro con la marca, el perfil, las versiones en uso y analítica Umami sin cookies."
       />
       {activeBusinessId ? (
         <WebsiteBuilds

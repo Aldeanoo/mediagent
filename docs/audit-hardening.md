@@ -1,6 +1,6 @@
 # Correcciones de la auditoría de Marketing OS
 
-Este registro recoge la validación histórica de la integración. Para reproducir la demo actual, usa el [guion de demostración](demo-runbook.md).
+Este registro recoge la validación histórica de la integración. Para reproducir la demo actual, usa el [guion de demostración](demo-runbook.md). Las aprobaciones, `renderFinal`, la etapa `approve` y `--approve-preview` que cita pertenecen al flujo anterior a las versiones en uso. Hoy se elige una versión con `use_revision` o `useRevision`, la etapa se llama `use` y la opción `--use-preview`. El modelo vigente está en [Arquitectura](architecture.md#del-inventario-al-máster).
 
 La rama `integration/audit` reúne AUD-01 a AUD-08 sobre `fix/audit-hardening`. La validación de integración usa datos de prueba y una compilación web en modo mock.
 

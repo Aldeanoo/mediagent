@@ -1,5 +1,5 @@
-import { actionErrors, activeJobs, createStore, enqueueDecision, enqueueWebsiteBuild, execute, failureAnswer, isActionAnswer, matchesRevision, pendingForBusiness } from "./state.js";
-import { calendarView, contentDetail, contentList, el, emptyWorkspace, headerText, homeView, reviewState, rulesView, tabs, updatePreviewDuration, webView } from "./views.js";
+import { actionErrors, createStore, enqueueDecision, enqueueUpload, enqueueWebsiteBuild, execute, failureAnswer, highQualityFailed, isActionAnswer, matchesRevision } from "./state.js";
+import { calendarView, contentDetail, contentList, el, emptyWorkspace, headerText, homeModel, homeView, reviewState, rulesView, tabs, updatePreviewDuration, webView } from "./views.js";
 import { createIntake } from "./intake.js";
 
 export function start(deska, shell, resolveAsset) {
@@ -161,11 +161,12 @@ export function start(deska, shell, resolveAsset) {
 
     const card = state.contents.find(card => card.contentId === state.focusedId);
     const businessId = state.business?.id;
-    const visibleJobs = activeJobs(state);
-    const pending = pendingForBusiness(state).length;
+    // The home key is the very value homeView draws from, so it cannot miss a field it shows.
+    const home = homeModel(state);
     const data = {
-      home: [state.inventory, visibleJobs, pending],
-      content: card ? [card, reviewState(state, card)] : state.contents.map(item => [item, reviewState(state, item)]),
+      home,
+      // The detail also reads the HQ jobs to offer a retry for the version waiting to be in use.
+      content: card ? [card, reviewState(state, card), highQualityFailed(card)] : state.contents.map(item => [item, reviewState(state, item)]),
       calendar: [state.calendar, state.contents],
       rules: [state.rules, state.ruleAttachments],
       web: [state.business, state.website, state.websiteRequest],
@@ -178,10 +179,17 @@ export function start(deska, shell, resolveAsset) {
         state.tab === "content" && renderedCard && card &&
         matchesRevision(renderedCard, card) && renderedCard.videoFile === card.videoFile &&
         renderedCard.posterFile === card.posterFile &&
-        (renderedCard.status === "final_ready") === (card.status === "final_ready");
+        // A reworked version keeps its file names; a new updatedAt may mean new bytes.
+        renderedCard.updatedAt === card.updatedAt;
       const openCard = contentId => selectContent(businessId, contentId);
       const views = {
-        home: () => homeView(state, resolveAsset, pending, () => selectTab("content")),
+        home: () => homeView(home, {
+          resolveAsset, openTab: selectTab, openContent: openCard,
+          upload: () => intake.open("path"), createPiece: () => intake.open("piece"),
+          buildWebsite: async () => {
+            if (await requestWebsiteBuild(businessId)) selectTab("web");
+          },
+        }),
         content: () => card ? contentDetail(state, card, () => selectTab("content"),
           (...args) => submitDecision(businessId, ...args), resolveAsset) : contentList(state, openCard),
         calendar: () => calendarView(state, openCard),
@@ -204,8 +212,7 @@ export function start(deska, shell, resolveAsset) {
       if (state.tab === "content" && card) updatePreviewDuration(view);
       if (state.tab === "content" && card &&
           (renderedTab !== "content" || renderedCard?.contentId !== card.contentId) && isVisible()) {
-        main.querySelector("h2")?.focus({ preventScroll: true });
-        window.scrollTo(0, 0);
+        focusView();
       }
       renderedCard = card;
       renderedTab = state.tab;
@@ -215,9 +222,21 @@ export function start(deska, shell, resolveAsset) {
 
     clearTimeout(timer);
     if (isVisible() && state.tab === "home") {
-      const expiry = Math.min(...visibleJobs.flatMap(job => job.expiresAt ? [job.expiresAt] : []));
-      if (Number.isFinite(expiry)) timer = setTimeout(() => show(state), Math.max(0, expiry - Date.now()));
+      // Redraw when a finished job leaves Inicio or the local day turns, whichever comes first.
+      const midnight = new Date();
+      midnight.setHours(24, 0, 0, 0);
+      const next = Math.min(midnight.valueOf(), ...home.jobs.recent.flatMap(job => job.expiresAt ? [job.expiresAt] : []));
+      timer = setTimeout(() => show(state), Math.max(0, next - Date.now()));
     }
+  }
+
+  /** Moves focus to the heading of the view on screen and shows it from the top. */
+  function focusView() {
+    const heading = main.querySelector("h2");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }
 
   async function localAction(operation) {
@@ -242,6 +261,8 @@ export function start(deska, shell, resolveAsset) {
   async function selectTab(tab) {
     const result = await localAction(latest => ({ next: { ...latest, tab, focusedId: null } }));
     if (!result.ok) report("No se pudo abrir la sección. Vuelve a intentarlo.");
+    // A control inside the previous view left with it. Navigation from the tab bar keeps its focus.
+    else if (!document.activeElement || document.activeElement === document.body) focusView();
   }
 
   async function selectContent(businessId, contentId) {
@@ -255,18 +276,23 @@ export function start(deska, shell, resolveAsset) {
     if (result.ok) notify("Sitio web solicitado", "Pídele a tu agente que procese la solicitud de la web.");
     else report(result.error === "conflict" ? "Cambió el negocio o ya hay una solicitud para este sitio."
       : "No se pudo guardar la solicitud. Vuelve a intentarlo.");
+    return result.ok;
   }
 
-  async function submitDecision(businessId, card, decision, feedback, learnRule) {
-    const result = await localAction(latest => enqueueDecision(latest, card, decision, feedback, learnRule, businessId));
+  /** Queues a decision on the card's version. For "upload_version" the second value is the path of the video. */
+  async function submitDecision(businessId, card, decision, feedback, learnRule, mode) {
+    const upload = decision === "upload_version";
+    const result = await localAction(latest => upload ? enqueueUpload(latest, card, feedback, businessId)
+      : enqueueDecision(latest, card, decision, feedback, learnRule, businessId, mode));
     if (result.ok) {
-      notify("Revisión guardada", "Pendiente: pídele a tu agente que procese la decisión.");
+      notify("Decisión guardada", "Pendiente: pídele a tu agente que procese la decisión.");
       return true;
     }
     const messages = {
       conflict: "La ficha cambió o ya tiene una decisión. Revisa su estado antes de continuar.",
       full: "La cola de este negocio está llena. Pídele a tu agente que procese las decisiones pendientes.",
-      invalid: "Comprueba que los cambios tengan entre 1 y 2000 caracteres.",
+      invalid: upload ? "Escribe la ruta completa de un vídeo MP4 o MOV de hasta 512 caracteres."
+        : "Comprueba que los cambios tengan entre 1 y 2000 caracteres.",
       failed: "No se pudo guardar la decisión. Vuelve a intentarlo.",
     };
     report(messages[result.error]);

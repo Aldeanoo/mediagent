@@ -1,4 +1,4 @@
-import type { AnalyticsReport, SocialAnalyticsResponse, WebAnalyticsResponse } from "@mos/schemas";
+import type { AnalyticsReport, ContentStatus, JobStatus, SocialAnalyticsResponse, WebAnalyticsResponse } from "@mos/schemas";
 
 export const metricLabels = {
   pageviews: "Páginas vistas", visitors: "Visitantes únicos", visits: "Visitas",
@@ -13,27 +13,25 @@ export const trafficMessages = {
 export const socialMessage = "Métricas de redes sociales desactivadas. Puedes importarlas, recogerlas con la extensión o usar el respaldo público.";
 export const qaLabel = (render: AnalyticsReport["operations"]["renders"][number]) => {
   if (!render.qa) return "Sin resultado de calidad verificable";
-  const result = render.qa.passed ? "QA aprobado" : "QA con fallos";
+  const result = render.qa.passed ? "QA superado" : "QA con fallos";
   return render.qa.fileSha256 ? result : result + " · sin huella vinculada";
 };
-const pieceLabels = {
-  draft: "Borrador", rendering: "En render", in_review: "En revisión", changes_requested: "Cambios solicitados",
-  approved: "Aprobada", final_ready: "Final listo", scheduled: "Programada", published: "Publicada", rejected: "Rechazada",
-};
-const jobLabels = {
-  queued: "En cola", analyzing: "Analizando", processing: "Procesando", review: "En revisión",
-  approved: "Aprobado", completed: "Completado", failed: "Fallido", cancelled: "Cancelado",
+const pieceLabels: Record<ContentStatus, string> = { draft: "Borrador", rendering: "Generando", ready: "Lista" };
+const jobLabels: Record<JobStatus, string> = {
+  queued: "En cola", analyzing: "Analizando", processing: "Procesando",
+  completed: "Completado", failed: "Fallido", cancelled: "Cancelado",
 };
 const jobTypeLabels = {
   import: "Importación", proxy: "Proxy", contact_sheet: "Hoja de contacto", transcribe: "Transcripción",
-  render_preview: "Render de previsualización", render_final: "Render final", photo_enhance: "Mejora de foto",
+  render_preview: "Render de previsualización", render_final: "Render de alta calidad",
+  import_version: "Vídeo subido", photo_enhance: "Mejora de foto",
   qa: "Control de calidad", analytics_public_sync: "Actualizar estadísticas públicas", build_website: "Compilación web", report: "Informe",
 };
-export const pieceLabel = (status: keyof typeof pieceLabels) => pieceLabels[status];
+export const pieceLabel = (status: ContentStatus) => pieceLabels[status];
 export const jobLabel = (job: AnalyticsReport["operations"]["jobs"][number]) =>
   jobTypeLabels[job.type] + " · " + jobLabels[job.status];
 export const renderLabel = (kind: AnalyticsReport["operations"]["renders"][number]["kind"]) =>
-  kind === "preview" ? "Previsualización" : "Final";
+  kind === "preview" ? "Previsualización" : "Alta calidad";
 
 const utc = new Intl.DateTimeFormat("es", { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" });
 export const dateLabel = (iso: string) => utc.format(new Date(iso)) + " UTC";

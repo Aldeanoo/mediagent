@@ -12,12 +12,13 @@ import {
   WebAnalyticsResponse,
 } from "./analytics.ts";
 import { Brand, Business, MAX_RULE_ATTACHMENT_BYTES, Preferences, RULE_ATTACHMENT_MIMES, RuleAttachment, RuleAttachmentKind, StyleRule, WebsiteSettings } from "./business.ts";
-import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Revision } from "./content.ts";
-import { EditPlan } from "./edit-plan.ts";
+import { Calendar, Campaign, ContentItem, ContentItemFields, Deliverable, Publication, QaReport, Revision } from "./content.ts";
+import { EditPlan, RevisionMode } from "./edit-plan.ts";
 import { HardwareReport } from "./engine.ts";
 import { BusinessId, ContentId, DeviceId, IsoDate, JobId, RevisionId } from "./ids.ts";
 import { Device, DeviceMetadata, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
+import { UploadIssue } from "./version-upload.ts";
 import { BrowserBatchRequest, CreatePieceRequest, PathImportRequest, PathPreviewRequest } from "./intake.ts";
 
 /**
@@ -46,10 +47,33 @@ export const FeedbackBody = z.object({
   ruleText: z.string().max(300).optional(),
 });
 
-export const ReviseContentBody = z.object({ revisionId: RevisionId, editPlan: EditPlan.optional() }).strict();
+export const ReviseContentBody = z.object({
+  revisionId: RevisionId,
+  editPlan: EditPlan.optional(),
+  /** "replace" reworks the current version; it fails with `version_in_use` when that version is in use or pending */
+  mode: RevisionMode.default("new"),
+}).strict();
 export const ReviseContentResult = z.object({ revision: Revision, job: JobHandle });
 export type ReviseContentBody = z.infer<typeof ReviseContentBody>;
 export type ReviseContentResult = z.infer<typeof ReviseContentResult>;
+
+export const UseRevisionBody = z.object({ revisionId: RevisionId }).strict();
+/** `job` is the HQ render the version waits for; without it the version is already in use. */
+export const UseRevisionResult = z.object({ content: ContentItem, job: JobHandle.optional() });
+export type UseRevisionBody = z.infer<typeof UseRevisionBody>;
+export type UseRevisionResult = z.infer<typeof UseRevisionResult>;
+
+/**
+ * Browser upload of a finished video as the next version of a content. The server refuses it with the Spanish message of
+ * `uploadSizeBlocker` above `MAX_VERSION_UPLOAD_BYTES`, so the size has no bound here.
+ */
+export const RequestVersionUploadBody = z.object({ fileName: z.string().min(1).max(255), sizeBytes: z.number().int().positive(), mime: z.string() }).strict();
+export const CompleteVersionUploadBody = z.object({ objectKey: z.string().min(1).max(512) }).strict();
+/** `job` (type `import_version`) checks the video and creates the version; `warnings` come from the probe made on upload. */
+export const UploadVersionResult = z.object({ job: JobHandle, warnings: z.array(UploadIssue) });
+export type RequestVersionUploadBody = z.infer<typeof RequestVersionUploadBody>;
+export type CompleteVersionUploadBody = z.infer<typeof CompleteVersionUploadBody>;
+export type UploadVersionResult = z.infer<typeof UploadVersionResult>;
 
 export const UploadRequestBody = z.object({ fileName: z.string(), sizeBytes: z.number().int().positive().max(4 * 1024 ** 3), mime: z.string() });
 export const UploadTicket = z.object({ objectKey: z.string(), uploadUrl: z.string().url(), expiresAt: IsoDate });
@@ -96,7 +120,7 @@ const UmamiTraffic = z.discriminatedUnion("status", [
   UmamiReading.extend({ status: z.literal("empty"), siteId: z.uuid() }),
   UmamiReading.extend({ status: z.literal("ready"), siteId: z.uuid(), metrics: WebsiteTrafficMetrics }),
 ]);
-const EditorialPiece = ContentItem.pick({ id: true, campaignId: true, title: true, kind: true, status: true, createdAt: true, updatedAt: true });
+const EditorialPiece = ContentItemFields.pick({ id: true, campaignId: true, title: true, kind: true, status: true, createdAt: true, updatedAt: true });
 const EditorialRender = Deliverable.pick({ id: true, revisionId: true, kind: true, createdAt: true, sha256: true, renderSeconds: true })
   .extend({ contentId: ContentId, qa: QaReport.pick({ passed: true, at: true, fileSha256: true }).optional() });
 const EditorialJob = Job.pick({ id: true, type: true, status: true, attempts: true, createdAt: true, finishedAt: true }).extend({
@@ -118,7 +142,7 @@ export const AnalyticsReport = z.object({
     z.object({ status: z.literal("disabled") }),
     z.object({
       status: z.literal("ready"), language: Business.shape.languages.unwrap().shape.content.unwrap(),
-      approvedRevisions: z.array(z.object({ contentId: ContentId, revisionId: RevisionId, title: ContentItem.shape.title, number: Revision.shape.number })),
+      inUseRevisions: z.array(z.object({ contentId: ContentId, revisionId: RevisionId, title: ContentItem.shape.title, number: Revision.shape.number })),
     }),
   ]),
 });
@@ -163,7 +187,11 @@ export const SyncChange = z.object({
 export const SyncPushBody = z.object({ businessId: BusinessId, changes: z.array(SyncChange).max(500) });
 export const SyncPushResponse = z.object({
   applied: z.array(z.object({ entity: z.string(), id: z.string(), version: z.number().int() })),
-  conflicts: z.array(z.object({ entity: z.string(), id: z.string(), current: z.unknown() })),
+  conflicts: z.array(z.object({
+    entity: z.string(), id: z.string(), current: z.unknown(),
+    /** Set when the server refused this change on its own and applied the rest: the change stays pending. */
+    reason: z.object({ code: z.string(), message: z.string() }).optional(),
+  })),
 });
 export const SyncPullResponse = z.object({
   cursor: IsoDate,
@@ -304,8 +332,11 @@ export const API_ROUTES = {
   getContent: { method: "GET", path: "/v1/contents/:contentId", res: z.object({ content: ContentItem, revisions: z.array(Revision) }) },
   reviseContent: { method: "POST", path: "/v1/contents/:contentId/revise", body: ReviseContentBody, res: ReviseContentResult },
   sendFeedback: { method: "POST", path: "/v1/contents/:contentId/feedback", body: FeedbackBody, res: z.object({ job: JobHandle.optional(), rule: StyleRule.optional() }) },
-  approve: { method: "POST", path: "/v1/contents/:contentId/approve", body: z.object({ revisionId: RevisionId }), res: ContentItem },
-  renderFinal: { method: "POST", path: "/v1/revisions/:revisionId/render-final", res: JobHandle },
+  useRevision: { method: "POST", path: "/v1/contents/:contentId/use", body: UseRevisionBody, res: UseRevisionResult },
+  /** ticket to PUT a finished video (up to `MAX_VERSION_UPLOAD_BYTES`) that becomes the next version */
+  requestVersionUpload: { method: "POST", path: "/v1/contents/:contentId/version-upload", body: RequestVersionUploadBody, res: UploadTicket },
+  /** probes the uploaded video, refuses it on a blocker, and queues the `import_version` job that creates the version */
+  completeVersionUpload: { method: "POST", path: "/v1/contents/:contentId/version-upload/complete", body: CompleteVersionUploadBody, res: UploadVersionResult },
   deliverableUrl: { method: "GET", path: "/v1/deliverables/:deliverableId/url", res: SignedUrl },
   /** poster / storyboard / contact sheet of an asset or revision; `?file=poster|storyboard-01..10` */
   assetPosterUrl: { method: "GET", path: "/v1/assets/:assetId/poster-url", res: SignedUrl },
@@ -321,6 +352,8 @@ export const API_ROUTES = {
   createJob: { method: "POST", path: "/v1/jobs", body: CreateJobBody, res: JobHandle },
   workerClaim: { method: "POST", path: "/v1/worker/claim", body: WorkerClaimBody, res: z.object({ job: Job.nullable() }) },
   workerAssetSource: { method: "GET", path: "/v1/jobs/:jobId/assets/:assetId/source", res: z.object({ asset: MediaAsset, source: SignedUrl }) },
+  /** the uploaded video an `import_version` job processes */
+  workerVersionSource: { method: "GET", path: "/v1/jobs/:jobId/version-source", res: z.object({ source: SignedUrl }) },
   jobProgress: { method: "POST", path: "/v1/jobs/:jobId/progress", body: JobProgressBody, res: Job },
   jobComplete: { method: "POST", path: "/v1/jobs/:jobId/complete", res: Job },
   jobFail: { method: "POST", path: "/v1/jobs/:jobId/fail", res: Job },

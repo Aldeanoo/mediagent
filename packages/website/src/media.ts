@@ -1,7 +1,7 @@
 ﻿import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import sharp from "sharp";
-import type { Brand, Business, Calendar, ContentItem, Deliverable, MediaAsset, Preferences, Revision } from "@mos/schemas";
+import { MAX_VERSION_UPLOAD_BYTES, type Brand, type Business, type Calendar, type ContentItem, type Deliverable, type MediaAsset, type Preferences, type Revision } from "@mos/schemas";
 import type { Workspace } from "@mos/workspace";
 import type { BrandTheme, GenerateSiteOptions, SiteMediaItem } from "./types.ts";
 import type { PreparedMediaBundle } from "./mapper.ts";
@@ -11,7 +11,8 @@ export const DEFAULT_MAX_VIDEO_BYTES = 8_000_000;
 const MAX_IMAGE_EDGE = 1600;
 const MAX_IMAGE_BYTES = 1_000_000;
 const MAX_IMAGE_SOURCE_BYTES = 32_000_000;
-const MAX_VIDEO_SOURCE_BYTES = 512_000_000;
+/** The largest final file a version can have: an uploaded video (or its conversion) may reach it. */
+const MAX_VIDEO_SOURCE_BYTES = MAX_VERSION_UPLOAD_BYTES;
 const MAX_GALLERY_ITEMS = 6;
 const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);
@@ -118,15 +119,16 @@ async function generateOgImage(directory: string, source: string | undefined, bu
   return "media/og-image.jpg";
 }
 
-export function selectApprovedContents(
+/** The version in use of each content, best candidate first. Newer versions and statuses do not count. */
+export function selectContentsInUse(
   contents: ContentItem[],
   revisionsByContent: Record<string, Revision[]>,
 ): Array<{ content: ContentItem; revision: Revision }> {
   const picked: Array<{ content: ContentItem; revision: Revision }> = [];
   for (const content of contents) {
-    if (!content.approvedRevisionId || content.status === "rejected") continue;
+    if (!content.inUseRevisionId) continue;
     const revision = revisionsByContent[content.id]?.find(
-      (candidate) => candidate.id === content.approvedRevisionId && candidate.contentId === content.id,
+      (candidate) => candidate.id === content.inUseRevisionId && candidate.contentId === content.id,
     );
     if (revision) picked.push({ content, revision });
   }
@@ -183,8 +185,8 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
   const galleryItems: SiteMediaItem[] = [];
   const calendarByContent = new Map(calendar?.entries.map((entry) => [entry.contentId, entry.date]));
   let heroReel: SiteMediaItem | undefined;
-  const approved = selectApprovedContents(contents.filter((content) => content.businessId === business.id), revisionsByContent);
-  for (const { content, revision } of approved) {
+  const inUse = selectContentsInUse(contents.filter((content) => content.businessId === business.id), revisionsByContent);
+  for (const { content, revision } of inUse) {
     signal?.throwIfAborted();
     if (heroReel && galleryItems.length >= MAX_GALLERY_ITEMS) break;
     const revisionDirectory = resolve(workspace, relative(ws.dir, ws.revisionDir(content.campaignId, content.id, revision.number)));
@@ -232,7 +234,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
           warnings.push(`No se pudo preparar el reel «${content.title}» para la web (${maxVideoBytes} bytes de límite).`);
         }
       } else {
-        warnings.push(`El reel «${content.title}» no tiene un final local apto para la portada.`);
+        warnings.push(`El reel «${content.title}» no tiene en este equipo un vídeo en alta calidad apto para la portada.`);
       }
     }
 
@@ -265,7 +267,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
           caption: content.kind !== "reel" ? content.copy?.caption?.trim() : undefined,
         });
       } catch {
-        warnings.push(`No se pudo preparar una imagen aprobada de «${content.title}».`);
+        warnings.push(`No se pudo preparar una imagen de «${content.title}».`);
       }
     }
   }
@@ -273,7 +275,7 @@ export async function prepareWebsiteMedia(params: PrepareMediaParams): Promise<P
   const heroMedia = heroReel ?? galleryItems[0];
   const ogSource = heroMedia?.posterSrc ?? heroMedia?.imageSrc;
   const usingPlaceholders = !heroMedia;
-  if (usingPlaceholders) warnings.push("No hay material aprobado disponible para la web. Se usa una portada de marca.");
+  if (usingPlaceholders) warnings.push("No hay contenidos en uso con material disponible para la web. Se usa una portada de marca.");
   const ogImageSrc = await generateOgImage(publicMediaDir, ogSource ? basename(ogSource) : undefined, business, theme);
   return { logoSrc, logoWidth, logoHeight, ogImageSrc, heroMedia, galleryItems, usingPlaceholders, warnings };
 }

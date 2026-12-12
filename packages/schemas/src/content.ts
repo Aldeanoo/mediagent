@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { AssetId, BusinessId, CampaignId, ContentId, DeliverableId, IsoDate, PublicationId, ReportId, RevisionId, RuleId, Sha256 } from "./ids.ts";
-import { EditPlan, RenderKind } from "./edit-plan.ts";
+import { EditPlan, RenderKind, RevisionMode } from "./edit-plan.ts";
 import { FileLocation, Transcript } from "./media.ts";
 import { EditingPreferences } from "./business.ts";
+import { normalizeCampaignStatus, normalizeContent, normalizeContentStatus } from "./legacy.ts";
+import { MAX_VERSION_UPLOAD_BYTES, RevisionUpload, UploadIssue } from "./version-upload.ts";
 
 export const Platform = z.enum(["instagram", "facebook", "tiktok", "youtube", "website", "google_business"]);
 
@@ -11,7 +13,7 @@ export const Campaign = z.object({
   businessId: BusinessId,
   title: z.string(),
   objective: z.string(),
-  status: z.enum(["planning", "producing", "in_review", "approved", "scheduled", "done", "archived"]).default("planning"),
+  status: z.preprocess(normalizeCampaignStatus, z.enum(["planning", "producing", "scheduled", "done", "archived"])).default("planning"),
   sourceAssetIds: z.array(AssetId).default([]),
   contentIds: z.array(ContentId).default([]),
   createdAt: IsoDate,
@@ -21,13 +23,15 @@ export const Campaign = z.object({
 export type Campaign = z.infer<typeof Campaign>;
 
 /**
- * Lifecycle of one piece of content. A correction NEVER overwrites an approved revision.
- * draft → in_review → (changes_requested → in_review)* → approved → final_ready → scheduled → published
+ * What can be done with the CURRENT version. Which version is in use is a separate fact (`inUseRevisionId`).
+ * draft: it has no verified preview. rendering: its preview is queued or running. ready: its preview passed QA.
+ * An HQ render never changes it.
  */
-export const ContentStatus = z.enum(["draft", "rendering", "in_review", "changes_requested", "approved", "final_ready", "scheduled", "published", "rejected"]);
+export const ContentStatus = z.preprocess(normalizeContentStatus, z.enum(["draft", "rendering", "ready"]));
 export type ContentStatus = z.infer<typeof ContentStatus>;
 
-export const ContentItem = z.object({
+/** Plain object behind `ContentItem`, for schemas that pick fields. Parse stored records with `ContentItem`. */
+export const ContentItemFields = z.object({
   id: ContentId,
   businessId: BusinessId,
   campaignId: CampaignId,
@@ -39,12 +43,17 @@ export const ContentItem = z.object({
   copy: z.object({ caption: z.string().default(""), hashtags: z.array(z.string()).default([]) }).default({ caption: "", hashtags: [] }),
   status: ContentStatus.default("draft"),
   currentRevisionId: RevisionId.optional(),
-  approvedRevisionId: RevisionId.optional(),
+  /** the version the business uses: website, calendar and deliveries read only this one */
+  inUseRevisionId: RevisionId.optional(),
+  /** chosen version whose HQ render is not ready; it replaces the one in use when the render succeeds */
+  pendingUseRevisionId: RevisionId.optional(),
   scheduledFor: IsoDate.optional(),
   createdAt: IsoDate,
   updatedAt: IsoDate,
   version: z.number().int().nonnegative().default(1),
 });
+/** Accepts records stored before versions in use and returns them in the current shape. */
+export const ContentItem = Object.assign(z.preprocess(normalizeContent, ContentItemFields), { shape: ContentItemFields.shape });
 export type ContentItem = z.infer<typeof ContentItem>;
 
 export const QaCheck = z.object({
@@ -97,20 +106,83 @@ export const RevisionRenderInputs = z.object({
 });
 export type RevisionRenderInputs = z.infer<typeof RevisionRenderInputs>;
 
-/** One immutable version of a content item: plan + its renders + feedback. */
+/** Input of `render_preview` and `render_final` jobs. */
+export const RenderJobInput = z.object({
+  contentId: ContentId,
+  revisionId: RevisionId,
+  mode: RevisionMode.default("new"),
+  /** "replace" only: they become the version's plan and inputs when the render succeeds, never before */
+  plan: EditPlan.optional(),
+  renderInputs: RevisionRenderInputs.optional(),
+  /** "replace" only: preview the version had when the rework was requested. Another one means it changed since. */
+  replacesPreviewId: DeliverableId.optional(),
+  /** `render_final` only: digest of the inputs the person chose. A reworked version no longer matches. */
+  renderInputsSha256: Sha256.optional(),
+});
+export type RenderJobInput = z.infer<typeof RenderJobInput>;
+
+/** Input of an `import_version` job: a finished video that becomes the next version of a content. */
+export const ImportVersionJobInput = z.object({
+  contentId: ContentId,
+  /** a path on the device that runs the job, or the storage key of a browser upload */
+  source: z.discriminatedUnion("location", [
+    z.object({ location: z.literal("local"), path: z.string().min(1).max(4096) }),
+    z.object({ location: z.literal("remote"), objectKey: z.string().min(1).max(512) }),
+  ]),
+  fileName: z.string().min(1).max(255),
+  sizeBytes: z.number().int().positive().max(MAX_VERSION_UPLOAD_BYTES),
+  /** Object limit of a remote version upload at confirmation. Local and older jobs may omit it. */
+  maxFinalBytes: z.number().int().positive().max(MAX_VERSION_UPLOAD_BYTES).optional(),
+  /** of the file when it was chosen; other bytes later mean it changed */
+  sha256: Sha256,
+});
+export type ImportVersionJobInput = z.infer<typeof ImportVersionJobInput>;
+
+/**
+ * What a worker reports when an `import_version` job of a browser upload succeeds. The deliverables carry no
+ * `revisionId`: the API creates the version with both of them in one step. The final file is the uploaded object
+ * itself unless `converted` or `remuxed` (see `keptAsUploaded`).
+ */
+export const ImportVersionJobResult = z.object({
+  converted: z.boolean(),
+  remuxed: z.boolean().default(false),
+  sourceCodec: z.string().max(40).optional(),
+  warnings: z.array(UploadIssue).max(10),
+  final: Deliverable.omit({ revisionId: true }),
+  preview: Deliverable.omit({ revisionId: true }),
+  posterPath: z.string().optional(),
+  storyboardPaths: z.array(z.string()).max(10).optional(),
+});
+export type ImportVersionJobResult = z.infer<typeof ImportVersionJobResult>;
+
+/** How a version was made: rendered here from an edit plan, or uploaded as a finished video. */
+export const RevisionOrigin = z.enum(["generated", "upload"]);
+export type RevisionOrigin = z.infer<typeof RevisionOrigin>;
+
+/**
+ * One version of a content item: plan + its renders + feedback.
+ * Only the current version can be reworked, and never while it is in use or pending use.
+ * An uploaded version has no plan: `final` is the published file and `preview` its light copy, both verified.
+ */
 export const Revision = z.object({
   id: RevisionId,
   contentId: ContentId,
   number: z.number().int().positive(),
+  origin: RevisionOrigin.default("generated"),
+  /** only for `origin: "upload"` */
+  upload: RevisionUpload.optional(),
   editPlan: EditPlan.optional(),
   renderInputs: RevisionRenderInputs.optional(),
   preview: Deliverable.optional(),
+  /** HQ file, rendered when the version is chosen */
   final: Deliverable.optional(),
   posterPath: z.string().optional(),
   /** up to 10 frames, workspace-relative JPGs — used by the Deska panel */
   storyboardPaths: z.array(z.string()).max(10).default([]),
-  /** feedback the user gave ON this revision (leads to revision n+1) */
+  /** latest feedback the user gave ON this version */
   feedback: z.string().optional(),
+  /** earlier feedback on this version, oldest first */
+  previousFeedback: z.array(z.string()).default([]),
   /** rules learned from that feedback */
   learnedRuleIds: z.array(RuleId).default([]),
   createdAt: IsoDate,
