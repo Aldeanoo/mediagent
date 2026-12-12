@@ -103,7 +103,7 @@ export default function LandingPage() {
             </div>
             <div className="lp-callout lp-callout-final">
               <span className="lp-callout-icon"><Check size={16} aria-hidden="true" /></span>
-              <div><strong>Versión 2 · Final listo</strong><span>Desde los originales</span></div>
+              <div><strong>Versión 2 · En uso</strong><span>Alta calidad desde los originales</span></div>
             </div>
           </div>
           <div className="lp-hero-index">

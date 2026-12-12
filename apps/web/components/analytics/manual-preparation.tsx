@@ -50,7 +50,7 @@ export function ManualPreparation({
     if (sending || preparation.status !== "ready") return;
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const revision = preparation.approvedRevisions.find(
+    const revision = preparation.inUseRevisions.find(
       ({ revisionId }) => revisionId === fields.get("revision")
     );
     const platform = Platform.safeParse(fields.get("platform"));
@@ -100,15 +100,15 @@ export function ManualPreparation({
       <CardContent className="flex flex-col gap-4 text-sm">
         {preparation.status === "disabled" ? (
           <p className="text-muted-foreground">Preparación manual desactivada.</p>
-        ) : !preparation.approvedRevisions.length ? (
+        ) : !preparation.inUseRevisions.length ? (
           <p className="text-muted-foreground">
-            Aprueba una revisión en Studio para preparar una publicación.
+            Elige una versión en uso en Studio para preparar una publicación.
           </p>
         ) : (
           <form onSubmit={confirm} className="flex flex-col gap-4">
             <fieldset disabled={sending} className="grid gap-3.5 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5 sm:col-span-2">
-                <Label htmlFor="mp-revision">Revisión aprobada</Label>
+                <Label htmlFor="mp-revision">Versión en uso</Label>
                 <select
                   id="mp-revision"
                   className={nativeSelectClass}
@@ -117,9 +117,9 @@ export function ManualPreparation({
                   required
                 >
                   <option value="" disabled>
-                    Selecciona una revisión
+                    Selecciona una versión
                   </option>
-                  {preparation.approvedRevisions.map(({ revisionId, number, title }) => (
+                  {preparation.inUseRevisions.map(({ revisionId, number, title }) => (
                     <option key={revisionId} value={revisionId}>
                       {title} · v{number}
                     </option>

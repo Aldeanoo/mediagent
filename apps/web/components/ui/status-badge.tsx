@@ -8,22 +8,16 @@ import {
 
 export function ContentStatusBadge({ status }: { status: ContentStatus }) {
   const variant =
-    status === "approved" || status === "final_ready" || status === "published"
-      ? "success"
-      : status === "in_review" || status === "changes_requested" || status === "rendering"
-        ? "warning"
-        : status === "rejected"
-          ? "error"
-          : "neutral";
+    status === "ready" ? "success" : status === "rendering" ? "warning" : "neutral";
 
   return <Badge variant={variant}>{CONTENT_STATUS_LABELS[status] ?? status}</Badge>;
 }
 
 export function JobStatusBadge({ status }: { status: JobStatus }) {
   const variant =
-    status === "completed" || status === "approved"
+    status === "completed"
       ? "success"
-      : status === "review" || status === "processing" || status === "analyzing"
+      : status === "processing" || status === "analyzing"
         ? "warning"
         : status === "failed"
           ? "error"
@@ -34,9 +28,9 @@ export function JobStatusBadge({ status }: { status: JobStatus }) {
 
 export function CampaignStatusBadge({ status }: { status: string }) {
   const variant =
-    status === "approved" || status === "done" || status === "scheduled"
+    status === "done" || status === "scheduled"
       ? "success"
-      : status === "in_review" || status === "producing"
+      : status === "producing"
         ? "warning"
         : "neutral";
 
