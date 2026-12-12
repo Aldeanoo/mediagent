@@ -1,7 +1,8 @@
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
@@ -9,6 +10,8 @@ const TINY_PNG = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
   "hex"
 );
+
+const hash = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
 
 describe("MCP server", () => {
   it("lists tools and runs onboarding → rules with image attachments", async () => {
@@ -21,7 +24,8 @@ describe("MCP server", () => {
     const client = new Client({ name: "test", version: "0" });
     await client.connect(b);
     const tools = (await client.listTools()).tools.map((t) => t.name);
-    expect(tools).toEqual(expect.arrayContaining(["get_business", "render_preview", "request_changes", "get_panel_snapshot", "get_contact_sheet"]));
+    expect(tools).toEqual(expect.arrayContaining(["get_business", "render_preview", "request_changes", "use_revision", "get_panel_snapshot", "get_contact_sheet"]));
+    for (const removed of ["approve_revision", "render_final", "reopen_legacy_revision"]) expect(tools).not.toContain(removed);
     const created = await client.callTool({ name: "create_business", arguments: { business: { slug: "fuoco-lento", name: "Pizzeria Fuoco Lento", isExample: true, languages: { ui: "es", content: "it" } }, rules: [{ text: "El pizzaiolo aparece y habla", scope: "video" }] } });
     expect(created.isError).toBeFalsy();
 
@@ -66,4 +70,73 @@ describe("MCP server", () => {
     const bad = await client.callTool({ name: "import_media", arguments: { folder: "C:/not-authorized" } });
     expect(bad.isError).toBe(true);
   });
+
+  it("reworks the current version and puts the chosen one in use", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "mos-mcp-versions-")));
+    process.env.MOS_WORKSPACES_DIR = dir;
+    vi.stubEnv("MOS_IMPORT_ROOTS", dir);
+    const { createServer } = await import("../src/server.ts");
+    const { setEngine } = await import("@mos/core");
+    const write = async (path: string) => {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, "video");
+      return path;
+    };
+    const unused = async (): Promise<never> => { throw new Error("Not used in this test"); };
+    setEngine({
+      detectHardware: unused, makeProxy: unused, makeContactSheet: unused, transcribe: unused, enhancePhoto: unused,
+      probe: async (path) => ({ sha256: await hash(path), sizeBytes: 5, kind: "video", probe: { durationSec: 10, hasAudio: false, width: 1080, height: 1920, rotation: 0 } }),
+      validatePlan: async () => ({ ok: true, estimatedDurationSec: 5 }),
+      render: async (_plan, kind, ctx) => {
+        const outputPath = await write(join(ctx.outDir, `${kind}.mp4`));
+        return { outputPath, posterPath: await write(join(ctx.outDir, "poster.jpg")), storyboardPaths: [], commands: [],
+          deliverable: { kind, location: "local", mime: "video/mp4", width: 720, height: 1280, sizeBytes: 5, sha256: await hash(outputPath) } };
+      },
+      verify: async (path) => ({ passed: true, fileSha256: await hash(path), checks: [], at: new Date().toISOString() }),
+    });
+    const server = createServer();
+    const client = new Client({ name: "versions-test", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    await client.connect(b);
+    const call = async <T>(name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      const [text] = result.content as Array<{ text: string }>;
+      return { error: result.isError ? JSON.parse(text!.text).error.code as string : undefined, data: result.structuredContent as T };
+    };
+    const finish = async (jobId: string) => {
+      const { data } = await call<{ jobs: Array<{ status: string }> }>("wait_for_jobs", { jobIds: [jobId], seconds: 30 });
+      expect(data.jobs[0]?.status).toBe("completed");
+    };
+
+    await call("create_business", { business: { slug: "versions", name: "Versions", languages: { ui: "es", content: "it" } } });
+    const folder = join(dir, "footage");
+    await write(join(folder, "take.mov"));
+    await call("add_source_folder", { path: folder });
+    await finish((await call<{ jobId: string }>("import_media", { folder })).data.jobId);
+    const { data: { assets: [asset] } } = await call<{ assets: Array<{ id: string }> }>("list_media");
+    const { data: campaign } = await call<{ id: string }>("create_campaign", { title: "Lote", objective: "Reels" });
+    const { data: { id: contentId } } = await call<{ id: string }>("create_content", { campaignId: campaign.id, kind: "reel", title: "Horno" });
+
+    type Preview = { jobId: string; revision: { id: string; number: number } };
+    const plan = { title: "Horno", clips: [{ assetId: asset!.id, start: 0, end: 5 }] };
+    const first = (await call<Preview>("render_preview", { contentId, plan })).data;
+    await finish(first.jobId);
+    const reworked = (await call<Preview>("render_preview", { contentId, plan: { ...plan, title: "Horno lento" }, mode: "replace" })).data;
+    expect(reworked.revision).toEqual(first.revision);
+    await finish(reworked.jobId);
+
+    const revisionId = first.revision.id;
+    type Chosen = { content: Record<string, unknown>; job?: { jobId: string } };
+    const chosen = (await call<Chosen>("use_revision", { contentId, revisionId })).data;
+    expect(chosen.content).toMatchObject({ pendingUseRevisionId: revisionId });
+    await finish(chosen.job!.jobId);
+    const { data: list } = await call<{ contents: unknown[] }>("list_contents");
+    expect(list.contents).toEqual([expect.objectContaining({ status: "ready", currentRevisionId: revisionId, inUseRevisionId: revisionId })]);
+    expect((await call<Chosen>("use_revision", { contentId, revisionId })).data.job).toBeUndefined();
+    expect((await call("render_preview", { contentId, plan, mode: "replace" })).error).toBe("version_in_use");
+    await client.close();
+    await server.close();
+    vi.unstubAllEnvs();
+  }, 40_000);
 });

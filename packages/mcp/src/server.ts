@@ -5,11 +5,10 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
-import { CalendarEntry, MediaAnalysis, PanelIntakeCatalog, Report, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, type Job } from "@mos/schemas";
+import { CalendarEntry, MediaAnalysis, PanelIntakeCatalog, Report, RevisionMode, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, type Job } from "@mos/schemas";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
-  approveRevision,
   buildPanelSnapshot,
   buildRuleAttachmentsPanelState,
   buildWebsitePanelState,
@@ -21,15 +20,14 @@ import {
   kickRunner,
   proposeRevision,
   previewSourceFolder,
-  queueFinalRender,
   queueWebsiteBuild,
   recordAnalysis,
-  reopenLegacyRevision,
   requestChanges,
   retryLocalJob,
   scanFolder,
   validateLocalSource,
   toPanelTransport,
+  useRevision,
   startWebsitePreview,
   websitePreviewDirectory,
 } from "@mos/core";
@@ -363,10 +361,10 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "render_preview",
-    { description: "Crea una revisión con insumos fijados y renderiza la preview, el storyboard y el QA. Incluye las reglas activas en rulesApplied.", inputSchema: { ...businessArg, contentId: z.string(), plan: z.record(z.string(), z.unknown()), transcriptModel: transcriptArgs.model } },
-    safe(async ({ business, contentId, plan, transcriptModel }) => {
+    { description: "Genera la preview, el storyboard y el QA de un plan. Con mode \"new\" (por defecto) crea otra versión. Con mode \"replace\" rehace la actual, que conserva su plan y su preview hasta que el render termina bien. Una versión en uso o pendiente de uso no se rehace (error version_in_use): crea otra. Incluye las reglas activas en rulesApplied.", inputSchema: { ...businessArg, contentId: z.string(), plan: z.record(z.string(), z.unknown()), mode: RevisionMode.default("new"), transcriptModel: transcriptArgs.model } },
+    safe(async ({ business, contentId, plan, mode, transcriptModel }) => {
       const w = await ws(business);
-      const { revision, job } = await proposeRevision(w, contentId, plan, transcriptModel);
+      const { revision, job } = await proposeRevision(w, contentId, plan, { mode, transcriptModel });
       start(w);
       return ok({ revision: { id: revision.id, number: revision.number }, ...jobView(job) });
     }),
@@ -374,7 +372,7 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "get_content",
-    { description: "A content with all its revisions (plan, preview/final deliverables, QA, feedback, learned rules).", inputSchema: { ...businessArg, contentId: z.string() } },
+    { description: "A content with all its versions (plan, preview, HQ file, QA, feedback, learned rules). inUseRevisionId is the version in use; pendingUseRevisionId was chosen and waits for its HQ render.", inputSchema: { ...businessArg, contentId: z.string() } },
     safe(async ({ business, contentId }) => {
       const w = await ws(business);
       const revisions = (await w.revisions(contentId)).map(({ renderInputs, ...revision }) => ({
@@ -392,40 +390,29 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "list_contents",
-    { description: "List contents with status and current revision.", inputSchema: { ...businessArg, campaignId: z.string().optional() } },
+    { description: "List contents with status, current version, version in use and version pending use.", inputSchema: { ...businessArg, campaignId: z.string().optional() } },
     safe(async ({ business, campaignId }) => {
       const w = await ws(business);
-      return ok({ campaigns: await w.campaigns(), contents: (await w.contents(campaignId)).map((c) => ({ id: c.id, campaignId: c.campaignId, title: c.title, kind: c.kind, status: c.status, currentRevisionId: c.currentRevisionId, approvedRevisionId: c.approvedRevisionId })) });
+      return ok({ campaigns: await w.campaigns(), contents: (await w.contents(campaignId)).map((c) => ({ id: c.id, campaignId: c.campaignId, title: c.title, kind: c.kind, status: c.status, currentRevisionId: c.currentRevisionId, inUseRevisionId: c.inUseRevisionId, pendingUseRevisionId: c.pendingUseRevisionId })) });
     }),
   );
 
   server.registerTool(
     "request_changes",
-    { description: "Record the owner's correction on a revision. By default the correction becomes a PERSISTENT BUSINESS RULE (learnRule) so future edits respect it. Then build the next plan with render_preview.", inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string(), feedback: z.string().min(1), learnRule: z.boolean().default(true), ruleText: z.string().optional().describe("Generalized rule wording, e.g. 'El pizzaiolo debe aparecer hablando en los 3 primeros segundos'"), ruleScope: z.enum(["video", "photo", "copy", "web", "all"]).default("video") } },
+    { description: "Record the owner's correction on the current version, also when it is in use. The content does not change. By default the correction becomes a PERSISTENT BUSINESS RULE (learnRule) so future edits respect it. Then build the next plan with render_preview: another version, or the current one with mode \"replace\".", inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string(), feedback: z.string().min(1), learnRule: z.boolean().default(true), ruleText: z.string().optional().describe("Generalized rule wording, e.g. 'El pizzaiolo debe aparecer hablando en los 3 primeros segundos'"), ruleScope: z.enum(["video", "photo", "copy", "web", "all"]).default("video") } },
     safe(async ({ business, ...input }) => ok(await requestChanges(await ws(business), input))),
   );
 
   server.registerTool(
-    "approve_revision",
-    { description: "The owner approves a specific revision (never implicit).", inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string() } },
-    safe(async ({ business, contentId, revisionId }) => ok(await approveRevision(await ws(business), contentId, revisionId))),
-  );
-
-  server.registerTool(
-    "render_final",
-    { description: "Render the approved revision from the ORIGINAL files at final quality, then verify. Returns jobId.", inputSchema: { ...businessArg, contentId: z.string() } },
-    safe(async ({ business, contentId }) => {
+    "use_revision",
+    { description: "Put a version in use, only when the owner chooses it. Any version with a verified preview works, not only the current one. With its HQ file ready it is in use at once. Without it, returns the job that renders it from the ORIGINAL files: the version waits in pendingUseRevisionId and replaces the one in use when the job succeeds. If that job fails, call this tool again.", inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string() } },
+    safe(async ({ business, contentId, revisionId }) => {
       const w = await ws(business);
-      const job = await queueFinalRender(w, contentId);
-      start(w);
-      return ok(jobView(job));
+      const { content, job } = await useRevision(w, contentId, revisionId);
+      if (job) start(w);
+      return ok({ content, job: job && jobView(job) });
     }),
   );
-
-  server.registerTool("reopen_legacy_revision", {
-    description: "Reabre una aprobación antigua sin insumos fijados ni final verificado para generar otra preview y pedir una nueva aprobación explícita.",
-    inputSchema: { ...businessArg, contentId: z.string(), revisionId: z.string() },
-  }, safe(async ({ business, contentId, revisionId }) => ok(await reopenLegacyRevision(await ws(business), contentId, revisionId))));
 
   // ===== Website Studio =====
   server.registerTool(
@@ -515,7 +502,7 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "set_calendar",
-    { description: "Actualiza el calendario con la versión leída. Una confirmación local requiere contenido aprobado.", inputSchema: { ...businessArg, entries: z.array(CalendarEntry), expectedVersion: z.number().int().positive() } },
+    { description: "Actualiza el calendario con la versión leída. Una entrada confirmed requiere que el contenido tenga una versión en uso.", inputSchema: { ...businessArg, entries: z.array(CalendarEntry), expectedVersion: z.number().int().positive() } },
     safe(async ({ business, entries, expectedVersion }) => ok(await (await ws(business)).setCalendar(entries, expectedVersion))),
   );
 
