@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { OnboardingWizard } from "../components/onboarding/onboarding-wizard.tsx";
+import { OnboardingFlow } from "../components/onboarding/onboarding-flow.tsx";
 import { buildLocalDemoResult } from "../components/onboarding/research-types.ts";
-import { createInitialMockState } from "../lib/mock-data.ts";
+import { chip, clickNext, fillBusiness, sseResponse } from "./onboarding-helpers.tsx";
 
 const { router, isMockMode, createBusiness, getAuthHeaders } = vi.hoisted(() => ({
   router: { push: vi.fn(), replace: vi.fn(), refresh: vi.fn() },
@@ -23,21 +23,6 @@ vi.mock("@/lib/api", async (load) => ({
   api: { createBusiness, getAuthHeaders },
 }));
 
-function sseResponse(events: Array<{ event: string; data: unknown }>) {
-  const payload = events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    start(controller) {
-      controller.enqueue(encoder.encode(payload));
-      controller.close();
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: { "Content-Type": "text/event-stream" },
-  });
-}
-
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
@@ -47,72 +32,50 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  delete (window as unknown as { SpeechRecognition?: unknown }).SpeechRecognition;
 });
 
-it("never saves during AI research or inline editing, requires explicit confirmation, and saves edited values", async () => {
+it("never saves while the research runs or the AI chips are edited, only on the final screen", async () => {
   const demo = buildLocalDemoResult();
   const realResult = {
     ...demo,
     isExample: false,
     searchMethod: "minimax_web_search" as const,
-    querySummary: "Restaurante El Horno · Madrid",
     profile: {
       ...demo.profile,
       name: { value: "Restaurante El Horno", confidence: "high" as const, sourceUrl: "https://elhorno.example", sourceLabel: "elhorno.example (JSON-LD)" },
-      email: { value: null, confidence: null, sourceUrl: null, sourceLabel: null },
     },
   };
-
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValueOnce(
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
     sseResponse([
       { event: "progress", data: { step: "searching_web", label: "Buscando…", progress: 50 } },
       { event: "result", data: realResult },
     ]),
-  ));
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  createBusiness.mockResolvedValueOnce({ business: { id: "biz_1" } });
 
-  const { business } = createInitialMockState().businesses[0]!;
-  createBusiness.mockResolvedValueOnce({ business });
+  render(<OnboardingFlow />);
+  fillBusiness("Restaurante El Horno", "Madrid");
+  clickNext();
 
-  render(<OnboardingWizard />);
-
-  // Enter AI onboarding path
-  fireEvent.click(screen.getByRole("button", { name: /rellenar con ia/i }));
-  fireEvent.change(screen.getByLabelText(/háblame de tu negocio/i), {
-    target: { value: "Tengo un restaurante en Madrid llamado El Horno" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /investigar mi negocio/i }));
-
-  // Verification banner appears, sources and confidence shown, unfound field empty
-  expect(await screen.findByText(/¿esta información es correcta\?/i)).toBeVisible();
-  expect(screen.getByText(/la ia puede equivocarse\. revisa antes de guardar/i)).toBeVisible();
-  expect(screen.getByRole("link", { name: /elhorno\.example/i })).toHaveAttribute("href", "https://elhorno.example");
-  expect(screen.getAllByText(/confianza alta/i).length).toBeGreaterThan(0);
-  expect(screen.getAllByText(/no encontrado/i).length).toBeGreaterThan(0);
-
-  // CRITICAL: Nothing saved yet!
+  expect(await screen.findByRole("heading", { name: "Qué haces" })).toBeVisible();
+  expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({ description: "Restaurante El Horno", city: "Madrid" });
   expect(createBusiness).not.toHaveBeenCalled();
 
-  // Inline editing via "Corregir"
-  fireEvent.click(screen.getAllByRole("button", { name: /^corregir$/i })[0]!);
-  const nameInput = screen.getByLabelText(/nombre del negocio/i);
-  fireEvent.change(nameInput, { target: { value: "El Horno de Mario" } });
-  expect(screen.getByText(/editado por ti/i)).toBeVisible();
-
-  // Still NOT saved while editing!
+  clickNext();
+  expect(await screen.findByRole("heading", { name: "A quién le hablas" })).toBeVisible();
+  clickNext();
+  expect(await screen.findByRole("heading", { name: "Redes y cámara" })).toBeVisible();
   expect(createBusiness).not.toHaveBeenCalled();
 
-  // Explicit confirmation saves
-  fireEvent.click(screen.getByRole("button", { name: /sí, es correcto — guardar/i }));
+  fireEvent.click(chip(/alguien habla a cámara/i));
+  fireEvent.click(screen.getByRole("button", { name: "Crear negocio" }));
   await waitFor(() => expect(createBusiness).toHaveBeenCalledTimes(1));
-  expect(createBusiness.mock.calls[0]?.[0].business).toMatchObject({
-    name: "El Horno de Mario",
-    slug: "el-horno-de-mario",
-  });
+  expect(createBusiness.mock.calls[0]?.[0].business).toMatchObject({ name: "Restaurante El Horno", slug: "restaurante-el-horno" });
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/app"));
 });
 
-it("handles homonym disambiguation before showing the verification form", async () => {
+it("asks which homonym is the owner's before reading any data", async () => {
   const demo = buildLocalDemoResult();
   const fetchMock = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(
@@ -131,30 +94,12 @@ it("handles homonym disambiguation before showing the verification form", async 
         },
       ]),
     )
-    .mockResolvedValueOnce(
-      sseResponse([
-        {
-          event: "result",
-          data: {
-            ...demo,
-            status: "ready",
-            isExample: false,
-            profile: {
-              ...demo.profile,
-              city: { value: "Sevilla", confidence: "high", sourceUrl: "https://sevilla.example", sourceLabel: "sevilla.example" },
-            },
-          },
-        },
-      ]),
-    );
+    .mockResolvedValueOnce(sseResponse([{ event: "result", data: { ...demo, status: "ready", isExample: false } }]));
   vi.stubGlobal("fetch", fetchMock);
 
-  render(<OnboardingWizard />);
-  fireEvent.click(screen.getByRole("button", { name: /rellenar con ia/i }));
-  fireEvent.change(screen.getByLabelText(/háblame de tu negocio/i), {
-    target: { value: "Tengo un restaurante que se llama La Fonda de Mario" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /investigar mi negocio/i }));
+  render(<OnboardingFlow />);
+  fillBusiness("La Fonda de Mario");
+  clickNext();
 
   expect(await screen.findByText(/encontramos varios negocios parecidos/i)).toBeVisible();
   expect(createBusiness).not.toHaveBeenCalled();
@@ -162,15 +107,14 @@ it("handles homonym disambiguation before showing the verification form", async 
   fireEvent.click(screen.getByRole("radio", { name: /sevilla/i }));
   fireEvent.click(screen.getByRole("button", { name: /investigar este negocio/i }));
 
-  expect(await screen.findByText(/¿esta información es correcta\?/i)).toBeVisible();
-  expect(screen.getByText("Sevilla")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Qué haces" })).toBeVisible();
   expect(fetchMock).toHaveBeenCalledTimes(2);
   const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
   expect(secondBody.selectedCandidate).toMatchObject({ name: "La Fonda de Mario", city: "Sevilla" });
   expect(createBusiness).not.toHaveBeenCalled();
 });
 
-it("shows clear error when MINIMAX_API_KEY is missing and lets user run the fictional demo", async () => {
+it("shows the missing-key error, keeps the owner on screen 1 and still offers the fictional example", async () => {
   const demo = buildLocalDemoResult();
   vi.stubGlobal("fetch", vi.fn<typeof fetch>()
     .mockResolvedValueOnce(
@@ -180,57 +124,14 @@ it("shows clear error when MINIMAX_API_KEY is missing and lets user run the fict
     )
     .mockResolvedValueOnce(sseResponse([{ event: "result", data: demo }])));
 
-  render(<OnboardingWizard />);
-  fireEvent.click(screen.getByRole("button", { name: /rellenar con ia/i }));
-  fireEvent.change(screen.getByLabelText(/háblame de tu negocio/i), {
-    target: { value: "Mi panadería artesanal" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /investigar mi negocio/i }));
+  render(<OnboardingFlow />);
+  fillBusiness("Mi panadería artesanal");
+  clickNext();
 
   expect(await screen.findByRole("alert")).toHaveTextContent(/MINIMAX_API_KEY/i);
+  expect(screen.getByRole("heading", { name: "Tu negocio" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /probar ejemplo «la fonda de mario»/i }));
-  expect(await screen.findByText(/ejemplo ficticio · la fonda de mario/i)).toBeVisible();
+
+  expect(await screen.findByRole("heading", { name: "Qué haces" })).toBeVisible();
   expect(createBusiness).not.toHaveBeenCalled();
-});
-
-it("supports Web Speech API dictation when available in the browser", () => {
-  type SpeechResultPayload = {
-    resultIndex: number;
-    results: Array<{ isFinal: boolean; 0: { transcript: string } }>;
-  };
-  const holder: { current: MockSpeechRecognition | null } = { current: null };
-
-  class MockSpeechRecognition {
-    lang = "";
-    continuous = false;
-    interimResults = false;
-    onresult: ((ev: SpeechResultPayload) => void) | null = null;
-    onerror = null;
-    onend: (() => void) | null = null;
-    start = vi.fn();
-    stop = vi.fn(() => { this.onend?.(); });
-    abort = vi.fn();
-    constructor() {
-      holder.current = this;
-    }
-  }
-
-  (window as unknown as { SpeechRecognition: typeof MockSpeechRecognition }).SpeechRecognition = MockSpeechRecognition;
-
-  render(<OnboardingWizard />);
-  fireEvent.click(screen.getByRole("button", { name: /rellenar con ia/i }));
-  const micBtn = screen.getByRole("button", { name: /dictar por voz/i });
-  fireEvent.click(micBtn);
-  expect(holder.current?.start).toHaveBeenCalledTimes(1);
-
-  act(() => {
-    holder.current?.onresult?.({
-      resultIndex: 0,
-      results: [{ isFinal: true, 0: { transcript: "Tengo un restaurante llamado La Fonda de Mario" } }],
-    });
-  });
-
-  expect(screen.getByLabelText(/háblame de tu negocio/i)).toHaveValue("Tengo un restaurante llamado La Fonda de Mario");
-  fireEvent.click(screen.getByRole("button", { name: /detener dictado/i }));
-  expect(holder.current?.stop).toHaveBeenCalledTimes(1);
 });
