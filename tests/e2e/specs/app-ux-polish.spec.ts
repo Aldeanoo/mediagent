@@ -213,8 +213,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await drawer.getByRole("button", { name: "Anclar asistente" }).click();
     await expect(sidebarChatLink).toHaveCount(0);
     await page.goto("/app/chat");
-    await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
-    await expect(page.getByRole("heading", { level: 2, name: "Asistente del proyecto" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Asistente del proyecto" })).toBeVisible();
   });
 
   if (process.env.APP_UX_SCREENSHOTS === "1") {

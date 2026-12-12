@@ -129,7 +129,7 @@ test("the demo account email fits at 390px", async ({ page }) => {
 test("back and forward restore Chat and the previous page view", async ({ page }) => {
   await page.goto("/app/analytics?tab=web");
   const chat = page.locator('[data-sidebar="sidebar"]').getByRole("link", { name: "Chat", exact: true });
-  const heading = page.getByRole("heading", { name: "Chat", level: 1 });
+  const heading = page.getByRole("heading", { name: "Asistente del proyecto", level: 1 });
   const webAnalytics = page.getByRole("navigation", { name: "Secciones de analíticas" })
     .getByRole("link", { name: "Web", exact: true });
 
@@ -146,6 +146,5 @@ test("back and forward restore Chat and the previous page view", async ({ page }
   await page.goForward();
   await expect(page).toHaveURL("/app/chat");
   await expect(heading).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Asistente del proyecto" })).toBeVisible();
   await expect(chat).toHaveAttribute("aria-current", "page");
 });

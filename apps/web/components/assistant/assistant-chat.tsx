@@ -163,11 +163,14 @@ export function AssistantChat({ variant, pathname, headingId, actions }: {
   const historyKey = "mos.assistant.v1:" + (demo ? "fuoco-lento-demo" : `${userEmail ?? "cuenta"}:${businessId}`);
   const { status, failed, retry } = useAssistantStatus();
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
+  // On /app/chat this is the page title; in the drawer it sits under the host page's h1.
+  const Heading = variant === "page" ? "h1" : "h2";
   return (
     <section aria-labelledby={headingId} className={cn(
       "flex min-w-0 flex-col overflow-hidden bg-background text-foreground",
-      // The page variant sits under the page header and leaves room for it.
-      variant === "page" ? "h-[max(36rem,calc(100dvh-15.5rem))] rounded-2xl border" : "h-full",
+      // The page variant fills the flex column its host gives it. The message list scrolls; when the fixed
+      // rows plus the list's minimum height do not fit, the section grows and the page scrolls too.
+      variant === "page" ? "min-h-0 flex-1" : "h-full",
     )}>
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b px-4 py-4 sm:px-5">
         <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -175,7 +178,7 @@ export function AssistantChat({ variant, pathname, headingId, actions }: {
             <Sparkles aria-hidden="true" className="size-4" />
           </span>
           <div className="flex min-w-0 flex-col items-start gap-1.5">
-            <h2 id={headingId} className="text-base leading-tight font-semibold">Asistente del proyecto</h2>
+            <Heading id={headingId} className="text-base leading-tight font-semibold">Asistente del proyecto</Heading>
             <Badge variant={status?.available ? "secondary" : "outline"} className="h-auto max-w-full whitespace-normal text-left">
               {status?.available ? <span className="size-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" /> : null}
               {status ? `Prueba ${status.label} · ${status.available ? "API habilitada" : "API no configurada"}`
@@ -195,14 +198,15 @@ export function AssistantChat({ variant, pathname, headingId, actions }: {
 
       {mounted ? <ChatSession key={historyKey} {...{
         historyKey, businessId: businessId ?? undefined, businessName, pathname, status, failed, retry, refreshAll,
+        variant,
       }} /> : <div className="flex-1" />}
     </section>
   );
 }
 
-function ChatSession({ historyKey, businessId, businessName, pathname, status: service, failed, retry, refreshAll }: {
+function ChatSession({ historyKey, businessId, businessName, pathname, status: service, failed, retry, refreshAll, variant }: {
   historyKey: string; businessId?: string; businessName: string; pathname: string;
-  status: ChatStatus | null; failed: boolean; retry: () => void; refreshAll: () => Promise<void>;
+  status: ChatStatus | null; failed: boolean; retry: () => void; refreshAll: () => Promise<void>; variant: "page" | "drawer";
 }) {
   const maxInput = service?.maxInputChars ?? 4000;
   const transport = useMemo(() => chatTransport(businessId, maxInput), [businessId, maxInput]);
@@ -263,8 +267,10 @@ function ChatSession({ historyKey, businessId, businessName, pathname, status: s
   const live = streaming ? "MiniMax está respondiendo." : hasAnswer ? "Respuesta disponible." : "";
   return (
     <>
-      <StickToBottom className="relative min-h-0 flex-1" initial="instant" resize="instant">
-        <StickToBottom.Content scrollClassName="h-full overscroll-contain" className="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-5 px-4 py-5 sm:px-5">
+      {/* The scroller is absolute so the message history never counts towards the height of the page.
+          Only the drawer contains overscroll: on a short viewport the chat page has to scroll on past the list. */}
+      <StickToBottom className={cn("relative flex-1", variant === "page" ? "min-h-24" : "min-h-0")} initial="instant" resize="instant">
+        <StickToBottom.Content scrollClassName={cn("absolute inset-0", variant === "drawer" && "overscroll-contain")} className="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-5 px-4 py-5 sm:px-5">
           {messages.length ? (
             <div aria-label="Conversación" role="log" aria-live="off" className="flex min-w-0 flex-col gap-6">
               {messages.map((message, index) => (
