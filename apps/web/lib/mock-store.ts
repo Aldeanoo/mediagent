@@ -2,6 +2,7 @@ import {
   ANALYTICS_EXTENSION_NAME,
   Brand,
   type BrowserBatchRequest,
+  type CreateCampaignBody,
   type CreatePieceRequest,
   type PathPreviewRequest,
   Business,
@@ -794,6 +795,16 @@ export const mockStore = {
     return readState()
       .campaigns.filter((c) => c.businessId === businessId)
       .map((c) => Campaign.parse(c));
+  },
+
+  createCampaign(businessId: string, body: CreateCampaignBody): Campaign {
+    const state = readState();
+    if (!state.businesses.some((b) => b.business.id === businessId)) throw notFound();
+    const now = nowIso();
+    const campaign = Campaign.parse({ ...body, id: newId("campaign"), businessId, createdAt: now, updatedAt: now });
+    state.campaigns.push(campaign);
+    persistState(state);
+    return campaign;
   },
 
   getCampaign(campaignId: string): { campaign: Campaign; contents: ContentItem[] } {

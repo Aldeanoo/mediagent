@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CreatePieceRequest, Platform, type Campaign, type ContentItem, type MediaAsset } from "@mos/schemas";
 import { Button } from "@/components/ui/button";
+import { CreateCampaignForm } from "./create-campaign.tsx";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -12,8 +13,8 @@ import { PLATFORM_LABELS } from "@/lib/utils";
 
 const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 
-export function CreatePiece({ businessId, assetIds, onCreated }: {
-  businessId: string; assetIds: string[]; onCreated(content: ContentItem): void;
+export function CreatePiece({ businessId, assetIds, onCreated, onCampaignCreated }: {
+  businessId: string; assetIds: string[]; onCreated(content: ContentItem): void; onCampaignCreated?(campaign: Campaign): void;
 }) {
   const [inventory, setInventory] = React.useState<{ assets: MediaAsset[]; campaigns: Campaign[] }>();
   const [selected, setSelected] = React.useState(() => new Set(assetIds.slice(0, 60)));
@@ -22,6 +23,8 @@ export function CreatePiece({ businessId, assetIds, onCreated }: {
   const [filter, setFilter] = React.useState("");
   const [working, setWorking] = React.useState(false);
   const [reload, setReload] = React.useState(0);
+  const [campaignId, setCampaignId] = React.useState("");
+  const [creatingCampaign, setCreatingCampaign] = React.useState(false);
   const prefix = React.useId();
   const requestId = React.useRef<string | null>(null);
   const busy = React.useRef(false);
@@ -65,8 +68,20 @@ export function CreatePiece({ businessId, assetIds, onCreated }: {
   </div>;
   if (!inventory) return <p role="status" className="text-sm text-muted-foreground">Cargando inventario y campañas…</p>;
   const afterFilter = inventory.assets.filter(({ fileName }) => fileName.toLowerCase().includes(filter.toLowerCase()));
-  return (
-    <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
+  return (<>
+    {creatingCampaign && (
+      <div className="flex min-w-0 flex-col gap-3">
+        <p className="text-sm font-medium">Nueva campaña</p>
+        <CreateCampaignForm businessId={businessId} onCancel={() => setCreatingCampaign(false)}
+          onCreated={(campaign) => {
+            setInventory((current) => current && { ...current, campaigns: [...current.campaigns, campaign] });
+            setCampaignId(campaign.id);
+            setCreatingCampaign(false);
+            onCampaignCreated?.(campaign);
+          }} />
+      </div>
+    )}
+    <form onSubmit={submit} hidden={creatingCampaign} className="flex min-w-0 flex-col gap-4">
       <FieldGroup className="gap-4">
         <Field><FieldLabel htmlFor={prefix + "-title"}>Título</FieldLabel><Input id={prefix + "-title"} name="title" required maxLength={120} autoComplete="off" /></Field>
         <Field><FieldLabel htmlFor={prefix + "-objective"}>Objetivo</FieldLabel><Textarea id={prefix + "-objective"} name="objective" required maxLength={1000} rows={2} /></Field>
@@ -79,11 +94,14 @@ export function CreatePiece({ businessId, assetIds, onCreated }: {
           </Field>
           <Field>
             <FieldLabel htmlFor={prefix + "-campaign"}>Campaña</FieldLabel>
-            <select className={selectClass} id={prefix + "-campaign"} name="campaign" required>
+            <select className={selectClass} id={prefix + "-campaign"} name="campaign" required value={campaignId} onChange={(event) => setCampaignId(event.target.value)}>
               <option value="">Elige una campaña</option>
               {inventory.campaigns.map(({ id, title }) => <option key={id} value={id}>{title}</option>)}
             </select>
-            {!inventory.campaigns.length && <FieldDescription>El negocio aún no tiene campañas.</FieldDescription>}
+            {!inventory.campaigns.length && <>
+              <FieldDescription>El negocio aún no tiene campañas. Crea una para poder crear la pieza.</FieldDescription>
+              <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setCreatingCampaign(true)}>Crear campaña</Button>
+            </>}
           </Field>
         </div>
       </FieldGroup>
@@ -113,5 +131,5 @@ export function CreatePiece({ businessId, assetIds, onCreated }: {
         {working ? "Preparando pieza…" : "Crear pieza"}
       </Button></div>
     </form>
-  );
+  </>);
 }
