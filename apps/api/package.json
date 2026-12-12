@@ -9,7 +9,7 @@
     "start": "tsx src/index.ts",
     "db:migrate": "tsx src/migrate.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "node scripts/bundle-vercel.mjs && vitest run"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "3.0.103",
