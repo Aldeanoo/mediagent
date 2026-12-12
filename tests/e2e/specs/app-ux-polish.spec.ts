@@ -37,7 +37,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/app/analytics");
 
-    const socialTab = page.getByRole("tab", { name: "Redes sociales", exact: true });
+    const socialTab = page.getByRole("navigation", { name: "Secciones de analíticas" }).getByRole("link", { name: "Redes sociales", exact: true });
     await expect(socialTab).toBeVisible();
     await socialTab.click();
     await expect(page.getByRole("heading", { name: "Importar estadísticas" })).toBeVisible();
@@ -277,7 +277,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
             });
 
             await page.goto("/app/analytics?tab=redes");
-            await expect(page.getByRole("tab", { name: "Redes sociales" })).toBeVisible();
+            await expect(page.getByRole("navigation", { name: "Secciones de analíticas" }).getByRole("link", { name: "Redes sociales", exact: true })).toBeVisible();
             await page.keyboard.press("Control+j");
             const drawer = page.getByRole("dialog", { name: "Asistente del proyecto" });
             await expect(drawer).toBeVisible();

@@ -3,9 +3,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { BarChart3 } from "lucide-react";
-import { AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
+import { ANALYTICS_TABS, AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { PageBody } from "@/components/workspace/page-layout";
+import { PageSubnav, usePageTabs } from "@/components/workspace/page-subnav";
 import {
   EmptyStateCard,
   InfoBanner,
@@ -15,10 +16,20 @@ import {
 import { Button } from "@/components/ui/button";
 
 export default function AnalyticsPage() {
+  return (
+    <Suspense fallback={<LoadingSkeleton rows={3} />}>
+      <Analytics />
+    </Suspense>
+  );
+}
+
+function Analytics() {
   const { activeBusinessId, activeBundle, isMock, loading, refreshAll } = useWorkspace();
+  const nav = usePageTabs(ANALYTICS_TABS);
 
   return (
     <PageBody className="workspace-view-enter">
+      {activeBusinessId ? <PageSubnav nav={nav} label="Secciones de analíticas" /> : null}
       <PageHeader
         icon={BarChart3}
         title="Analíticas e informes"
@@ -37,17 +48,16 @@ export default function AnalyticsPage() {
         />
       ) : null}
       {activeBusinessId ? (
-        <Suspense fallback={<LoadingSkeleton rows={3} />}>
-          <AnalyticsDashboard
-            key={activeBusinessId}
-            businessId={activeBusinessId}
-            business={activeBundle?.business}
-            isMock={isMock}
-            onBusinessUpdated={() => {
-              void refreshAll();
-            }}
-          />
-        </Suspense>
+        <AnalyticsDashboard
+          key={activeBusinessId}
+          nav={nav}
+          businessId={activeBusinessId}
+          business={activeBundle?.business}
+          isMock={isMock}
+          onBusinessUpdated={() => {
+            void refreshAll();
+          }}
+        />
       ) : loading ? (
         <LoadingSkeleton rows={3} />
       ) : (
