@@ -5,5 +5,5 @@
   "buildCommand": "node scripts/bundle-vercel.mjs",
   "outputDirectory": "dist/public",
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
-  "functions": { "api/index.ts": { "maxDuration": 60 } }
+  "functions": { "api/index.ts": { "maxDuration": 120 } }
 }
