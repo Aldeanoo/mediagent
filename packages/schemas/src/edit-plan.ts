@@ -165,3 +165,7 @@ export type EditPlan = z.infer<typeof EditPlan>;
 
 export const RenderKind = z.enum(["preview", "final"]);
 export type RenderKind = z.infer<typeof RenderKind>;
+
+/** Where an edit goes: another version, or the current one reworked in place. */
+export const RevisionMode = z.enum(["new", "replace"]);
+export type RevisionMode = z.infer<typeof RevisionMode>;

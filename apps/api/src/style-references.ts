@@ -15,7 +15,7 @@ import type { Row, Transaction } from "./repo.ts";
 
 type Routes = typeof API_ROUTES;
 type Body<K extends keyof Routes> = Routes[K] extends { body: infer S extends z.ZodType } ? z.output<S> : never;
-type Storage = Pick<ObjectStorage, "upload" | "signedUrl" | "objectSize" | "readObject"> & Partial<Pick<ObjectStorage, "deleteObject">>;
+type Storage = Pick<ObjectStorage, "upload" | "signedUrl" | "objectSize" | "readObject" | "remove">;
 const kind = "style-reference";
 const handle = (job: Job) => ({ jobId: job.id, status: job.status });
 const noStorage = () => new ApiFailure(503, "storage_unavailable", "Configura el almacenamiento para subir vídeos de referencia.");
@@ -220,7 +220,7 @@ export async function deleteReference(tx: Transaction, actor: Actor, storage: St
   if (row.data.deletedAt) return { deleted: true as const };
   if (row.data.jobId !== observed.data.jobId) throw conflict(row.data.reference);
   const upload = row.data.upload;
-  if (upload && !storage?.deleteObject) throw noStorage();
+  if (upload && !storage?.remove) throw noStorage();
   const now = await tx.now();
   const devices = new Set(row.data.deviceIds);
   if (job && ["queued", "processing", "analyzing"].includes(job.data.status)) {
@@ -245,7 +245,7 @@ export async function deleteReference(tx: Transaction, actor: Actor, storage: St
     const current = await getRow(tx, actor, "content", content.id, true);
     if (current.data.styleReferenceId === id) await compareAndPut(tx, "content", current, { ...current.data, styleReferenceId: undefined, updatedAt: now });
   }
-  if (upload) await storage!.deleteObject!(businessId, kind, id, upload.fileName);
+  if (upload) await storage!.remove(businessId, kind, id, upload.fileName);
   return { deleted: true as const, job: cleanup[0] && handle(cleanup[0]) };
 }
 

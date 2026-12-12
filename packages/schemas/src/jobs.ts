@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HardwareReport } from "./engine.ts";
 import { BusinessId, DeviceId, IsoDate, JobId, NotificationId, Sha256 } from "./ids.ts";
+import { normalizeJobStatus } from "./legacy.ts";
 
 export const JobType = z.enum([
   "import", // register files from an authorized folder (hash + probe)
@@ -12,7 +13,8 @@ export const JobType = z.enum([
   "contact_sheet", // frames grid for agent vision
   "transcribe", // faster-whisper word timestamps
   "render_preview", // EditPlan -> 720p preview + storyboard
-  "render_final", // approved revision -> final master
+  "render_final", // chosen version -> HQ master
+  "import_version", // uploaded finished video -> checked version n+1 with its preview
   "photo_enhance",
   "qa",
   "build_website",
@@ -22,16 +24,14 @@ export const JobType = z.enum([
 export type JobType = z.infer<typeof JobType>;
 export const LocalWorkerJobType = JobType.exclude(["import", "intake_batch", "qa", "report"]);
 
-export const JobStatus = z.enum(["queued", "analyzing", "processing", "review", "approved", "completed", "failed", "cancelled"]);
+export const JobStatus = z.preprocess(normalizeJobStatus, z.enum(["queued", "analyzing", "processing", "completed", "failed", "cancelled"]));
 export type JobStatus = z.infer<typeof JobStatus>;
 
 /** Allowed transitions. Anything else is a bug and must be rejected. */
 export const JOB_TRANSITIONS: Record<JobStatus, readonly JobStatus[]> = {
   queued: ["analyzing", "processing", "cancelled", "failed"],
-  analyzing: ["processing", "review", "completed", "failed", "cancelled"],
-  processing: ["review", "completed", "failed", "cancelled", "queued" /* lease expired → requeue */],
-  review: ["approved", "processing" /* changes requested */, "cancelled"],
-  approved: ["processing", "completed"],
+  analyzing: ["processing", "completed", "failed", "cancelled"],
+  processing: ["completed", "failed", "cancelled", "queued" /* lease expired → requeue */],
   completed: [],
   failed: ["queued" /* retry */],
   cancelled: [],

@@ -8,7 +8,7 @@ import { exists, Workspace } from "@mos/workspace";
 const repositoryWorkspaces = join(import.meta.dirname, "..", "workspaces");
 const root = resolve(process.env.MOS_WORKSPACES_DIR ?? repositoryWorkspaces);
 const args = process.argv.slice(2);
-const footage = resolve(args.find((arg) => arg !== "--approve-preview") ?? process.env.MOS_DEMO_FOOTAGE ?? "C:/Users/Aldea/Desktop/0112");
+const footage = resolve(args.find((arg) => arg !== "--use-preview") ?? process.env.MOS_DEMO_FOOTAGE ?? "C:/Users/Aldea/Desktop/0112");
 const existing = new Workspace("fuoco-lento", root);
 const alreadySeeded = await exists(existing.p("business.json"));
 if (alreadySeeded && !(await existing.business()).isExample) throw new Error("fuoco-lento ya existe como negocio real.");
@@ -84,12 +84,12 @@ if (!alreadySeeded) {
 await ws.addSource(footage, "Lote cocina (material real)");
 console.log(`Espacio de la demo en ${ws.dir}`);
 
-if (args.includes("--approve-preview")) {
-  const child = spawn(process.execPath, ["--import", "tsx", join(import.meta.dirname, "e2e-demo.ts"), "approve"], {
+if (args.includes("--use-preview")) {
+  const child = spawn(process.execPath, ["--import", "tsx", join(import.meta.dirname, "e2e-demo.ts"), "use"], {
     cwd: join(import.meta.dirname, ".."),
     env: { ...process.env, MOS_WORKSPACES_DIR: root, MOS_DEMO_FOOTAGE: footage },
     stdio: "inherit",
   });
   const [code] = await once(child, "exit");
-  if (code !== 0) throw new Error("No se pudo generar y aprobar la nueva vista previa de la demo.");
+  if (code !== 0) throw new Error("No se pudo generar y elegir la nueva versión de la demo.");
 }

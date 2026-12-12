@@ -108,7 +108,7 @@ export function AppearanceSettings() {
           <div className="workspace-page-body flex flex-col rounded-lg border bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-accent p-3 text-accent-foreground">
               <p className="font-semibold">Estudio de contenido</p>
-              <Badge variant="secondary"><Check aria-hidden="true" /> Aprobado</Badge>
+              <Badge variant="secondary"><Check aria-hidden="true" /> En uso</Badge>
             </div>
             <div>
               <p className="font-medium">Del banco al horno</p>

@@ -1,7 +1,10 @@
-import { BusinessId, MAX_UPLOAD_BYTES, UploadRequestBody, SignedUrl, UploadTicket } from "@mos/schemas";
+import { BusinessId, MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, UploadRequestBody, SignedUrl, UploadTicket, versionStorageLimitIssue } from "@mos/schemas";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export { MAX_UPLOAD_BYTES };
+export { MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES };
+/** No ticket allows a larger object: only version uploads (and their published files) reach it. */
+const MAX_OBJECT_BYTES = MAX_VERSION_UPLOAD_BYTES;
+const BYTES_PER_MB = 1_000_000;
 const downloadSeconds = 120;
 
 interface SignedObject {
@@ -76,12 +79,28 @@ export class SupabaseStorageProvider implements StorageProvider {
 
 /** Apply Marketing OS object naming, upload limits, and signed URL policies to a provider. */
 export class ObjectStorage {
-  constructor(private provider: StorageProvider, private request: typeof fetch = fetch) {}
+  readonly versionUploadMaxBytes: number;
 
-  async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string }) {
+  constructor(private provider: StorageProvider, private request: typeof fetch = fetch,
+    maxObjectMB = process.env.MOS_STORAGE_MAX_OBJECT_MB) {
+    const bytes = Math.floor(Number(maxObjectMB?.trim() || 50) * BYTES_PER_MB);
+    if (!Number.isSafeInteger(bytes) || bytes < 1) {
+      throw new Error("MOS_STORAGE_MAX_OBJECT_MB debe ser un tamaño positivo en MB.");
+    }
+    this.versionUploadMaxBytes = Math.min(bytes, MAX_OBJECT_BYTES);
+  }
+
+  /** `maxBytes` raises the 50 MB limit for a version upload, up to `MAX_VERSION_UPLOAD_BYTES`. */
+  async upload(businessId: string, kind: string, id: string, input: { fileName: string; sizeBytes: number; mime: string },
+    options: { maxBytes?: number; versionUpload?: boolean } = {}) {
     const { fileName, sizeBytes, mime } = UploadRequestBody.parse(input);
-    if (sizeBytes > MAX_UPLOAD_BYTES) {
-      throw new StorageInputError("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
+    const maxBytes = Math.min(options.maxBytes ?? MAX_UPLOAD_BYTES, MAX_OBJECT_BYTES);
+    if (options.versionUpload && sizeBytes > this.versionUploadMaxBytes) {
+      throw new StorageInputError(versionStorageLimitIssue(this.versionUploadMaxBytes).message);
+    }
+    if (sizeBytes > maxBytes) {
+      throw new StorageInputError(maxBytes > MAX_UPLOAD_BYTES ? "El vídeo supera 500 MB."
+        : "El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
     }
     if (!/^[\w.+-]+\/[\w.+-]+$/u.test(mime)) throw new StorageInputError("El tipo de archivo no es válido.");
     const key = objectKey(businessId, kind, id, fileName);
@@ -92,11 +111,12 @@ export class ObjectStorage {
   async signedUrl(businessId: string, kind: string, id: string, file: string) {
     const key = objectKey(businessId, kind, id, file);
     const object = await this.provider.head(key);
-    if (!object || object.sizeBytes > MAX_UPLOAD_BYTES) return SignedUrl.parse({ location: "local" });
+    if (!object || object.sizeBytes > MAX_OBJECT_BYTES) return SignedUrl.parse({ location: "local" });
     return SignedUrl.parse({ location: "remote", ...await this.provider.presignGet(key, downloadSeconds) });
   }
 
-  async deleteObject(businessId: string, kind: string, id: string, file: string) {
+  /** Deletes a business-scoped object; deleting one that does not exist is not an error. */
+  async remove(businessId: string, kind: string, id: string, file: string) {
     await this.provider.delete(objectKey(businessId, kind, id, file));
   }
 
@@ -104,10 +124,12 @@ export class ObjectStorage {
     return (await this.provider.head(objectKey(businessId, kind, id, file)))?.sizeBytes ?? null;
   }
 
-  async readObject(businessId: string, kind: string, id: string, file: string) {
+  /** `timeoutMs` bounds the whole read, body included; a 500 MB version needs more than the default minute. */
+  async readObject(businessId: string, kind: string, id: string, file: string, options: { timeoutMs?: number } = {}) {
     const key = objectKey(businessId, kind, id, file);
-    const signed = await this.provider.presignGet(key, downloadSeconds);
-    const response = await this.request(signed.url, { signal: AbortSignal.timeout(60_000), redirect: "error" }).catch(() => {
+    const timeoutMs = options.timeoutMs ?? 60_000;
+    const signed = await this.provider.presignGet(key, Math.max(downloadSeconds, Math.ceil(timeoutMs / 1000)));
+    const response = await this.request(signed.url, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" }).catch(() => {
       throw unavailable();
     });
     if (!response.ok || !response.body) {

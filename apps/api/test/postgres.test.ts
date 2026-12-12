@@ -20,17 +20,26 @@ const migrations = [
   "010_device_capabilities.sql",
   "011_device_extension_metadata.sql",
   "012_data_read_indexes.sql",
+  "013_version_uploads.sql",
   "014_style_references.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {
   const scripts = await Promise.all(migrations.map((file) =>
     readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8")));
+  const styles = scripts.pop()!;
   const batches = bundleUpgrade
     ? [...scripts.slice(0, 3), scripts.slice(3).join("\n\n")]
     : scripts;
+  const dispatcher = () => db.query<{ definition: string }>(
+    "select pg_get_functiondef('public.mos_commit_ops(jsonb)'::regprocedure) as definition");
   for (let pass = 0; pass < 2; pass++) {
     for (const sql of batches) await db.exec(sql);
+    const before = (await dispatcher()).rows;
+    expect(before[0]?.definition).toContain("'version_upload'");
+    await db.exec(styles);
+    await db.exec(styles);
+    expect((await dispatcher()).rows).toEqual(before);
   }
 }
 
@@ -329,6 +338,17 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
       op: "put", entity: "asset_upload", id: assetId, businessId: cloudBusiness.id, data: reservation, expected: null,
     }])]);
     expect((await db.query("select data from public.asset_uploads where id = $1", [assetId])).rows).toEqual([{ data: reservation }]);
+    const uploadId = newId("deliverable");
+    const ticket = { id: uploadId, contentId: newId("content"), fileName: "reel.mp4", sizeBytes: 120, mime: "video/mp4", expiresAt: now };
+    const referenceId = newId("styleReference");
+    await db.query("select public.mos_commit_style_ops($1::jsonb)", [JSON.stringify([
+      { op: "put", entity: "style_reference", id: referenceId, businessId: cloudBusiness.id, data: { id: referenceId }, expected: null },
+      { op: "put", entity: "version_upload", id: uploadId, businessId: cloudBusiness.id, data: ticket, expected: null },
+    ])]);
+    expect((await db.query("select id from public.style_references where id = $1", [referenceId])).rows)
+      .toEqual([{ id: referenceId }]);
+    expect((await db.query("select data, content_id from public.version_uploads where id = $1", [uploadId])).rows)
+      .toEqual([{ data: ticket, content_id: ticket.contentId }]);
 
     const linkHash = "a".repeat(64);
     const device = newId("device");
@@ -522,7 +542,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     for (const table of [
       "organizations", "members", "businesses", "assets", "campaigns", "contents", "revisions",
       "deliverables", "jobs", "notifications", "publications", "reports", "calendar",
-      "devices", "link_codes", "asset_uploads",
+      "devices", "link_codes", "asset_uploads", "version_uploads",
       "analytics_integrations", "analytics_daily_snapshots", "analytics_post_snapshots", "rule_attachments",
     ]) {
       await expect(db.query(`select 1 from public.${table}`)).rejects.toThrow("permission denied");

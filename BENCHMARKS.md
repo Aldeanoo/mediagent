@@ -25,16 +25,16 @@ Este informe reúne las cuatro ramas revisadas en `perf/audit`. Las cifras detal
 | 9 | Proxy HDR NVDEC/`scale_cuda`, fallback CPU `zscale` | Mantenido | Proxy real: 17,15 → 4,83 s. | CPU 61,72 → 12,50 s; RSS del árbol 700,9 → 536,9 MB; spawns FFmpeg 3 → 2. VRAM pico observado 606 → 712 MB. |
 | 10 | Menos procesos FFmpeg para hojas/storyboards/render | Mantenido | Hoja de contacto: 18,48 → 15,91 s; render: 26,64 → 21,15 s. | Spawns: contacto 12 → 5; render 17 → 6. Render-pair: 35 → 8 spawns; QA completo pasó 3/3 veces. |
 | 11 | Caché por hash de derivados y mezcla de audio | Mantenido | Preview + final + QA: 63,24 → 45,85 s. | Spawns FFmpeg 35 → 8; final 34,47 → 22,59 s. Hash SHA-256 completo valida cada derivado; cache de audio limitada por LRU. |
-| 12 | Contexto y herramientas de chat por intención | Mantenido | Tokens de entrada: media de 7.333 → 4.104 por turno (−44,0%). | Completion media 1.387 → 1.389; latencia 4.292 → 4.047 ms, sin atribuir mejora. Se conserva `propose_change` y la aprobación explícita. |
+| 12 | Contexto y herramientas de chat por intención | Mantenido | Tokens de entrada: media de 7.333 → 4.104 por turno (−44,0%). | Completion media 1.387 → 1.389; latencia 4.292 → 4.047 ms, sin atribuir mejora. Se conserva `propose_change` y la confirmación explícita para elegir una versión. |
 | 13 | Carga dinámica de pestañas analíticas web | Descartado tras evaluación | Ruta analytics: 546,2 → 518,8 KB transferidos (−4,0%). | No alcanza el umbral de 5%; no se retuvo el cambio. Las otras rutas variaron como máximo ±0,5 KB. |
 
 ## Riesgos, límites y controles
 
 - La mejora Supabase se aprecia en filas y bytes; las muestras de latencia de red no mejoraron y tienen p95 variable. El benchmark real hace solo consultas `GET` y no modifica datos.
 - Las búsquedas difusas no se trasladaron a SQL porque la prueba degradó p50. La paginación es optativa y usa cursor; las llamadas sin `limit` siguen completas para MCP, CLI, panel y web.
-- Los hashes completos protegen la integridad y pueden mantener la importación limitada por lectura en discos lentos. Las cachés no borran registros históricos aprobados. RSS de Node no es RSS total del árbol y la VRAM no se midió en todos los escenarios.
+- Los hashes completos protegen la integridad y pueden mantener la importación limitada por lectura en discos lentos. Las cachés no borran registros de versiones anteriores. RSS de Node no es RSS total del árbol y la VRAM no se midió en todos los escenarios.
 - El proxy GPU depende de códecs y aceleradores instalados. Si no están disponibles o fallan, se conserva la ruta CPU `zscale`. La calidad y el QA del render permanecen como gates.
-- El clasificador de chat puede usar contexto general más amplio ante mensajes ambiguos. Las mediciones de proveedor son muestras pequeñas; la autorización, el aislamiento por negocio y la aprobación humana no se reducen.
+- El clasificador de chat puede usar contexto general más amplio ante mensajes ambiguos. Las mediciones de proveedor son muestras pequeñas; la autorización, el aislamiento por negocio y la confirmación humana se mantienen.
 
 Escape hatches disponibles (también documentados en [`.env.example`](.env.example)):
 

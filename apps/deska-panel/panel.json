@@ -22,11 +22,11 @@
     }
   },
   "agent": {
-    "summary": "Envía el estado del negocio y consulta las decisiones guardadas en el panel.",
+    "summary": "Muestra el estado de un negocio de Marketing OS y guarda sus decisiones de revisión. Una escritura con businessId solo se aplica a ese negocio.",
     "actions": [
       {
         "name": "get_pending_decisions",
-        "description": "Lee hasta cuatro decisiones del negocio activo. Usa el último decisionId como afterDecisionId para continuar tras un fallo transitorio.",
+        "description": "Lee hasta tres decisiones del negocio activo. Para seguir, envía su businessId y el último decisionId como afterDecisionId.",
         "kind": "read",
         "input": {
           "type": "object",
@@ -37,8 +37,7 @@
             },
             "afterDecisionId": {
               "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
+              "minimum": 1
             }
           },
           "required": []
@@ -60,17 +59,28 @@
                     "maxLength": 40
                   },
                   "revision": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
+                    "type": "integer"
                   },
                   "decision": {
                     "type": "string",
                     "enum": [
-                      "approve",
-                      "request_changes"
+                      "use_revision",
+                      "request_changes",
+                      "upload_version"
                     ],
                     "maxLength": 15
+                  },
+                  "path": {
+                    "type": "string",
+                    "maxLength": 512
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "replace"
+                    ],
+                    "maxLength": 7
                   },
                   "feedback": {
                     "type": "string",
@@ -85,8 +95,7 @@
                   },
                   "decisionId": {
                     "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
+                    "minimum": 1
                   }
                 },
                 "required": [
@@ -97,7 +106,7 @@
                   "decisionId"
                 ]
               },
-              "maxItems": 4
+              "maxItems": 3
             },
             "hasMore": {
               "type": "boolean"
@@ -120,7 +129,7 @@
       },
       {
         "name": "ack_decisions",
-        "description": "Confirma las decisiones tras consultar el núcleo. Envía el businessId leído y cada decisionId con applied, stale, not_found o rejected. Deja en cola los fallos transitorios.",
+        "description": "Confirma decisiones tramitadas en el núcleo, con el businessId leído y el outcome de cada decisionId. Los fallos transitorios no se confirman.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -135,14 +144,11 @@
                     "maxLength": 40
                   },
                   "revision": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
+                    "type": "integer"
                   },
                   "decisionId": {
                     "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
+                    "minimum": 1
                   },
                   "outcome": {
                     "type": "string",
@@ -173,8 +179,539 @@
         }
       },
       {
+        "name": "get_website_request",
+        "description": "Lee la solicitud de Generar sitio web, con su negocio y su hora. El resultado va con set_website.",
+        "kind": "read",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "object",
+              "properties": {
+                "businessId": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "requestedAt": {
+                  "type": "string",
+                  "maxLength": 40
+                }
+              },
+              "required": [
+                "businessId",
+                "requestedAt"
+              ]
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 7,
+              "enum": [
+                "failed",
+                "invalid"
+              ]
+            }
+          },
+          "required": []
+        }
+      },
+      {
+        "name": "set_intake_preview",
+        "description": "Entrega la vista previa de una carpeta local, o su error, para la solicitud de ingesta activa.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "requestId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "previewJobId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "manifest": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "files": {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "durationSec": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "name",
+                  "sizeBytes"
+                ]
+              }
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "businessId",
+            "requestId"
+          ]
+        }
+      },
+      {
+        "name": "set_intake_batch",
+        "description": "Muestra el progreso o el resultado de una importación de medios.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "requestId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "assetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "total": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "processing",
+                "completed",
+                "failed"
+              ],
+              "maxLength": 10
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "businessId",
+            "requestId",
+            "label",
+            "assetIds",
+            "total",
+            "status",
+            "progress"
+          ]
+        }
+      },
+      {
+        "name": "set_job",
+        "description": "Añade o actualiza un trabajo. Los terminados se ven cinco minutos.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "jobId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "type": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "progress": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "label": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "jobId",
+            "type",
+            "status",
+            "progress"
+          ]
+        }
+      },
+      {
+        "name": "focus_content",
+        "description": "Abre una ficha e intenta reproducir su vídeo si autoplay es true.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "contentId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "autoplay": {
+              "type": "boolean"
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "contentId",
+            "autoplay"
+          ]
+        }
+      },
+      {
+        "name": "remove_content",
+        "description": "Retira una ficha de la vista.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "contentId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "contentId"
+          ]
+        }
+      },
+      {
+        "name": "set_calendar",
+        "description": "Reemplaza las entradas del calendario.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "entries": {
+              "maxItems": 60,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "date": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "contentId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "platform": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "status": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "date",
+                  "contentId",
+                  "platform",
+                  "status"
+                ]
+              }
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "entries"
+          ]
+        }
+      },
+      {
+        "name": "set_website",
+        "description": "Muestra la generación del sitio, la ruta local de index.html y una captura opcional de media/.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "jobId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "createdAt": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "localPath": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "posterFile": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "error": {
+              "type": "string",
+              "maxLength": 400
+            }
+          },
+          "required": [
+            "businessId",
+            "jobId",
+            "createdAt",
+            "status"
+          ]
+        }
+      },
+      {
+        "name": "upsert_content",
+        "description": "Añade o actualiza una ficha con sus medios de media/, incluidos los storyboardFiles.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "contentId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "status": {
+              "type": "string",
+              "maxLength": 30
+            },
+            "revision": {
+              "type": "integer"
+            },
+            "revisionId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "inUseRevisionId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "pendingUseRevisionId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "highQuality": {
+              "type": "string",
+              "enum": [
+                "preparing",
+                "failed"
+              ],
+              "maxLength": 9
+            },
+            "uploaded": {
+              "type": "boolean"
+            },
+            "uploadNotes": {
+              "type": "string",
+              "maxLength": 1000
+            },
+            "planBase": {
+              "type": "integer"
+            },
+            "processingUpload": {
+              "type": "boolean"
+            },
+            "videoFile": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "posterFile": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "storyboardFiles": {
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            },
+            "caption": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "qaSummary": {
+              "type": "string",
+              "maxLength": 500
+            },
+            "updatedAt": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "contentId",
+            "title",
+            "status",
+            "revision",
+            "updatedAt"
+          ]
+        }
+      },
+      {
+        "name": "set_intake_catalog",
+        "description": "Actualiza las campañas, los medios y los equipos disponibles para crear piezas o importar.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "campaigns": {
+              "maxItems": 30,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "assets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "devices": {
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "online": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name",
+                  "online"
+                ]
+              }
+            }
+          },
+          "required": [
+            "businessId",
+            "campaigns",
+            "assets"
+          ]
+        }
+      },
+      {
         "name": "get_panel_state",
-        "description": "Consulta el negocio activo, los recuentos, las revisiones visibles y la ficha abierta.",
+        "description": "Lee el negocio activo, los recuentos, las fichas visibles con su revisión y la ficha abierta.",
         "kind": "read",
         "input": {
           "type": "object",
@@ -245,9 +782,7 @@
                     "maxLength": 40
                   },
                   "revision": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -265,9 +800,7 @@
                   "maxLength": 40
                 },
                 "revision": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
+                  "type": "integer"
                 }
               },
               "required": [
@@ -295,8 +828,92 @@
         }
       },
       {
+        "name": "set_rules",
+        "description": "Reemplaza las reglas del negocio y sus miniaturas opcionales de media/.",
+        "kind": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "rules": {
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "active": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "source"
+                ]
+              }
+            },
+            "attachments": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "ruleId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "kind": {
+                    "type": "string",
+                    "maxLength": 9,
+                    "enum": [
+                      "do",
+                      "dont",
+                      "reference"
+                    ]
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "caption": {
+                    "type": "string",
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "ruleId",
+                  "file"
+                ]
+              },
+              "maxItems": 50
+            },
+            "businessId": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "required": [
+            "rules"
+          ]
+        }
+      },
+      {
         "name": "set_snapshot",
-        "description": "Reemplaza la vista del negocio. Envía storyboardFiles por separado con upsert_content.",
+        "description": "Reemplaza la vista completa del negocio. Las fichas con storyboardFiles se completan después con upsert_content.",
         "kind": "write",
         "input": {
           "type": "object",
@@ -326,19 +943,13 @@
               "type": "object",
               "properties": {
                 "videos": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
+                  "type": "integer"
                 },
                 "photos": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
+                  "type": "integer"
                 },
                 "analyzed": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
+                  "type": "integer"
                 },
                 "totalMinutes": {
                   "type": "number"
@@ -378,9 +989,40 @@
                     "maxLength": 30
                   },
                   "revision": {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
+                    "type": "integer"
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "inUseRevisionId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "pendingUseRevisionId": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "highQuality": {
+                    "type": "string",
+                    "enum": [
+                      "preparing",
+                      "failed"
+                    ],
+                    "maxLength": 9
+                  },
+                  "uploaded": {
+                    "type": "boolean"
+                  },
+                  "uploadNotes": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "planBase": {
+                    "type": "integer"
+                  },
+                  "processingUpload": {
+                    "type": "boolean"
                   },
                   "videoFile": {
                     "type": "string",
@@ -521,594 +1163,6 @@
             "rules",
             "calendar",
             "updatedAt"
-          ]
-        }
-      },
-      {
-        "name": "upsert_content",
-        "description": "Añade o actualiza una ficha con medios locales opcionales. Envía businessId para acotar la escritura al negocio.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "contentId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "title": {
-              "type": "string",
-              "maxLength": 120
-            },
-            "status": {
-              "type": "string",
-              "maxLength": 30
-            },
-            "revision": {
-              "type": "integer",
-              "minimum": -9007199254740991,
-              "maximum": 9007199254740991
-            },
-            "videoFile": {
-              "type": "string",
-              "maxLength": 200
-            },
-            "posterFile": {
-              "type": "string",
-              "maxLength": 200
-            },
-            "storyboardFiles": {
-              "maxItems": 10,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "maxLength": 200
-              }
-            },
-            "caption": {
-              "type": "string",
-              "maxLength": 2000
-            },
-            "qaSummary": {
-              "type": "string",
-              "maxLength": 500
-            },
-            "updatedAt": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "contentId",
-            "title",
-            "status",
-            "revision",
-            "updatedAt"
-          ]
-        }
-      },
-      {
-        "name": "remove_content",
-        "description": "Retira una ficha de la vista.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "contentId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "contentId"
-          ]
-        }
-      },
-      {
-        "name": "set_job",
-        "description": "Añade o actualiza un trabajo. Los trabajos cerrados siguen visibles durante cinco minutos.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "jobId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "type": {
-              "type": "string",
-              "maxLength": 30
-            },
-            "status": {
-              "type": "string",
-              "maxLength": 30
-            },
-            "progress": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            },
-            "label": {
-              "type": "string",
-              "maxLength": 200
-            },
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "jobId",
-            "type",
-            "status",
-            "progress"
-          ]
-        }
-      },
-      {
-        "name": "set_rules",
-        "description": "Reemplaza las reglas que se muestran para el negocio y sus miniaturas locales opcionales.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "rules": {
-              "maxItems": 50,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "text": {
-                    "type": "string",
-                    "maxLength": 300
-                  },
-                  "source": {
-                    "type": "string",
-                    "maxLength": 20
-                  },
-                  "active": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "id",
-                  "text",
-                  "source"
-                ]
-              }
-            },
-            "attachments": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "ruleId": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "kind": {
-                    "type": "string",
-                    "maxLength": 9,
-                    "enum": [
-                      "do",
-                      "dont",
-                      "reference"
-                    ]
-                  },
-                  "file": {
-                    "type": "string",
-                    "maxLength": 200
-                  },
-                  "caption": {
-                    "type": "string",
-                    "maxLength": 300
-                  }
-                },
-                "required": [
-                  "ruleId",
-                  "file"
-                ]
-              },
-              "maxItems": 50
-            },
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "rules"
-          ]
-        }
-      },
-      {
-        "name": "set_calendar",
-        "description": "Reemplaza las entradas del calendario que se muestran.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "entries": {
-              "maxItems": 60,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "date": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "contentId": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "platform": {
-                    "type": "string",
-                    "maxLength": 20
-                  },
-                  "status": {
-                    "type": "string",
-                    "maxLength": 20
-                  }
-                },
-                "required": [
-                  "date",
-                  "contentId",
-                  "platform",
-                  "status"
-                ]
-              }
-            },
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "entries"
-          ]
-        }
-      },
-      {
-        "name": "focus_content",
-        "description": "Abre una ficha e intenta reproducir su vídeo si se solicita.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "contentId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "autoplay": {
-              "type": "boolean"
-            },
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            }
-          },
-          "required": [
-            "contentId",
-            "autoplay"
-          ]
-        }
-      },
-      {
-        "name": "get_website_request",
-        "description": "Lee la solicitud de Generar sitio web. Llama a generate_website en Marketing OS para ese negocio y envía el estado del trabajo con set_website.",
-        "kind": "read",
-        "input": {
-          "type": "object",
-          "properties": {},
-          "required": []
-        },
-        "output": {
-          "type": "object",
-          "properties": {
-            "request": {
-              "type": "object",
-              "properties": {
-                "businessId": {
-                  "type": "string",
-                  "maxLength": 40
-                },
-                "requestedAt": {
-                  "type": "string",
-                  "maxLength": 40
-                }
-              },
-              "required": [
-                "businessId",
-                "requestedAt"
-              ]
-            },
-            "error": {
-              "type": "string",
-              "maxLength": 7,
-              "enum": [
-                "failed",
-                "invalid"
-              ]
-            }
-          },
-          "required": []
-        }
-      },
-      {
-        "name": "set_website",
-        "description": "Muestra el estado de la generación, la ruta local de index.html y una captura opcional desde media/.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "jobId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "createdAt": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "status": {
-              "type": "string",
-              "maxLength": 30
-            },
-            "localPath": {
-              "type": "string",
-              "maxLength": 1024
-            },
-            "sizeBytes": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
-            "posterFile": {
-              "type": "string",
-              "maxLength": 200
-            },
-            "error": {
-              "type": "string",
-              "maxLength": 400
-            }
-          },
-          "required": [
-            "businessId",
-            "jobId",
-            "createdAt",
-            "status"
-          ]
-        }
-      },
-      {
-        "name": "set_intake_preview",
-        "description": "Entrega el resultado de inspeccionar una ruta para la solicitud activa del panel.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "requestId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "previewJobId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "manifest": {
-              "type": "string",
-              "maxLength": 64
-            },
-            "total": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
-            "files": {
-              "maxItems": 30,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "maxLength": 255
-                  },
-                  "sizeBytes": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9007199254740991
-                  },
-                  "durationSec": {
-                    "type": "number",
-                    "minimum": 0
-                  }
-                },
-                "required": [
-                  "name",
-                  "sizeBytes"
-                ]
-              }
-            },
-            "error": {
-              "type": "string",
-              "maxLength": 400
-            }
-          },
-          "required": [
-            "businessId",
-            "requestId"
-          ]
-        }
-      },
-      {
-        "name": "set_intake_batch",
-        "description": "Actualiza el progreso o resultado de una ingestión local en el negocio activo.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "requestId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "label": {
-              "type": "string",
-              "maxLength": 255
-            },
-            "assetIds": {
-              "maxItems": 100,
-              "type": "array",
-              "items": {
-                "type": "string",
-                "maxLength": 40
-              }
-            },
-            "total": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9007199254740991
-            },
-            "status": {
-              "type": "string",
-              "enum": [
-                "processing",
-                "completed",
-                "failed"
-              ],
-              "maxLength": 10
-            },
-            "progress": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
-            },
-            "message": {
-              "type": "string",
-              "maxLength": 300
-            }
-          },
-          "required": [
-            "businessId",
-            "requestId",
-            "label",
-            "assetIds",
-            "total",
-            "status",
-            "progress"
-          ]
-        }
-      },
-      {
-        "name": "set_intake_catalog",
-        "description": "Actualiza campañas, medios y equipos disponibles para crear piezas o usar una ruta local.",
-        "kind": "write",
-        "input": {
-          "type": "object",
-          "properties": {
-            "businessId": {
-              "type": "string",
-              "maxLength": 40
-            },
-            "campaigns": {
-              "maxItems": 30,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "name": {
-                    "type": "string",
-                    "maxLength": 255
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
-              }
-            },
-            "assets": {
-              "maxItems": 100,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "name": {
-                    "type": "string",
-                    "maxLength": 255
-                  }
-                },
-                "required": [
-                  "id",
-                  "name"
-                ]
-              }
-            },
-            "devices": {
-              "maxItems": 20,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
-                  "name": {
-                    "type": "string",
-                    "maxLength": 255
-                  },
-                  "online": {
-                    "type": "boolean"
-                  }
-                },
-                "required": [
-                  "id",
-                  "name",
-                  "online"
-                ]
-              }
-            }
-          },
-          "required": [
-            "businessId",
-            "campaigns",
-            "assets"
           ]
         }
       }

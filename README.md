@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/Aldeanoo/mediagent/actions/workflows/ci.yml/badge.svg)](https://github.com/Aldeanoo/mediagent/actions/workflows/ci.yml)
 
-**ES ·** Marketing OS convierte las grabaciones reales de tu negocio en reels verticales revisados, fotografías, calendarios editoriales, sitios web en Astro e informes de analíticas. Cada vista previa se revisa antes del máster, tus correcciones se convierten en reglas reutilizables y tus archivos originales permanecen siempre en solo lectura. Funciona desde la **Web App**, por **MCP + CLI** con tu agente y desde un **Community Panel de Deska**.
+**ES ·** Marketing OS convierte las grabaciones reales de tu negocio en reels verticales revisados, fotografías, calendarios editoriales, sitios web en Astro e informes de analíticas. Cada pieza tiene versiones; revisas cada vista previa y eliges cuál está en uso, que se prepara en alta calidad desde los originales. También puedes subir un vídeo ya editado como versión nueva. Tus correcciones se convierten en reglas reutilizables y tus archivos originales permanecen siempre en solo lectura. Funciona desde la **Web App**, por **MCP + CLI** con tu agente y desde un **Community Panel de Deska**.
 
-**EN ·** Marketing OS turns real business footage into reviewed vertical reels, photos, content calendars, static Astro websites, and analytics reports. Every preview is reviewed before mastering, corrections become reusable business rules, and source footage always stays read-only. Use it from the **Web App**, via **MCP + CLI** with your agent, or from a **Deska Community Panel**. *(Full usage documentation in Spanish: [docs/guia-de-uso/00-indice.md](docs/guia-de-uso/00-indice.md).)*
+**EN ·** Marketing OS turns real business footage into reviewed vertical reels, photos, content calendars, static Astro websites, and analytics reports. Each piece has versions; you review every preview and choose the one in use, which is rendered in high quality from the originals. You can also upload an already edited video as a new version. Corrections become reusable business rules, and source footage always stays read-only. Use it from the **Web App**, via **MCP + CLI** with your agent, or from a **Deska Community Panel**. *(Full usage documentation in Spanish: [docs/guia-de-uso/00-indice.md](docs/guia-de-uso/00-indice.md).)*
 
 ---
 
@@ -22,7 +22,7 @@ Empieza por el **[Índice de la guía de uso](docs/guia-de-uso/00-indice.md)** o
 
 | Interfaz | Para qué sirve |
 | --- | --- |
-| Repo, agente y CLI | El servidor MCP trabaja por stdio sobre el espacio local (34 herramientas y 6 skills). La CLI (`marketing-os`) enlaza el equipo con la API, reporta sus capacidades de hardware, sincroniza y ejecuta la cola remota. |
+| Repo, agente y CLI | El servidor MCP trabaja por stdio sobre el espacio local (33 herramientas y 6 skills). La CLI (`marketing-os`) enlaza el equipo con la API, reporta sus capacidades de hardware, sincroniza y ejecuta la cola remota. |
 | [Web App](apps/web/README.md) | Landings por vertical (`/para/<vertical>`), acceso configurable, onboarding en 5 pasos, subida e indexación de contenido sin doble subida, revisión, asistente lateral (`Ctrl+J`), búsqueda (`Ctrl+K`), reglas con imágenes, calendario interactivo, estudio web, analíticas y temas claro/oscuro/personalizado. |
 | [Extensión de navegador](docs/browser-extension.md) | Extensión MV3 para Chrome/Edge (ID fijo `boaceooedcmicgcmfklgcomgafdhddbc`) que recoge estadísticas de Instagram, TikTok, YouTube y Facebook desde tu sesión sin cookies ni claves OAuth. |
 | [Community Panel de Deska](apps/deska-panel/README.md) | Reproduce vistas previas empaquetadas, admite alta de contenido por ruta local y guarda decisiones para que el agente las tramite mediante 15 Panel Actions. |
@@ -65,7 +65,7 @@ flowchart LR
    if (!(Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
-3. En Supabase, aplica las **11 migraciones** (`001_schema.sql` a `011_device_extension_metadata.sql`, incluidas `008_analytics_ingest.sql` y `009_content_intake.sql`), crea el bucket privado `marketing-os` (límite 50 MiB) y rellena `.env`. Arranca API y Web en dos terminales (`http://localhost:3000` y `http://127.0.0.1:8787`):
+3. En Supabase, aplica las **14 migraciones** (`001_schema.sql` a `014_style_references.sql`, incluidas `008_analytics_ingest.sql` y `009_content_intake.sql`), crea el bucket privado `marketing-os` (50 MB por objeto en el plan gratuito) y rellena `.env`. Arranca API y Web en dos terminales (`http://localhost:3000` y `http://127.0.0.1:8787`):
 
    ```bash
    pnpm --filter @mos/api start

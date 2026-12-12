@@ -1,4 +1,4 @@
-import { card, job, ruleAttachments, rules, scenarios, snapshot, storyboardFiles, website } from "./fixtures.js";
+import { card, dashboardSnapshot, job, realSnapshot, ruleAttachments, rules, scenarios, snapshot, storyboardFiles, website } from "./fixtures.js";
 import { createStore, enqueueDecision } from "../state.js";
 
 const listeners = new Map();
@@ -112,9 +112,27 @@ function exampleButton(label, run) {
 const { start } = await import("../panel.js");
 start(window.deska, document.querySelector("#panel"), window.resolveHarnessAsset);
 
+const catalog = { businessId: snapshot.business.id,
+  campaigns: [{ id: "cmp_fuoco_demo", name: "Fuoco Lento · Reels de cocina" }],
+  assets: [{ id: "ast_fuoco_oven", name: "IMG_1439.MOV" }, { id: "ast_fuoco_dough", name: "IMG_1440.MOV" }],
+};
+
 async function loadScenario() {
   if (["sin-snapshot", "cargando", "error-almacenamiento"].includes(scenario) ||
       localStorage.getItem(storagePrefix + "workspace")) return;
+  if (scenario === "dashboard-real") {
+    // The real business has no intake catalog yet, so none is loaded.
+    await call("set_snapshot", structuredClone(realSnapshot));
+    return;
+  }
+  if (scenario === "dashboard-datos") {
+    await call("set_snapshot", dashboardSnapshot());
+    await call("set_intake_catalog", catalog);
+    const store = createStore(deska.storage);
+    await store.transaction(state => enqueueDecision(state, card, "use_revision"));
+    await call("get_panel_state");
+    return;
+  }
   const projection = structuredClone(snapshot);
   if (scenario === "miniaturas") projection.inventory.thumbnailFiles = storyboardFiles;
   if (scenario === "sin-contenidos") {
@@ -127,16 +145,14 @@ async function loadScenario() {
   }];
   if (scenario === "reglas") projection.rules = rules;
   await call("set_snapshot", projection);
-  await call("set_intake_catalog", { businessId: projection.business.id,
-    campaigns: [{ id: "cmp_fuoco_demo", name: "Fuoco Lento · Reels de cocina" }],
-    assets: [{ id: "ast_fuoco_oven", name: "IMG_1439.MOV" }, { id: "ast_fuoco_dough", name: "IMG_1440.MOV" }],
-  });
+  await call("set_intake_catalog", catalog);
   if (scenario === "reglas") {
     await call("set_rules", { businessId: snapshot.business.id, rules, attachments: ruleAttachments });
   }
-  if (["revision", "aprobado", "final", "pendiente", "cola", "no-aplicada", "error-video"].includes(scenario)) {
-    const status = { aprobado: "approved", final: "final_ready" }[scenario] ?? card.status;
-    await call("upsert_content", { ...card, status, storyboardFiles,
+  if (["revision", "en-uso", "preparando", "pendiente", "cola", "no-aplicada", "error-video"].includes(scenario)) {
+    const use = { "en-uso": { inUseRevisionId: card.revisionId },
+      preparando: { inUseRevisionId: "rev_fuoco_01_1", pendingUseRevisionId: card.revisionId } }[scenario];
+    await call("upsert_content", { ...card, ...use, storyboardFiles,
       videoFile: scenario === "error-video" ? "media/ausente.mp4" : card.videoFile });
     if (["pendiente", "cola", "no-aplicada"].includes(scenario)) {
       const store = createStore(deska.storage);

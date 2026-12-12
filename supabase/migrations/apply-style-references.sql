@@ -1,5 +1,5 @@
 -- Archivo para el SQL Editor. Equivalente a 014_style_references.sql.
--- Apply after 013 when it is present. Styles use the existing versioned preferences row.
+-- Apply after 013_version_uploads.sql. Styles use the existing versioned preferences row.
 create table if not exists public.style_references (
   id text primary key check (id ~ '^ref_[0-9A-HJKMNP-TV-Z]{26}$'),
   business_id text not null references public.businesses(id) on delete cascade,

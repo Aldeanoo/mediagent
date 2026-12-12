@@ -1,28 +1,40 @@
+import { randomUUID } from "node:crypto";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { cpus, freemem } from "node:os";
 import { extname, join, resolve } from "node:path";
-import { hashFile } from "@mos/media-engine";
+import { digestRenderData, hashFile } from "@mos/media-engine";
 import { z } from "zod";
 import {
+  ContentId,
   EditPlan,
   MediaAnalysis,
+  chooseVersion,
+  feedbackBlocker,
   newId,
+  isUploadedVersion,
+  newVersionBlocker,
+  planBase,
+  renderStylePlan,
+  reworkBlocker,
+  styleEditing,
+  versionUseBlocker,
+  withFeedback,
   type Business,
   type ContentItem,
   type Job,
   type MediaAsset,
   type MediaEngine,
   MediaProbe,
+  type RenderJobInput,
   type Revision,
+  type RevisionMode,
   type StyleRule,
+  type VersionBlocker,
 } from "@mos/schemas";
-import { ContentId } from "@mos/schemas";
 import { Workspace, WorkspaceError, nowIso, withDiskLock, writeJson } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
 import { isPrivateReferencePath, validateLocalSource } from "./local-source.ts";
-import { assertReviewedPreview, captureRevisionInputs, missingRenderInputs } from "./revision-inputs.ts";
-
-import { renderStylePlan, styleEditing } from "@mos/schemas";
+import { assertReviewedPreview, captureRevisionInputs, hasUsableRender, missingRenderInputs } from "./revision-inputs.ts";
 import { resolveContentStyle } from "./style-references.ts";
 
 export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".webm", ".heic", ".heif", ".avif", ".jpg", ".jpeg", ".png", ".webp", ".wav", ".m4a", ".mp3"]);
@@ -257,19 +269,39 @@ export async function inventorySummary(ws: Workspace): Promise<InventorySummary>
   };
 }
 
-/**
- * Validate an edit plan against business rules + real files, create revision n+1
- * and queue its preview render. Returns the revision and job.
- */
-export async function proposeRevision(ws: Workspace, contentId: string, planInput: unknown, transcriptModel?: string): Promise<{ revision: Revision; job: Job }> {
-  return withReviewLock(ws, contentId, () => createPreview(ws, contentId, EditPlan.parse(planInput), transcriptModel));
+function assertAllowed(blocker: VersionBlocker | undefined) {
+  if (blocker) throw new WorkspaceError(blocker.code, blocker.message);
 }
 
-async function createPreview(ws: Workspace, contentId: string, plan: EditPlan, transcriptModel?: string) {
+/** Queued or running preview render of a content. At most one exists: every way to start one checks it under the review lock. */
+export async function activePreviewJob(ws: Workspace, contentId: string): Promise<Job | undefined> {
+  return (await ws.jobs()).findLast((job) => job.type === "render_preview" && job.input.contentId === contentId &&
+    ["queued", "analyzing", "processing"].includes(job.status));
+}
+
+/** Leave `rendering` for the status the current version's preview supports. Call it under the review lock. */
+export async function releaseRendering(ws: Workspace, contentId: string): Promise<void> {
   const content = await ws.content(contentId);
-  if (content.approvedRevisionId || content.status === "rendering") {
-    throw new WorkspaceError("invalid", "El contenido ya tiene una revisión aprobada o en render.");
-  }
+  if (content.status !== "rendering") return;
+  const current = content.currentRevisionId ? await ws.revision(contentId, content.currentRevisionId) : undefined;
+  await ws.setContentStatus(contentId, await hasUsableRender(ws, current, "preview") ? "ready" : "draft");
+}
+
+/**
+ * Validate an edit plan against business rules + real files and queue its preview render.
+ * mode "new" creates revision n+1. mode "replace" reworks the current one: its plan, preview and
+ * storyboard stay as they are until the render succeeds.
+ */
+export async function proposeRevision(
+  ws: Workspace, contentId: string, planInput: unknown, options: { mode?: RevisionMode; transcriptModel?: string } = {},
+): Promise<{ revision: Revision; job: Job }> {
+  const plan = EditPlan.parse(planInput);
+  return withReviewLock(ws, contentId, () => options.mode === "replace"
+    ? reworkRevision(ws, contentId, plan, options.transcriptModel)
+    : addRevision(ws, contentId, plan, options.transcriptModel));
+}
+
+async function planInputs(ws: Workspace, content: ContentItem, plan: EditPlan, transcriptModel?: string) {
   const assets = new Set((await ws.assets()).map((a) => a.id));
   const missing = plan.clips.filter((c) => !assets.has(c.assetId)).map((c) => c.assetId);
   if (missing.length) throw new WorkspaceError("invalid", `unknown assets in plan: ${[...new Set(missing)].join(", ")}`);
@@ -281,20 +313,48 @@ async function createPreview(ws: Workspace, contentId: string, plan: EditPlan, t
   if (missingRules.length) throw new WorkspaceError("invalid", `Faltan reglas activas en rulesApplied: ${missingRules.map(({ id }) => id).join(", ")}`);
   const style = await resolveContentStyle(ws, content, prefs);
   const editing = styleEditing(prefs.editing, style, rules);
-  plan = renderStylePlan(plan, editing, style, rules);
-  const renderInputs = await captureRevisionInputs(ws, plan, { ...prefs, editing }, transcriptModel);
-  const { revision } = await ws.createRevision(contentId, { editPlan: plan, renderInputs });
-  await ws.setContentStatus(contentId, "rendering");
+  const pinnedPlan = renderStylePlan(plan, editing, style, rules);
+  const renderInputs = await captureRevisionInputs(ws, pinnedPlan, { ...prefs, editing }, transcriptModel);
+  return { plan: pinnedPlan, renderInputs };
+}
+
+async function queuePreview(ws: Workspace, input: Partial<RenderJobInput> & Pick<RenderJobInput, "contentId" | "revisionId"> & { request?: string }, idempotencyKey: string) {
   try {
-    const { job } = await ws.createJob({ type: "render_preview", input: { contentId, revisionId: revision.id }, idempotencyKey: `render_preview:${revision.id}` });
-    return { revision, job };
+    return (await ws.createJob({ type: "render_preview", input, idempotencyKey })).job;
   } catch (error) {
-    await ws.setContentStatus(contentId, "draft");
+    await releaseRendering(ws, input.contentId);
     throw error;
   }
 }
 
-/** Q21 — feedback on a revision; optionally becomes a persistent business rule. */
+async function addRevision(ws: Workspace, contentId: string, plan: EditPlan, transcriptModel?: string) {
+  const content = await ws.content(contentId);
+  assertAllowed(newVersionBlocker(content));
+  // After an uploaded version the plan starts from the latest generated one; with none, only uploads remain.
+  assertAllowed(planBase(await ws.revisions(contentId), content.currentRevisionId).blocker);
+  const pinned = await planInputs(ws, content, plan, transcriptModel);
+  const { revision } = await ws.createRevision(contentId, { editPlan: pinned.plan, renderInputs: pinned.renderInputs }, "rendering");
+  return { revision, job: await queuePreview(ws, { contentId, revisionId: revision.id }, `render_preview:${revision.id}`) };
+}
+
+async function reworkRevision(ws: Workspace, contentId: string, plan: EditPlan, transcriptModel?: string) {
+  const content = await ws.content(contentId);
+  if (!content.currentRevisionId) throw new WorkspaceError("invalid", "El contenido todavía no tiene ninguna versión. Crea la primera.");
+  const revision = await ws.revision(contentId, content.currentRevisionId);
+  const running = await activePreviewJob(ws, contentId);
+  const request = digestRenderData({ plan, transcriptModel });
+  if (running?.input.mode === "replace" && running.input.revisionId === revision.id &&
+    (running.input.request ?? digestRenderData({ plan: running.input.plan, transcriptModel: undefined })) === request) return { revision, job: running };
+  assertAllowed(reworkBlocker(content, revision));
+  const pinned = await planInputs(ws, content, plan, transcriptModel);
+  await ws.setContentStatus(contentId, "rendering");
+  const job = await queuePreview(ws, {
+    contentId, revisionId: revision.id, mode: "replace", ...pinned, request, replacesPreviewId: revision.preview?.id,
+  }, `render_preview:${revision.id}:${randomUUID()}`);
+  return { revision, job };
+}
+
+/** Q21 — feedback on the current version; optionally becomes a persistent business rule. It never changes the content. */
 export async function requestChanges(
   ws: Workspace,
   input: { contentId: string; revisionId: string; feedback: string; learnRule?: boolean; ruleText?: string; ruleScope?: StyleRule["scope"] },
@@ -302,9 +362,7 @@ export async function requestChanges(
   const { contentId, revisionId, feedback } = input;
   return withReviewLock(ws, contentId, async () => {
     const [content, rev, prefs] = await Promise.all([ws.content(contentId), ws.revision(contentId, revisionId), ws.preferences()]);
-    if (content.currentRevisionId !== rev.id || !["in_review", "changes_requested"].includes(content.status)) {
-      throw new WorkspaceError("invalid", "Solo se puede corregir la revisión actual en revisión.");
-    }
+    assertAllowed(feedbackBlocker(content, rev.id));
     const text = input.ruleText ?? feedback;
     const scope = input.ruleScope ?? "video";
     let rule: StyleRule | undefined;
@@ -313,49 +371,54 @@ export async function requestChanges(
         ?? await ws.addRule({ text, scope, source: { kind: "correction", contentId, revisionId: rev.id, feedback } });
     }
     if (rev.feedback !== feedback || (rule && !rev.learnedRuleIds.includes(rule.id))) {
-      const ruleIds = rule ? [...new Set([...rev.learnedRuleIds, rule.id])] : rev.learnedRuleIds;
-      await ws.updateRevision(contentId, rev.id, (r) => ({ ...r, feedback, learnedRuleIds: ruleIds }));
+      await ws.updateRevision(contentId, rev.id, (r) => withFeedback(r, feedback, rule?.id));
     }
-    return { content: content.status === "changes_requested" ? content : await ws.setContentStatus(contentId, "changes_requested"), rule };
+    return { content, rule };
   });
 }
 
-/** Approve the current revision after verifying the reviewed preview and its QA. */
-export async function approveRevision(ws: Workspace, contentId: string, revisionId: string): Promise<ContentItem> {
-  return withReviewLock(ws, contentId, async () => {
-    const content = await ws.content(contentId);
-    if (content.approvedRevisionId === revisionId) return content;
-    const rev = await ws.revision(contentId, revisionId);
-    if (content.currentRevisionId !== rev.id || content.status !== "in_review" || !rev.preview?.qa?.passed) {
-      throw new WorkspaceError("invalid", "Solo se puede aprobar la revisión actual con QA superado.");
-    }
-    await assertReviewedPreview(ws, rev);
-    return ws.updateContent(contentId, (c) => ({ ...c, approvedRevisionId: rev.id, status: "approved" }), content.version);
-  });
-}
-
-/** Queue a master render for the approved revision using its pinned inputs. */
-export async function queueFinalRender(ws: Workspace, contentId: string): Promise<Job> {
-  return withReviewLock(ws, contentId, async () => {
-    const c = await ws.content(contentId);
-    if (!c.approvedRevisionId) throw new WorkspaceError("invalid", "Aprueba la revisión antes de solicitar el final.");
-    const revision = await ws.revision(contentId, c.approvedRevisionId);
-    if (!revision.renderInputs && !revision.final?.qa?.passed) throw missingRenderInputs();
-    const { job } = await ws.createJob({ type: "render_final", input: { contentId, revisionId: c.approvedRevisionId }, idempotencyKey: `render_final:${c.approvedRevisionId}` });
-    return job;
-  });
-}
-
-/** Reopen a legacy approval only for explicit re-review. Its previous revision and bytes remain in history. */
-export async function reopenLegacyRevision(ws: Workspace, contentId: string, revisionId: string) {
+/**
+ * Put a version in use. With a verified HQ file it happens now. Without one the version waits as pending,
+ * `job` renders the file from the pinned inputs, and the version in use does not change until it succeeds.
+ */
+export async function useRevision(ws: Workspace, contentId: string, revisionId: string): Promise<{ content: ContentItem; job?: Job }> {
   return withReviewLock(ws, contentId, async () => {
     const [content, revision] = await Promise.all([ws.content(contentId), ws.revision(contentId, revisionId)]);
-    if (content.approvedRevisionId !== revision.id || content.currentRevisionId !== revision.id ||
-      content.status !== "approved" || revision.renderInputs || revision.final?.qa?.passed) {
-      throw new WorkspaceError("invalid", "Solo se puede reabrir una aprobación antigua sin un final verificado.");
+    const hasFinal = await hasUsableRender(ws, revision, "final");
+    if (!hasFinal && isUploadedVersion(revision)) {
+      throw Object.assign(new Error("El vídeo subido de esta versión ya no está en este equipo. Súbelo otra vez."), { code: "upload_missing" });
     }
-    return ws.updateContent(contentId, (item) => ({ ...item, approvedRevisionId: undefined, status: "draft" }), content.version);
+    if (!hasFinal && !revision.renderInputs) throw missingRenderInputs();
+    assertAllowed(versionUseBlocker(content, revision));
+    if (!hasFinal) await assertReviewedPreview(ws, revision);
+    // Queue first: a choice without its job would wait forever, a job without its choice only stores a file.
+    const render = hasFinal ? undefined : await queueFinalRender(ws, contentId, revision);
+    const job = render?.job;
+    const next = chooseVersion(content, revision.id, hasFinal);
+    // Starting an HQ render touches the content even when the choice stays, so a retry after a failed render shows
+    // as a change and the panel closes the notice of the earlier decision. Asking again while it runs changes nothing.
+    const unchanged = !render?.started
+      && next.inUseRevisionId === content.inUseRevisionId && next.pendingUseRevisionId === content.pendingUseRevisionId;
+    return { content: unchanged ? content : await ws.updateContent(contentId, () => next, content.version), job };
   });
+}
+
+/** The HQ render of a version. `started` is false when a render of it was already queued or running. */
+async function queueFinalRender(ws: Workspace, contentId: string, revision: Revision): Promise<{ job: Job; started: boolean }> {
+  const renderInputsSha256 = digestRenderData(revision.renderInputs);
+  const render = {
+    type: "render_final", input: { contentId, revisionId: revision.id, renderInputsSha256 },
+  } as const;
+  const key = `render_final:${revision.id}:${renderInputsSha256}`;
+  let { job, created } = await ws.createJob({ ...render, idempotencyKey: key });
+  while (!created && ["completed", "failed"].includes(job.status)) {
+    if (job.status === "failed" && job.error?.retryable && job.attempts < job.maxAttempts) {
+      return { job: await ws.updateJob(job.id, { status: "queued" }, { status: "failed" }), started: true };
+    }
+    // This job is over and the version still lacks its file. Everyone asking again gets the same successor.
+    ({ job, created } = await ws.createJob({ ...render, idempotencyKey: `${key}:${job.id}` }));
+  }
+  return { job, started: created };
 }
 
 const ATTACHMENT_KIND_ES: Record<"do" | "dont" | "reference", string> = {

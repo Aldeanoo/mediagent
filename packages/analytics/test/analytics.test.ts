@@ -56,7 +56,7 @@ function fixtureContent(businessId: string, title: string): ContentItem {
     kind: "reel",
     title,
     copy: { caption: `${title}: due pizze, un solo impasto.`, hashtags: [] },
-    status: "final_ready",
+    status: "ready",
     createdAt: "2026-12-05T10:00:00.000Z",
     updatedAt: "2026-12-06T10:00:00.000Z",
   });
@@ -421,8 +421,10 @@ describe("Umami Cloud and Self-Hosted client", () => {
       });
       expect(created).toEqual({ websiteId: siteId, name: "Fuoco Lento", domain: "fuocolento.example" });
     } finally {
+      const closed = once(server, "close");
       server.close();
-      await once(server, "close");
+      server.closeAllConnections();
+      await closed;
     }
   });
 });

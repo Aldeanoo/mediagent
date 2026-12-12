@@ -20,8 +20,10 @@ import {
   Transcript,
   TranscriptSelection,
   AssetId,
+  calendarEntryBlocker,
   canTransition,
   newId,
+  settledContentStatus,
   type ContentStatus,
   type JobStatus,
   type JobType,
@@ -94,6 +96,9 @@ function detectLocalImageDimensions(buf: Buffer, mime: RuleAttachment["mime"]): 
   }
   return {};
 }
+
+/** Fields of a new revision; the workspace assigns its id, number and date. */
+export type RevisionData = Partial<Omit<Revision, "id" | "contentId" | "number" | "createdAt">>;
 
 export interface BusinessBundle {
   business: Business;
@@ -482,17 +487,26 @@ export class Workspace {
     if (!r) throw new WorkspaceError("not_found", `revision ${ref} of ${contentId}`);
     return r;
   }
-  /** Creates revision n+1. Never overwrites an existing revision. */
-  async createRevision(contentId: string, data: Partial<Omit<Revision, "id" | "contentId" | "number" | "createdAt">>): Promise<{ revision: Revision; dir: string }> {
+  /**
+   * Creates revision n+1 and makes it current. Never overwrites an existing revision or the version in use.
+   * `status` is the content status written in that same update; by default, what the new revision supports.
+   * `data` may be a function that first places the revision's files in its folder and returns its fields, which
+   * can name the revision id it receives (e.g. in its deliverables).
+   */
+  async createRevision(
+    contentId: string, data: RevisionData | ((dir: string, revisionId: string) => Promise<RevisionData>), status?: ContentStatus,
+  ): Promise<{ revision: Revision; dir: string }> {
     const c = await this.content(contentId);
     return withDiskLock(this.p(`.revisions-${c.id}.sqlite`), async () => {
       const n = ((await this.revisions(contentId)).at(-1)?.number ?? 0) + 1;
       const dir = this.revisionDir(c.campaignId, c.id, n);
       if (await exists(join(dir, "revision.json"))) throw new WorkspaceError("exists", `revision ${n} exists`);
-      const revision = Revision.parse({ ...data, id: newId("revision"), contentId, number: n, createdAt: nowIso() });
+      const id = newId("revision");
+      const fields = typeof data === "function" ? await data(dir, id) : data;
+      const revision = Revision.parse({ ...fields, id, contentId, number: n, createdAt: nowIso() });
       if (revision.editPlan) await writeJson(join(dir, "plan.json"), revision.editPlan);
       await writeJson(join(dir, "revision.json"), revision);
-      await this.updateContent(contentId, (x) => ({ ...x, currentRevisionId: revision.id }));
+      await this.updateContent(contentId, (x) => ({ ...x, currentRevisionId: revision.id, status: status ?? settledContentStatus(revision) }));
       return { revision, dir };
     });
   }
@@ -535,10 +549,11 @@ export class Workspace {
           published.delete(id);
           continue;
         }
-        if (!entry.format.trim() || !content || content.businessId !== b.id || content.status === "rejected" ||
-          (entry.status === "confirmed" && !["approved", "final_ready", "scheduled", "published"].includes(content.status))) {
+        if (!entry.format.trim() || !content || content.businessId !== b.id) {
           throw new WorkspaceError("invalid", `La entrada del calendario no coincide con un contenido elegible (${entry.contentId}).`);
         }
+        const blocker = calendarEntryBlocker(entry, content);
+        if (blocker) throw new WorkspaceError("invalid", `${blocker} (${entry.contentId})`);
       }
       if (published.size) throw new WorkspaceError("invalid", "Conserva las entradas publicadas al actualizar el calendario.");
       await writeJson(this.p("calendar.json"), next);

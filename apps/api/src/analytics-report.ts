@@ -1,6 +1,5 @@
 import {
-  ContentId, RevisionId, newId, type AnalyticsReport, type ConfirmManualPreparationBody,
-  type ContentItem, type ManualPreparationReceipt,
+  ContentId, RevisionId, newId, type AnalyticsReport, type ConfirmManualPreparationBody, type ManualPreparationReceipt,
 } from "@mos/schemas";
 import type { Actor } from "./auth.ts";
 import { ApiFailure, missing } from "./errors.ts";
@@ -11,14 +10,8 @@ type TrafficReader = (businessId: string, period: AnalyticsReport["period"]) => 
 type ReportRequest = { businessId: string; actor: Actor; days: number };
 const dayMs = 86_400_000;
 
-function approved(content: ContentItem) {
-  return content.approvedRevisionId && (!content.currentRevisionId || content.currentRevisionId === content.approvedRevisionId)
-    && ["approved", "final_ready", "scheduled", "published"].includes(content.status)
-    ? content.approvedRevisionId : undefined;
-}
-
 function recordedFinish(job: { status: AnalyticsReport["operations"]["jobs"][number]["status"]; finishedAt?: string }) {
-  return ["review", "approved", "completed", "failed", "cancelled"].includes(job.status) ? job.finishedAt : undefined;
+  return ["completed", "failed", "cancelled"].includes(job.status) ? job.finishedAt : undefined;
 }
 
 export function editorialAnalytics(repo: Repo, trafficReader: TrafficReader, manualEnabled: boolean) {
@@ -84,9 +77,9 @@ export function editorialAnalytics(repo: Repo, trafficReader: TrafficReader, man
       });
       const pieces = contents.map(({ data }) => data)
         .filter(({ id, createdAt, updatedAt }) => inPeriod(createdAt) || inPeriod(updatedAt) || related.has(id));
-      const approvedRevisions = contents.flatMap(({ id, data }) => {
-        const revisionId = approved(data);
-        const revision = revisionId ? revisionById.get(revisionId) : undefined;
+      // Only the version in use is published, never the current one.
+      const inUseRevisions = contents.flatMap(({ id, data }) => {
+        const revision = data.inUseRevisionId ? revisionById.get(data.inUseRevisionId) : undefined;
         return revision?.contentId === id
           ? [{ contentId: id, revisionId: revision.id, title: data.title, number: revision.number }]
           : [];
@@ -97,7 +90,7 @@ export function editorialAnalytics(repo: Repo, trafficReader: TrafficReader, man
         operations: { source: "Marketing OS", pieces, renders, jobs: jobEvidence },
         social: { status: "disabled" },
         manualPreparation: manualEnabled
-          ? { status: "ready", approvedRevisions, language: business.languages.content }
+          ? { status: "ready", inUseRevisions, language: business.languages.content }
           : { status: "disabled" },
       };
     },
@@ -110,8 +103,8 @@ export function editorialAnalytics(repo: Repo, trafficReader: TrafficReader, man
         const { contentId, revisionId, platform, scheduledFor, copy } = input;
         const content = await tx.get("content", contentId, true);
         if (content?.businessId !== businessId) throw missing();
-        if (approved(content.data) !== revisionId) {
-          throw new ApiFailure(409, "stale_revision", "Selecciona la revisión aprobada vigente y vuelve a confirmar.");
+        if (content.data.inUseRevisionId !== revisionId) {
+          throw new ApiFailure(409, "stale_revision", "Selecciona la versión en uso y vuelve a confirmar.");
         }
         const revision = await tx.get("revision", revisionId, true);
         if (revision?.businessId !== businessId || revision.data.contentId !== contentId) throw missing();

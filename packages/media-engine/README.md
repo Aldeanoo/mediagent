@@ -18,7 +18,7 @@
 
 `auto` se resuelve como recorte centrado. `RenderContext.musicPath` acepta la ruta absoluta de la pista ya seleccionada, incluidas las pistas descargadas de Epidemic. Una pista local también puede usar una ruta relativa al espacio de trabajo. La tarjeta de cierre conserva sus proporciones durante `closingCard.durationSec`. Los PNG y los vídeos con alfa se alinean abajo sobre el último fotograma del montaje. Si el vídeo de la tarjeta es corto, se congela su último fotograma. Los subtítulos se dibujan con libass y dejan de aparecer desde el primer fotograma de cierre.
 
-Las rutas de medios deben ser absolutas. FFmpeg 9 con zscale y libass y FFprobe deben estar en PATH. `MOS_FFMPEG`, `MOS_FFPROBE` y `MOS_PYTHON` permiten indicar otros ejecutables. Usar rutas absolutas para estos ajustes evita diferencias de directorio al invocar Python. Los tiempos y la prueba con material real están en [BENCHMARKS.md](BENCHMARKS.md).
+Las rutas de medios deben ser absolutas. FFmpeg 9 con zscale y libass y FFprobe deben estar en PATH. `MOS_FFMPEG`, `MOS_FFPROBE` y `MOS_PYTHON` permiten indicar otros ejecutables. `MOS_PROBE_TIMEOUT_MS` (60 000 por defecto) y `MOS_DECODE_TIMEOUT_MS` (1 200 000) limitan ffprobe y la decodificación completa de un vídeo; al superarlos la operación falla con `media_timeout`, sin dar el archivo por dañado. Usar rutas absolutas para estos ajustes evita diferencias de directorio al invocar Python. Los tiempos y la prueba con material real están en [BENCHMARKS.md](BENCHMARKS.md).
 
 ## Ejemplo y comprobaciones
 

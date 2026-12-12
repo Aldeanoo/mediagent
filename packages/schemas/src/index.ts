@@ -5,6 +5,8 @@ export * from "./business.ts";
 export * from "./media.ts";
 export * from "./edit-plan.ts";
 export * from "./content.ts";
+export * from "./versions.ts";
+export * from "./version-upload.ts";
 export * from "./jobs.ts";
 export * from "./intake.ts";
 export * from "./engine.ts";

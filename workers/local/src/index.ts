@@ -1,9 +1,10 @@
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { rm } from "node:fs/promises";
 import { withDiskLock } from "@mos/workspace";
 import { analyzeReference, mediaEngine, referenceDirectory } from "@mos/media-engine";
 import {
+  ImportVersionJobInput,
   AssetId, EditPlan, Job, type IntakeDerivative, type MediaAsset, type MediaEngine, type ProgressFn, type RenderContext,
 } from "@mos/schemas";
 
@@ -11,6 +12,8 @@ export interface LocalWorkerDeps {
   workspaceDir: string;
   getAsset(assetId: string): Promise<MediaAsset>;
   getRenderContext?(job: Job): Promise<RenderContext>;
+  /** `import_version`: the downloaded upload and the empty folder of the attempt, both inside the workspace */
+  getVersionSource?(job: Job): Promise<{ sourcePath: string; outDir: string }>;
   uploadWebsite?(archive: string, sizeBytes: number): Promise<void>;
   uploadIntakeDerivative?(assetId: string, kind: IntakeDerivative, path: string): Promise<number | undefined>;
   fetchReferenceUpload?: (destination: string, signal: AbortSignal) => Promise<void>;
@@ -24,6 +27,11 @@ const sheetInput = assetInput.extend({ frames: z.number().int().min(1).max(100).
 const transcriptionInput = assetInput.extend({ language: z.string().min(1).optional(), model: z.string().min(1).optional() });
 const photoInput = assetInput.extend({ aspect: z.enum(["4:5", "1:1", "9:16", "original"]).default("original") });
 const renderInput = z.object({ plan: EditPlan });
+
+const inside = (directory: string, path: string) => {
+  const rest = relative(directory, path);
+  return Boolean(rest) && rest !== ".." && !rest.startsWith(".." + sep) && !isAbsolute(rest);
+};
 
 export class UnsupportedLocalJobError extends Error {
   constructor(public readonly type: Job["type"]) {
@@ -108,6 +116,16 @@ export async function runJob(input: Job, deps: LocalWorkerDeps) {
       const qa = await engine.verify(result.outputPath, plan, ctx);
       report?.(1, "Verificación terminada");
       return { ...result, deliverable: { ...result.deliverable, qa } };
+    }
+    case "import_version": {
+      // Checks every frame, converts only HEVC/HDR/other formats and makes the 720p preview. A blocked file produces
+      // nothing and comes back with `ok: false`; the caller publishes or refuses it.
+      const provided = await deps.getVersionSource?.(job);
+      if (!provided || [provided.sourcePath, provided.outDir].some((path) => !isAbsolute(path) || !inside(workspaceDir, path))) {
+        throw new Error("Falta el vídeo subido dentro del espacio de trabajo de la tarea.");
+      }
+      const { maxFinalBytes } = ImportVersionJobInput.parse(job.input);
+      return engine.importVersion(provided.sourcePath, provided.outDir, { onProgress, signal, maxFinalBytes });
     }
     case "photo_enhance": {
       const { assetId, aspect } = photoInput.parse(job.input);

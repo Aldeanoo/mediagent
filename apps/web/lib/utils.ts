@@ -62,22 +62,14 @@ export function formatDayMonth(iso: string): string {
 
 export const CONTENT_STATUS_LABELS: Record<ContentStatus, string> = {
   draft: "Borrador",
-  rendering: "Renderizando",
-  in_review: "En revisión",
-  changes_requested: "Cambios pedidos",
-  approved: "Aprobado",
-  final_ready: "Final listo",
-  scheduled: "Programado",
-  published: "Publicado",
-  rejected: "Descartado",
+  rendering: "Generando",
+  ready: "Lista",
 };
 
 export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
   queued: "En cola",
   analyzing: "Analizando",
   processing: "Procesando",
-  review: "Listo para revisar",
-  approved: "Aprobado",
   completed: "Completado",
   failed: "Con error",
   cancelled: "Cancelado",
@@ -93,7 +85,8 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   contact_sheet: "Hojas de contacto",
   transcribe: "Transcripción",
   render_preview: "Generar vista previa 720p",
-  render_final: "Generar máster final",
+  render_final: "Preparar alta calidad",
+  import_version: "Procesar vídeo subido",
   photo_enhance: "Ajuste de foto",
   qa: "Control de calidad",
   analytics_public_sync: "Actualizar estadísticas públicas",
@@ -104,8 +97,6 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
 export const CAMPAIGN_STATUS_LABELS: Record<string, string> = {
   planning: "Planificando",
   producing: "Produciendo",
-  in_review: "En revisión",
-  approved: "Aprobada",
   scheduled: "Programada",
   done: "Completada",
   archived: "Archivada",

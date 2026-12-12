@@ -7,7 +7,7 @@ import {
   normalizeSocialUrl,
   parseOfferingItems,
 } from "../src/mapper.ts";
-import { selectApprovedContents } from "../src/media.ts";
+import { selectContentsInUse } from "../src/media.ts";
 
 const NOW = "2026-12-11T05:00:00.000Z";
 
@@ -76,7 +76,7 @@ describe("data mapping", () => {
         ogImageSrc: "/media/og-image.jpg",
         galleryItems: [],
         usingPlaceholders: true,
-        warnings: ["No approved contents found"],
+        warnings: ["No contents in use found"],
       },
       env: {},
     });
@@ -218,7 +218,7 @@ describe("data mapping", () => {
     });
   });
 
-  it("ranks approved reels with final deliverables ahead of drafts and photos", () => {
+  it("ranks reels in use with HQ files ahead of photos and skips contents without a version in use", () => {
     const businessId = newId("business");
     const campaignId = newId("campaign");
     const revPhotoId = newId("revision");
@@ -231,8 +231,8 @@ describe("data mapping", () => {
       campaignId,
       kind: "photo",
       title: "Foto horno",
-      status: "approved",
-      approvedRevisionId: revPhotoId,
+      status: "draft",
+      inUseRevisionId: revPhotoId,
       createdAt: NOW,
       updatedAt: NOW,
     });
@@ -243,8 +243,8 @@ describe("data mapping", () => {
       kind: "reel",
       title: "Reel masa 24h",
       platforms: ["instagram", "website"],
-      status: "final_ready",
-      approvedRevisionId: revReelId,
+      status: "rendering",
+      inUseRevisionId: revReelId,
       createdAt: NOW,
       updatedAt: NOW,
     });
@@ -253,9 +253,10 @@ describe("data mapping", () => {
       businessId,
       campaignId,
       kind: "reel",
-      title: "Borrador sin aprobar",
-      status: "in_review",
+      title: "Versión sin usar",
+      status: "ready",
       currentRevisionId: revDraftId,
+      pendingUseRevisionId: revDraftId,
       createdAt: NOW,
       updatedAt: NOW,
     });
@@ -286,7 +287,7 @@ describe("data mapping", () => {
       [draft.id]: [Revision.parse({ id: revDraftId, contentId: draft.id, number: 1, createdAt: NOW })],
     };
 
-    const selected = selectApprovedContents([draft, photo, reel], revisionsByContent);
+    const selected = selectContentsInUse([draft, photo, reel], revisionsByContent);
     expect(selected.map((x) => x.content.id)).toEqual([reel.id, photo.id]);
   });
 

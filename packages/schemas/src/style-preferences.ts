@@ -1,4 +1,5 @@
 import type { EditingPreferences, StyleRule } from "./business.ts";
+import type { QaReport } from "./content.ts";
 import { EditPlan } from "./edit-plan.ts";
 import { StyleProfile, type RenderStyle, type StyleReference, type StyleVisualAnalysis } from "./style-reference.ts";
 
@@ -125,4 +126,13 @@ export function renderStylePlan(plan: EditPlan, editing: EditingPreferences, sty
       bold: !editorialRules ? style.profile.subtitles.bold : plan.subtitles.bold,
       activeWordColor: !editorialRules || machine("subtitle_highlight_color") ? subtitles.activeWordColor : plan.subtitles.activeWordColor },
   });
+}
+
+/** A finished upload has no edit plan to compare against the piece's style. */
+export function uploadedStyleQa(qa: QaReport | undefined, selection: { styleId?: string; styleReferenceId?: string }): QaReport | undefined {
+  if (!qa || (!selection.styleId && !selection.styleReferenceId)) return qa;
+  return { ...qa, checks: [...qa.checks, {
+    name: "style_upload_unchecked", passed: false, severity: "warning",
+    detail: "No se puede comprobar la conformidad con el estilo de la pieza porque la versión subida no tiene un plan de edición.",
+  }] };
 }

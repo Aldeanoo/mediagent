@@ -79,7 +79,8 @@ La Web App (`apps/web/next.config.ts`) lee automáticamente el `.env` de la raí
 | `SUPABASE_SERVICE_ROLE_KEY` | Vacío | **Solo servidor** | Clave `service_role` para PostgREST, RPCs y Storage privado. Nunca la compartas ni uses `NEXT_PUBLIC_`. |
 | `SUPABASE_DB_URL` | Vacío | **Solo servidor** | URI de Postgres (conexión directa o pooler en modo sesión). Solo necesaria si ejecutas `pnpm --filter @mos/api db:migrate`. |
 | `STORAGE_PROVIDER` | `supabase` | Servidor | Proveedor de objetos privados (actualmente solo se acepta `supabase`). |
-| `SUPABASE_STORAGE_BUCKET` | `marketing-os` | Servidor | Nombre del bucket privado en Supabase Storage (límite de 50 MiB por archivo). |
+| `MOS_STORAGE_MAX_OBJECT_MB` | `50` | Servidor | Límite en MB decimales para subir vídeos como versión desde la Web App. |
+| `SUPABASE_STORAGE_BUCKET` | `marketing-os` | Servidor | Nombre del bucket privado en Supabase Storage. |
 | `PORT` | `8787` | Servidor | Puerto HTTP de la API Hono. |
 | `MOS_API_HOST` | `127.0.0.1` | Servidor | Interfaz de red donde escucha la API. |
 | `MOS_WEB_ORIGIN` | `http://localhost:3000` | Servidor | Origen adicional permitido por CORS para la Web App. |
@@ -138,9 +139,9 @@ La Web App (`apps/web/next.config.ts`) lee automáticamente el `.env` de la raí
 
 ## Configurar Supabase (modo real)
 
-### Paso 1. Aplicar las 11 migraciones (`001` → `011`)
+### Paso 1. Aplicar las 14 migraciones (`001` → `014`)
 
-El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **11 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
+El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **12 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
 
 1. `001_schema.sql` — tablas base, RLS y publicaciones Realtime (`jobs`, `contents`, `revisions`, `notifications`).
 2. `002_queue.sql` — cola de trabajos, índices de reclamación y `claim_job`.
@@ -153,6 +154,9 @@ El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **11
 9. `009_content_intake.sql` — afinidad de dispositivo en `claim_job` para `import_path`.
 10. `010_device_capabilities.sql` — columna `devices.capabilities` y permiso de lectura para `authenticated`.
 11. `011_device_extension_metadata.sql` — metadatos de cliente y extensión para el estado de dispositivos.
+12. `012_data_read_indexes.sql` — índices de lectura de trabajos y builds web.
+13. `013_version_uploads.sql` — tabla `version_uploads` con la reserva de cada vídeo subido como versión.
+14. `014_style_references.sql` — tabla y operaciones para referencias de estilo.
 
 `apply-settings.sql` es una copia agrupada de la migración `011` para bases que ya tienen aplicadas `001`–`010`. No ejecutes ambos archivos para el mismo proyecto.
 
@@ -164,14 +168,14 @@ Tienes dos opciones para aplicarlas:
   pnpm --filter @mos/api db:migrate
   ```
 
-- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `011_device_extension_metadata.sql` en ese mismo orden.
+- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `014_style_references.sql` en ese mismo orden.
 
 ### Paso 2. Crear el bucket privado de Storage
 
 1. En el panel de Supabase, abre **Storage → New bucket**.
 2. Nombre exacto: **`marketing-os`** (o el valor que hayas puesto en `SUPABASE_STORAGE_BUCKET`).
 3. Deja **Public bucket** **desactivado** (debe ser privado).
-4. Fija el límite de tamaño de archivo en **50 MiB** (`52428800` bytes).
+4. Fija el límite de tamaño de archivo en **50 MB** para el plan gratuito. Ajusta `MOS_STORAGE_MAX_OBJECT_MB` al menor límite entre el proyecto y el bucket.
 
 ### Paso 3. (Opcional) Cargar datos de ejemplo con `seed.sql`
 

@@ -1,5 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { Business, BusinessId, IsoDate, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse, type Deliverable } from "@mos/schemas";
+import {
+  Business, BusinessId, IsoDate, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse,
+  calendarEntryBlocker, checkedFileBlocker, isUploadedVersion, reworkBlocker, type Calendar, type ContentItem, type Deliverable,
+} from "@mos/schemas";
 import type { ObjectStorage } from "@mos/storage";
 import { z } from "zod";
 import type { Actor } from "./auth.ts";
@@ -7,7 +10,7 @@ import { invalid, missing, ApiFailure } from "./errors.ts";
 import { compareAndPut, requireScope } from "./operations.ts";
 import { assertRenderObject } from "./render-result.ts";
 import { sharedAsset } from "./asset-upload.ts";
-import { entities, type Entity, type Transaction } from "./repo.ts";
+import { entities, type Entity, type Repo, type Transaction } from "./repo.ts";
 
 type Push = z.output<typeof SyncPushBody>;
 type Change = z.output<typeof SyncChange>;
@@ -45,14 +48,77 @@ function comparable(entity: Entity, input: object) {
   return data;
 }
 
-export async function pushChanges(
-  tx: Transaction, actor: Actor, input: Push, storage?: Pick<ObjectStorage, "objectSize" | "readObject">,
+/**
+ * The versions a pushed content points at must be versions of that content with a file that passed QA.
+ * Only pointers that changed are checked: rows stored before this rule keep syncing.
+ */
+async function assertChosenVersions(tx: Transaction, content: ContentItem, previous: ContentItem | undefined) {
+  for (const key of ["inUseRevisionId", "pendingUseRevisionId"] as const) {
+    const revisionId = content[key];
+    if (!revisionId || revisionId === previous?.[key]) continue;
+    const revision = await tx.get("revision", revisionId);
+    if (!revision || revision.businessId !== content.businessId || revision.data.contentId !== content.id) {
+      throw invalid("La versión elegida de «" + content.title + "» no es una versión de esa pieza.");
+    }
+    const blocker = checkedFileBlocker(revision.data);
+    if (blocker) throw new ApiFailure(409, blocker.code, blocker.message);
+  }
+}
+
+/** A confirmed date needs a content of the business with a version in use, as in the local workspace. */
+async function assertCalendar(tx: Transaction, businessId: string, calendar: Calendar) {
+  for (const entry of calendar.entries) {
+    if (entry.status !== "confirmed") continue;
+    const content = await tx.get("content", entry.contentId);
+    if (!content || content.businessId !== businessId) {
+      throw invalid("La entrada del calendario no coincide con un contenido elegible (" + entry.contentId + ").");
+    }
+    const blocker = calendarEntryBlocker(entry, content.data);
+    if (blocker) throw invalid(blocker);
+  }
+}
+
+type Refusal = NonNullable<PushResponse["conflicts"][number]["reason"]>;
+type Storage = Pick<ObjectStorage, "objectSize" | "readObject">;
+const changeKey = (ref: { entity: string; id: string }) => ref.entity + ":" + ref.id;
+
+/** Some applied changes failed the checks that run once the whole push is in place. The transaction must roll back. */
+class RefusedChanges extends Error {
+  constructor(readonly refusals: ReadonlyMap<string, Refusal>) {
+    super("Some changes of the push were refused.");
+  }
+}
+
+/**
+ * Applies a push. A change that fails its own check (a content pointing at a version that is not valid,
+ * a confirmed date without a version in use) is refused alone: the push runs again without it and reports
+ * it as a conflict with its reason, so the rest of the queue keeps syncing and no invalid pointer is stored.
+ */
+export async function applyPush(repo: Repo, actor: Actor, input: Push, storage?: Storage): Promise<PushResponse> {
+  const refused = new Map<string, Refusal>();
+  for (;;) {
+    try {
+      return await repo.run((tx) => pushChanges(tx, actor, input, storage, refused));
+    } catch (error) {
+      if (!(error instanceof RefusedChanges)) throw error;
+      // Each round refuses at least one more change, so this ends.
+      for (const [key, reason] of error.refusals) refused.set(key, reason);
+    }
+  }
+}
+
+async function pushChanges(
+  tx: Transaction, actor: Actor, input: Push, storage: Storage | undefined, refused: ReadonlyMap<string, Refusal>,
 ): Promise<PushResponse> {
   const { businessId } = input;
   await requireScope(tx, actor, businessId);
   const items = input.changes.map((change) => ({ change, data: parseChange(change, businessId) }));
   items.sort((a, b) => order.indexOf(a.change.entity) - order.indexOf(b.change.entity));
   const result: PushResponse = { applied: [], conflicts: [] };
+  // Checked once every change is in place: a content may arrive with the revisions it points at.
+  const checks: Array<{ ref: { entity: string; id: string }; run: () => Promise<void> }> = [];
+  // Each content as the server had it before this push, to judge which versions were already in use or pending.
+  const contentsBefore = new Map<string, ContentItem | undefined>();
 
   const checkFile = async (file: Deliverable, previous?: Deliverable) => {
     if (previous?.id === file.id && (previous.sha256 !== file.sha256 || previous.sizeBytes !== file.sizeBytes
@@ -67,6 +133,13 @@ export async function pushChanges(
   for (const { change, data } of items) {
     const { entity, id, expectedVersion } = change;
     const ref = { entity, id };
+    const reason = refused.get(changeKey(ref));
+    if (reason) {
+      const latest = entity === "rule" ? undefined : await tx.get(entity, id);
+      const current = latest?.businessId === businessId ? conflictData(latest.data, latest.version) : null;
+      result.conflicts.push({ ...ref, current, reason });
+      continue;
+    }
     if (entity === "rule") {
       const row = await tx.get("preferences", businessId, true);
       if (!row) throw missing();
@@ -99,6 +172,7 @@ export async function pushChanges(
     const now = await tx.now();
     let value = entities[entity].parse(data);
     let updateRevision: (() => Promise<unknown>) | undefined;
+    let check: (() => Promise<void>) | undefined;
     if (entity === "asset") {
       const asset = entities.asset.parse(value);
       const previous = current && entities.asset.parse(current.data);
@@ -136,22 +210,50 @@ export async function pushChanges(
       const content = entities.content.parse(value);
       await ensureParent(tx, "campaign", content.campaignId, businessId);
       value = { ...content, updatedAt: now };
+      const previous = current && entities.content.parse(current.data);
+      if (!contentsBefore.has(id)) contentsBefore.set(id, previous);
+      check = () => assertChosenVersions(tx, content, previous);
+    }
+    if (entity === "calendar") {
+      const calendar = entities.calendar.parse(value);
+      check = () => assertCalendar(tx, businessId, calendar);
     }
     if (entity === "revision") {
       const revision = entities.revision.parse(value);
       const previous = current && entities.revision.parse(current.data);
+      // The version in use, or the one waiting for its HQ file, keeps its plan and its files. It is protected when it
+      // was chosen before this push and still is after it: the push may carry "rework X, then use X" or "use another
+      // version, then rework X", both valid on the device, which only reworks a version that is not chosen at that moment.
+      const before = contentsBefore.has(revision.contentId) ? contentsBefore.get(revision.contentId) : content;
+      const chosenIn = (item: ContentItem | undefined) => item?.inUseRevisionId === id || item?.pendingUseRevisionId === id;
+      const chosen = chosenIn(before) && chosenIn(content);
+      // A version made from an uploaded video has its upload record and no plan, as the device created it.
+      if (isUploadedVersion(revision) !== Boolean(revision.upload) || (isUploadedVersion(revision) && (revision.editPlan || revision.renderInputs))) {
+        throw invalid("Una versión subida conserva los datos de su vídeo y no tiene plan de edición.");
+      }
       if (previous) {
-        if (!isDeepStrictEqual(previous.editPlan, revision.editPlan) || previous.contentId !== revision.contentId
-          || previous.number !== revision.number || previous.createdAt !== revision.createdAt) {
-          throw new ApiFailure(409, "immutable_revision", "Crea una revisión nueva para cambiar el plan de edición.");
+        if (previous.contentId !== revision.contentId || previous.number !== revision.number || previous.createdAt !== revision.createdAt
+          || previous.origin !== revision.origin || !isDeepStrictEqual(previous.upload, revision.upload)) {
+          throw new ApiFailure(409, "immutable_revision", "Crea otra versión para cambiar el plan de edición de esta.");
+        }
+        const replanned = !isDeepStrictEqual(previous.editPlan, revision.editPlan);
+        if (replanned && chosen) {
+          // Refused alone: the rest of the push still syncs.
+          const blocker = reworkBlocker({ ...before!, currentRevisionId: id, status: "ready" }, previous)!;
+          throw new RefusedChanges(new Map([[changeKey(ref), { code: blocker.code, message: blocker.message }]]));
+        }
+        // A rework replaces the plan together with a new preview and without the old HQ file.
+        const reworked = revision.preview?.id !== previous.preview?.id && !revision.final;
+        if (replanned && !reworked) {
+          throw new ApiFailure(409, "immutable_revision", "Crea otra versión para cambiar el plan de edición de esta.");
         }
       }
       for (const kind of ["preview", "final"] as const) {
         const deliverable = revision[kind];
         const prior = previous?.[kind];
-        if (content?.approvedRevisionId === id && prior && (!deliverable || deliverable.id !== prior.id
+        if (chosen && prior && (!deliverable || deliverable.id !== prior.id
           || !isDeepStrictEqual(prior.qa, deliverable.qa))) {
-          throw new ApiFailure(409, "immutable_deliverable", "La revisión aprobada conserva sus entregables y sus controles.");
+          throw new ApiFailure(409, "immutable_deliverable", "La versión en uso conserva sus archivos y sus controles.");
         }
         if (deliverable && (deliverable.revisionId !== id || deliverable.kind !== kind)) {
           throw invalid("El entregable no coincide con su revisión.");
@@ -177,12 +279,23 @@ export async function pushChanges(
     const saved = await tx.put(entity, id, businessId, value, expectedVersion);
     if (saved) {
       await updateRevision?.();
+      if (check) checks.push({ ref, run: check });
       result.applied.push({ ...ref, version: saved.version });
     } else {
       const latest = await tx.get(entity, id);
       result.conflicts.push({ ...ref, current: latest?.businessId === businessId ? conflictData(latest.data, latest.version) : null });
     }
   }
+  const refusals = new Map<string, Refusal>();
+  for (const check of checks) {
+    try {
+      await check.run();
+    } catch (error) {
+      if (!(error instanceof ApiFailure)) throw error;
+      refusals.set(changeKey(check.ref), { code: error.code, message: error.message });
+    }
+  }
+  if (refusals.size) throw new RefusedChanges(refusals);
   return result;
 }
 

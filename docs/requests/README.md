@@ -2,6 +2,8 @@
 
 Estos documentos conservan el contexto de cada solicitud. Para instalar y operar la revisión actual usa el [índice de guías](../README.md).
 
+Las solicitudes anteriores a las versiones en uso mencionan aprobaciones, `approve_revision`, `renderFinal`, `approvedRevisionId` y estados como `final_ready`. Ese flujo ya no existe: una pieza tiene versiones y como mucho una en uso, que se elige con `use_revision` o `useRevision`. El modelo vigente está en [Arquitectura](../architecture.md#del-inventario-al-máster).
+
 | Solicitud | Estado o referencia vigente |
 | --- | --- |
 | [Analítica](analytics.md) | Configuración de Umami, evidencias e informes. |
