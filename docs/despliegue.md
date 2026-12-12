@@ -59,7 +59,7 @@ Despliega primero la API para obtener su URL pública (`https://<tu-api>.vercel.
 | **Output Directory** | `dist/public` *(tomado de `apps/api/vercel.json`; solo contiene `robots.txt`)* |
 | **Node.js Version** | `24.x` *(en **Settings → Build and Deployment**)* |
 
-[`apps/api/vercel.json`](../apps/api/vercel.json) reescribe todas las rutas `/(.*)` hacia `/api` ([`apps/api/api/index.ts`](../apps/api/api/index.ts)) y establece `maxDuration: 60` segundos en el runtime Node.js para que el streaming del chat (`/v1/chat`) y del asistente de onboarding (`/v1/onboarding/research`) funcione sin cortes.
+[`apps/api/vercel.json`](../apps/api/vercel.json) reescribe todas las rutas `/(.*)` hacia `/api` ([`apps/api/api/index.ts`](../apps/api/api/index.ts)) y establece `maxDuration: 120` segundos en el runtime Node.js. Activa Fluid Compute en Vercel si el plan limita a 60 segundos las funciones sin Fluid Compute. El onboarding dispone de 110 segundos para investigar y conserva margen para enviar el aviso de tiempo agotado al navegador.
 
 Los paquetes `@mos/*` del monorepo publican código TypeScript (`src/index.ts`) que Vercel no compila dentro de `node_modules`. Por eso el build ejecuta [`apps/api/scripts/bundle-vercel.mjs`](../apps/api/scripts/bundle-vercel.mjs): empaqueta `src/vercel.ts` con esbuild en `dist/vercel.mjs`, y la función `api/index.ts` importa ese bundle. Sin este paso la función falla con `ERR_MODULE_NOT_FOUND`.
 
