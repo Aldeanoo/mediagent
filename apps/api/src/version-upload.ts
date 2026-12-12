@@ -98,11 +98,13 @@ export async function completeVersionUpload(
     }
     const job = (await tx.list("job", [content.businessId])).find(({ data }) => data.idempotencyKey === importKey(contentId, id))?.data;
     if (!job && await tx.get("deliverable", id)) throw missing();
-    return { content, id, file, job, expiresAt: ticket.data.expiresAt, now: await tx.now() };
+    return { content, id, file, job, ticket: ticket.data, now: await tx.now() };
   };
-  const { content, id, file, job, expiresAt, now } = await repo.run((tx) => lookup(tx));
+  const { content, id, file, job, ticket, now } = await repo.run((tx) => lookup(tx));
   if (job) return answer(job);
-  if (Date.parse(expiresAt) <= Date.parse(now)) throw new ApiFailure(410, "upload_expired", "La reserva de subida ha caducado.");
+  if (Date.parse(ticket.expiresAt) <= Date.parse(now)) {
+    await assertFinishedInTime(storage, content.businessId, { id, file, sizeBytes: ticket.sizeBytes });
+  }
   // A retry while the first confirmation still reads the object waits for it instead of reading it again.
   const confirmation = importKey(contentId, id);
   const running = confirming.get(confirmation);
@@ -111,6 +113,19 @@ export async function completeVersionUpload(
     .finally(() => confirming.delete(confirmation));
   confirming.set(confirmation, work);
   return work;
+}
+
+/**
+ * The expiry of a ticket bounds its PUT, not its confirmation: storage refuses a PUT after it, so an object of the
+ * ticket's size was finished in time and may still be confirmed (the browser confirms a finished upload again after
+ * an interruption). Anything else is refused with 410, and its object, if any, goes.
+ */
+async function assertFinishedInTime(storage: Storage | undefined, businessId: string, upload: { id: string; file: string; sizeBytes: number }) {
+  if (!storage) throw storageMissing();
+  const sizeBytes = await storage.objectSize(businessId, "deliverable", upload.id, upload.file);
+  if (sizeBytes === upload.sizeBytes) return;
+  if (sizeBytes !== null) await discardObject(storage, businessId, upload, "reserva caducada");
+  throw new ApiFailure(410, "upload_expired", "La reserva de subida caducó antes de terminar. Vuelve a subir el vídeo.");
 }
 
 /** Confirmations being read in this process, by `importKey`. */
@@ -181,7 +196,14 @@ export async function discardEndedUpload(storage: Storage | undefined, job: Job,
   } catch {
     return;
   }
-  if (await stillPublished(upload.id)) return;
+  // It runs after the job ended for good: a failure here must not turn that answer into an error.
+  try {
+    if (await stillPublished(upload.id)) return;
+  } catch (error) {
+    console.warn("No se pudo comprobar si se publica el vídeo subido " + objectKey(job.businessId, "deliverable", upload.id, upload.file)
+      + "; se conserva.", error instanceof Error ? error.name : "Error");
+    return;
+  }
   await discardObject(storage, job.businessId, upload, job.status === "failed" ? "la tarea falló" : "se publicó una copia convertida");
 }
 

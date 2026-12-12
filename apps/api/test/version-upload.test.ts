@@ -12,6 +12,7 @@ import { ObjectStorage } from "@mos/storage";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { MemoryRepo } from "../src/memory-repo.ts";
+import { discardEndedUpload } from "../src/version-upload.ts";
 
 const api = API_ROUTES;
 const owner = "owner";
@@ -424,11 +425,71 @@ describe("a finished video uploaded from the browser as a version", () => {
     expect((await h.view(second.contentId)).content.status).toBe("draft");
     expect(await h.claim()).toBeNull();
 
+    // The expiry bounds the PUT: past it only a whole object is confirmed, and anything else is refused and deleted.
+    const reserve = async (path: string) => api.requestVersionUpload.res.parse(await (await h.ticket(path, {
+      fileName: "reel.mp4", sizeBytes: clips.valid.length, mime: "video/mp4",
+    })).json()).objectKey;
+    const third = await h.seedContent();
+    const unsent = await reserve(second.path);
+    const partial = await reserve(third.path);
+    h.objects.set(partial, clips.valid.subarray(0, 100));
     h.jump(7_200_001);
-    const expired = await complete(first.path, objectKey);
-    expect(expired.status).toBe(410);
-    expect((await h.errorOf(expired)).code).toBe("upload_expired");
+    for (const [path, key] of [[second.path, unsent], [third.path, partial]] as const) {
+      const expired = await complete(path, key);
+      expect(expired.status, key).toBe(410);
+      expect(await h.errorOf(expired)).toMatchObject({
+        code: "upload_expired", message: "La reserva de subida caducó antes de terminar. Vuelve a subir el vídeo.",
+      });
+      expect(h.objects.has(key)).toBe(false);
+    }
+    const finished = await complete(first.path, objectKey);
+    expect(finished.status).toBe(202);
+    expect((await h.view(first.contentId)).content.status).toBe("rendering");
+    expect(h.objects.has(objectKey)).toBe(true);
   }, 30_000);
+
+  test("a probe that runs out of time keeps the upload for another try instead of calling it damaged", async () => {
+    const h = await harness();
+    const { path, contentId } = await h.seedContent();
+    vi.stubEnv("MOS_PROBE_TIMEOUT_MS", "1");
+    let objectKey: string;
+    try {
+      const sent = await h.upload(path, clips.valid);
+      objectKey = sent.objectKey;
+      expect(sent.response.status).toBe(503);
+      expect(await h.errorOf(sent.response)).toMatchObject({
+        code: "probe_timeout", message: "No se pudo analizar el vídeo a tiempo. Inténtalo de nuevo.",
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(h.objects.has(objectKey)).toBe(true);
+    expect((await h.view(contentId)).content.status).toBe("draft");
+    const again = await h.request("POST", path + "/version-upload/complete", { objectKey });
+    expect(again.status).toBe(202);
+  }, 30_000);
+
+  test("cleaning up after an ended import never fails the answer that ended it", async () => {
+    const businessId = newId("business");
+    const key = businessId + "/deliverable/" + newId("deliverable") + "/reel.mp4";
+    const job = Job.parse({
+      id: newId("job"), businessId, type: "import_version", status: "failed", attempts: 1, idempotencyKey: "import", createdAt: ts, updatedAt: ts,
+      input: { contentId: newId("content"), source: { location: "remote", objectKey: key }, fileName: "reel.mp4", sizeBytes: 10, sha256: "a".repeat(64) },
+      error: { code: "upload_rejected", message: UPLOAD_BLOCKERS.damaged.message, retryable: false },
+    });
+    const remove = vi.fn(async () => undefined);
+    const storage = { remove } as unknown as Parameters<typeof discardEndedUpload>[0];
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      await expect(discardEndedUpload(storage, job, async () => { throw new Error("database down"); })).resolves.toBeUndefined();
+      expect(remove).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(key), "Error");
+    } finally {
+      warn.mockRestore();
+    }
+    await discardEndedUpload(storage, job, async () => false);
+    expect(remove).toHaveBeenCalledOnce();
+  });
 
   test("another business sees neither the content nor the upload", async () => {
     const h = await harness();

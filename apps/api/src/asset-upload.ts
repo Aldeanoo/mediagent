@@ -62,17 +62,45 @@ const metadata = z.object({
 
 type Metadata = z.output<typeof metadata>;
 
-/** ffprobe of a local copy with a forced demuxer. `undefined` when the file cannot be read as that format. */
-async function ffprobe(path: string, demuxer: string): Promise<Metadata | undefined> {
+/** ffprobe of an asset upload (up to 50 MB) only reads headers. */
+const ASSET_PROBE_TIMEOUT_MS = 15_000;
+
+/**
+ * Time limit of the ffprobe of a version upload (up to 500 MB), `MOS_PROBE_TIMEOUT_MS` as on a linked device (60 s
+ * by default). Read on each call so a change in the environment applies at once.
+ */
+function versionProbeTimeoutMs(): number {
+  const raw = process.env.MOS_PROBE_TIMEOUT_MS;
+  if (raw === undefined || raw === "") return 60_000;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) throw new Error("MOS_PROBE_TIMEOUT_MS debe ser un número de milisegundos mayor que 0.");
+  return value;
+}
+
+const probeTimeout = () => new ApiFailure(503, "probe_timeout", "No se pudo analizar el vídeo a tiempo. Inténtalo de nuevo.");
+
+/**
+ * ffprobe of a local copy with a forced demuxer. `undefined` when the file cannot be read as that format. A probe
+ * that could not run or ran out of time says nothing about the file: it fails with a 503 instead.
+ */
+async function ffprobe(path: string, demuxer: string, timeoutMs: number): Promise<Metadata | undefined> {
   let raw: string;
   try {
     ({ stdout: raw } = await promisify(execFile)(process.env.MOS_FFPROBE ?? "ffprobe", [
       "-v", "error", "-max_alloc", "134217728", "-protocol_whitelist", "file",
       "-f", demuxer, "-show_streams", "-show_format", "-of", "json", "-i", path,
-    ], { windowsHide: true, timeout: 15_000, maxBuffer: 1024 ** 2 }));
+    ], { windowsHide: true, timeout: timeoutMs, maxBuffer: 1024 ** 2 }));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new ApiFailure(503, "probe_unavailable", "Instala ffprobe en el servidor.");
-    return undefined;
+    const failure = error as NodeJS.ErrnoException & { killed?: boolean; signal?: NodeJS.Signals | null };
+    if (failure.code === "ENOENT") throw new ApiFailure(503, "probe_unavailable", "Instala ffprobe en el servidor.");
+    // Output beyond `maxBuffer` also kills ffprobe: that is a file that describes itself oddly, not a slow server.
+    if (failure.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return undefined;
+    // Only the time limit kills it here.
+    if (failure.killed) throw probeTimeout();
+    // ffprobe ran to the end and refused the file.
+    if (typeof failure.code === "number" && !failure.signal) return undefined;
+    // It could not start or was stopped from outside.
+    throw new ApiFailure(503, "probe_unavailable", "No se pudo ejecutar ffprobe en el servidor. Inténtalo de nuevo.");
   }
   try {
     return metadata.parse(JSON.parse(raw));
@@ -104,7 +132,7 @@ function describe({ streams, format: container }: Metadata, photo: boolean) {
 }
 
 async function probe(path: string, format: ReturnType<typeof uploadFormat>) {
-  const data = await ffprobe(path, format.demuxer);
+  const data = await ffprobe(path, format.demuxer, ASSET_PROBE_TIMEOUT_MS);
   if (!data) throw invalidMedia();
   const photo = format.kind === "photo";
   const { probe, video, audio, durationSec, heif, contentId } = describe(data, photo);
@@ -116,9 +144,12 @@ async function probe(path: string, format: ReturnType<typeof uploadFormat>) {
   return { kind: format.kind === "video" && contentId ? "live-photo-motion" as const : format.kind, probe };
 }
 
-/** Facts of a video for the version upload rules; `undefined` when ffprobe cannot read it at all. */
+/**
+ * Facts of a video for the version upload rules; `undefined` when ffprobe cannot read it at all. A probe past
+ * `MOS_PROBE_TIMEOUT_MS` fails with 503 `probe_timeout`.
+ */
 export async function probeVideo(path: string): Promise<MediaProbe | undefined> {
-  const data = await ffprobe(path, "mov");
+  const data = await ffprobe(path, "mov", versionProbeTimeoutMs());
   if (!data) return undefined;
   try {
     return describe(data, false).probe;

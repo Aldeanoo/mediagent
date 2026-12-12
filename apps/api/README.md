@@ -25,6 +25,7 @@ Invoke-RestMethod http://127.0.0.1:8787/v1/health
 | `SUPABASE_SERVICE_ROLE_KEY` | Credencial exclusiva del servidor para PostgREST y el bucket privado. |
 | `STORAGE_PROVIDER`, `SUPABASE_STORAGE_BUCKET` | Valores predeterminados `supabase` y `marketing-os`. El bucket privado admite 500 MiB por archivo, el máximo de un vídeo subido como versión. El resto de subidas sigue limitado a 50 MiB. |
 | `MOS_FFPROBE` | Ejecutable opcional. Por defecto usa `ffprobe` del PATH del servidor para validar subidas. |
+| `MOS_PROBE_TIMEOUT_MS` | Límite de ffprobe al confirmar un vídeo subido como versión (60 000 por defecto). Al superarlo responde `503 probe_timeout` sin dar el vídeo por dañado. |
 | `MINIMAX_API_KEY` | Habilita el chat. La ruta devuelve `503 minimax_unavailable` si falta. |
 | `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto `https://api.minimax.io/v1` y `MiniMax-M3.1-Flash`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
