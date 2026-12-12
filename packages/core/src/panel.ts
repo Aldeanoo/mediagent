@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
-import { PanelSnapshot, PanelSnapshotInput, PanelWebsiteState, verifiedRender, type PanelContentCard } from "@mos/schemas";
+import { PanelSnapshot, PanelSnapshotInput, PanelWebsiteState, pendingUseState, verifiedRender, type PanelContentCard } from "@mos/schemas";
 import { Workspace, withLock } from "@mos/workspace";
 import { inventorySummary } from "./ops.ts";
 
@@ -204,6 +204,7 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
       revisionId: rev?.id,
       inUseRevisionId: c.inUseRevisionId,
       pendingUseRevisionId: c.pendingUseRevisionId,
+      highQuality: pendingUseState(c, jobs),
       storyboardFiles: [],
       caption: c.copy.caption ? c.copy.caption.slice(0, 2000) : undefined,
       qaSummary: qa ? `${qa.passed ? "QA superado" : "QA bloqueado"} · ${qa.checks.filter((x) => x.passed).length}/${qa.checks.length} comprobaciones` : undefined,

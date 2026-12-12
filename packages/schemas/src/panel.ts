@@ -20,6 +20,8 @@ export const PanelContentCard = z.object({
   inUseRevisionId: z.string().max(40).optional(),
   /** chosen version whose HQ render is not ready */
   pendingUseRevisionId: z.string().max(40).optional(),
+  /** HQ render of the pending version: "preparing" while it may still finish, "failed" when only the person can retry */
+  highQuality: z.enum(["preparing", "failed"]).optional(),
   /** relative to the panel package root, e.g. "media/cnt_xxx-r2.mp4" */
   videoFile: z.string().max(200).optional(),
   posterFile: z.string().max(200).optional(),

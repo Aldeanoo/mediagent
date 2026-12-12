@@ -53,6 +53,6 @@ El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas ex
 | `list_reports` | Selector de negocio | `reports` con el historial. |
 | `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |
 | `preview_website` | `port?` | `url`, `port`, `distDir` de la vista local. |
-| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setIntakeCatalog`, `setRules` y `setWebsite` cuando proceda. También prepara medios para empaquetar localmente. |
+| `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setIntakeCatalog`, `setRules` y `setWebsite` cuando proceda. Cada ficha con versión pendiente lleva `highQuality`: `preparing` mientras su alta calidad puede terminar y `failed` cuando solo la persona puede reintentarla. También prepara medios para empaquetar localmente. |
 
 Las acciones `get_pending_decisions`, `ack_decisions` y `get_website_request` pertenecen al panel. El agente llama a las herramientas MCP adecuadas y comunica el resultado al panel. [Acciones y protocolo](../apps/deska-panel/README.md#acciones).

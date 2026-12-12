@@ -307,6 +307,33 @@ describe("version in use", () => {
     expect((await t.state()).inUseRevisionId).toBe(v2);
   });
 
+  it("tells the panel when the HQ render of the pending version stopped, and a retry changes the card", async () => {
+    useEngine({ failQa: (title, kind) => kind === "final" && title === "v2" });
+    const t = await setup();
+    const v1 = await t.version("v1");
+    await t.use(v1);
+    const v2 = await t.version("v2");
+    const card = async () => (await buildPanelSnapshot(t.ws, { publishMedia: false })).contents[0]!;
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+    const first = await useRevision(t.ws, t.id, v2);
+    expect(await card()).toMatchObject({ pendingUseRevisionId: v2, highQuality: "preparing" });
+    expect((await runOne(t.ws, first.job!)).error).toMatchObject({ code: "qa_failed", retryable: false });
+    const failed = await card();
+    expect(failed).toMatchObject({ inUseRevisionId: v1, pendingUseRevisionId: v2, highQuality: "failed" });
+
+    // The choice stays the same, but the retry shows as a newer card: the panel drops the answered decision
+    // and offers the retry again if this render stops too.
+    await tick();
+    const retry = await useRevision(t.ws, t.id, v2);
+    expect(retry.job!.id).not.toBe(first.job!.id);
+    const retried = await card();
+    expect(retried).toMatchObject({ pendingUseRevisionId: v2, highQuality: "preparing" });
+    expect(Date.parse(retried.updatedAt)).toBeGreaterThan(Date.parse(failed.updatedAt));
+    await runOne(t.ws, retry.job!);
+    expect(await card()).toMatchObject({ highQuality: "failed" });
+  });
+
   it("renders the HQ file again when the stored one is missing or changed", async () => {
     useEngine();
     const t = await setup();

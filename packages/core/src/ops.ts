@@ -264,7 +264,9 @@ export async function useRevision(ws: Workspace, contentId: string, revisionId: 
     // Queue first: a choice without its job would wait forever, a job without its choice only stores a file.
     const job = hasFinal ? undefined : await queueFinalRender(ws, contentId, revision);
     const next = chooseVersion(content, revision.id, hasFinal);
-    const unchanged = next.inUseRevisionId === content.inUseRevisionId && next.pendingUseRevisionId === content.pendingUseRevisionId;
+    // Asking for an HQ render touches the content even when the choice stays, so a retry after a failed render shows
+    // as a change and the panel closes the notice of the earlier decision.
+    const unchanged = !job && next.inUseRevisionId === content.inUseRevisionId && next.pendingUseRevisionId === content.pendingUseRevisionId;
     return { content: unchanged ? content : await ws.updateContent(contentId, () => next, content.version), job };
   });
 }
