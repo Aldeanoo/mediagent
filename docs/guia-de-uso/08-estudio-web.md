@@ -69,7 +69,7 @@ Marketing OS integra **Umami** sin cookies invasivas y añade automáticamente e
 
 ## Generar y previsualizar desde MCP o Deska
 
-- **Agente MCP:** llama a `generate_website` (admite `siteUrl`, `themeVariant`, `locale`, `umami`, `outDir` y `waitSeconds`) y después a `preview_website` para abrir la vista previa local. Consulta la skill [`website-studio`](../../.agents/skills/website-studio/SKILL.md).
+- **Agente MCP:** llama a `generate_website` (admite `siteUrl`, `themeVariant`, `locale`, `umami`, `outDir` y `waitSeconds`) y después a `preview_website` para abrir la vista previa local. Consulta la skill [`website-studio`](../../skills/website-studio/SKILL.md).
 - **Panel de Deska:** en la pestaña **Sitio web** pulsa **Generar sitio web**; el agente lee `get_website_request`, compila con `generate_website` y devuelve el resultado con `set_website`.
 
 ---

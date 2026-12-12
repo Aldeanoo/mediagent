@@ -39,7 +39,7 @@ El calendario de Marketing OS organiza cuándo y en qué red se publicará cada 
 ## Trabajar el calendario con el asistente o con MCP
 
 - **Desde el asistente lateral (`Ctrl+J`):** pídele programar una pieza (por ejemplo: *«Propón publicar el reel del horno el jueves a las 19:00 en Instagram»*). El asistente devolverá una tarjeta **Añadir al calendario** que solo se aplica tras pulsar **Confirmar propuesta**.
-- **Desde un agente MCP:** la skill [`content-calendar`](../../.agents/skills/content-calendar/SKILL.md) lee el calendario actual con `get_calendar`, propone dos semanas de publicaciones usando **solo piezas en estado `approved` o `final_ready`**, y guarda las entradas en estado `proposed` mediante `set_calendar` pasando `expectedVersion` (para evitar pisar cambios concurrentes).
+- **Desde un agente MCP:** la skill [`content-calendar`](../../skills/content-calendar/SKILL.md) lee el calendario actual con `get_calendar`, propone dos semanas de publicaciones usando **solo piezas en estado `approved` o `final_ready`**, y guarda las entradas en estado `proposed` mediante `set_calendar` pasando `expectedVersion` (para evitar pisar cambios concurrentes).
 - **Desde Deska:** el panel comunitario muestra el calendario actualizado mediante la acción `set_calendar`.
 
 ## Confirmación fuera del producto

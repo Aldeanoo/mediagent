@@ -37,3 +37,6 @@ playwright-report/
 test-results/
 /supabase/migrations/apply-008.sql
 /supabase/migrations/apply-settings.sql
+# agent skills are generated from skills/ (single source of truth) by scripts/link-skills.mjs
+.claude/skills/
+.agents/skills/

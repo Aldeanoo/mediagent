@@ -29,7 +29,7 @@ Todas las interfaces comparten los mismos contratos de datos (`@mos/schemas`) y 
 | Interfaz | Cuándo usarla | Qué hace |
 | --- | --- | --- |
 | **Web App** (`apps/web`, puerto `3000`) | Operación visual diaria en escritorio o móvil. | Alta del negocio, subida/indexación, revisión de reels, reglas con imágenes, calendario, estudio web Astro, analíticas, asistente lateral (`Ctrl+J`), búsqueda (`Ctrl+K`) y temas. |
-| **Agente + MCP** (`packages/mcp`, stdio) | Automatización local asistida por IA sin cuenta obligatoria. | Expone 34 herramientas sobre el workspace local (`workspaces/<slug>`) guiadas por las 6 skills de `.agents/skills/`. |
+| **Agente + MCP** (`packages/mcp`, stdio) | Automatización local asistida por IA sin cuenta obligatoria. | Expone 34 herramientas sobre el workspace local (`workspaces/<slug>`) guiadas por las 6 skills de `skills/`. |
 | **CLI y trabajador local** (`apps/cli` + `workers/local`) | Procesar vídeo en tu propio PC/GPU sin subir 4K a la nube. | Enlaza tu equipo con la API (`marketing-os link`), reporta GPU/FFmpeg/Whisper, sincroniza cambios y ejecuta la cola de renders, transcripciones y compilaciones Astro. |
 | **Community Panel de Deska** (`apps/deska-panel`) | Revisar piezas junto a tu agente dentro del canvas de Deska. | Muestra inventario, vistas previas empaquetadas, reglas, calendario y sitio web, y envía tus decisiones al agente mediante 15 Panel Actions. |
 

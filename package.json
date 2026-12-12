@@ -16,7 +16,8 @@
     "mcp": "pnpm --filter @mos/mcp start",
     "extension:release": "node scripts/extension-release.mjs",
     "panel:check": "node tools/deska-panel-dev/check-panel.mjs",
-    "panel:release": "node tools/deska-panel-dev/release-panel.mjs"
+    "panel:release": "node tools/deska-panel-dev/release-panel.mjs",
+    "postinstall": "node scripts/link-skills.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

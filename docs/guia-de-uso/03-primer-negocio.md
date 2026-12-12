@@ -54,7 +54,7 @@ Define las preferencias iniciales que alimentarán todos los planes de edición 
 Si prefieres hacerlo conversando con tu agente en local (sin necesidad de cuenta web):
 
 1. Conecta el servidor MCP de [`.mcp.json`](../../.mcp.json) (ver [11. Deska, MCP y skills](11-deska.md)).
-2. Pide al agente que siga la skill [`business-onboarding`](../../.agents/skills/business-onboarding/SKILL.md): te hará una entrevista estructurada en 6 rondas cortas y guardará todo mediante `create_business` en `workspaces/<slug>/` (`business.json`, `brand.json`, `preferences.json` y `strategy.md`).
+2. Pide al agente que siga la skill [`business-onboarding`](../../skills/business-onboarding/SKILL.md): te hará una entrevista estructurada en 6 rondas cortas y guardará todo mediante `create_business` en `workspaces/<slug>/` (`business.json`, `brand.json`, `preferences.json` y `strategy.md`).
 3. Comprueba el resultado pidiéndole que ejecute `get_business` con tu `slug`.
 
 > **Consejo para sincronizar un negocio local con la Web App:** si creaste el negocio primero por MCP en tu disco y luego quieres verlo en la Web App conectada, registra ese mismo `business.id` en la API al darlo de alta para que `marketing-os sync` una ambos espacios sin duplicar el negocio.

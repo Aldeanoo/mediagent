@@ -80,7 +80,7 @@ Todos los cambios se aplicaron en el generador y la plantilla compartida (nunca 
 
 ### `astro` — **Veredicto: aporta poco**
 
-- **Por qué:** `C:/Users/Aldea/.agents/skills/astro/SKILL.md` es una ficha muy básica de iniciación (140 líneas: estructura de carpetas, `astro.config.ts` con `site` y cómo añadir adaptadores Vercel/Node/Cloudflare/Netlify). El generador de Marketing OS ya superaba casi todo lo que cubre esa guía (Astro 5 estático, `compressHTML`, `inlineStylesheets`, cero islands).
+- **Por qué:** `~/.agents/skills/astro/SKILL.md` es una ficha muy básica de iniciación (140 líneas: estructura de carpetas, `astro.config.ts` con `site` y cómo añadir adaptadores Vercel/Node/Cloudflare/Netlify). El generador de Marketing OS ya superaba casi todo lo que cubre esa guía (Astro 5 estático, `compressHTML`, `inlineStylesheets`, cero islands).
 - **Qué sí rescatamos de ella:** recordar configurar `site` en `astro.config.mjs` (útil para sitemaps/canónicas) y mantener la estructura idiomática de endpoints estáticos (`src/pages/robots.txt.ts`, `src/pages/sitemap.xml.ts`) y componentes tipados. Para optimización avanzada (imágenes WebP, precarga, fuentes no bloqueantes), el valor vino de `seo-audit` y Lighthouse, no de la skill `astro`.
 
 ### `seo-audit` — **Veredicto: aporta**

@@ -17,7 +17,7 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | 08 | [Estudio web (Astro y Umami)](guia-de-uso/08-estudio-web.md) | Generación de sitios Astro, Umami Cloud/autoalojado y ZIP privado. |
 | 09 | [Analíticas de redes y web](guia-de-uso/09-analiticas.md) | CSV/XLSX por red en **Redes sociales**, extensión Chrome/Edge, respaldo `yt-dlp`/Instaloader y competencia. |
 | 10 | [Asistente lateral y chat](guia-de-uso/10-asistente.md) | `Ctrl+J`, `Ctrl+K`, MiniMax, cuotas y propuestas con confirmación. |
-| 11 | [Deska, MCP y skills](guia-de-uso/11-deska.md) | Panel comunitario (`apps/deska-panel`), `pnpm panel:release`, `.mcp.json`, herramientas MCP y `.agents/skills`. |
+| 11 | [Deska, MCP y skills](guia-de-uso/11-deska.md) | Panel comunitario (`apps/deska-panel`), `pnpm panel:release`, `.mcp.json`, herramientas MCP y `skills/`. |
 | 12 | [Configuración y temas](guia-de-uso/12-configuracion-y-temas.md) | Estado de dispositivos, extensión y trabajadores, plan Hackathon, temas y 9 secciones de Configuración. |
 | 13 | [Solución de problemas](guia-de-uso/13-solucion-de-problemas.md) | Errores frecuentes: puertos, extensión, MiniMax, `PGRST202`, Storage 50 MB y OAuth. |
 | 14 | [Seguridad y privacidad](guia-de-uso/14-seguridad-y-privacidad.md) | Claves en servidor, originales de solo lectura y privacidad sin cookies. |

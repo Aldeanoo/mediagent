@@ -76,7 +76,7 @@ La pestaña **Control QA** muestra el resultado real de las verificaciones del m
 
 ### Revisión visual de storyboard (agente y persona)
 
-Los controles de **fotogramas negros o congelados**, **ritmo visual**, **gancho en el fotograma 0** y **solapamiento visual con la interfaz de Reels/TikTok** no se detectan por código automático: se revisan en la pestaña **Fotogramas** (y con la skill [`quality-control`](../../.agents/skills/quality-control/SKILL.md) cuando trabajas con agente).
+Los controles de **fotogramas negros o congelados**, **ritmo visual**, **gancho en el fotograma 0** y **solapamiento visual con la interfaz de Reels/TikTok** no se detectan por código automático: se revisan en la pestaña **Fotogramas** (y con la skill [`quality-control`](../../skills/quality-control/SKILL.md) cuando trabajas con agente).
 
 ![Storyboard de prueba de reel v2](../../docs/skill-trials/assets/storyboard-v2.webp)
 

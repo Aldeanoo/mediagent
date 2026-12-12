@@ -36,6 +36,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Agent skills generated from skills/
+        run: |
+          for dir in .claude/skills .agents/skills; do
+            diff -r --exclude=README.md skills "$dir"
+          done
+
       - name: Typecheck
         run: pnpm typecheck
 

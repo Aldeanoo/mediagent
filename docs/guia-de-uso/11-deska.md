@@ -85,20 +85,20 @@ El servidor [`packages/mcp/src/server.ts`](../../packages/mcp/src/server.ts) exp
 
 Consulta los parámetros exactos de las 34 herramientas en [Referencia de herramientas MCP](../mcp-tools.md).
 
-## 3. Skills del repositorio (`.agents/skills/`)
+## 3. Skills del repositorio (`skills/`)
 
-El repositorio incluye **6 skills operativas** en `.agents/skills/` para que tu agente siga el procedimiento exacto de cada fase sin saltarse controles:
+El repositorio incluye **6 skills operativas** en `skills/` para que tu agente siga el procedimiento exacto de cada fase sin saltarse controles:
 
 | Skill | Archivo | Cuándo activarla |
 | --- | --- | --- |
-| `business-onboarding` | [`.agents/skills/business-onboarding/SKILL.md`](../../.agents/skills/business-onboarding/SKILL.md) | Dar de alta un negocio nuevo en 6 rondas sin inventar datos. |
-| `media-inventory` | [`.agents/skills/media-inventory/SKILL.md`](../../.agents/skills/media-inventory/SKILL.md) | Inventariar una carpeta grabada, preparar hojas de contacto/transcripciones y redactar el informe de inventario. |
-| `ugc-video-editing` | [`.agents/skills/ugc-video-editing/SKILL.md`](../../.agents/skills/ugc-video-editing/SKILL.md) | Diseñar el `EditPlan`, renderizar preview 720p, aplicar correcciones, aprender reglas y llegar al máster final. |
-| `quality-control` | [`.agents/skills/quality-control/SKILL.md`](../../.agents/skills/quality-control/SKILL.md) | Pasar la puerta de QA técnica, visual (storyboard y zonas seguras 9:16) y de reglas tras cada `render_preview` o `render_final`. |
-| `content-calendar` | [`.agents/skills/content-calendar/SKILL.md`](../../.agents/skills/content-calendar/SKILL.md) | Proponer 2 semanas de calendario usando solo piezas aprobadas y redactar copy nativo por red. |
-| `website-studio` | [`.agents/skills/website-studio/SKILL.md`](../../.agents/skills/website-studio/SKILL.md) | Generar y previsualizar el sitio Astro con medios aprobados y gestionar peticiones del panel. |
+| `business-onboarding` | [`skills/business-onboarding/SKILL.md`](../../skills/business-onboarding/SKILL.md) | Dar de alta un negocio nuevo en 6 rondas sin inventar datos. |
+| `media-inventory` | [`skills/media-inventory/SKILL.md`](../../skills/media-inventory/SKILL.md) | Inventariar una carpeta grabada, preparar hojas de contacto/transcripciones y redactar el informe de inventario. |
+| `ugc-video-editing` | [`skills/ugc-video-editing/SKILL.md`](../../skills/ugc-video-editing/SKILL.md) | Diseñar el `EditPlan`, renderizar preview 720p, aplicar correcciones, aprender reglas y llegar al máster final. |
+| `quality-control` | [`skills/quality-control/SKILL.md`](../../skills/quality-control/SKILL.md) | Pasar la puerta de QA técnica, visual (storyboard y zonas seguras 9:16) y de reglas tras cada `render_preview` o `render_final`. |
+| `content-calendar` | [`skills/content-calendar/SKILL.md`](../../skills/content-calendar/SKILL.md) | Proponer 2 semanas de calendario usando solo piezas aprobadas y redactar copy nativo por red. |
+| `website-studio` | [`skills/website-studio/SKILL.md`](../../skills/website-studio/SKILL.md) | Generar y previsualizar el sitio Astro con medios aprobados y gestionar peticiones del panel. |
 
-> **Nota para mantenedores:** la carpeta `.agents/skills/` contiene las versiones más recientes usadas por los agentes en `master` (con pasos ampliados de ingesta en Deska, zonas seguras 9:16 y tablas de QA). Antes de ejecutar `pnpm skills` (que copia `skills/` sobre `.agents/skills/` y `.claude/skills/`), comprueba qué carpeta tiene los cambios más recientes.
+> **Nota para mantenedores:** `skills/` es la única copia versionada. `.claude/skills/` y `.agents/skills/` se generan desde ahí en cada `pnpm install` (o con `pnpm skills`) y están en `.gitignore`. Edita siempre `skills/<nombre>/SKILL.md`; los cambios en las copias generadas se pierden.
 
 ---
 
