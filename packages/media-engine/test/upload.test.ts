@@ -5,7 +5,9 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { MediaTimeout, hashFile, mediaEngine, mediaFacts, readMedia, verifyFile } from "../src/index.ts";
 import { ffmpeg, ffmpegBase, run } from "../src/process.ts";
-import { videoStream } from "../src/probe.ts";
+import { containerFacts, videoStream } from "../src/probe.ts";
+import { bitrateCap, encodeFlags } from "../src/video.ts";
+import { MAX_VERSION_UPLOAD_BYTES } from "@mos/schemas";
 
 let dir: string;
 
@@ -105,6 +107,79 @@ describe("a finished video uploaded as a version", () => {
     expect(result.converted).toBe(false);
     expect(result.preview.deliverable.qa?.passed).toBe(true);
     expect(mediaFacts(await readMedia(result.preview.outputPath)).hasAudio).toBe(false);
+  }, 60_000);
+});
+
+/** MD5 of the video packets as stored: equal only when the picture was not re-encoded. */
+const pictureDigest = (path: string) => run(ffmpeg, [...ffmpegBase, "-i", path, "-map", "0:V:0", "-c", "copy", "-f", "md5", "-"]);
+
+describe("an H.264 upload that is not a clean MP4", () => {
+  it("repackages a QuickTime file with PCM audio as MP4 with AAC, without re-encoding the picture", async () => {
+    const source = join(dir, "quicktime.mov");
+    await run(ffmpeg, [
+      ...ffmpegBase, "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=4", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4",
+      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-shortest", source,
+    ]);
+    expect(containerFacts(await readMedia(source)).brand?.trim()).toBe("qt");
+    const sha256 = await hashFile(source);
+    const result = await mediaEngine.importVersion(source, out("quicktime"));
+    if (!result.ok) throw new Error(JSON.stringify(result.blockers));
+    expect(result).toMatchObject({ converted: false, remuxed: true });
+    expect(result.warnings.map(({ code }) => code)).toEqual(["audio_converted"]);
+    expect(result.final.outputPath).toBe(join(out("quicktime"), "final.mp4"));
+    expect(result.final.deliverable).toMatchObject({ kind: "final", mime: "video/mp4", qa: { passed: true } });
+    const data = await readMedia(result.final.outputPath);
+    expect(containerFacts(data)).toMatchObject({ brand: "isom", streams: 2 });
+    expect(mediaFacts(data)).toMatchObject({ videoCodec: "h264", audioCodec: "aac", width: 720, height: 1280 });
+    expect(await pictureDigest(result.final.outputPath)).toBe(await pictureDigest(source));
+    expect(await hashFile(source)).toBe(sha256);
+  }, 60_000);
+
+  it("drops the extra tracks of an MP4 and keeps its AAC sound and picture as they are", async () => {
+    const plain = await clip("two-sounds-base.mp4", { size: "720x1280" });
+    const source = join(dir, "two-sounds.mp4");
+    await run(ffmpeg, [...ffmpegBase, "-i", plain, "-map", "0:v", "-map", "0:a", "-map", "0:a", "-c", "copy", "-movflags", "+faststart", source]);
+    const result = await mediaEngine.importVersion(source, out("two-sounds"));
+    if (!result.ok) throw new Error(JSON.stringify(result.blockers));
+    expect(result).toMatchObject({ converted: false, remuxed: true, warnings: [] });
+    expect(containerFacts(await readMedia(result.final.outputPath)).streams).toBe(2);
+    expect(await pictureDigest(result.final.outputPath)).toBe(await pictureDigest(source));
+  }, 60_000);
+});
+
+describe("a conversion bounded by the version limit", () => {
+  const noisyHevc = () => clip("noisy-hevc.mp4", { size: "720x1280", video: [
+    "-vf", "noise=alls=60:allf=t", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error:crf=12",
+    "-pix_fmt", "yuv420p", "-tag:v", "hvc1",
+  ] });
+
+  it("caps the peak bitrate of every encoder only when asked", () => {
+    for (const encoder of ["libx264", "h264_nvenc", "h264_qsv", "h264_amf"]) {
+      expect(encodeFlags(encoder, false, 4_000_000).join(" "), encoder).toContain("-maxrate 4000000 -bufsize 4000000");
+      expect(encodeFlags(encoder, false), encoder).not.toContain("-maxrate");
+    }
+    // A 90 s video with sound fits 500 MB with the cap at most for its whole length plus one second of buffer.
+    const cap = bitrateCap(90, MAX_VERSION_UPLOAD_BYTES, 192_000);
+    expect(cap * 91 + 192_000 * 90).toBeLessThanOrEqual(MAX_VERSION_UPLOAD_BYTES * 8);
+  });
+
+  it("keeps the native size and stays under the limit", async () => {
+    const source = await noisyHevc();
+    const maxFinalBytes = 3_000_000;
+    const result = await mediaEngine.importVersion(source, out("capped"), { maxFinalBytes });
+    if (!result.ok) throw new Error(JSON.stringify(result.blockers));
+    expect(result.converted).toBe(true);
+    expect(result.final.deliverable).toMatchObject({ width: 720, height: 1280, qa: { passed: true } });
+    expect(result.final.deliverable.sizeBytes).toBeLessThanOrEqual(maxFinalBytes);
+    expect(result.commands[0]).toEqual(expect.arrayContaining(["-maxrate"]));
+  }, 90_000);
+
+  it("refuses at once a video too long to fit the limit once converted, writing nothing", async () => {
+    const source = await noisyHevc();
+    const target = out("too-long");
+    const result = await mediaEngine.importVersion(source, target, { maxFinalBytes: 500_000 });
+    expect(result).toMatchObject({ ok: false, blockers: [{ code: "too_large_converted" }] });
+    expect(await readdir(target).catch(() => [])).toEqual([]);
   }, 60_000);
 });
 

@@ -146,6 +146,22 @@ describe("a video uploaded as a version", () => {
     expect(await hashFile(join(panel, card.videoFile!))).toBe(uploaded.preview!.sha256);
   }, 60_000);
 
+  it("repackages a QuickTime upload as MP4 without converting it, and says so", async () => {
+    const t = await setup();
+    const path = await video(t.source, "phone.mov");
+    const sha256 = await hashFile(path);
+    expect((await t.upload(path)).job.status).toBe("completed");
+    const uploaded = await t.ws.revision(t.id, 1);
+    expect(uploaded.upload).toMatchObject({ sha256, converted: false, remuxed: true, sourceCodec: "h264", warnings: [] });
+    expect(uploaded.final).toMatchObject({ mime: "video/mp4", path: expect.stringMatching(/\/final\.mp4$/), qa: { passed: true } });
+    expect(uploaded.final!.sha256).not.toBe(sha256);
+    expect(await hashFile(path)).toBe(sha256);
+    const panel = await mkdtemp(join(tmpdir(), "mos-panel-"));
+    process.env.MOS_PANEL_DIR = panel;
+    const card = (await buildPanelSnapshot(t.ws, { focusContentId: t.id })).contents[0]!;
+    expect(card).toMatchObject({ uploaded: true, uploadNotes: "Reempaquetado en MP4 sin recodificar la imagen para que las redes lo acepten" });
+  }, 60_000);
+
   it("tells the panel while an upload is processed and which version another one starts from", async () => {
     const t = await setup();
     const card = async (s = t) => (await buildPanelSnapshot(s.ws, { publishMedia: false })).contents[0]!;

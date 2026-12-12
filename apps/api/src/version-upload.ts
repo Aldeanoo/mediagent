@@ -1,6 +1,6 @@
 import {
   Deliverable, DeliverableId, ImportVersionJobInput, ImportVersionJobResult, MAX_VERSION_UPLOAD_BYTES, Revision, UploadIssue,
-  checkUploadedVideo, newId, newVersionBlocker, settledContentStatus, uploadRefusal, uploadSizeBlocker, verifiedRender,
+  checkUploadedVideo, keptAsUploaded, newId, newVersionBlocker, settledContentStatus, uploadRefusal, uploadSizeBlocker, verifiedRender,
   type CompleteVersionUploadBody, type Job, type RequestVersionUploadBody, type SignedUrl, type UploadTicket, type UploadVersionResult,
 } from "@mos/schemas";
 import { objectKey, type ObjectStorage } from "@mos/storage";
@@ -170,8 +170,8 @@ export async function assertImportObjects(storage: Storage | undefined, job: Job
     throw invalid("El vídeo subido debe publicarse con su vista previa y su archivo final en el almacenamiento.");
   }
   await assertRenderObject(storage, job.businessId, preview, renderAttemptFile(job, "preview.mp4"));
-  if (result.converted) {
-    if (final.id === input.upload.id) throw invalid("El archivo convertido debe ser un entregable nuevo.");
+  if (!keptAsUploaded(result)) {
+    if (final.id === input.upload.id) throw invalid("El archivo convertido o reempaquetado debe ser un entregable nuevo.");
     await assertRenderObject(storage, job.businessId, final, renderAttemptFile(job, "final.mp4"),
       { maxBytes: MAX_VERSION_UPLOAD_BYTES, timeoutMs: READ_TIMEOUT_MS });
     return;
@@ -192,7 +192,7 @@ type ImportOutcome =
   | { status: "failed"; error: { code: string; message: string; retryable: boolean } };
 
 const published = (revision: Revision) => ({
-  revisionId: revision.id, number: revision.number, converted: revision.upload?.converted,
+  revisionId: revision.id, number: revision.number, converted: revision.upload?.converted, remuxed: revision.upload?.remuxed,
   warnings: revision.upload?.warnings.map(({ code }) => code), finalId: revision.final?.id, previewId: revision.preview?.id,
 });
 
@@ -217,7 +217,7 @@ export async function publishUploadedVersion(tx: Transaction, actor: Actor, job:
     origin: "upload",
     upload: {
       fileName: input.fileName, sizeBytes: input.sizeBytes, sha256: input.sha256, converted: result.converted,
-      sourceCodec: result.sourceCodec, warnings: result.warnings, jobId: job.id,
+      remuxed: result.remuxed, sourceCodec: result.sourceCodec, warnings: result.warnings, jobId: job.id,
     },
     final: file(result.final), preview: file(result.preview),
     posterPath: result.posterPath, storyboardPaths: result.storyboardPaths ?? [],

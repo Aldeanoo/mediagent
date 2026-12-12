@@ -139,10 +139,11 @@ export type ImportVersionJobInput = z.infer<typeof ImportVersionJobInput>;
 /**
  * What a worker reports when an `import_version` job of a browser upload succeeds. The deliverables carry no
  * `revisionId`: the API creates the version with both of them in one step. The final file is the uploaded object
- * itself unless `converted`.
+ * itself unless `converted` or `remuxed` (see `keptAsUploaded`).
  */
 export const ImportVersionJobResult = z.object({
   converted: z.boolean(),
+  remuxed: z.boolean().default(false),
   sourceCodec: z.string().max(40).optional(),
   warnings: z.array(UploadIssue).max(10),
   final: Deliverable.omit({ revisionId: true }),

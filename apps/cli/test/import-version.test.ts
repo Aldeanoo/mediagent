@@ -55,7 +55,7 @@ test("downloads the uploaded video into the attempt, publishes its preview and k
       kind, location: "local" as const, mime: "video/mp4", width: 720, height: 1280, sizeBytes: content.length, sha256: sha(content), qa: qa(content),
     });
     const imported: ImportedVersion = {
-      ok: true, sha256: sha(bytes), sizeBytes: bytes.length, probe: { videoCodec: "h264", hdr: null } as never, warnings: [], converted: false,
+      ok: true, sha256: sha(bytes), sizeBytes: bytes.length, probe: { videoCodec: "h264", hdr: null } as never, warnings: [], converted: false, remuxed: false,
       final: { outputPath: sourcePath, deliverable: deliverable("final", bytes) },
       preview: { outputPath: join(outDir, "preview.mp4"), deliverable: deliverable("preview", preview) },
       posterPath: join(outDir, "poster.jpg"), storyboardPaths: [join(outDir, "storyboard", "01.jpg")], commands: [],
@@ -73,6 +73,16 @@ test("downloads the uploaded video into the attempt, publishes its preview and k
     expect(tickets.map(({ query, body }) => [new URLSearchParams(query).get("jobId"), body.fileName])).toEqual([
       [job.id, "poster.jpg"], [job.id, "preview.mp4"],
     ]);
+
+    // A repackaged file is a new deliverable of this attempt, like a converted one.
+    const remuxedBytes = "repackaged mp4 bytes";
+    await writeFile(join(outDir, "final.mp4"), remuxedBytes);
+    const remuxed = await publishImport(client, job, { workspaceDir: deps.workspaceDir, outDir, imported: {
+      ...imported, remuxed: true, final: { outputPath: join(outDir, "final.mp4"), deliverable: deliverable("final", remuxedBytes) },
+    } });
+    expect(remuxed).toMatchObject({ converted: false, remuxed: true, final: { sha256: sha(remuxedBytes), location: "synced" } });
+    expect(remuxed.final.id).not.toBe(sourceId);
+    expect(remuxed.final.objectKey).toContain(job.id + "-1-final.mp4");
 
     await expect(publishImport(client, job, {
       workspaceDir: deps.workspaceDir, outDir, imported: { ok: false, sha256: sha(bytes), sizeBytes: 1, blockers: [UPLOAD_BLOCKERS.damaged], warnings: [] },

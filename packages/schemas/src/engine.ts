@@ -74,8 +74,10 @@ export type ImportedVersion =
   | { ok: false; sha256: string; sizeBytes: number; blockers: UploadIssue[]; warnings: UploadIssue[] }
   | {
     ok: true; sha256: string; sizeBytes: number; probe: MediaProbe; warnings: UploadIssue[];
-    /** the published file was converted to H.264 SDR BT.709; otherwise `final.outputPath` is the source itself */
+    /** the published file was converted to H.264 SDR BT.709 */
     converted: boolean;
+    /** the published file was repackaged as MP4 without re-encoding its picture; with neither, `final.outputPath` is the source itself */
+    remuxed: boolean;
     final: UploadedFile;
     /** light 720×1280 copy to review it in the app */
     preview: UploadedFile;
@@ -102,9 +104,13 @@ export interface MediaEngine {
   verify(outputPath: string, plan: EditPlan, ctx: RenderContext, kind?: RenderKind): Promise<QaReport>;
   /**
    * Checks a finished video for use as a version (blockers, warnings, full decode), converts it to H.264 SDR BT.709 only
-   * when it must, and makes its 720p preview, poster and storyboard under outDir. Blocked files produce nothing.
+   * when it must (or repackages it as MP4 without re-encoding, see `needsRemux`), and makes its 720p preview, poster and storyboard under outDir. Blocked files produce nothing.
    */
-  importVersion(sourcePath: string, outDir: string, opts?: { onProgress?: ProgressFn; signal?: AbortSignal }): Promise<ImportedVersion>;
+  importVersion(sourcePath: string, outDir: string, opts?: {
+    onProgress?: ProgressFn; signal?: AbortSignal;
+    /** largest published file; a conversion is capped to fit it. Default `MAX_VERSION_UPLOAD_BYTES`. */
+    maxFinalBytes?: number;
+  }): Promise<ImportedVersion>;
   /** HEIC/JPG → enhanced JPG (natural color, crop to aspect) */
   enhancePhoto(asset: MediaAsset, outPath: string, opts: { aspect: "4:5" | "1:1" | "9:16" | "original" }): Promise<{ path: string; width: number; height: number }>;
 }

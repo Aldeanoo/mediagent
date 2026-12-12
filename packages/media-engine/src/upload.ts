@@ -1,12 +1,14 @@
-import { stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  UPLOAD_BLOCKERS, checkUploadedVideo, type ImportedVersion, type MediaEngine, type MediaProbe, type QaReport, type UploadedFile,
+  MAX_VERSION_UPLOAD_BYTES, UPLOAD_BLOCKERS, checkUploadedVideo, needsRemux, type ImportedVersion, type MediaEngine, type MediaProbe, type QaReport, type UploadedFile,
 } from "@mos/schemas";
 import { sampleTimes } from "./contact-sheet.ts";
-import { hashFile, mediaFacts, readMedia, readMediaOrNothing, requireAbsolute } from "./probe.ts";
+import { containerFacts, hashFile, mediaFacts, readMedia, readMediaOrNothing, requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
-import { aac, checkOutputs, encodeH264, fileInput, frameArgs, mp4, videoFilters, videoThreads, writeOutput } from "./video.ts";
+import {
+  MIN_CAPPED_BITRATE, aac, bitrateCap, checkOutputs, encodeH264, fileInput, frameArgs, mp4, videoFilters, videoThreads, writeOutput,
+} from "./video.ts";
 import { verifyFile, type FileRules } from "./verify.ts";
 
 const PREVIEW = { width: 720, height: 1280 };
@@ -34,11 +36,13 @@ function assertPassed({ deliverable: { kind, qa } }: UploadedFile) {
 }
 
 const undecodable = (qa: QaReport) => qa.checks.some((check) => check.name === "full_decode" && !check.passed);
+/** Bits per second of the AAC track of a file encoded here (`aac`). */
+const AAC_BITS_PER_SECOND = 192_000;
 
 export const importVersion: MediaEngine["importVersion"] = async (input, outDir, opts = {}) => {
   requireAbsolute(input);
   requireAbsolute(outDir);
-  const { signal, onProgress } = opts;
+  const { signal, onProgress, maxFinalBytes = MAX_VERSION_UPLOAD_BYTES } = opts;
   const commands: string[][] = [];
   const [sha256, { size: sizeBytes }, data] = await Promise.all([
     hashFile(input), stat(input), readMediaOrNothing(input, signal),
@@ -46,7 +50,8 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   const facts: MediaProbe | undefined = data && mediaFacts(data);
   const check = checkUploadedVideo(facts);
   const refused = (list = check.blockers): ImportedVersion => ({ ok: false, sha256, sizeBytes, blockers: list, warnings: check.warnings });
-  if (check.blockers.length || !facts) return refused();
+  if (check.blockers.length || !facts || !data) return refused();
+  const remux = !check.convert && needsRemux(facts, containerFacts(data));
   const finalPath = join(outDir, "final.mp4");
   const previewPath = join(outDir, "preview.mp4");
   const posterPath = join(outDir, "poster.jpg");
@@ -56,14 +61,26 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   await checkOutputs([finalPath, previewPath, posterPath, ...storyboardPaths], [input]);
   const audio: FileRules["audio"] = facts.hasAudio ? "aac" : "none";
   const audioArgs = facts.hasAudio ? ["-map", "0:a:0", ...aac] : ["-an"];
-  const encode = (source: string, output: string, filters: string[], preview: boolean, from: number, to: number) =>
+  const encode = (
+    source: string, output: string, filters: string[], preview: boolean, from: number, to: number, maxBitrate?: number, encoder?: string,
+  ) =>
     writeOutput(output, (draft) => encodeH264(() => [
       ...ffmpegBase, "-progress", "pipe:1", ...videoThreads,
       ...fileInput, "-i", source, "-map", "0:V:0", "-vf", filters.join(","),
     ], [...audioArgs, ...mp4, draft], {
-      preview, signal, commands,
+      preview, signal, commands, maxBitrate, encoder,
       onLine: progressReader(duration, (value) => onProgress?.(from + value * (to - from), preview ? "Creando la vista previa" : "Convirtiendo a H.264")),
     }));
+  // The picture is copied as is: only the container changes, and the sound when it is not AAC.
+  const repackage = (output: string) => writeOutput(output, async (draft) => {
+    const argv = [
+      ...ffmpegBase, ...fileInput, "-i", input, "-map", "0:V:0", "-c:v", "copy", "-tag:v", "avc1",
+      ...(facts.hasAudio ? ["-map", "0:a:0", ...(facts.audioCodec === "aac" ? ["-c:a", "copy"] : aac)] : ["-an"]),
+      "-sn", "-dn", ...mp4, draft,
+    ];
+    commands.push(argv);
+    await run(ffmpeg, argv, { signal });
+  });
 
   onProgress?.(0, "Comprobando el vídeo");
   // The full decode tells a damaged file apart; converting it first would hide that.
@@ -71,9 +88,26 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   if (undecodable(kept)) return refused([UPLOAD_BLOCKERS.damaged]);
   let final: UploadedFile;
   if (check.convert) {
+    // Native size, but a peak bitrate that keeps the converted file under the limit of a version upload.
+    const maxBitrate = duration > 0 ? bitrateCap(duration, maxFinalBytes, facts.hasAudio ? AAC_BITS_PER_SECOND : 0) : undefined;
+    if (maxBitrate !== undefined && maxBitrate < MIN_CAPPED_BITRATE) return refused([UPLOAD_BLOCKERS.too_large_converted]);
     onProgress?.(0.2, "Convirtiendo a H.264");
-    const encoder = await encode(input, finalPath, videoFilters(facts.hdr, even(facts.width!), even(facts.height!)), false, 0.2, 0.6);
+    const filters = videoFilters(facts.hdr, even(facts.width!), even(facts.height!));
+    let encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, maxBitrate);
+    // Hardware rate control may overshoot its peak; libx264 keeps it (VBV).
+    if ((await stat(finalPath)).size > maxFinalBytes && encoder !== "libx264" && maxBitrate !== undefined) {
+      onProgress?.(0.2, "Convirtiendo a H.264");
+      encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, maxBitrate, "libx264");
+    }
+    if ((await stat(finalPath)).size > maxFinalBytes) {
+      await rm(finalPath, { force: true });
+      return refused([UPLOAD_BLOCKERS.too_large_converted]);
+    }
     final = await deliverable(finalPath, "final", await verifyFile(finalPath, { audio, color: "bt709" }, { signal }), encoder);
+  } else if (remux) {
+    onProgress?.(0.2, "Reempaquetando en MP4");
+    await repackage(finalPath);
+    final = await deliverable(finalPath, "final", await verifyFile(finalPath, { audio, color: "sdr" }, { signal }), undefined);
   } else {
     final = await deliverable(input, "final", kept, undefined);
   }
@@ -95,7 +129,7 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   for (const [index, time] of storyboardTimes.entries()) await still(time, storyboardPaths[index]!);
   onProgress?.(1, "Vídeo listo");
   return {
-    ok: true, sha256, sizeBytes, probe: facts, warnings: check.warnings, converted: check.convert,
+    ok: true, sha256, sizeBytes, probe: facts, warnings: check.warnings, converted: check.convert, remuxed: remux,
     final, preview, posterPath, storyboardPaths, commands,
   };
 };

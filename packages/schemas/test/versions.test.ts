@@ -4,7 +4,7 @@ import {
   API_ROUTES, Campaign, ContentItem, Job, JobStatus, PanelDecision, ReviseContentBody, Revision, canTransition,
   chooseVersion, feedbackBlocker, newId, newVersionBlocker, reworkBlocker, settleFinalRender, settledContentStatus,
   useBlocker, verifiedRender, withFeedback, calendarEntryBlocker, pendingUseState, renderTargetBlocker,
-  MAX_VERSION_UPLOAD_BYTES, checkUploadedVideo, planBase, uploadNotices, uploadSizeBlocker,
+  MAX_VERSION_UPLOAD_BYTES, checkUploadedVideo, keptAsUploaded, needsRemux, planBase, uploadNotices, uploadSizeBlocker,
 } from "../src/index.ts";
 
 const NOW = "2026-12-01T10:00:00.000Z";
@@ -193,11 +193,30 @@ describe("a video uploaded as a version", () => {
     const check = checkUploadedVideo({ ...facts, hasAudio: false, audioCodec: undefined, durationSec: 95, fps: 15, width: 1440, height: 2560 });
     expect(check.warnings.map(({ code }) => code)).toEqual(["no_audio", "unusual_duration", "unusual_fps", "unusual_size"]);
     expect(checkUploadedVideo({ ...facts, durationSec: 2.5 }).warnings.map(({ code }) => code)).toEqual(["unusual_duration"]);
-    expect(checkUploadedVideo({ ...facts, audioCodec: "mp3" }).warnings.map(({ code }) => code)).toEqual(["audio_codec"]);
+    expect(checkUploadedVideo({ ...facts, audioCodec: "mp3" }).warnings.map(({ code }) => code)).toEqual(["audio_converted"]);
+    expect(checkUploadedVideo({ ...facts, videoCodec: "hevc", audioCodec: "pcm_s16le" }).warnings.map(({ code }) => code)).toEqual(["audio_converted"]);
     expect(checkUploadedVideo({ ...facts, videoCodec: "hevc" }).convert).toBe(true);
     expect(checkUploadedVideo({ ...facts, hdr: "hlg" }).convert).toBe(true);
     expect(checkUploadedVideo({ ...facts, container: "matroska,webm" }).convert).toBe(true);
     expect(uploadNotices({ converted: true, warnings: [] })).toEqual([{ code: "converted", message: "Convertido a H.264 para que se vea bien en redes" }]);
+  });
+
+  it("repackages a QuickTime file, non-AAC audio or extra tracks as MP4 without converting the picture", () => {
+    const mp4 = { brand: "isom", streams: 2 };
+    expect(needsRemux(facts, mp4)).toBe(false);
+    expect(needsRemux(facts, { brand: "qt  ", streams: 2 })).toBe(true);
+    expect(needsRemux(facts, { brand: undefined, streams: 2 })).toBe(true);
+    expect(needsRemux({ ...facts, audioCodec: "pcm_s16le" }, mp4)).toBe(true);
+    expect(needsRemux(facts, { brand: "mp42", streams: 3 })).toBe(true);
+    expect(needsRemux({ ...facts, hasAudio: false, audioCodec: undefined }, { brand: "mp42", streams: 1 })).toBe(false);
+    expect(needsRemux({ ...facts, hasAudio: false, audioCodec: undefined }, { brand: "mp42", streams: 2 })).toBe(true);
+    // The family alone does not tell MP4 from QuickTime: the picture is not converted for it.
+    expect(checkUploadedVideo(facts).convert).toBe(false);
+    expect(uploadNotices({ converted: false, remuxed: true, warnings: [] })).toEqual([
+      { code: "remuxed", message: "Reempaquetado en MP4 sin recodificar la imagen para que las redes lo acepten" },
+    ]);
+    expect(keptAsUploaded({ converted: false, remuxed: true })).toBe(false);
+    expect(keptAsUploaded({ converted: false })).toBe(true);
   });
 
   it("reads older versions as generated", () => {

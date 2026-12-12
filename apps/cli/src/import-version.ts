@@ -1,7 +1,7 @@
 import { rename } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import {
-  ImportVersionJobInput, ImportVersionJobResult, MAX_VERSION_UPLOAD_BYTES, newId, uploadRefusal,
+  ImportVersionJobInput, ImportVersionJobResult, MAX_VERSION_UPLOAD_BYTES, keptAsUploaded, newId, uploadRefusal,
   type ImportedVersion, type Job, type UploadedFile,
 } from "@mos/schemas";
 import type { createApiClient } from "@mos/sync";
@@ -33,8 +33,9 @@ export async function publishImport(client: Client, job: Job, input: {
   const file = ({ deliverable }: UploadedFile, id: string, path: string) => ({ ...deliverable, id, path: inWorkspace(path), createdAt });
 
   // Kept as uploaded: the downloaded copy becomes this attempt's final file, next to its preview.
+  const kept = keptAsUploaded(imported);
   let finalPath = imported.final.outputPath;
-  if (!imported.converted) {
+  if (kept) {
     finalPath = join(outDir, "final.mp4");
     await rename(imported.final.outputPath, finalPath);
   }
@@ -44,14 +45,14 @@ export async function publishImport(client: Client, job: Job, input: {
       throw new JobSetupError("upload_failed", "No se pudo subir el vídeo procesado" + code + ".", true);
     });
   const preview = await upload(file(imported.preview, newId("deliverable"), imported.preview.outputPath), inWorkspace(imported.posterPath));
-  const final = imported.converted
+  const final = !kept
     ? await upload(file(imported.final, newId("deliverable"), finalPath), undefined, MAX_VERSION_UPLOAD_BYTES)
     : { ...file(imported.final, source.objectKey.split("/")[2] ?? "", finalPath), objectKey: source.objectKey, location: "synced" as const };
   if (!preview.objectKey || !final.objectKey) {
     throw new JobSetupError("upload_failed", "El vídeo procesado supera el tamaño que admite el almacenamiento.");
   }
   return ImportVersionJobResult.parse({
-    converted: imported.converted, sourceCodec: imported.probe.videoCodec, warnings: imported.warnings, final, preview,
+    converted: imported.converted, remuxed: imported.remuxed, sourceCodec: imported.probe.videoCodec, warnings: imported.warnings, final, preview,
     posterPath: inWorkspace(imported.posterPath), storyboardPaths: imported.storyboardPaths.map(inWorkspace),
   });
 }

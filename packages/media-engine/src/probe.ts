@@ -79,6 +79,12 @@ function nonnegative(value?: string): number | undefined {
   return Number.isFinite(number) && number >= 0 ? number : undefined;
 }
 
+/** Brand and stream count of an MP4-family file, which `mediaFacts` leaves out (see `needsRemux`). */
+export const containerFacts = (data: ProbeJson) => ({
+  brand: data.format?.tags?.major_brand,
+  streams: data.streams?.length ?? 0,
+});
+
 export function mediaFacts(data: ProbeJson): MediaProbe {
   const video = videoStream(data);
   const audio = audioStream(data);

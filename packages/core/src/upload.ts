@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { copyFile, mkdir, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import {
-  ImportVersionJobInput, checkUploadedVideo, newId, newVersionBlocker, uploadRefusal, uploadSizeBlocker,
+  ImportVersionJobInput, checkUploadedVideo, keptAsUploaded, newId, newVersionBlocker, uploadRefusal, uploadSizeBlocker,
   type ContentItem, type Deliverable, type Job, type MediaEngine, type Revision, type UploadedFile, type UploadIssue,
 } from "@mos/schemas";
 import { hashFile } from "@mos/media-engine";
@@ -80,7 +80,7 @@ export async function uploadVersion(
 }
 
 const resultOf = (revision: Revision) => ({
-  revisionId: revision.id, number: revision.number, converted: revision.upload?.converted,
+  revisionId: revision.id, number: revision.number, converted: revision.upload?.converted, remuxed: revision.upload?.remuxed,
   warnings: revision.upload?.warnings.map(({ code }) => code), finalPath: revision.final?.path, previewPath: revision.preview?.path,
 });
 
@@ -119,8 +119,8 @@ export async function runImportVersion(
     });
     if (!result.ok) refuse(result.blockers);
     const finalPath = join(stage, "final.mp4");
-    if (result.converted) await rm(copy, { force: true });
-    else await rename(copy, finalPath);
+    if (keptAsUploaded(result)) await rename(copy, finalPath);
+    else await rm(copy, { force: true });
     const revision = await withReviewLock(ws, contentId, async () => (await ws.createRevision(contentId, async (dir, revisionId) => {
       // A folder without revision.json is the leftover of an interrupted upload.
       if (await exists(dir)) await rm(dir, { recursive: true, force: true });
@@ -134,7 +134,7 @@ export async function runImportVersion(
         origin: "upload" as const,
         upload: {
           fileName: input.fileName, sizeBytes: input.sizeBytes, sha256: input.sha256, converted: result.converted,
-          sourceCodec: result.probe.videoCodec, warnings: result.warnings, jobId: job.id,
+          remuxed: result.remuxed, sourceCodec: result.probe.videoCodec, warnings: result.warnings, jobId: job.id,
         },
         final: file(result.final, finalPath),
         preview: file(result.preview, result.preview.outputPath),

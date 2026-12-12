@@ -123,7 +123,7 @@ async function harness() {
     return api.workerClaim.res.parse(await json(request("POST", api.workerClaim.path, body, deviceToken))).job;
   }
   /** What a worker does after checking the video: uploads its preview and poster, and the converted file if any. */
-  async function finish(job: Job, options: { converted?: boolean; qaPassed?: boolean } = {}) {
+  async function finish(job: Job, options: { converted?: boolean; remuxed?: boolean; qaPassed?: boolean } = {}) {
     const source = await json(request("GET", "/v1/jobs/" + job.id + "/version-source", undefined, deviceToken, job.attempts));
     const original = objects.get(keyOf(api.workerVersionSource.res.parse(source).source.location === "remote" ? source.source.url : ""))!;
     const put = async (deliverableId: string, fileName: string, bytes: Buffer, mime: string) => {
@@ -145,7 +145,7 @@ async function harness() {
     const preview = file("preview", previewId, previewBytes, await put(previewId, "preview.mp4", previewBytes, "video/mp4"), options.qaPassed ?? true);
     const input = job.input as { source: { objectKey: string }; sha256: string };
     let final;
-    if (options.converted) {
+    if (options.converted || options.remuxed) {
       const finalId = newId("deliverable");
       const converted = Buffer.from("converted " + job.id);
       final = file("final", finalId, converted, await put(finalId, "final.mp4", converted, "video/mp4"));
@@ -154,7 +154,7 @@ async function harness() {
       final = file("final", input.source.objectKey.split("/")[2]!, original, input.source.objectKey);
     }
     const result = ImportVersionJobResult.parse({
-      converted: Boolean(options.converted), sourceCodec: options.converted ? "hevc" : "h264", warnings: [], final, preview,
+      converted: Boolean(options.converted), remuxed: Boolean(options.remuxed), sourceCodec: options.converted ? "hevc" : "h264", warnings: [], final, preview,
       posterPath: `jobs/${job.id}/${job.attempts}/poster.jpg`, storyboardPaths: [`jobs/${job.id}/${job.attempts}/storyboard/01.jpg`],
     });
     return request("POST", "/v1/jobs/" + job.id + "/complete", { result }, deviceToken, job.attempts);
@@ -304,6 +304,17 @@ describe("a finished video uploaded from the browser as a version", () => {
     expect((await h.finish(job, { converted: true })).status).toBe(200);
     const v2 = (await h.view(contentId)).revisions.find(({ number }) => number === 2)!;
     expect(v2.upload).toMatchObject({ converted: true, sourceCodec: "hevc", sha256: sha(clips.valid) });
+    expect(v2.final?.objectKey).toBe(h.businessId + "/deliverable/" + v2.final!.id + "/" + job.id + "-1-final.mp4");
+  }, 30_000);
+
+  test("a version upload repackaged on the worker publishes the new file and says so", async () => {
+    const h = await harness();
+    const { path, contentId } = await h.seedContent();
+    expect((await h.upload(path, clips.valid)).response.status).toBe(202);
+    const job = (await h.claim())!;
+    expect(Job.parse(await (await h.finish(job, { remuxed: true })).json())).toMatchObject({ status: "completed", result: { remuxed: true } });
+    const v2 = (await h.view(contentId)).revisions.find(({ number }) => number === 2)!;
+    expect(v2.upload).toMatchObject({ converted: false, remuxed: true, sha256: sha(clips.valid) });
     expect(v2.final?.objectKey).toBe(h.businessId + "/deliverable/" + v2.final!.id + "/" + job.id + "-1-final.mp4");
   }, 30_000);
 

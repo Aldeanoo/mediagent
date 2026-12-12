@@ -40,13 +40,29 @@ export function videoFilters(hdr: MediaProbe["hdr"], width: string | number, hei
   ];
 }
 
-function encodeFlags(encoder: string, preview: boolean): string[] {
+/**
+ * Peak video bitrate (bits/s) of a file that must stay under `maxBytes`. The VBV buffer is one second of it, so the
+ * file holds at most `maxrate × (duration + 1)` of video; 3% is left for the container.
+ */
+export function bitrateCap(durationSec: number, maxBytes: number, audioBitsPerSecond: number): number {
+  return Math.floor((maxBytes * 8 * 0.97 - audioBitsPerSecond * durationSec) / (durationSec + 1));
+}
+
+/** Below this peak no H.264 picture of a vertical video at 720×1280 or more is worth publishing. */
+export const MIN_CAPPED_BITRATE = 1_000_000;
+
+/** `maxBitrate` keeps the quality target but bounds the peak (VBV); encoders without a capped quality mode use VBR. */
+export function encodeFlags(encoder: string, preview: boolean, maxBitrate?: number): string[] {
+  const cap = maxBitrate ? ["-maxrate", String(maxBitrate), "-bufsize", String(maxBitrate)] : [];
   const options: Record<string, string[]> = {
-    h264_nvenc: ["-preset", preview ? "p3" : "p5", "-rc", "vbr", "-cq", preview ? "23" : "18", "-b:v", "0"],
-    h264_qsv: ["-preset", "fast", "-global_quality", preview ? "23" : "18"],
-    h264_amf: ["-quality", preview ? "speed" : "balanced", "-rc", "cqp",
-      "-qp_i", preview ? "22" : "17", "-qp_p", preview ? "24" : "19"],
-    libx264: ["-preset", preview ? "veryfast" : "fast", "-crf", preview ? "23" : "18", "-threads", "8"],
+    h264_nvenc: ["-preset", preview ? "p3" : "p5", "-rc", "vbr", "-cq", preview ? "23" : "18", "-b:v", "0", ...cap],
+    h264_qsv: maxBitrate
+      ? ["-preset", "fast", "-b:v", String(Math.floor(maxBitrate * 0.8)), ...cap]
+      : ["-preset", "fast", "-global_quality", preview ? "23" : "18"],
+    h264_amf: maxBitrate
+      ? ["-quality", "balanced", "-rc", "vbr_peak", "-b:v", String(Math.floor(maxBitrate * 0.8)), ...cap]
+      : ["-quality", preview ? "speed" : "balanced", "-rc", "cqp", "-qp_i", preview ? "22" : "17", "-qp_p", preview ? "24" : "19"],
+    libx264: ["-preset", preview ? "veryfast" : "fast", "-crf", preview ? "23" : "18", ...cap, "-threads", "8"],
   };
   return ["-c:v", encoder, ...(options[encoder] ?? []), "-pix_fmt", "yuv420p", ...colorTags];
 }
@@ -54,11 +70,17 @@ function encodeFlags(encoder: string, preview: boolean): string[] {
 export async function encodeH264(
   args: (gpuDecode: boolean) => string[],
   tail: string[],
-  options: { preview: boolean; signal?: AbortSignal; onLine?: (line: string) => void; commands?: string[][] },
+  options: {
+    preview: boolean; signal?: AbortSignal; onLine?: (line: string) => void; commands?: string[][];
+    /** peak video bitrate in bits/s, see `bitrateCap` */
+    maxBitrate?: number;
+    /** use this encoder instead of the preferred one of this device */
+    encoder?: string;
+  },
 ): Promise<string> {
-  const { preferred } = await detectHardware();
+  const preferred = options.encoder ?? (await detectHardware()).preferred;
   const encode = async (encoder: string) => {
-    const command = [...args(encoder === "h264_nvenc"), ...encodeFlags(encoder, options.preview), ...tail];
+    const command = [...args(encoder === "h264_nvenc"), ...encodeFlags(encoder, options.preview, options.maxBitrate), ...tail];
     options.commands?.push(command);
     await run(ffmpeg, command, options);
     return encoder;
