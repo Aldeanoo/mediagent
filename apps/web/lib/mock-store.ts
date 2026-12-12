@@ -278,6 +278,16 @@ function failSimulatedRender(state: MockState, job: Job, error: { code: string; 
   return failed;
 }
 
+/** Checks of a demo file that need its edit plan (narration, subtitles); an uploaded video has none. */
+const PLAN_CHECK = /^(narration_|subtitle_|audio_encoded_words$)/;
+
+/** The demo file of another version as the checked file of an upload: only the checks that apply without a plan. */
+function technicalChecks(file: Deliverable): Deliverable {
+  if (!file.qa) return file;
+  const checks = file.qa.checks.filter((check) => !PLAN_CHECK.test(check.name));
+  return { ...file, qa: { ...file.qa, checks, passed: checks.every((check) => check.passed || check.severity !== "blocker") } };
+}
+
 /** Input of a simulated `import_version` job: the demo video it reuses and what the simulated probe found. */
 const DemoImportInput = ImportVersionJobInput.extend({
   sourceRevisionId: z.string(), warnings: z.array(UploadIssue), convert: z.boolean(),
@@ -297,8 +307,9 @@ function finishSimulatedImport(state: MockState, job: Job): Job {
   const contentRow = state.contents.find((item) => item.id === input.contentId);
   const sourceRow = state.revisions.find((item) => item.id === input.sourceRevisionId);
   const source = sourceRow && Revision.parse(sourceRow);
-  const sourceFile = source && (verifiedRender(source, "final") ?? verifiedRender(source, "preview"));
-  if (!contentRow || !sourceFile) {
+  const sourceFinal = source && (verifiedRender(source, "final") ?? verifiedRender(source, "preview"));
+  const sourcePreview = source && (verifiedRender(source, "preview") ?? sourceFinal);
+  if (!contentRow || !sourceFinal || !sourcePreview) {
     return failSimulatedRender(state, job, { code: "demo_source_missing", message: "La demostración no tiene un vídeo del que partir." });
   }
   const content = ContentItem.parse(contentRow);
@@ -308,8 +319,8 @@ function finishSimulatedImport(state: MockState, job: Job): Job {
   }
   const numbers = state.revisions.filter((item) => item.contentId === content.id).map((item) => item.number);
   const shell = Revision.parse({ id: newId("revision"), contentId: content.id, number: Math.max(0, ...numbers) + 1, createdAt: now });
-  const final = simulatedFile(state, sourceFile, shell, "final");
-  const preview = simulatedFile(state, { ...sourceFile, width: 720, height: 1280 }, shell, "preview");
+  const final = simulatedFile(state, technicalChecks(sourceFinal), shell, "final");
+  const preview = simulatedFile(state, technicalChecks({ ...sourcePreview, width: 720, height: 1280 }), shell, "preview");
   const revision = Revision.parse({
     ...shell, origin: "upload", final, preview, posterPath: source.posterPath, storyboardPaths: source.storyboardPaths,
     upload: {
@@ -733,6 +744,7 @@ export const mockStore = {
    * A finished video uploaded as the next version, as `POST /v1/contents/:contentId/version-upload` and its
    * confirmation. The demo keeps no file and cannot probe it: the simulated probe reads the demo video the new version
    * will play (an H.264 render at 30 fps), and the content is `rendering` until the simulated processing ends.
+   * Each confirmation is a new upload: the demo has no stored object to recognise.
    */
   uploadVersion(contentId: string, rawBody: unknown): UploadVersionResult {
     const body = RequestVersionUploadBody.parse(rawBody);
@@ -750,9 +762,10 @@ export const mockStore = {
     if (!stored) throw notFound();
     const content = ContentItem.parse(stored);
     assertAllowed(newVersionBlocker(content));
-    const source = state.revisions.filter((item) => item.contentId === contentId).map((item) => Revision.parse(item))
-      .toSorted((a, b) => b.number - a.number)
-      .find((item) => verifiedRender(item, "final") ?? verifiedRender(item, "preview"));
+    // The latest version with a verified HQ file, or else with a verified preview, lends its demo video.
+    const versions = state.revisions.filter((item) => item.contentId === contentId).map((item) => Revision.parse(item))
+      .toSorted((a, b) => b.number - a.number);
+    const source = versions.find((item) => verifiedRender(item, "final")) ?? versions.find((item) => verifiedRender(item, "preview"));
     const file = source && (verifiedRender(source, "final") ?? verifiedRender(source, "preview"));
     if (!source || !file) throw new ApiClientError(409, "demo_source_missing", "La demostración no tiene un vídeo del que partir.");
     const check = checkUploadedVideo({

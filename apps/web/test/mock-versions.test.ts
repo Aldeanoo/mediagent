@@ -177,7 +177,9 @@ describe("mock store versions (same rules as the API)", () => {
     const v3 = revisions.at(-1)!;
     expect(v3.editPlan).toBeUndefined();
     expect(v3).toMatchObject({ number: 3, origin: "upload", upload: { fileName: "reel-final.mp4", sizeBytes: 48_000_000, converted: false, jobId: job.jobId } });
-    expect(verifiedRender(v3, "final")).toBeDefined();
+    expect(verifiedRender(v3, "final")).toMatchObject({ width: 1080, height: 1920 });
+    // Only the checks that apply without an edit plan.
+    expect(v3.final!.qa!.checks.map(({ name }) => name)).not.toContain("narration_pauses");
     expect(verifiedRender(v3, "preview")).toMatchObject({ width: 720, height: 1280 });
     expect(content).toMatchObject({ status: "ready", currentRevisionId: v3.id, inUseRevisionId: DEMO_IDS.revOven2 });
     expect(mockStore.getJob(job.jobId)).toMatchObject({ type: "import_version", status: "completed" });
