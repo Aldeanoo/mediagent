@@ -108,7 +108,7 @@ test("magic links use PKCE and only registration can create a user", async ({ pa
   for (const [mode, title] of [["login", "Entra a tu estudio"], ["register", "Crea tu cuenta"]]) {
     await page.goto(`${authURL}/auth/${mode}?next=%2Fapp%2Fstudio`);
     await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-    await page.getByRole("button", { name: "Usar un enlace mágico" }).click();
+    await page.getByRole("button", { name: "Enlace mágico" }).click();
     await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
     await page.getByLabel("Correo electrónico").fill("demo@example.test");
     const request = page.waitForRequest((request) => request.url().startsWith(`${otpURL}?`) && request.method() === "POST");
