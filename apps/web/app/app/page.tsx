@@ -239,28 +239,39 @@ function Dashboard() {
         {/* Headline figures */}
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
           <span>
-            <span className="font-mono font-semibold tabular-nums text-foreground">{campaigns.length}</span>{" "}
-            {campaigns.length === 1 ? "campaña" : "campañas"}
+            Campañas{" "}
+            <span className="font-mono font-semibold tabular-nums text-foreground">{campaigns.length}</span>
+            {" · "}
+            <Link
+              href="/app/studio"
+              className="text-xs font-medium text-primary hover:underline underline-offset-4"
+            >
+              Ver lotes y revisiones
+            </Link>
           </span>
           <span>
+            {activeJobs.length > 0 ? "Trabajos activos" : "Trabajos completados"}{" "}
             <span className="font-mono font-semibold tabular-nums text-foreground">
               {activeJobs.length > 0 ? activeJobs.length : completedJobsCount}
-            </span>{" "}
-            {activeJobs.length > 0
-              ? activeJobs.length === 1 ? "trabajo activo" : "trabajos activos"
-              : completedJobsCount === 1 ? "trabajo completado" : "trabajos completados"}
+            </span>
           </span>
           <Link href="/app/rules" className="hover:text-foreground underline-offset-4 hover:underline">
-            <span className="font-mono font-semibold tabular-nums text-foreground">{activeRules.length}</span>{" "}
-            {activeRules.length === 1 ? "regla activa" : "reglas activas"}
+            Reglas activas{" "}
+            <span className="font-mono font-semibold tabular-nums text-foreground">{activeRules.length}</span>
             {learnedRulesCount > 0
-              ? ` · incluye ${learnedRulesCount} aprendida${learnedRulesCount === 1 ? "" : "s"}`
+              ? ` · Incluye ${learnedRulesCount} aprendida${learnedRulesCount === 1 ? "" : "s"}`
               : ""}
           </Link>
-          <PageTabLink nav={nav} id="notifications" className="hover:text-foreground underline-offset-4 hover:underline">
-            <span className="font-mono font-semibold tabular-nums text-foreground">{unreadNotifications.length}</span>{" "}
-            {unreadNotifications.length === 1 ? "aviso sin leer" : "avisos sin leer"}
-          </PageTabLink>
+          <span className="flex min-w-0 max-w-full items-center">
+            <PageTabLink nav={nav} id="notifications" className="shrink-0 hover:text-foreground underline-offset-4 hover:underline">
+              Avisos sin leer{" "}
+              <span className="font-mono font-semibold tabular-nums text-foreground">{unreadNotifications.length}</span>
+            </PageTabLink>
+            <span className="truncate">
+              {" · "}
+              {unreadNotifications[0]?.title ?? "Todo revisado"}
+            </span>
+          </span>
         </p>
 
         {/* Pending onboarding fields reminder */}
@@ -476,7 +487,7 @@ function Dashboard() {
         {notifications.length > 0 ? (
         <Card className="overflow-hidden py-0 gap-0">
           <div className="flex flex-col divide-y divide-border">
-            {notifications.slice(0, 4).map((ntf) => (
+            {notifications.map((ntf) => (
               <div
                 key={ntf.id}
                 className="p-4 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between"
