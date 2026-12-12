@@ -20,3 +20,5 @@ export { EnginePlanError } from "./validate.ts";
 export { makePanelVideo } from "./panel-video.ts";
 export { hashFile, readMedia, mediaFacts } from "./probe.ts";
 export { assertRenderFile, bindRenderInputs, digestRenderData } from "./render-inputs.ts";
+export { resolveSubtitleSafeZone, subtitleSafeMargins, verifyAssSafeZone } from "./subtitles.ts";
+export { buildBlurMaskFilters, validateBlurMasks } from "./blur-masks.ts";

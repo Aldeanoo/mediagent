@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { UmamiWebsiteConfig } from "./analytics.ts";
+import { SubtitleSafeZone } from "./edit-plan.ts";
 import { AttachmentId, BusinessId, IsoDate, OrganizationId, RevisionId, ContentId, RuleId, Slug } from "./ids.ts";
 import { SocialLinks } from "./social.ts";
 
@@ -142,6 +143,7 @@ export const EditingPreferences = z.object({
       activeWordColor: z.string().default("#E53935"),
       font: z.string().optional(),
       sizePx: z.number().int().positive().optional(),
+      safeZone: SubtitleSafeZone.optional(),
     })
     .default({ enabled: true, position: "bottom", style: "karaoke", activeWordColor: "#E53935" }),
   closingCard: z
