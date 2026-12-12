@@ -20,19 +20,19 @@ Tu objetivo es entender lo esencial del negocio y **cómo quiere su dueño que s
 **Ronda 1. Tu negocio** (pantallas 1 y 2 de la web).
 1. El **nombre del negocio**. El `slug` va en minúsculas con guiones.
 2. La **ciudad**.
-3. **Qué hace o qué vende**. Propón un sector entre estos o uno propio: restaurante o pizzería, cafetería o panadería, peluquería o estética, tienda o comercio, gimnasio o fitness, servicios profesionales, salud y bienestar, alojamiento o turismo, taller u oficio. Añade una o dos frases con la oferta (`sector` y `offering`).
-4. El **idioma del contenido**: el de las publicaciones y los subtítulos. Opciones: español, italiano, inglés, francés, portugués o catalán. El idioma de la interfaz es siempre `es`.
+3. **Qué hace o qué vende**. Opciones: `Restaurante o pizzería`, `Cafetería o panadería`, `Peluquería o estética`, `Tienda o comercio`, `Gimnasio o fitness`, `Servicios profesionales`, `Salud y bienestar`, `Alojamiento o turismo`, `Taller u oficio`, u otro propio. Añade una o dos frases con la oferta (`sector` y `offering`).
+4. El **idioma del contenido**: el de las publicaciones y los subtítulos. Opciones: `Español`, `Italiano`, `Inglés`, `Francés`, `Portugués`, `Catalán`. Códigos de `languages.content`: `es`, `it`, `en`, `fr`, `pt`, `ca`, en ese mismo orden. El idioma de la interfaz es siempre `es`.
 
 **Ronda 2. A quién le hablas** (pantalla 3).
-5. El **público**, hasta tres. Opciones: vecinos del barrio, familias, jóvenes, parejas, profesionales, turistas, otros negocios, u otro. Se guardan unidos con coma en `audience`.
-6. Los **objetivos**: **de uno a tres**, obligatorios. Opciones: conseguir más clientes, llenar las horas flojas, dar a conocer el negocio, fidelizar a los clientes, lanzar un producto o servicio, mejorar la imagen de marca, u otro. Van en `goals`.
-7. El **tono** de la marca, hasta tres. Opciones: cercano, elegante, divertido, profesional, artesanal, directo, u otro. Se guardan unidos con coma en `brand.tone`.
+5. El **público**, hasta tres. Opciones: `Vecinos del barrio`, `Familias`, `Jóvenes`, `Parejas`, `Profesionales`, `Turistas`, `Otros negocios`, u otro. Se guardan unidos con coma en `audience`.
+6. Los **objetivos**: **de uno a tres**, obligatorios. Opciones: `Conseguir más clientes`, `Llenar las horas flojas`, `Dar a conocer el negocio`, `Fidelizar a los clientes`, `Lanzar un producto o servicio`, `Mejorar la imagen de marca`, u otro. Van en `goals`.
+7. El **tono** de la marca, hasta tres. Opciones: `Cercano`, `Elegante`, `Divertido`, `Profesional`, `Artesanal`, `Directo`, u otro. Se guardan unidos con coma en `brand.tone`.
 
 **Ronda 3. Redes y cámara** (pantalla 4).
-8. Las **redes** del negocio, opcional y saltable: Instagram, TikTok, YouTube, Facebook y web. Acepta la URL completa o `@usuario`. Va en `business.socialLinks` y **los canales (`channels`) se derivan de los enlaces**: no los preguntes. Sin ninguna red, `channels` es `[]`.
+8. Las **redes** del negocio, opcional y saltable. Redes: `Instagram`, `TikTok`, `YouTube`, `Facebook`, `Web`. Acepta la URL completa o `@usuario`. Va en `business.socialLinks` y **los canales (`channels`) se derivan de los enlaces**: no los preguntes. Sin ninguna red, `channels` es `[]`.
 9. Dos cosas sobre los vídeos:
    - ¿Alguien **habla a cámara** o son de ambiente y música? Es obligatoria y no tiene respuesta por defecto (`preferences.editing.dialogueLed`).
-   - ¿Hay algo que **no quiera ver nunca**? Es opcional. Ejemplos: zooms digitales exagerados, música genérica de stock, caras de clientes sin permiso, precios en pantalla, exceso de emojis, o algo propio. Todo junto es **una sola regla** `No quiero ver nunca: a; b; c.` de 300 caracteres como máximo. Su `scope` es el que comparten todas las respuestas (`video`, `photo`, `copy`, `web`) y `all` si difieren o el dueño añadió texto propio.
+   - ¿Hay algo que **no quiera ver nunca**? Es opcional. Opciones: `Zooms digitales exagerados`, `Música genérica de stock`, `Caras de clientes sin permiso`, `Precios en pantalla`, `Exceso de emojis`, o algo propio. Todo junto es **una sola regla** `No quiero ver nunca: a; b; c.` de 300 caracteres como máximo. Su `scope` es el que comparten todas las respuestas (`video`, `photo`, `copy`, `web`) y `all` si difieren o el dueño añadió texto propio.
 
 ## Lo que queda para después
 

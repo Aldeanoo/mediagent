@@ -451,3 +451,25 @@ it("keeps the feedback and offers to try again when the new version cannot be pr
   expect(await screen.findByRole("alert")).toHaveTextContent("El asistente de edición no está configurado.");
   expect(screen.getByRole("button", { name: "Volver a intentarlo" })).toBeEnabled();
 });
+
+it("warns in the new version dialog which profile data the review reads is missing, and stays quiet when it is complete", async () => {
+  const incomplete = structuredClone(bundle);
+  incomplete.business.pending = ["preferences.subtitles", "preferences.closingCard", "brand.protagonists"];
+  incomplete.brand.protagonists = [];
+  useWorkspace.mockReturnValue({ activeBusinessId: bundle.business.id, activeBundle: incomplete, jobs: [], refreshAll });
+
+  const { unmount } = renderDetail(demoContent());
+  fireEvent.click(await screen.findByRole("button", { name: "Crear otra versión" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog).toHaveTextContent("Te faltan datos del perfil");
+  expect(dialog).toHaveTextContent("Para pedir la revisión usamos: Subtítulos, Tarjeta de cierre, Protagonistas");
+  expect(within(dialog).getByRole("link", { name: "Completa tu perfil" })).toHaveAttribute("href", "/app/settings?tab=complete-profile");
+  unmount();
+
+  const complete = structuredClone(bundle);
+  complete.business.pending = [];
+  useWorkspace.mockReturnValue({ activeBusinessId: bundle.business.id, activeBundle: complete, jobs: [], refreshAll });
+  renderDetail(demoContent());
+  fireEvent.click(await screen.findByRole("button", { name: "Crear otra versión" }));
+  expect(await screen.findByRole("dialog")).not.toHaveTextContent("Te faltan datos del perfil");
+});
