@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { Readable } from "node:stream";
 import { open, realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { INTAKE_DERIVATIVES, MAX_UPLOAD_BYTES, type Deliverable, type IntakeDerivative, type Job, type SignedUrl } from "@mos/schemas";
@@ -52,18 +51,36 @@ async function* hashedChunks(path: string, sizeBytes: number, hash: ReturnType<t
   if (read !== sizeBytes) throw new Error("El archivo cambió durante la lectura.");
 }
 
-/** SHA-256 of a stream, read without holding it in memory. */
-async function streamSha256(chunks: AsyncIterable<Uint8Array>) {
+/** SHA-256 of a stream, read without holding it in memory. `onChunk` runs on each chunk read. */
+async function streamSha256(chunks: AsyncIterable<Uint8Array>, onChunk?: () => void) {
   const hash = createHash("sha256");
-  for await (const chunk of chunks) hash.update(chunk);
+  for await (const chunk of chunks) {
+    hash.update(chunk);
+    onChunk?.();
+  }
   return hash.digest("hex");
 }
 
-/** What `send` PUTs: its size and digest are known before the upload starts. */
+/** A transfer that moves no byte for this long is given up; a slow one that keeps moving never is. */
+const UPLOAD_STALL_MS = 120_000;
+
+/** Aborts its signal when `touch` has not been called for `ms`. `stop` ends the watch. */
+function stallWatch(ms: number) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const touch = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(new DOMException("La subida no avanzó en " + Math.ceil(ms / 1000) + " s.", "TimeoutError")), ms);
+  };
+  touch();
+  return { signal: controller.signal, touch, stop: () => clearTimeout(timer) };
+}
+
+/** What `send` PUTs: its size and digest are known before the upload starts. `onProgress` runs as its bytes leave. */
 interface Payload {
   sizeBytes: number;
   sha256: string;
-  put(uploadUrl: string, mime: string, signal: AbortSignal): Promise<Response>;
+  put(uploadUrl: string, mime: string, signal: AbortSignal, onProgress?: () => void): Promise<Response>;
 }
 
 const bytesPayload = (bytes: Buffer): Payload => ({
@@ -86,11 +103,24 @@ async function filePayload(directory: string, file: string, maxBytes: number): P
   const expected = digest.digest("hex");
   return {
     sizeBytes, sha256: expected,
-    async put(uploadUrl, mime, signal) {
+    async put(uploadUrl, mime, signal, onProgress) {
       const hash = createHash("sha256");
+      const chunks = hashedChunks(path, sizeBytes, hash);
+      // Read only when the request asks for more, so a chunk read is a chunk the connection took.
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          const next = await chunks.next();
+          if (next.done) return controller.close();
+          onProgress?.();
+          controller.enqueue(next.value);
+        },
+        async cancel() {
+          await chunks.return(undefined);
+        },
+      }, { highWaterMark: 0 });
       const response = await fetch(uploadUrl, {
         method: "PUT", headers: { "Content-Type": mime, "Content-Length": String(sizeBytes), "x-upsert": "false" },
-        body: Readable.toWeb(Readable.from(hashedChunks(path, sizeBytes, hash))), duplex: "half", signal, redirect: "error",
+        body, duplex: "half", signal, redirect: "error",
       } as RequestInit);
       await response.body?.cancel();
       if (response.ok && hash.digest("hex") !== expected) throw new Error("El archivo cambió durante la subida.");
@@ -144,8 +174,10 @@ export async function uploadIntakeDerivative(client: Client, job: Job, workspace
 export async function uploadRender<D extends Omit<Deliverable, "revisionId">>(client: Client, input: {
   businessId: string; workspaceDir: string; deliverable: D; posterPath?: string;
   job?: { id: string; attempts: number }; signal?: AbortSignal; maxBytes?: number;
+  /** time without progress after which a transfer is given up */
+  stallMs?: number;
 }): Promise<D> {
-  const { businessId, workspaceDir, deliverable, posterPath, job, signal, maxBytes = MAX_UPLOAD_BYTES } = input;
+  const { businessId, workspaceDir, deliverable, posterPath, job, signal, maxBytes = MAX_UPLOAD_BYTES, stallMs = UPLOAD_STALL_MS } = input;
   if (deliverable.objectKey || !deliverable.path || deliverable.sizeBytes > maxBytes) return deliverable;
 
   // Streamed from disk: a converted upload may reach 500 MB.
@@ -160,21 +192,26 @@ export async function uploadRender<D extends Omit<Deliverable, "revisionId">>(cl
       headers: job && { "X-Job-Attempt": String(job.attempts) },
       body: { fileName, sizeBytes: payload.sizeBytes, mime }, signal,
     });
-    // About 1 MB/s at least: a 500 MB file gets more than the three minutes of a render.
-    const timeout = AbortSignal.timeout(Math.max(180_000, payload.sizeBytes / 1000));
-    const uploadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const response = await payload.put(uploadUrl, mime, uploadSignal);
-    if (!response.ok) {
-      // A prior sync may have uploaded bytes before it could commit metadata.
-      const signed = await existing?.();
-      if (signed?.location !== "remote") throw new Error("Error de subida al almacenamiento (" + response.status + ").");
-      const stored = await fetch(signed.url, { signal: uploadSignal, redirect: "error" });
-      if (!stored.ok || !stored.body || await streamSha256(stored.body) !== payload.sha256) {
-        await stored.body?.cancel();
-        throw new Error("El objeto remoto no coincide con el archivo local.");
+    // Bounded by progress, not by size: a slow link that keeps sending a 500 MB file is never cut off.
+    const stall = stallWatch(stallMs);
+    const uploadSignal = signal ? AbortSignal.any([signal, stall.signal]) : stall.signal;
+    try {
+      const response = await payload.put(uploadUrl, mime, uploadSignal, stall.touch);
+      if (!response.ok) {
+        // A prior sync may have uploaded bytes before it could commit metadata.
+        const signed = await existing?.();
+        if (signed?.location !== "remote") throw new Error("Error de subida al almacenamiento (" + response.status + ").");
+        stall.touch();
+        const stored = await fetch(signed.url, { signal: uploadSignal, redirect: "error" });
+        if (!stored.ok || !stored.body || await streamSha256(stored.body, stall.touch) !== payload.sha256) {
+          await stored.body?.cancel();
+          throw new Error("El objeto remoto no coincide con el archivo local.");
+        }
       }
+      return objectKey;
+    } finally {
+      stall.stop();
     }
-    return objectKey;
   };
 
   if (posterPath && deliverable.kind === "preview") {

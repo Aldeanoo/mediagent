@@ -10,7 +10,8 @@ export const python = () => process.env.MOS_PYTHON ?? "python";
 export class MediaTimeout extends Error {
   readonly code = "media_timeout";
 
-  constructor(executable: string, readonly timeoutMs: number, setting?: string) {
+  /** `setting`: the environment variable that sets `timeoutMs`, for a message that does not carry the executable's path. */
+  constructor(executable: string, readonly timeoutMs: number, readonly setting?: string) {
     super(`${executable} no terminó en ${Math.ceil(timeoutMs / 1000)} s` + (setting ? `; amplía ${setting} si el equipo es lento.` : "."));
     this.name = "MediaTimeout";
   }

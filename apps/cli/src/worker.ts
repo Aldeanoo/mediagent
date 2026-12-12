@@ -13,6 +13,36 @@ type Outcome = { status?: "completed"; result?: Record<string, unknown> };
 type RunJob = (job: Job, deps: WorkerDeps & { engine?: MediaEngine }) => Promise<Outcome | Record<string, unknown> | void>;
 const leaseSeconds = 120;
 
+type JobFailure = { code: string; message: string; retryable: boolean };
+
+/** Settings that bound the media tools on this device (`MediaTimeout` of @mos/media-engine). */
+const MEDIA_TIMEOUT_SETTINGS = ["MOS_PROBE_TIMEOUT_MS", "MOS_DECODE_TIMEOUT_MS"];
+
+/** What the API records when a local job throws: a code and a message for the person, never a local path. */
+export function jobFailure(error: unknown, jobType: string): JobFailure {
+  if (error instanceof JobSetupError) return { code: error.code, message: error.message, retryable: error.retryable };
+  if (error instanceof z.ZodError) {
+    return { code: "handler_validation", message: "La entrada o salida del ejecutor local no es válida.", retryable: false };
+  }
+  if (!(error instanceof Error)) return { code: "handler_failed", message: "El ejecutor local informó de un error.", retryable: true };
+  const { code, timeoutMs, setting } = error as { code?: unknown; timeoutMs?: unknown; setting?: unknown };
+  if (error.name === "PathIntakeError") return { code: "path_intake", message: error.message, retryable: false };
+  // A file made here failed its own checks: running it again gives the same result.
+  if (code === "qa_failed") return { code: "qa_failed", message: error.message.slice(0, 2000), retryable: false };
+  if (code === "media_timeout") {
+    // The same device and limit would run out of time again: the person raises the limit and tries again.
+    const seconds = typeof timeoutMs === "number" ? " en " + Math.ceil(timeoutMs / 1000) + " s" : "";
+    const settings = typeof setting === "string" && MEDIA_TIMEOUT_SETTINGS.includes(setting) ? setting : MEDIA_TIMEOUT_SETTINGS.join(" o ");
+    return {
+      code: "media_timeout",
+      message: `El equipo enlazado no terminó de analizar el vídeo${seconds}. Amplía ${settings} en ese equipo y vuelve a intentarlo.`,
+      retryable: false,
+    };
+  }
+  if (error.name === "UnsupportedLocalJobError") return { code: "handler_missing", message: "Falta un ejecutor local para " + jobType + ".", retryable: false };
+  return { code: "handler_failed", message: "El ejecutor local informó de un error.", retryable: true };
+}
+
 async function executeClaim(client: Client, job: Job, handler: RunJob, options: {
   workspaceDir?: string; signal: AbortSignal;
 }) {
@@ -98,20 +128,7 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
       outcome = await handler(prepared.job, prepared.deps);
     }
   } catch (error) {
-    if (error instanceof JobSetupError) {
-      failure = { code: error.code, message: error.message, retryable: error.retryable };
-    } else if (error instanceof z.ZodError) {
-      failure = { code: "handler_validation", message: "La entrada o salida del ejecutor local no es válida.", retryable: false };
-    } else if (error instanceof Error && error.name === "PathIntakeError") {
-      failure = { code: "path_intake", message: error.message, retryable: false };
-    } else if (error instanceof Error && (error as { code?: unknown }).code === "qa_failed") {
-      // A file made here failed its own checks: running it again gives the same result.
-      failure = { code: "qa_failed", message: error.message.slice(0, 2000), retryable: false };
-    } else if (error instanceof Error && error.name === "UnsupportedLocalJobError") {
-      failure = { code: "handler_missing", message: "Falta un ejecutor local para " + job.type + ".", retryable: false };
-    } else {
-      failure = { code: "handler_failed", message: "El ejecutor local informó de un error.", retryable: true };
-    }
+    failure = jobFailure(error, job.type);
   } finally {
     await cleanupSources?.().catch(() => console.error(job.id, "No se pudieron eliminar las copias temporales de los originales."));
   }

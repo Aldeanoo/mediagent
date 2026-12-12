@@ -8,7 +8,7 @@ import { createApiClient } from "@mos/sync";
 import { workerLoop } from "../src/worker.ts";
 import { prepareLocalJob } from "../src/worker-context.ts";
 
-const modules = vi.hoisted(() => ({ workspaceModule: vi.fn() }));
+const modules = vi.hoisted(() => ({ workspaceModule: vi.fn(), detectDeviceCapabilities: vi.fn(async () => undefined) }));
 vi.mock("../src/modules.ts", () => modules);
 
 function stubJob() {
@@ -25,6 +25,40 @@ test("does not claim work without a worker handler", async () => {
   const api = createApiClient({ baseUrl: "https://api.example.test", fetch });
   await expect(workerLoop(api, { deviceId: newId("device"), once: true })).rejects.toThrow("@mos/worker-local");
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test("fails a job whose media tool ran out of time with media_timeout and the setting to raise", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mos-worker-timeout-"));
+  const job = stubJob();
+  // The shape of MediaTimeout from @mos/media-engine; its message names the executable, which may be a local path.
+  const timeout = Object.assign(new Error("C:\\tools\\ffmpeg.exe no terminó en 1200 s"), {
+    name: "MediaTimeout", code: "media_timeout", timeoutMs: 1_200_000, setting: "MOS_DECODE_TIMEOUT_MS",
+  });
+  modules.workspaceModule.mockImplementation(async (name: string) => name === "@mos/worker-local"
+    ? { runJob: async () => { throw timeout; } }
+    : { Workspace: { open: async () => ({ dir, sources: async () => [], asset: async () => undefined }) } });
+  const failures: unknown[] = [];
+  const api = createApiClient({ baseUrl: "https://api.example.test", fetch: async (url, init) => {
+    const { pathname } = new URL(String(url));
+    if (pathname.endsWith("/claim")) return Response.json({ job });
+    if (pathname.endsWith("/fail")) {
+      failures.push(JSON.parse(String(init?.body)));
+      return Response.json({ ...job, status: "failed" });
+    }
+    return Response.json({});
+  } });
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    await workerLoop(api, { deviceId: newId("device"), once: true, types: ["proxy"] });
+    expect(failures).toEqual([{ error: {
+      code: "media_timeout", retryable: false,
+      message: "El equipo enlazado no terminó de analizar el vídeo en 1200 s. Amplía MOS_DECODE_TIMEOUT_MS en ese equipo y vuelve a intentarlo.",
+    } }]);
+  } finally {
+    error.mockRestore();
+    modules.workspaceModule.mockReset();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("resolves originals only under a locally authorized source", async () => {

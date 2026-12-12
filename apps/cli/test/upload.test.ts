@@ -76,3 +76,36 @@ test("accepts an object a previous sync already stored when its streamed digest 
   await expect(uploadRender(t.client, { businessId: t.businessId, workspaceDir: t.dir, deliverable: t.deliverable }))
     .rejects.toThrow("El objeto remoto no coincide con el archivo local.");
 });
+
+/** A storage PUT that takes one chunk of the body every `everyMs`, as a slow link does. */
+const slowPut = (everyMs: number) => vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+  const reader = (init?.body as ReadableStream<Uint8Array>).getReader();
+  const signal = init?.signal ?? undefined;
+  for (;;) {
+    signal?.throwIfAborted();
+    const { done } = await reader.read();
+    if (done) return new Response(null, { status: 200 });
+    await new Promise((resolve) => setTimeout(resolve, everyMs));
+  }
+});
+
+test("a slow upload that keeps moving is never cut off, however long it takes", async () => {
+  const t = await setup(4 * 1024 ** 2);
+  slowPut(150);
+  // Four chunks at 150 ms each take far longer than the 200 ms without progress that gives a transfer up.
+  await expect(uploadRender(t.client, {
+    businessId: t.businessId, workspaceDir: t.dir, deliverable: t.deliverable, maxBytes: 10 * 1024 ** 2, stallMs: 200,
+  })).resolves.toMatchObject({ location: "synced" });
+});
+
+test("an upload that stops moving is given up without waiting for a size-based deadline", async () => {
+  const t = await setup(64 * 1024);
+  vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+    const signal = init!.signal!;
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  }));
+  const started = Date.now();
+  await expect(uploadRender(t.client, { businessId: t.businessId, workspaceDir: t.dir, deliverable: t.deliverable, stallMs: 200 }))
+    .rejects.toMatchObject({ name: "TimeoutError", message: "La subida no avanzó en 1 s." });
+  expect(Date.now() - started).toBeLessThan(5_000);
+}, 10_000);
