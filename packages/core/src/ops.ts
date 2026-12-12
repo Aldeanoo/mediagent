@@ -19,8 +19,11 @@ import {
 import { ContentId } from "@mos/schemas";
 import { Workspace, WorkspaceError, nowIso, withDiskLock, writeJson } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
-import { validateLocalSource } from "./local-source.ts";
+import { isPrivateReferencePath, validateLocalSource } from "./local-source.ts";
 import { assertReviewedPreview, captureRevisionInputs, missingRenderInputs } from "./revision-inputs.ts";
+
+import { renderStylePlan, styleEditing } from "@mos/schemas";
+import { resolveContentStyle } from "./style-references.ts";
 
 export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".webm", ".heic", ".heif", ".avif", ".jpg", ".jpeg", ".png", ".webp", ".wav", ".m4a", ".mp3"]);
 
@@ -134,7 +137,9 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
       if (options.validatePath) await validateLocalSource(path, "file");
       const before = await stat(path);
       if (!before.isFile()) throw new Error("La ruta no es un archivo.");
-      const identity = fileIdentity(await realpath(path), before);
+      const canonical = await realpath(path);
+      if (isPrivateReferencePath(canonical)) return { path, reason: "Los archivos de referencia son privados." };
+      const identity = fileIdentity(canonical, before);
       const cached = cache[identity];
       let pr: Awaited<ReturnType<MediaEngine["probe"]>>;
       let refreshCache = !cached;
@@ -274,7 +279,10 @@ async function createPreview(ws: Workspace, contentId: string, plan: EditPlan, t
   if (unknownRules.length) throw new WorkspaceError("invalid", `rulesApplied references inactive/unknown rules: ${unknownRules.join(", ")}`);
   const missingRules = rules.filter(({ id }) => !plan.rulesApplied.includes(id));
   if (missingRules.length) throw new WorkspaceError("invalid", `Faltan reglas activas en rulesApplied: ${missingRules.map(({ id }) => id).join(", ")}`);
-  const renderInputs = await captureRevisionInputs(ws, plan, prefs, transcriptModel);
+  const style = await resolveContentStyle(ws, content, prefs);
+  const editing = styleEditing(prefs.editing, style, rules);
+  plan = renderStylePlan(plan, editing, style, rules);
+  const renderInputs = await captureRevisionInputs(ws, plan, { ...prefs, editing }, transcriptModel);
   const { revision } = await ws.createRevision(contentId, { editPlan: plan, renderInputs });
   await ws.setContentStatus(contentId, "rendering");
   try {

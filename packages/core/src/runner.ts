@@ -5,6 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { newId, type Job, type RenderContext, type RenderKind, type Deliverable } from "@mos/schemas";
 import { Workspace, WorkspaceError, nowIso, tryDiskLock, writeJson } from "@mos/workspace";
 import { assertRenderFile, bindRenderInputs, digestRenderData } from "@mos/media-engine";
+import { ReferenceError } from "@mos/media-engine";
+import { runStyleReference } from "./style-references.ts";
 import { getEngine } from "./engine.ts";
 import { importFiles, withReviewLock } from "./ops.ts";
 import { buildWebsite } from "./website.ts";
@@ -123,6 +125,7 @@ async function advanceReview(ws: Workspace, job: Job, kind: RenderKind) {
 }
 
 export const HANDLERS: Partial<Record<Job["type"], Handler>> = {
+  analyze_reference: runStyleReference,
   import: async (ws, job, progress) => {
     const files = (job.input.files as string[]) ?? [];
     const r = await importFiles(ws, files, progress, { validatePath: job.input.validatePath === true });
@@ -330,6 +333,10 @@ async function executeJob(ws: Workspace, job: Job): Promise<Job> {
     clearInterval(heartbeat);
     await pending;
     const err = e as Error & { code?: string };
+    if (job.type === "analyze_reference") {
+      const current = await ws.job(job.id);
+      if (current.status === "cancelled") return current;
+    }
     if (job.type === "render_preview") {
       const contentId = String(job.input.contentId);
       await withReviewLock(ws, contentId, async () => {
@@ -339,7 +346,7 @@ async function executeJob(ws: Workspace, job: Job): Promise<Job> {
     }
     return ws.updateJob(job.id, { status: "failed", error: {
       code: err.code ?? "failed", message: err.message.slice(0, 2000),
-      retryable: claimed.attempts < claimed.maxAttempts &&
+      retryable: claimed.attempts < claimed.maxAttempts && (!(err instanceof ReferenceError) || err.retryable) &&
         !["invalid_plan", "qa_failed", "stale_revision", "render_inputs_missing", "invalid_render_inputs"].includes(err.code ?? ""),
     } }, ownership);
   }

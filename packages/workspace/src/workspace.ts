@@ -440,7 +440,7 @@ export class Workspace {
   campaign(id: string) { return readJson(join(this.campaignDir(id), "campaign.json"), Campaign); }
   updateCampaign(id: string, mutate: (c: Campaign) => Campaign) { return updateJson(join(this.campaignDir(id), "campaign.json"), Campaign, mutate); }
 
-  async createContent(input: Pick<ContentItem, "campaignId" | "kind" | "title"> & Partial<Pick<ContentItem, "concept" | "platforms" | "copy">>): Promise<ContentItem> {
+  async createContent(input: Pick<ContentItem, "campaignId" | "kind" | "title"> & Partial<Pick<ContentItem, "concept" | "platforms" | "copy" | "styleId" | "styleReferenceId">>): Promise<ContentItem> {
     const b = await this.business();
     await this.campaign(input.campaignId);
     const now = nowIso();

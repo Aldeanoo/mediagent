@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
-import { PanelSnapshot, PanelSnapshotInput, PanelWebsiteState, type PanelContentCard } from "@mos/schemas";
+import { PanelSnapshot, PanelSnapshotInput, PanelStyleSummary, PanelWebsiteState, type PanelContentCard } from "@mos/schemas";
 import { Workspace, withLock } from "@mos/workspace";
+import { listStyleReferences } from "./style-references.ts";
 import { inventorySummary } from "./ops.ts";
 
 /** Root of the Deska panel package that the user loaded with "Load a folder". */
@@ -183,9 +184,13 @@ async function replacePanelFile({ name, source, bytes }: PanelFile, dir: string)
  * Build the compact snapshot the agent sends to the panel (`set_snapshot` action),
  * copying preview videos, posters and storyboards into the panel package.
  */
-export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: boolean; focusContentId?: string } = {}): Promise<PanelSnapshot> {
+export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: boolean; focusContentId?: string } = {}): Promise<PanelSnapshot & { styleSummary: PanelStyleSummary }> {
   const [business, prefs, contents, jobs, cal, inv] = await Promise.all([ws.business(), ws.preferences(), ws.contents(), ws.jobs(), ws.calendar(), inventorySummary(ws)]);
+  const localReferences = await listStyleReferences(ws);
+  const styles = new Map((prefs.styles ?? []).map(({ id, name }) => [id, name]));
+  const references = new Map(localReferences.map(({ id, profile }) => [id, profile?.name]));
   const cards: PanelContentCard[] = [];
+  const styledContents: PanelStyleSummary["contents"] = [];
   const candidates: PanelMedia[] = [];
   const recent = contents.sort((a, b) =>
     Number(b.id === opts.focusContentId) - Number(a.id === opts.focusContentId) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, 50);
@@ -214,10 +219,12 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
       ])).flat();
       if (files.length) candidates.push({ card, files });
     }
+    const styleName = c.styleId ? styles.get(c.styleId) : c.styleReferenceId ? references.get(c.styleReferenceId) : undefined;
+    if (styleName) styledContents.push({ contentId: c.id, styleName });
     cards.push(card);
   }
   if (opts.publishMedia !== false) await publishPanelMedia(candidates);
-  return PanelSnapshot.parse({
+  const snapshot = PanelSnapshot.parse({
     business: { id: business.id, name: business.name.slice(0, 80), isExample: business.isExample },
     inventory: { videos: inv.videos, photos: inv.photos, analyzed: inv.analyzed, totalMinutes: inv.totalVideoMinutes },
     contents: cards,
@@ -229,6 +236,7 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
     calendar: cal.entries.slice(0, 60).map((e) => ({ date: e.date, contentId: e.contentId, platform: e.platform, status: e.status })),
     updatedAt: new Date().toISOString(),
   });
+  return { ...snapshot, styleSummary: PanelStyleSummary.parse({ stylesCount: styles.size, contents: styledContents }) };
 }
 
 export async function buildRuleAttachmentsPanelState(ws: Workspace): Promise<PanelRulesPayload | undefined> {
