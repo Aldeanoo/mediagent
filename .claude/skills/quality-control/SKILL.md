@@ -1,6 +1,6 @@
 ---
 name: quality-control
-description: Revisa una preview o un archivo en alta calidad de Marketing OS antes de enseñarlo o entregarlo, contra los controles técnicos y las reglas del negocio. Úsala siempre tras render_preview y cuando termine el render en alta calidad que encola use_revision.
+description: Revisa una preview o un archivo en alta calidad de Marketing OS antes de enseñarlo o entregarlo, contra los controles técnicos y las reglas del negocio. Úsala siempre tras render_preview, cuando termine el render en alta calidad que encola use_revision y cuando termine el trabajo de upload_version.
 ---
 
 # Control de calidad
@@ -31,6 +31,15 @@ Abre todos los fotogramas del storyboard y comprueba:
 
 1. Repasa **cada regla activa** del negocio (`get_business`) y confirma con evidencia si el plan y el resultado la cumplen. Si una regla incluye `attachments[]` (`do` = «así sí», `dont` = «así no», `reference` = «referencia»), compara los fotogramas del storyboard contra esas imágenes locales (`absolutePath` / `localPath`) y reporta cualquier desviación visual (por ejemplo, si el vídeo reproduce un patrón marcado como `dont`). Lo que no pueda comprobarse con imagen o métricas del motor (por ejemplo, naturalidad exacta de la entonación o ausencia de artefactos auditivos fuera de las palabras medidas), márcalo como **«requiere revisión humana»**; nunca afirmes que se cumple sin comprobarlo.
 2. Verifica que todo lo mencionado en el copy (ingredientes, platos, nombres, horarios, precios) aparece realmente en el vídeo o en el perfil del negocio. No inventes datos.
+
+## Versión subida (`origin: "upload"`)
+
+Un vídeo subido con `upload_version` no tiene plan, así que no hay controles de duración contra el plan, subtítulos, narración ni `render_provenance`. Revísalo así:
+
+1. En `get_content`, lee `final.qa` (el archivo publicado) y `preview.qa` (la copia de 720p). Ambos deben estar superados; si no, la versión no existiría. Comprueba `video_codec`, `container_tracks`, `full_decode`, `sdr` (archivo publicado tal cual) o `sdr_bt709` (archivo convertido o vista previa) y `resolution` en la vista previa. Un `audio_stream` que no es AAC es un aviso, no un bloqueo.
+2. Lee `upload.warnings` y `upload.converted`. Cuenta cada aviso al usuario con su mensaje (sin audio, duración, cadencia, tamaño, códec de audio). Si `converted` es `true`, di que se convirtió a H.264 SDR para que se vea bien en redes. Un vídeo que no se pudo usar nunca llega aquí: `upload_version` lo rechazó con `upload_rejected`.
+3. Haz la revisión visual de la sección 2 sobre el storyboard de la versión. El montaje no es tuyo: describe lo que ves (gancho, zonas seguras, cierre, texto quemado) y propone cambios como versión nueva o como otra exportación, sin decir que la versión está mal hecha si cumple los controles.
+4. Repasa las reglas activas y el copy como en la sección 3. La versión no tiene `rulesApplied`: todo lo que no veas en el storyboard o en los datos es **«requiere revisión humana»**.
 
 ## 4. Formato del informe de revisión
 

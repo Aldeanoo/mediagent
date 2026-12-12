@@ -9,7 +9,7 @@ El inventario convierte una carpeta de material bruto en un mapa de **qué hay, 
 
 ## Pasos
 
-1. **Autoriza e importa.** Usa `add_source_folder` (solo lectura) y después `import_media`. Espera con `wait_for_jobs`. Los originales nunca se modifican ni se copian.
+1. **Autoriza e importa.** Usa `add_source_folder` (solo lectura) y después `import_media`. Espera con `wait_for_jobs`. Los originales nunca se modifican ni se copian. Un vídeo ya montado que el usuario quiere publicar no es material bruto: súbelo como versión de su pieza con `upload_version` (skill `ugc-video-editing`).
 2. **Resumen técnico.** `list_media`: cuántos vídeos, fotos y Live Photos hay, minutos totales y si son HDR. Los clips de menos de 2 s y los de Live Photo (`live-photo-motion`) rara vez valen para un reel. Prioriza vídeos independientes de más de 5 s.
 3. **Prepara.** `prepare_media` con `["contact_sheet"]` para todos los vídeos útiles, y con `["transcribe"]` para los que tienen audio si el negocio tiene vídeos con voz (`dialogueLed`) o si sospechas que alguien habla. Usa el idioma del contenido del negocio. Al solicitar otro idioma o modelo, pásalos tanto a `prepare_media` como a `get_transcript`. Cada variante se conserva y el modelo por defecto es `large-v3`.
 4. **Mira cada hoja.** `get_contact_sheet` devuelve la imagen con marcas de tiempo y, si la hay, la transcripción. Describe **solo lo que ves**:
