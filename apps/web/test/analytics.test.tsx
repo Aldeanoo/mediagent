@@ -188,7 +188,7 @@ beforeEach(() => {
   webAnalytics.mockResolvedValue(fixtureWebReady);
 });
 
-it("queries the active business, displays Resumen/Redes/Web tabs and exports the visible figures", async () => {
+it("queries the active business, displays Resumen/Redes sociales/Web tabs and exports the visible figures", async () => {
   const user = userEvent.setup();
   analyticsReport.mockResolvedValue(fixture);
   render(<AnalyticsPage />);
@@ -209,8 +209,8 @@ it("queries the active business, displays Resumen/Redes/Web tabs and exports the
   expect(report).toContain("Fuente · Umami · Consulta · " + at);
   expect(report).toContain(contentId);
 
-  // Switch to Redes tab and verify Importar estadísticas & linked post
-  await user.click(screen.getByRole("tab", { name: /Redes/ }));
+  // Switch to Redes sociales tab and verify Importar estadísticas & linked post
+  await user.click(screen.getByRole("tab", { name: "Redes sociales" }));
   expect(await screen.findByText("Importar estadísticas")).toBeVisible();
   expect(screen.getByRole("link", { name: "Ver en el estudio de contenido" })).toHaveAttribute(
     "href",
@@ -335,4 +335,43 @@ it("sends the approved revision and an explicit manual confirmation, then expose
     JSON.stringify(receipt, null, 2),
     "application/json"
   );
+});
+
+it("supports Umami range presets, comparison toggle, extended filters, and metric views in Web tab", async () => {
+  const user = userEvent.setup();
+  analyticsReport.mockResolvedValue(fixture);
+  webAnalytics.mockResolvedValue({
+    ...fixtureWebReady,
+    activeVisitors: 4,
+    browsers: [{ label: "Safari", value: 12 }],
+    operatingSystems: [{ label: "iOS", value: 12 }],
+    events: [{ label: "click_reservar", value: 5 }],
+  });
+
+  render(<AnalyticsPage />);
+  await user.click(await screen.findByRole("tab", { name: /Web/ }));
+
+  expect(await screen.findByText("4 activos ahora")).toBeVisible();
+  expect(screen.getByText("Navegadores")).toBeVisible();
+  expect(screen.getByText("Sistemas operativos")).toBeVisible();
+  expect(screen.getByText("Eventos")).toBeVisible();
+
+  await user.click(screen.getByRole("radio", { name: "24 h" }));
+  expect(webAnalytics).toHaveBeenLastCalledWith(
+    businessId,
+    expect.objectContaining({ range: "24h" })
+  );
+  expect(window.location.search).toContain("range=24h");
+
+  await user.click(screen.getByRole("button", { name: /Filtros Umami/i }));
+  await user.type(screen.getByLabelText("UTM Source"), "instagram");
+  await user.selectOptions(screen.getByLabelText("Dispositivo"), "mobile");
+  await user.click(screen.getByRole("button", { name: "Aplicar filtros" }));
+
+  expect(webAnalytics).toHaveBeenLastCalledWith(
+    businessId,
+    expect.objectContaining({ device: "mobile", utmSource: "instagram" })
+  );
+  expect(window.location.search).toContain("device=mobile");
+  expect(window.location.search).toContain("utmSource=instagram");
 });

@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 import {
   BuildWebsiteBody,
+  type Business,
   type IntegrationSummary,
   type LatestWebsiteBuild,
   type UmamiWebsiteConfig,
@@ -31,16 +32,23 @@ import {
   PageHeader,
   ToneBadge,
 } from "@/components/studio/ui-primitives";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Field,
   FieldDescription,
@@ -67,17 +75,37 @@ const nativeSelectClass =
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function UmamiAnalyticsCard({
+const LOCALE_LABELS: Record<string, string> = {
+  es: "Español",
+  it: "Italiano",
+  en: "Inglés",
+};
+
+const THEME_LABELS: Record<string, string> = {
+  artisan: "Artesanal",
+  modern: "Moderno",
+  bold: "Expresivo",
+};
+
+interface ApprovedMediaSummary {
+  approvedPieces: number;
+  usableAssets: number;
+  loaded: boolean;
+}
+
+function UmamiAnalyticsSection({
   businessId,
   initialUmami,
   defaultDomain,
   isMock,
+  onStatusChange,
   onSaved,
 }: {
   businessId: string;
   initialUmami?: UmamiWebsiteConfig;
   defaultDomain?: string;
   isMock: boolean;
+  onStatusChange: (umami: UmamiWebsiteConfig) => void;
   onSaved: () => void;
 }) {
   const [enabled, setEnabled] = useState(Boolean(initialUmami?.enabled));
@@ -86,11 +114,11 @@ function UmamiAnalyticsCard({
   const [domain, setDomain] = useState(
     initialUmami?.domain ??
       defaultDomain?.replace(/^https?:\/\//i, "").replace(/\/.*$/, "") ??
-      ""
+      "",
   );
   const [apiKey, setApiKey] = useState("");
   const [apiBaseUrl, setApiBaseUrl] = useState(
-    initialUmami?.mode === "self_hosted" ? initialUmami.apiBaseUrl ?? "" : ""
+    initialUmami?.mode === "self_hosted" ? initialUmami.apiBaseUrl ?? "" : "",
   );
   const [selfAuthMode, setSelfAuthMode] = useState<"token" | "credentials">("token");
   const [token, setToken] = useState("");
@@ -114,12 +142,21 @@ function UmamiAnalyticsCard({
         setHasServerCreds(umamiInt.hasCredentials);
         if (umamiInt.websiteId && !websiteId) setWebsiteId(umamiInt.websiteId);
         if (umamiInt.domain && !domain) setDomain(umamiInt.domain);
-        if (umamiInt.mode === "umami_self_hosted") {
+        const resolvedMode = umamiInt.mode === "umami_self_hosted" ? "self_hosted" : "cloud";
+        if (resolvedMode === "self_hosted") {
           setMode("self_hosted");
           if (umamiInt.apiBaseUrl && !apiBaseUrl) setApiBaseUrl(umamiInt.apiBaseUrl);
         }
         if (umamiInt.status === "connected") {
           setEnabled(true);
+          onStatusChange({
+            enabled: true,
+            mode: resolvedMode,
+            websiteId: umamiInt.websiteId,
+            apiBaseUrl: umamiInt.apiBaseUrl,
+            scriptUrl: umamiInt.scriptUrl,
+            domain: umamiInt.domain,
+          });
         }
       })
       .catch(() => {
@@ -149,7 +186,9 @@ function UmamiAnalyticsCard({
 
     const trimmedId = websiteId.trim();
     if (enabled && trimmedId && !UUID_RE.test(trimmedId)) {
-      setError("El ID del sitio de Umami debe tener formato UUID (por ejemplo, 11111111-1111-4111-8111-111111111111).");
+      setError(
+        "El ID del sitio de Umami debe tener formato UUID (por ejemplo, 11111111-1111-4111-8111-111111111111).",
+      );
       return;
     }
     if (enabled && !trimmedId && !createWebsite) {
@@ -193,11 +232,12 @@ function UmamiAnalyticsCard({
       setToken("");
       setPassword("");
       setStatusMessage(response.message);
+      onStatusChange(response.umami);
       toast.success(response.message);
       onSaved();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "No se pudo guardar la configuración de Umami."
+        err instanceof Error ? err.message : "No se pudo guardar la configuración de Umami.",
       );
     } finally {
       setSaving(false);
@@ -205,25 +245,19 @@ function UmamiAnalyticsCard({
   }
 
   return (
-    <Card id="umami" className="scroll-mt-20">
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-1 min-w-0">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-secondary/35 px-4 py-3">
+        <div className="flex flex-col gap-0.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
-              <BarChart3 aria-hidden="true" className="size-4 text-primary" />
-              Analítica web (Umami)
-            </CardTitle>
+            <span className="text-sm font-medium text-foreground">Analítica web (Umami)</span>
             {isMock ? <ToneBadge tone="warning">Ejemplo</ToneBadge> : null}
-            <ToneBadge tone={enabled ? "success" : "neutral"} dot>
-              {enabled ? "Activa" : "Desactivada"}
-            </ToneBadge>
           </div>
-          <CardDescription>
+          <p className="text-xs text-muted-foreground">
             Registra las visitas al sitio Astro sin cookies mediante un script diferido.
-          </CardDescription>
+          </p>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+        <div className="flex items-center gap-2.5 shrink-0">
           <Label htmlFor="umami-enabled-switch" className="text-xs text-muted-foreground cursor-pointer">
             Seguimiento Umami
           </Label>
@@ -238,91 +272,122 @@ function UmamiAnalyticsCard({
             }}
           />
         </div>
-      </CardHeader>
+      </div>
 
-      <CardContent>
-        <form onSubmit={handleSaveUmami} noValidate className="flex flex-col gap-5">
-          <FieldGroup className="gap-4">
-            <Field>
-              <FieldLabel>Modalidad gratuita de Umami</FieldLabel>
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                spacing={2}
-                value={mode}
-                aria-label="Modalidad gratuita de Umami"
-                onValueChange={(val) => {
-                  if (val === "cloud" || val === "self_hosted") {
-                    setMode(val);
-                    setError(undefined);
-                  }
-                }}
-                className="grid w-full grid-cols-1 items-stretch gap-2 sm:grid-cols-2"
+      <form onSubmit={handleSaveUmami} noValidate className="flex flex-col gap-5">
+        <FieldGroup className="gap-4">
+          <Field>
+            <FieldLabel>Modalidad gratuita de Umami</FieldLabel>
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              spacing={2}
+              value={mode}
+              aria-label="Modalidad gratuita de Umami"
+              onValueChange={(val) => {
+                if (val === "cloud" || val === "self_hosted") {
+                  setMode(val);
+                  setError(undefined);
+                }
+              }}
+              className="grid w-full grid-cols-1 items-stretch gap-2 sm:grid-cols-2"
+            >
+              <ToggleGroupItem
+                value="cloud"
+                className="h-auto w-full flex-col items-start justify-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
               >
-                <ToggleGroupItem
-                  value="cloud"
-                  className="h-auto w-full flex-col items-start justify-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
-                >
-                  <span className="text-sm font-medium leading-snug">Opción A · Umami Cloud (Hobby gratis)</span>
-                  <span className="text-xs font-normal text-muted-foreground leading-snug">
-                    Hasta 100.000 eventos/mes · cabecera <code translate="no" className="font-mono">x-umami-api-key</code>
-                  </span>
-                </ToggleGroupItem>
-                <ToggleGroupItem
-                  value="self_hosted"
-                  className="h-auto w-full flex-col items-start justify-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
-                >
-                  <span className="text-sm font-medium leading-snug">Opción B · Umami autoalojado</span>
-                  <span className="text-xs font-normal text-muted-foreground leading-snug">
-                    Instancia propia de código abierto · URL + token o acceso
-                  </span>
-                </ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
+                <span className="text-sm font-medium leading-snug">Opción A · Umami Cloud (Hobby gratis)</span>
+                <span className="text-xs font-normal text-muted-foreground leading-snug">
+                  Hasta 100.000 eventos/mes · cabecera <code translate="no" className="font-mono">x-umami-api-key</code>
+                </span>
+              </ToggleGroupItem>
+              <ToggleGroupItem
+                value="self_hosted"
+                className="h-auto w-full flex-col items-start justify-start gap-0.5 whitespace-normal rounded-lg border border-input px-3.5 py-2.5 text-left data-[state=on]:border-primary data-[state=on]:bg-primary-soft/70 data-[state=on]:text-foreground"
+              >
+                <span className="text-sm font-medium leading-snug">Opción B · Umami autoalojado</span>
+                <span className="text-xs font-normal text-muted-foreground leading-snug">
+                  Instancia propia de código abierto · URL + token o acceso
+                </span>
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </Field>
 
-            {mode === "cloud" ? (
+          {mode === "cloud" ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="umami-cloud-key">
+                  Clave de API de Umami Cloud{" "}
+                  {hasServerCreds ? (
+                    <span className="font-normal text-success">(guardada)</span>
+                  ) : null}
+                </FieldLabel>
+                <Input
+                  id="umami-cloud-key"
+                  name="umamiApiKey"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={hasServerCreds ? "Conservar clave guardada" : "Pega tu clave de cloud.umami.is"}
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  className="h-9 font-mono text-xs"
+                />
+                <FieldDescription className="text-xs">
+                  Base <code translate="no" className="font-mono">https://api.umami.is/v1</code> (50 llamadas/15 s).{" "}
+                  <a
+                    href="https://umami.is/docs/cloud/api-key"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-0.5 text-primary underline underline-offset-4"
+                  >
+                    Documentación oficial
+                    <ExternalLink aria-hidden="true" className="size-3" />
+                  </a>
+                </FieldDescription>
+              </Field>
+
+              <Field>
+                <FieldLabel htmlFor="umami-website-id">
+                  ID del sitio (UUID){" "}
+                  <span className="font-normal text-muted-foreground">
+                    {createWebsite ? "(se creará vía API)" : "(obligatorio al activar)"}
+                  </span>
+                </FieldLabel>
+                <Input
+                  id="umami-website-id"
+                  name="umamiWebsiteId"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="11111111-1111-4111-8111-111111111111"
+                  value={websiteId}
+                  disabled={createWebsite && !websiteId}
+                  onChange={(e) => setWebsiteId(e.target.value)}
+                  className="h-9 font-mono text-xs"
+                />
+              </Field>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor="umami-cloud-key">
-                    Clave de API de Umami Cloud{" "}
-                    {hasServerCreds ? (
-                      <span className="font-normal text-success">(guardada)</span>
-                    ) : null}
-                  </FieldLabel>
+                  <FieldLabel htmlFor="umami-self-url">URL de tu instancia Umami</FieldLabel>
                   <Input
-                    id="umami-cloud-key"
-                    name="umamiApiKey"
-                    type="password"
-                    autoComplete="off"
+                    id="umami-self-url"
+                    name="umamiBaseUrl"
+                    type="url"
+                    autoComplete="url"
                     spellCheck={false}
-                    placeholder={hasServerCreds ? "Conservar clave guardada" : "Pega tu clave de cloud.umami.is"}
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="https://umami.tudominio.com"
+                    value={apiBaseUrl}
+                    onChange={(e) => setApiBaseUrl(e.target.value)}
                     className="h-9 font-mono text-xs"
                   />
-                  <FieldDescription className="text-xs">
-                    Base <code translate="no" className="font-mono">https://api.umami.is/v1</code> (50 llamadas/15 s).{" "}
-                    <a
-                      href="https://umami.is/docs/cloud/api-key"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-0.5 text-primary underline underline-offset-4"
-                    >
-                      Documentación oficial
-                      <ExternalLink aria-hidden="true" className="size-3" />
-                    </a>
-                  </FieldDescription>
                 </Field>
-
                 <Field>
-                  <FieldLabel htmlFor="umami-website-id">
-                    ID del sitio (UUID){" "}
-                    <span className="font-normal text-muted-foreground">
-                      {createWebsite ? "(se creará vía API)" : "(obligatorio al activar)"}
-                    </span>
-                  </FieldLabel>
+                  <FieldLabel htmlFor="umami-self-id">ID del sitio (UUID)</FieldLabel>
                   <Input
-                    id="umami-website-id"
+                    id="umami-self-id"
                     name="umamiWebsiteId"
                     autoComplete="off"
                     spellCheck={false}
@@ -334,205 +399,174 @@ function UmamiAnalyticsCard({
                   />
                 </Field>
               </div>
-            ) : (
-              <div className="flex flex-col gap-4">
+
+              <Field>
+                <FieldLabel>Método de autenticación del servidor</FieldLabel>
+                <ToggleGroup
+                  type="single"
+                  variant="outline"
+                  value={selfAuthMode}
+                  onValueChange={(v) => {
+                    if (v === "token" || v === "credentials") setSelfAuthMode(v);
+                  }}
+                  className="w-fit"
+                >
+                  <ToggleGroupItem value="token" className="h-8 px-3 text-xs">
+                    Token Bearer
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="credentials" className="h-8 px-3 text-xs">
+                    Usuario y contraseña
+                  </ToggleGroupItem>
+                </ToggleGroup>
+              </Field>
+
+              {selfAuthMode === "token" ? (
+                <Field>
+                  <FieldLabel htmlFor="umami-self-token">
+                    Token de acceso{" "}
+                    {hasServerCreds ? (
+                      <span className="font-normal text-success">(guardado en servidor)</span>
+                    ) : null}
+                  </FieldLabel>
+                  <Input
+                    id="umami-self-token"
+                    name="umamiToken"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={hasServerCreds ? "••••••••••••••••" : "Token Bearer de tu servidor Umami"}
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    className="h-9 font-mono text-xs"
+                  />
+                </Field>
+              ) : (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field>
-                    <FieldLabel htmlFor="umami-self-url">URL de tu instancia Umami</FieldLabel>
+                    <FieldLabel htmlFor="umami-self-user">Usuario de Umami</FieldLabel>
                     <Input
-                      id="umami-self-url"
-                      name="umamiBaseUrl"
-                      type="url"
-                      autoComplete="url"
+                      id="umami-self-user"
+                      name="umamiUsername"
+                      autoComplete="username"
                       spellCheck={false}
-                      placeholder="https://umami.tudominio.com"
-                      value={apiBaseUrl}
-                      onChange={(e) => setApiBaseUrl(e.target.value)}
-                      className="h-9 font-mono text-xs"
+                      placeholder="admin"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                      className="h-9"
                     />
                   </Field>
                   <Field>
-                    <FieldLabel htmlFor="umami-self-id">ID del sitio (UUID)</FieldLabel>
+                    <FieldLabel htmlFor="umami-self-pass">Contraseña</FieldLabel>
                     <Input
-                      id="umami-self-id"
-                      name="umamiWebsiteId"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="11111111-1111-4111-8111-111111111111"
-                      value={websiteId}
-                      disabled={createWebsite && !websiteId}
-                      onChange={(e) => setWebsiteId(e.target.value)}
-                      className="h-9 font-mono text-xs"
+                      id="umami-self-pass"
+                      name="umamiPassword"
+                      type="password"
+                      autoComplete="current-password"
+                      placeholder="Se intercambia por un token y no se guarda"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="h-9"
                     />
                   </Field>
                 </div>
-
-                <Field>
-                  <FieldLabel>Método de autenticación del servidor</FieldLabel>
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={selfAuthMode}
-                    onValueChange={(v) => {
-                      if (v === "token" || v === "credentials") setSelfAuthMode(v);
-                    }}
-                    className="w-fit"
-                  >
-                    <ToggleGroupItem value="token" className="h-8 px-3 text-xs">
-                      Token Bearer
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="credentials" className="h-8 px-3 text-xs">
-                      Usuario y contraseña
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                </Field>
-
-                {selfAuthMode === "token" ? (
-                  <Field>
-                    <FieldLabel htmlFor="umami-self-token">
-                      Token de acceso{" "}
-                      {hasServerCreds ? (
-                        <span className="font-normal text-success">(guardado en servidor)</span>
-                      ) : null}
-                    </FieldLabel>
-                    <Input
-                      id="umami-self-token"
-                      name="umamiToken"
-                      type="password"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder={hasServerCreds ? "••••••••••••••••" : "Token Bearer de tu servidor Umami"}
-                      value={token}
-                      onChange={(e) => setToken(e.target.value)}
-                      className="h-9 font-mono text-xs"
-                    />
-                  </Field>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field>
-                      <FieldLabel htmlFor="umami-self-user">Usuario de Umami</FieldLabel>
-                      <Input
-                        id="umami-self-user"
-                        name="umamiUsername"
-                        autoComplete="username"
-                        spellCheck={false}
-                        placeholder="admin"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        className="h-9"
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="umami-self-pass">Contraseña</FieldLabel>
-                      <Input
-                        id="umami-self-pass"
-                        name="umamiPassword"
-                        type="password"
-                        autoComplete="current-password"
-                        placeholder="Se intercambia por un token y no se guarda"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="h-9"
-                      />
-                    </Field>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2 items-end">
-              <Field>
-                <FieldLabel htmlFor="umami-domain">Dominio del sitio</FieldLabel>
-                <Input
-                  id="umami-domain"
-                  name="umamiDomain"
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="tudominio.com"
-                  value={domain}
-                  onChange={(e) => setDomain(e.target.value)}
-                  className="h-9 font-mono text-xs"
-                />
-              </Field>
-              <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
-                <Checkbox
-                  id="umami-create-site"
-                  checked={createWebsite}
-                  onCheckedChange={(checked) => setCreateWebsite(checked === true)}
-                  className="mt-0.5"
-                />
-                <Label htmlFor="umami-create-site" className="cursor-pointer text-xs font-normal leading-snug">
-                  Crear sitio automáticamente vía API si no indico ID del sitio
-                </Label>
-              </div>
+              )}
             </div>
-          </FieldGroup>
+          )}
 
-          <div className="flex flex-col gap-1.5">
-            <p className="text-xs font-medium text-muted-foreground">
-              {enabled
-                ? "Etiqueta inyectada en <head> al compilar el sitio Astro:"
-                : "Estado en el sitio compilado: desactivado (no se inyecta ningún script)."}
-            </p>
-            {enabled ? (
-              <div
-                tabIndex={0}
-                role="region"
-                aria-label="Etiqueta de seguimiento Umami"
-                className="rounded-lg border border-code-border bg-code px-3 py-2.5 text-primary-foreground overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <code translate="no" className="block font-mono text-xs break-all whitespace-normal">
-                  {snippetPreview}
-                </code>
-              </div>
-            ) : null}
+          <div className="grid gap-4 sm:grid-cols-2 items-end">
+            <Field>
+              <FieldLabel htmlFor="umami-domain">Dominio del sitio</FieldLabel>
+              <Input
+                id="umami-domain"
+                name="umamiDomain"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="tudominio.com"
+                value={domain}
+                onChange={(e) => setDomain(e.target.value)}
+                className="h-9 font-mono text-xs"
+              />
+            </Field>
+            <div className="flex items-start gap-2.5 rounded-lg border border-border bg-secondary/40 px-3 py-2.5">
+              <Checkbox
+                id="umami-create-site"
+                checked={createWebsite}
+                onCheckedChange={(checked) => setCreateWebsite(checked === true)}
+                className="mt-0.5"
+              />
+              <Label htmlFor="umami-create-site" className="cursor-pointer text-xs font-normal leading-snug">
+                Crear sitio automáticamente vía API si no indico ID del sitio
+              </Label>
+            </div>
           </div>
+        </FieldGroup>
 
-          {error ? (
-            <Alert variant="destructive" role="alert" className="border-destructive/30 bg-destructive-soft/70 py-2.5">
-              <AlertCircle aria-hidden="true" />
-              <AlertDescription className="text-xs text-destructive">{error}</AlertDescription>
-            </Alert>
-          ) : null}
-
-          {statusMessage ? (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-xs font-medium text-muted-foreground">
+            {enabled
+              ? "Etiqueta inyectada en <head> al compilar el sitio Astro:"
+              : "Estado en el sitio compilado: desactivado (no se inyecta ningún script)."}
+          </p>
+          {enabled ? (
             <div
-              role="status"
-              className="flex items-center gap-2 rounded-lg border border-success/25 bg-success-soft px-3 py-2.5 text-xs text-foreground"
+              tabIndex={0}
+              role="region"
+              aria-label="Etiqueta de seguimiento Umami"
+              className="rounded-lg border border-code-border bg-code px-3 py-2.5 text-primary-foreground overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success" />
-              <span>{statusMessage}</span>
+              <code translate="no" className="block font-mono text-xs break-all whitespace-normal">
+                {snippetPreview}
+              </code>
             </div>
           ) : null}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Button type="submit" size="sm" disabled={saving}>
-              {saving ? <Spinner aria-hidden="true" data-icon="inline-start" /> : null}
-              {saving
-                ? "Guardando y recompilando…"
-                : enabled
-                  ? "Guardar Umami y recompilar sitio"
-                  : "Guardar estado desactivado y recompilar"}
-            </Button>
-            {enabled ? (
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/app/analytics?tab=web">Ver analítica web</Link>
-              </Button>
-            ) : null}
+        {error ? (
+          <Alert variant="destructive" role="alert" className="border-destructive/30 bg-destructive-soft/70 py-2.5">
+            <AlertCircle aria-hidden="true" />
+            <AlertDescription className="text-xs text-destructive">{error}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {statusMessage ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-lg border border-success/25 bg-success-soft px-3 py-2.5 text-xs text-foreground"
+          >
+            <CheckCircle2 aria-hidden="true" className="size-4 shrink-0 text-success" />
+            <span>{statusMessage}</span>
           </div>
-        </form>
-      </CardContent>
-    </Card>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button type="submit" size="sm" disabled={saving}>
+            {saving ? <Spinner aria-hidden="true" data-icon="inline-start" /> : null}
+            {saving
+              ? "Guardando y recompilando…"
+              : enabled
+                ? "Guardar Umami y recompilar sitio"
+                : "Guardar estado desactivado y recompilar"}
+          </Button>
+          {enabled ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/app/analytics?tab=web">Ver analítica web</Link>
+            </Button>
+          ) : null}
+        </div>
+      </form>
+    </div>
   );
 }
 
 function WebsiteBuilds({
   businessId,
+  business,
   initialUmami,
   defaultDomain,
   isMock,
 }: {
   businessId: string;
+  business?: Business;
   initialUmami?: UmamiWebsiteConfig;
   defaultDomain?: string;
   isMock: boolean;
@@ -545,6 +579,20 @@ function WebsiteBuilds({
   const [submitting, setSubmitting] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [copiedCmd, setCopiedCmd] = useState(false);
+  const [umamiState, setUmamiState] = useState<UmamiWebsiteConfig | undefined>(initialUmami);
+  const [pendingBuild, setPendingBuild] = useState<BuildWebsiteBody | null>(null);
+  const [mediaSummary, setMediaSummary] = useState<ApprovedMediaSummary>({
+    approvedPieces: 0,
+    usableAssets: 0,
+    loaded: false,
+  });
+  const [openSections, setOpenSections] = useState<string[]>(() => {
+    if (typeof window !== "undefined" && window.location.hash === "#umami") {
+      return ["generate", "umami"];
+    }
+    return ["generate"];
+  });
+
   const mounted = useRef(false);
   useEffect(() => {
     mounted.current = true;
@@ -554,6 +602,18 @@ function WebsiteBuilds({
   }, []);
   const submission = useRef<{ key: string; settings: string } | null>(null);
 
+  useEffect(() => {
+    const syncHash = () => {
+      if (window.location.hash === "#umami") {
+        setOpenSections((prev) => (prev.includes("umami") ? prev : [...prev, "umami"]));
+      }
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+
+  // Read-only status poll of existing build (never triggers a new generation automatically).
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -577,13 +637,39 @@ function WebsiteBuilds({
     };
   }, [businessId, refresh]);
 
-  async function generate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting || isRunning(build)) return;
-    if (isMock) {
-      toast.info("En modo demostración la compilación real se ejecuta al conectar la API y el equipo local.");
+  // Read-only approved content/media count for the confirmation dialog summary.
+  useEffect(() => {
+    if (
+      typeof api.listAssets !== "function" ||
+      typeof api.listCampaigns !== "function" ||
+      typeof api.getCampaign !== "function"
+    ) {
       return;
     }
+    let active = true;
+    void Promise.all([
+      api.listAssets(businessId).catch(() => []),
+      api
+        .listCampaigns(businessId)
+        .then((campaigns) => Promise.all(campaigns.map((c) => api.getCampaign(c.id).catch(() => null))))
+        .catch(() => []),
+    ]).then(([assets, campaigns]) => {
+      if (!active) return;
+      const usableAssets = assets.filter((a) => a.analysis?.quality !== "unusable").length;
+      const contents = campaigns.flatMap((c) => c?.contents ?? []);
+      const approvedPieces = contents.filter((c) =>
+        ["approved", "final_ready", "scheduled", "published"].includes(c.status),
+      ).length;
+      setMediaSummary({ approvedPieces, usableAssets, loaded: true });
+    });
+    return () => {
+      active = false;
+    };
+  }, [businessId]);
+
+  function requestGeneration(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting || isRunning(build)) return;
     const values = new FormData(event.currentTarget);
     const parsed = BuildWebsiteBody.safeParse({
       siteUrl: String(values.get("siteUrl") ?? "").trim() || undefined,
@@ -594,22 +680,36 @@ function WebsiteBuilds({
       setActionError("Introduce una dirección web que empiece por https:// o http://.");
       return;
     }
+    setActionError(undefined);
+    setPendingBuild(parsed.data);
+  }
 
-    const settings = JSON.stringify(parsed.data);
+  async function confirmGeneration() {
+    if (!pendingBuild || submitting || isRunning(build)) return;
+    const payload = pendingBuild;
+    if (isMock) {
+      setPendingBuild(null);
+      toast.info("En modo demostración la compilación real se ejecuta al conectar la API y el equipo local.");
+      return;
+    }
+
+    const settings = JSON.stringify(payload);
     if (submission.current?.settings !== settings) {
       submission.current = { key: crypto.randomUUID(), settings };
     }
     setActionError(undefined);
     setSubmitting(true);
     try {
-      const queued = await api.buildWebsite(businessId, parsed.data, submission.current.key);
+      const queued = await api.buildWebsite(businessId, payload, submission.current.key);
       submission.current = null;
+      setPendingBuild(null);
       setBuild({ ...queued, progress: 0 });
       setRefresh((value) => value + 1);
       toast.success("Compilación del sitio web enviada a cola");
     } catch (error) {
+      setPendingBuild(null);
       setActionError(
-        error instanceof Error ? error.message : "No se pudo solicitar la compilación."
+        error instanceof Error ? error.message : "No se pudo solicitar la compilación.",
       );
     } finally {
       setSubmitting(false);
@@ -626,7 +726,7 @@ function WebsiteBuilds({
       if (latest?.jobId !== build.jobId || latest.status !== "completed") {
         setRefresh((value) => value + 1);
         setActionError(
-          "La compilación más reciente ha cambiado. Revisa su estado antes de descargarla."
+          "La compilación más reciente ha cambiado. Revisa su estado antes de descargarla.",
         );
         return;
       }
@@ -638,7 +738,7 @@ function WebsiteBuilds({
       if (!mounted.current) return;
       if (zip.location !== "remote") {
         setActionError(
-          "El ZIP remoto no está disponible. Comprueba el archivo en el equipo que generó el sitio."
+          "El ZIP remoto no está disponible. Comprueba el archivo en el equipo que generó el sitio.",
         );
         return;
       }
@@ -672,14 +772,29 @@ function WebsiteBuilds({
     }
   };
 
+  const resolvedPages = build?.result?.pages.length
+    ? build.result.pages.join(", ")
+    : "/ (inicio, oferta, galería y contacto)";
+  const resolvedLocale = pendingBuild?.locale
+    ? LOCALE_LABELS[pendingBuild.locale] ?? pendingBuild.locale
+    : business?.languages?.content
+      ? `Según el perfil (${business.languages.content.toUpperCase()})`
+      : "Según el perfil";
+  const resolvedTheme = pendingBuild?.themeVariant
+    ? THEME_LABELS[pendingBuild.themeVariant] ?? pendingBuild.themeVariant
+    : "Según la marca";
+  const umamiEnabled = Boolean(umamiState?.enabled);
+  const resolvedUmamiSummary = umamiEnabled
+    ? `Incluida (${umamiState?.mode === "self_hosted" ? "Umami autoalojado" : "Umami Cloud"}${umamiState?.domain ? ` · ${umamiState.domain}` : ""})`
+    : "No incluida (desactivada)";
+
   return (
-    <div className="grid min-w-0 items-start gap-6 @3xl:grid-cols-2">
+    <div className="flex min-w-0 flex-col gap-5">
       {isMock ? (
         <InfoBanner
           tone="warning"
-          className="@3xl:col-span-2"
           title="Modo demostración (Ejemplo)"
-          description="Puedes activar y probar la configuración de Umami aquí; para compilar el sitio Astro real conecta la API y tu equipo vinculado."
+          description="Puedes probar el resumen de generación y configurar Umami aquí; para compilar el sitio Astro real conecta la API y tu equipo vinculado."
           action={
             <Button variant="outline" size="sm" asChild>
               <Link href="/app/settings">Ver configuración</Link>
@@ -688,229 +803,343 @@ function WebsiteBuilds({
         />
       ) : null}
 
-      <UmamiAnalyticsCard
-        businessId={businessId}
-        initialUmami={initialUmami}
-        defaultDomain={defaultDomain}
-        isMock={isMock}
-        onSaved={() => {
-          setRefresh((value) => value + 1);
-          void refreshAll();
-        }}
-      />
+      <Accordion
+        type="multiple"
+        value={openSections}
+        onValueChange={setOpenSections}
+        className="flex flex-col gap-4"
+      >
+        <AccordionItem value="generate" id="generar-sitio" className="scroll-mt-20">
+          <AccordionTrigger>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 pr-2">
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <Globe aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                  Generar sitio
+                </span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  Configura el idioma, estilo visual y lanza la compilación Astro con confirmación previa.
+                </span>
+              </span>
+              {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
+            </span>
+          </AccordionTrigger>
+          <AccordionContent className="flex flex-col gap-4">
+            <form onSubmit={requestGeneration} className="flex flex-col gap-3.5">
+              <fieldset
+                disabled={submitting || running}
+                className="grid gap-4 sm:grid-cols-2 disabled:opacity-65"
+              >
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="website-locale">Idioma del sitio</Label>
+                  <select id="website-locale" name="locale" className={nativeSelectClass}>
+                    <option value="">Según el perfil</option>
+                    <option value="es">Español</option>
+                    <option value="it">Italiano</option>
+                    <option value="en">Inglés</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="website-theme">Estilo visual</Label>
+                  <select id="website-theme" name="themeVariant" className={nativeSelectClass}>
+                    <option value="">Según la marca</option>
+                    <option value="artisan">Artesanal</option>
+                    <option value="modern">Moderno</option>
+                    <option value="bold">Expresivo</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5 sm:col-span-2">
+                  <Label htmlFor="website-url">
+                    Dirección pública prevista{" "}
+                    <span className="font-normal text-muted-foreground">(opcional)</span>
+                  </Label>
+                  <Input
+                    id="website-url"
+                    name="siteUrl"
+                    type="url"
+                    autoComplete="url"
+                    spellCheck={false}
+                    placeholder="https://tudominio.com…"
+                    className="h-9"
+                  />
+                </div>
+              </fieldset>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-sans text-base font-semibold flex items-center gap-2">
-            <Globe aria-hidden="true" className="size-4 text-primary" />
-            Generar sitio
-          </CardTitle>
-          <CardDescription>
-            El equipo vinculado compila el sitio en Astro con el perfil, la marca y el material aprobado del negocio.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={generate} className="flex flex-col gap-4">
-            <fieldset
-              disabled={submitting || running}
-              className="grid gap-4 sm:grid-cols-2 disabled:opacity-65"
-            >
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="website-locale">Idioma del sitio</Label>
-                <select id="website-locale" name="locale" className={nativeSelectClass}>
-                  <option value="">Según el perfil</option>
-                  <option value="es">Español</option>
-                  <option value="it">Italiano</option>
-                  <option value="en">Inglés</option>
-                </select>
+              {actionError ? (
+                <Alert variant="destructive" role="alert" className="border-destructive/30 bg-destructive/5 py-2.5">
+                  <AlertCircle aria-hidden="true" />
+                  <AlertDescription className="text-xs text-destructive">
+                    {actionError}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button type="submit" size="sm" disabled={submitting || running || build === undefined}>
+                  {submitting ? "Enviando…" : running ? "Generación en curso" : "Generar sitio web"}
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/app/settings">Gestionar equipo vinculado</Link>
+                </Button>
               </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="website-theme">Estilo visual</Label>
-                <select id="website-theme" name="themeVariant" className={nativeSelectClass}>
-                  <option value="">Según la marca</option>
-                  <option value="artisan">Artesanal</option>
-                  <option value="modern">Moderno</option>
-                  <option value="bold">Expresivo</option>
-                </select>
+            </form>
+
+            <Separator />
+
+            <div className="flex flex-col gap-4 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-sans text-sm font-semibold text-foreground">Última compilación</h3>
+                {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
               </div>
-              <div className="flex flex-col gap-1.5 sm:col-span-2">
-                <Label htmlFor="website-url">
-                  Dirección pública prevista{" "}
-                  <span className="font-normal text-muted-foreground">(opcional)</span>
-                </Label>
-                <Input
-                  id="website-url"
-                  name="siteUrl"
-                  type="url"
-                  autoComplete="url"
-                  spellCheck={false}
-                  placeholder="https://tudominio.com…"
-                  className="h-9"
+
+              {loadError ? (
+                <ErrorBanner
+                  message="No se pudo consultar la compilación."
+                  onRetry={() => setRefresh((value) => value + 1)}
+                  retryLabel="Actualizar"
                 />
-              </div>
-            </fieldset>
+              ) : build === undefined ? (
+                <div className="flex flex-col gap-2">
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Consultando la compilación…
+                  </p>
+                  <LoadingSkeleton rows={1} />
+                </div>
+              ) : build === null ? (
+                <p className="text-sm text-muted-foreground">
+                  Este negocio todavía no tiene un sitio generado.
+                </p>
+              ) : null}
 
-            {actionError ? (
-              <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
-                <AlertCircle aria-hidden="true" />
-                <AlertDescription className="text-xs text-destructive">
-                  {actionError}
-                </AlertDescription>
-              </Alert>
-            ) : null}
+              {running ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex justify-between gap-3 text-xs" role="status">
+                    <span className="text-foreground">
+                      {build?.progressLabel ?? "Esperando al equipo vinculado"}
+                    </span>
+                    <span className="font-mono tabular-nums text-muted-foreground">
+                      {progress} %
+                    </span>
+                  </div>
+                  <Progress aria-label="Progreso de compilación" value={progress} className="h-2" />
+                </div>
+              ) : null}
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Button type="submit" size="sm" disabled={submitting || running || build === undefined}>
-                {submitting ? "Enviando…" : running ? "Generación en curso" : "Generar sitio web"}
-              </Button>
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/app/settings">Gestionar equipo vinculado</Link>
-              </Button>
+              {build?.error ? (
+                <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
+                  <AlertCircle aria-hidden="true" />
+                  <AlertDescription className="text-xs text-destructive">
+                    {build.error.message}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {build?.result ? (
+                <>
+                  <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5">
+                      <dt className="text-xs text-muted-foreground">Páginas</dt>
+                      <dd className="font-mono text-lg font-semibold tabular-nums text-foreground">
+                        {build.result.pages.length}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5">
+                      <dt className="text-xs text-muted-foreground">Tamaño del sitio</dt>
+                      <dd className="font-mono text-lg font-semibold tabular-nums text-foreground">
+                        {formatBytes(build.result.sizeBytes)}
+                      </dd>
+                    </div>
+                    <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5 col-span-2 sm:col-span-1">
+                      <dt className="text-xs text-muted-foreground">Compilado</dt>
+                      <dd className="font-mono text-sm font-medium tabular-nums text-foreground pt-1">
+                        {formatDateShort(build.result.builtAt)}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  <p className="text-xs text-muted-foreground">
+                    El ZIP incluye el proyecto Astro editable y el sitio compilado en{" "}
+                    <code translate="no" className="font-mono text-foreground">
+                      dist/
+                    </code>
+                    .
+                  </p>
+
+                  {build.result.warnings.length > 0 ? (
+                    <ul className="list-disc flex flex-col gap-1 pl-5 text-xs text-muted-foreground">
+                      {build.result.warnings.map((warning, index) => (
+                        <li key={index}>{warning}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  {build.result.zipLocation === "remote" ? (
+                    <div>
+                      <Button type="button" size="sm" onClick={() => void download()} disabled={downloading}>
+                        <Download aria-hidden="true" data-icon="inline-start" />
+                        {downloading
+                          ? "Preparando enlace…"
+                          : `Descargar ZIP · ${formatBytes(build.result.zipSizeBytes)}`}
+                      </Button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      ZIP solo local en{" "}
+                      <code translate="no" className="break-all font-mono text-foreground">
+                        {build.result.projectDir}
+                      </code>
+                      .
+                    </p>
+                  )}
+
+                  <Separator />
+
+                  <div className="flex flex-col gap-2">
+                    <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                      <Terminal aria-hidden="true" className="size-3.5" />
+                      Para previsualizar en el equipo vinculado, ejecuta desde el repositorio:
+                    </p>
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-code-border bg-code px-3 py-2 text-code-foreground">
+                      <code
+                        translate="no"
+                        className="block min-w-0 max-w-full overflow-x-auto font-mono text-xs"
+                      >
+                        {previewCmd}
+                      </code>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void handleCopyPreview()}
+                        className="h-7 shrink-0 text-xs"
+                      >
+                        {copiedCmd ? (
+                          <Check aria-hidden="true" data-icon="inline-start" />
+                        ) : (
+                          <Copy aria-hidden="true" data-icon="inline-start" />
+                        )}
+                        {copiedCmd ? "Copiado" : "Copiar"}
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              ) : null}
             </div>
-          </form>
-        </CardContent>
-      </Card>
+          </AccordionContent>
+        </AccordionItem>
 
-      <Card className="@3xl:col-span-2">
-        <CardHeader className="flex flex-row items-center justify-between gap-3">
-          <CardTitle className="font-sans text-base font-semibold">Última compilación</CardTitle>
-          {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4 text-sm">
-          {loadError ? (
-            <ErrorBanner
-              message="No se pudo consultar la compilación."
-              onRetry={() => setRefresh((value) => value + 1)}
-              retryLabel="Actualizar"
+        <AccordionItem value="umami" id="umami" className="scroll-mt-20">
+          <AccordionTrigger>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 pr-2">
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex items-center gap-2 text-base font-semibold text-foreground">
+                  <BarChart3 aria-hidden="true" className="size-4 shrink-0 text-primary" />
+                  Analítica Umami
+                </span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  Conecta Umami Cloud o tu propia instancia autoalojada para medir visitas sin cookies.
+                </span>
+              </span>
+              <ToneBadge tone={umamiEnabled ? "success" : "neutral"} dot>
+                {umamiEnabled ? "Activa" : "Desactivada"}
+              </ToneBadge>
+            </span>
+          </AccordionTrigger>
+          <AccordionContent>
+            <UmamiAnalyticsSection
+              businessId={businessId}
+              initialUmami={initialUmami}
+              defaultDomain={defaultDomain}
+              isMock={isMock}
+              onStatusChange={setUmamiState}
+              onSaved={() => {
+                setRefresh((value) => value + 1);
+                void refreshAll();
+              }}
             />
-          ) : build === undefined ? (
-            <div className="flex flex-col gap-2">
-              <p role="status" className="text-xs text-muted-foreground">
-                Consultando la compilación…
-              </p>
-              <LoadingSkeleton rows={1} />
+          </AccordionContent>
+        </AccordionItem>
+      </Accordion>
+
+      <Dialog
+        open={Boolean(pendingBuild)}
+        onOpenChange={(open) => {
+          if (!open && !submitting) setPendingBuild(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Confirmar generación del sitio</DialogTitle>
+            <DialogDescription>
+              Revisa qué se incluirá en la compilación Astro antes de enviarla a cola.
+            </DialogDescription>
+          </DialogHeader>
+
+          <dl className="flex flex-col gap-2.5 rounded-lg border border-border bg-secondary/35 p-4 text-sm">
+            {business?.name ? (
+              <div className="flex items-baseline justify-between gap-4">
+                <dt className="text-xs text-muted-foreground">Negocio</dt>
+                <dd className="text-right font-medium text-foreground">{business.name}</dd>
+              </div>
+            ) : null}
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-xs text-muted-foreground">Páginas</dt>
+              <dd className="text-right font-medium text-foreground">{resolvedPages}</dd>
             </div>
-          ) : build === null ? (
-            <p className="text-sm text-muted-foreground">
-              Este negocio todavía no tiene un sitio generado.
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-xs text-muted-foreground">Medios aprobados</dt>
+              <dd className="text-right font-medium text-foreground">
+                {mediaSummary.loaded
+                  ? `${mediaSummary.approvedPieces} ${mediaSummary.approvedPieces === 1 ? "pieza aprobada" : "piezas aprobadas"} · ${mediaSummary.usableAssets} ${mediaSummary.usableAssets === 1 ? "archivo utilizable" : "archivos utilizables"}`
+                  : "Material aprobado del negocio"}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-xs text-muted-foreground">Tema</dt>
+              <dd className="text-right font-medium text-foreground">{resolvedTheme}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-xs text-muted-foreground">Idioma</dt>
+              <dd className="text-right font-medium text-foreground">{resolvedLocale}</dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-xs text-muted-foreground">Dirección pública</dt>
+              <dd className="text-right font-mono text-xs font-medium text-foreground break-all">
+                {pendingBuild?.siteUrl || "Sin definir (rutas relativas)"}
+              </dd>
+            </div>
+            <div className="flex items-baseline justify-between gap-4">
+              <dt className="text-xs text-muted-foreground">Analítica Umami</dt>
+              <dd className="text-right font-medium text-foreground">{resolvedUmamiSummary}</dd>
+            </div>
+          </dl>
+
+          {isMock ? (
+            <p className="text-xs text-muted-foreground">
+              En modo demostración no se encola una compilación real; conecta la API y tu equipo vinculado para compilar el paquete Astro.
             </p>
           ) : null}
 
-          {running ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex justify-between gap-3 text-xs" role="status">
-                <span className="text-foreground">
-                  {build?.progressLabel ?? "Esperando al equipo vinculado"}
-                </span>
-                <span className="font-mono tabular-nums text-muted-foreground">
-                  {progress} %
-                </span>
-              </div>
-              <Progress aria-label="Progreso de compilación" value={progress} className="h-2" />
-            </div>
-          ) : null}
-
-          {build?.error ? (
-            <Alert variant="destructive" className="border-destructive/30 bg-destructive/5 py-2.5">
-              <AlertCircle aria-hidden="true" />
-              <AlertDescription className="text-xs text-destructive">
-                {build.error.message}
-              </AlertDescription>
-            </Alert>
-          ) : null}
-
-          {build?.result ? (
-            <>
-              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5">
-                  <dt className="text-xs text-muted-foreground">Páginas</dt>
-                  <dd className="font-mono text-lg font-semibold tabular-nums text-foreground">
-                    {build.result.pages.length}
-                  </dd>
-                </div>
-                <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5">
-                  <dt className="text-xs text-muted-foreground">Tamaño del sitio</dt>
-                  <dd className="font-mono text-lg font-semibold tabular-nums text-foreground">
-                    {formatBytes(build.result.sizeBytes)}
-                  </dd>
-                </div>
-                <div className="rounded-lg border border-border bg-secondary/40 p-3 flex flex-col gap-0.5 col-span-2 sm:col-span-1">
-                  <dt className="text-xs text-muted-foreground">Compilado</dt>
-                  <dd className="font-mono text-sm font-medium tabular-nums text-foreground pt-1">
-                    {formatDateShort(build.result.builtAt)}
-                  </dd>
-                </div>
-              </dl>
-
-              <p className="text-xs text-muted-foreground">
-                El ZIP incluye el proyecto Astro editable y el sitio compilado en{" "}
-                <code translate="no" className="font-mono text-foreground">
-                  dist/
-                </code>
-                .
-              </p>
-
-              {build.result.warnings.length > 0 ? (
-                <ul className="list-disc flex flex-col gap-1 pl-5 text-xs text-muted-foreground">
-                  {build.result.warnings.map((warning, index) => (
-                    <li key={index}>{warning}</li>
-                  ))}
-                </ul>
-              ) : null}
-
-              {build.result.zipLocation === "remote" ? (
-                <div>
-                  <Button type="button" size="sm" onClick={() => void download()} disabled={downloading}>
-                    <Download aria-hidden="true" data-icon="inline-start" />
-                    {downloading
-                      ? "Preparando enlace…"
-                      : `Descargar ZIP · ${formatBytes(build.result.zipSizeBytes)}`}
-                  </Button>
-                </div>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  ZIP solo local en{" "}
-                  <code translate="no" className="break-all font-mono text-foreground">
-                    {build.result.projectDir}
-                  </code>
-                  .
-                </p>
-              )}
-
-              <Separator />
-
-              <div className="flex flex-col gap-2">
-                <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-                  <Terminal aria-hidden="true" className="size-3.5" />
-                  Para previsualizar en el equipo vinculado, ejecuta desde el repositorio:
-                </p>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-code-border bg-code px-3 py-2 text-code-foreground">
-                  <code
-                    translate="no"
-                    className="block min-w-0 max-w-full overflow-x-auto font-mono text-xs"
-                  >
-                    {previewCmd}
-                  </code>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void handleCopyPreview()}
-                    className="h-7 shrink-0 text-xs"
-                  >
-                    {copiedCmd ? (
-                      <Check aria-hidden="true" data-icon="inline-start" />
-                    ) : (
-                      <Copy aria-hidden="true" data-icon="inline-start" />
-                    )}
-                    {copiedCmd ? "Copiado" : "Copiar"}
-                  </Button>
-                </div>
-              </div>
-            </>
-          ) : null}
-        </CardContent>
-      </Card>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => setPendingBuild(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={submitting}
+              onClick={() => void confirmGeneration()}
+            >
+              {submitting ? <Spinner aria-hidden="true" data-icon="inline-start" /> : null}
+              {submitting ? "Enviando…" : "Generar sitio"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -929,6 +1158,7 @@ export default function WebsiteStudioPage() {
         <WebsiteBuilds
           key={activeBusinessId}
           businessId={activeBusinessId}
+          business={activeBundle?.business}
           initialUmami={activeBundle?.business.website?.umami}
           defaultDomain={
             activeBundle?.business.website?.siteUrl ??

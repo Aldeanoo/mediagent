@@ -74,7 +74,7 @@ Para verificar un build con la suite E2E, compila la web con `NEXT_PUBLIC_API_MO
 
 ## Analíticas gratuitas y Umami
 
-Desde **Analíticas → Redes** puedes subir informes CSV o XLSX. Empareja la extensión desde **Configuración → Extensión**. Para activar el respaldo, instala las dependencias Python del trabajador y mantén el trabajador local enlazado y en ejecución. En modo local, configura `MOS_WORKSPACES_DIR` para guardar las instantáneas de negocios registrados con el mismo ID que el workspace. La configuración de Umami Cloud (plan Hobby gratuito) y Umami autoalojado se documenta en las [guías de analíticas](analytics-providers.md).
+Desde **Analíticas → Redes sociales** puedes subir informes CSV o XLSX. Empareja la extensión desde **Configuración → Extensión**. Para activar el respaldo, instala las dependencias Python del trabajador y mantén el trabajador local enlazado y en ejecución. En modo local, configura `MOS_WORKSPACES_DIR` para guardar las instantáneas de negocios registrados con el mismo ID que el workspace. La configuración de Umami Cloud (plan Hobby gratuito) y Umami autoalojado se documenta en las [guías de analíticas](analytics-providers.md).
 
 ## Agente local y Deska
 

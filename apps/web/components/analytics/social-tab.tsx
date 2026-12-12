@@ -283,7 +283,7 @@ export function SocialAnalyticsTab({
               <CardHeader>
                 <CardTitle as="h2" className="flex items-center gap-2 text-base font-semibold">
                   <TrendingUp aria-hidden="true" className="size-4 shrink-0 text-primary" />
-                  Evolución diaria en redes
+                  Evolución diaria en redes sociales
                 </CardTitle>
                 <CardDescription>
                   Reproducciones e interacciones registradas en los últimos {social.period.days} días.
@@ -425,7 +425,7 @@ export function SocialAnalyticsTab({
         <EmptyStateCard
           icon={Link2}
           description="Importa tus estadísticas o espera la primera lectura."
-          title="Todavía no hay métricas de redes guardadas"
+          title="Todavía no hay métricas de redes sociales guardadas"
         />
       )}
 

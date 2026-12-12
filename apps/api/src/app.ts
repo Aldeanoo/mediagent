@@ -9,7 +9,7 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import {
   API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
-  EditPlan, LocalWorkerJobType, WebsiteBuildResult,
+  EditPlan, LocalWorkerJobType, WebAnalyticsFilters, WebsiteBuildResult,
   INTAKE_DERIVATIVES, PathIntakeJobInput, type IntakeDerivative,
   IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, websiteArchive,
 } from "@mos/schemas";
@@ -292,8 +292,13 @@ export function createApp(options: AppOptions) {
   });
   route("webAnalytics", (c) => {
     c.header("Cache-Control", "no-store");
-    const { days } = AnalyticsQuery.parse(c.req.query());
-    return analyticsService.getWebAnalytics(id(c, "businessId"), actor(c), Number(days));
+    const raw = c.req.query();
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== undefined && v !== "") cleaned[k] = v;
+    }
+    const filters = WebAnalyticsFilters.parse(cleaned);
+    return analyticsService.getWebAnalytics(id(c, "businessId"), actor(c), filters);
   });
   const lastPublicScan = new Map<string, number>();
 

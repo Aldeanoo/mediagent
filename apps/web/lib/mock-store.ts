@@ -44,6 +44,7 @@ import {
   type SaveUmamiConfigBody,
   type SaveUmamiConfigResponse,
   type SocialAnalyticsResponse,
+  type WebAnalyticsFilters,
   type WebAnalyticsResponse,
 } from "@mos/schemas";
 import type { z } from "zod";
@@ -1110,13 +1111,13 @@ export const mockStore = {
     return buildMockSocialAnalytics(bundle.business, bucket, days);
   },
 
-  webAnalytics(businessId: string, days: number): WebAnalyticsResponse {
+  webAnalytics(businessId: string, daysOrQuery: number | WebAnalyticsFilters): WebAnalyticsResponse {
     const state = readState();
     const bundle = state.businesses.find((b) => b.business.id === businessId);
     if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
     const bucket = ensureAnalyticsBucket(state, businessId);
     persistState(state);
-    return buildMockWebAnalytics(bundle.business, bucket, days);
+    return buildMockWebAnalytics(bundle.business, bucket, daysOrQuery);
   },
 
   saveAnalyticsFiles(businessId: string, daily: AnalyticsDailySnapshot[], posts: AnalyticsPostSnapshot[]) {

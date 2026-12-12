@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -24,6 +24,7 @@ import type {
   Business,
   PeriodMetric,
   SocialAnalyticsResponse,
+  WebAnalyticsFilters,
   WebAnalyticsResponse,
 } from "@mos/schemas";
 import {
@@ -72,9 +73,94 @@ const nativeSelectClass =
 
 type AnalyticsTab = "resumen" | "redes" | "web";
 
+const WEB_FILTER_QUERY_KEYS = [
+  "range",
+  "startAt",
+  "endAt",
+  "compare",
+  "path",
+  "referrer",
+  "country",
+  "region",
+  "city",
+  "device",
+  "browser",
+  "os",
+  "language",
+  "utmSource",
+  "utmMedium",
+  "utmCampaign",
+  "event",
+  "hostname",
+] as const;
+
 function parseTabParam(raw: string | null): AnalyticsTab {
   if (raw === "redes" || raw === "web" || raw === "resumen") return raw;
   return "resumen";
+}
+
+function parseWebFiltersFromSearchParams(params: Pick<URLSearchParams, "get"> | null): WebAnalyticsFilters {
+  if (!params) return {};
+  const out: Record<string, string> = {};
+  for (const key of WEB_FILTER_QUERY_KEYS) {
+    const val = params.get(key)?.trim();
+    if (val) out[key] = val;
+  }
+  const fromAlias = params.get("from")?.trim();
+  const toAlias = params.get("to")?.trim();
+  if (!out.startAt && fromAlias) out.startAt = fromAlias;
+  if (!out.endAt && toAlias) out.endAt = toAlias;
+  const daysParam = params.get("days")?.trim();
+  if (daysParam === "1" || daysParam === "7" || daysParam === "30" || daysParam === "90") {
+    out.days = daysParam;
+  }
+  return out as WebAnalyticsFilters;
+}
+
+function hasCustomWebFilters(filters: WebAnalyticsFilters, days: string): boolean {
+  if (filters.compare === "none") return true;
+  if (filters.range === "24h" || filters.range === "custom") return true;
+  if (filters.range && filters.range !== `${days}d`) return true;
+  if (filters.startAt || filters.endAt) return true;
+  return Boolean(
+    filters.path ||
+      filters.referrer ||
+      filters.country ||
+      filters.region ||
+      filters.city ||
+      filters.device ||
+      filters.browser ||
+      filters.os ||
+      filters.language ||
+      filters.utmSource ||
+      filters.utmMedium ||
+      filters.utmCampaign ||
+      filters.event ||
+      filters.hostname,
+  );
+}
+
+function syncAnalyticsUrl(tab: AnalyticsTab, filters: WebAnalyticsFilters) {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", tab);
+    for (const key of [...WEB_FILTER_QUERY_KEYS, "from", "to", "days"] as const) {
+      url.searchParams.delete(key);
+    }
+    if (tab === "web") {
+      for (const key of WEB_FILTER_QUERY_KEYS) {
+        const val = filters[key];
+        if (val) url.searchParams.set(key, val);
+      }
+    }
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(null, "", next);
+    }
+  } catch {
+    // Ignore history API errors in restricted environments.
+  }
 }
 
 function SummaryDelta({ metric }: { metric: PeriodMetric }) {
@@ -241,12 +327,43 @@ export function AnalyticsDashboard({
     value: queryTab,
   });
   const activeTab = tabState.fromQuery === queryTab ? tabState.value : queryTab;
-  const setActiveTab = (value: AnalyticsTab) => setTabState({ fromQuery: queryTab, value });
 
-  const [days, setDays] = useState("30");
+  const initialFilters = parseWebFiltersFromSearchParams(searchParams);
+  const [days, setDays] = useState(() => {
+    if (initialFilters.range === "7d" || initialFilters.days === "7") return "7";
+    if (initialFilters.range === "90d" || initialFilters.days === "90") return "90";
+    return "30";
+  });
+  const [webFilters, setWebFilters] = useState<WebAnalyticsFilters>(initialFilters);
+  const [webRefreshing, setWebRefreshing] = useState(false);
   const [requestNumber, setRequestNumber] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [state, setState] = useState<LoadState>({ status: "loading" });
+
+  const setActiveTab = useCallback(
+    (value: AnalyticsTab) => {
+      setTabState({ fromQuery: queryTab, value });
+      syncAnalyticsUrl(value, webFilters);
+    },
+    [queryTab, webFilters],
+  );
+
+  const webQueryKey = JSON.stringify(webFilters);
+
+  const buildWebRequestArg = useCallback(
+    (currentDays: string, currentFilters: WebAnalyticsFilters): string | WebAnalyticsFilters => {
+      if (!hasCustomWebFilters(currentFilters, currentDays)) {
+        return currentDays;
+      }
+      return {
+        ...currentFilters,
+        range:
+          currentFilters.range ??
+          (currentDays === "7" ? "7d" : currentDays === "90" ? "90d" : "30d"),
+      };
+    },
+    [],
+  );
 
   useEffect(() => {
     let active = true;
@@ -277,9 +394,11 @@ export function AnalyticsDashboard({
             byPlatform: [],
             topPosts: [],
           });
+    const parsedWebFilters = JSON.parse(webQueryKey) as WebAnalyticsFilters;
+    const webArg = buildWebRequestArg(days, parsedWebFilters);
     const webPromise =
       typeof api.webAnalytics === "function"
-        ? api.webAnalytics(businessId, days)
+        ? api.webAnalytics(businessId, webArg)
         : Promise.resolve<WebAnalyticsResponse>({
             businessId,
             generatedAt: new Date().toISOString(),
@@ -307,17 +426,41 @@ export function AnalyticsDashboard({
         }
         setState({ status: "ready", report, social, web });
         setRefreshing(false);
+        setWebRefreshing(false);
       })
       .catch(() => {
         if (active) {
           setState({ status: "error" });
           setRefreshing(false);
+          setWebRefreshing(false);
         }
       });
     return () => {
       active = false;
     };
-  }, [businessId, business?.socialLinks, business?.competitors, days, requestNumber]);
+  }, [businessId, business?.socialLinks, business?.competitors, days, requestNumber, webQueryKey, buildWebRequestArg]);
+
+  const handleWebFiltersChange = useCallback(
+    (next: WebAnalyticsFilters) => {
+      setWebFilters(next);
+      setWebRefreshing(true);
+      if (next.range === "7d") setDays("7");
+      else if (next.range === "30d") setDays("30");
+      else if (next.range === "90d") setDays("90");
+      syncAnalyticsUrl(activeTab, next);
+    },
+    [activeTab],
+  );
+
+  const handleResetWebFilters = useCallback(() => {
+    const clean: WebAnalyticsFilters = {
+      range: days === "7" ? "7d" : days === "90" ? "90d" : "30d",
+      compare: webFilters.compare,
+    };
+    setWebFilters(clean);
+    setWebRefreshing(true);
+    syncAnalyticsUrl(activeTab, clean);
+  }, [activeTab, days, webFilters.compare]);
 
   function reloadAll() {
     if (state.status !== "ready") {
@@ -352,7 +495,19 @@ export function AnalyticsDashboard({
               className={nativeSelectClass}
               value={days}
               onChange={(event) => {
-                setDays(event.target.value);
+                const nextDays = event.target.value;
+                setDays(nextDays);
+                setWebFilters((prev) => {
+                  const next = {
+                    ...prev,
+                    range: nextDays === "7" ? ("7d" as const) : nextDays === "90" ? ("90d" as const) : ("30d" as const),
+                    days: undefined,
+                    startAt: undefined,
+                    endAt: undefined,
+                  };
+                  syncAnalyticsUrl(activeTab, next);
+                  return next;
+                });
                 setState({ status: "loading" });
               }}
             >
@@ -436,7 +591,7 @@ export function AnalyticsDashboard({
             </TabsTrigger>
             <TabsTrigger value="redes">
               <Share2 aria-hidden="true" className="size-3.5" />
-              Redes
+              Redes sociales
             </TabsTrigger>
             <TabsTrigger value="web">
               <Globe aria-hidden="true" className="size-3.5" />
@@ -536,7 +691,7 @@ export function AnalyticsDashboard({
                     size="xs"
                     onClick={() => setActiveTab("redes")}
                   >
-                    Ver redes
+                    Ver redes sociales
                     <ArrowRight aria-hidden="true" data-icon="inline-end" />
                   </Button>
                 </CardHeader>
@@ -554,7 +709,7 @@ export function AnalyticsDashboard({
                         size="sm"
                         onClick={() => setActiveTab("redes")}
                       >
-                        Abrir Analíticas de redes
+                        Abrir Analíticas de redes sociales
                       </Button>
                     </div>
                   )}
@@ -608,7 +763,7 @@ export function AnalyticsDashboard({
                       className="w-full justify-between"
                       onClick={() => setActiveTab("redes")}
                     >
-                      <span>Gestionar redes e importar estadísticas</span>
+                      <span>Gestionar redes sociales e importar estadísticas</span>
                       <ArrowRight aria-hidden="true" className="size-3.5" />
                     </Button>
                     {webReady ? (
@@ -624,7 +779,7 @@ export function AnalyticsDashboard({
                       </Button>
                     ) : (
                       <Button variant="outline" size="sm" className="w-full justify-between" asChild>
-                        <Link href="/app/website">
+                        <Link href="/app/website#umami">
                           <span>Activar Umami en el estudio web</span>
                           <ArrowRight aria-hidden="true" className="size-3.5" />
                         </Link>
@@ -660,7 +815,14 @@ export function AnalyticsDashboard({
           </TabsContent>
 
           <TabsContent value="web" className="workspace-view-enter min-w-0">
-            <WebAnalyticsTab web={ready.web} isMock={isMock} />
+            <WebAnalyticsTab
+              web={ready.web}
+              filters={webFilters}
+              loading={webRefreshing}
+              isMock={isMock}
+              onChangeFilters={handleWebFiltersChange}
+              onResetFilters={handleResetWebFilters}
+            />
           </TabsContent>
         </Tabs>
       ) : null}

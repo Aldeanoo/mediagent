@@ -50,6 +50,7 @@ import {
   type UpdateBusinessBody,
   type UpdateRuleAttachmentBody,
   type UploadRequestBody,
+  type WebAnalyticsFilters,
   type WebAnalyticsResponse,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -355,9 +356,17 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("socialAnalytics", { params: { businessId }, query: { days }, resSchema: API_ROUTES.socialAnalytics.res });
     },
 
-    async webAnalytics(businessId: string, days: string): Promise<WebAnalyticsResponse> {
-      if (resolveMockMode()) return mockStore.webAnalytics(businessId, Number(days) || 30);
-      return request("webAnalytics", { params: { businessId }, query: { days }, resSchema: API_ROUTES.webAnalytics.res });
+    async webAnalytics(businessId: string, daysOrQuery: string | WebAnalyticsFilters): Promise<WebAnalyticsResponse> {
+      if (typeof daysOrQuery === "string") {
+        if (resolveMockMode()) return mockStore.webAnalytics(businessId, Number(daysOrQuery) || 30);
+        return request("webAnalytics", { params: { businessId }, query: { days: daysOrQuery }, resSchema: API_ROUTES.webAnalytics.res });
+      }
+      if (resolveMockMode()) return mockStore.webAnalytics(businessId, daysOrQuery);
+      const query: Record<string, string | undefined> = {};
+      for (const [key, val] of Object.entries(daysOrQuery)) {
+        if (typeof val === "string" && val.trim()) query[key] = val.trim();
+      }
+      return request("webAnalytics", { params: { businessId }, query, resSchema: API_ROUTES.webAnalytics.res });
     },
 
     async listIntegrations(businessId: string): Promise<IntegrationSummary[]> {

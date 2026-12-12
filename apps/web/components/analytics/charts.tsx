@@ -31,10 +31,31 @@ const shortDateFormatter = new Intl.DateTimeFormat("es-ES", {
   timeZone: "UTC",
 });
 
+const shortMonthFormatter = new Intl.DateTimeFormat("es-ES", {
+  month: "short",
+  year: "2-digit",
+  timeZone: "UTC",
+});
+
 function formatShortDay(isoDay: string): string {
   const parsed = Date.parse(isoDay.length === 10 ? `${isoDay}T12:00:00Z` : isoDay);
   if (Number.isNaN(parsed)) return isoDay;
   return shortDateFormatter.format(new Date(parsed));
+}
+
+function formatWebBucket(raw: string, unit: "hour" | "day" | "month" = "day"): string {
+  if (unit === "hour") {
+    // "2026-12-10 14:00" or "2026-12-10T14:00"
+    const normalized = raw.includes(" ") ? raw.replace(" ", "T") : raw;
+    const hourPart = normalized.slice(11, 16);
+    if (/^\d{2}:\d{2}$/.test(hourPart)) return hourPart;
+    return raw;
+  }
+  if (unit === "month" && /^\d{4}-\d{2}$/.test(raw)) {
+    const parsed = Date.parse(`${raw}-15T12:00:00Z`);
+    return Number.isNaN(parsed) ? raw : shortMonthFormatter.format(new Date(parsed));
+  }
+  return formatShortDay(raw);
 }
 
 const axisTickStyle = { fill: "var(--muted-foreground)", fontSize: 12 };
@@ -155,13 +176,24 @@ export function PlatformBreakdownChart({ data }: { data: SocialPlatformRollup[] 
 const webTrafficConfig = {
   pageviews: { label: "Páginas vistas", color: "var(--chart-1)" },
   visitors: { label: "Visitantes", color: "var(--chart-2)" },
+  previousPageviews: { label: "Páginas vistas (anterior)", color: "var(--chart-4)" },
 } satisfies ChartConfig;
 
-export function WebTrafficChart({ data }: { data: WebTimeseriesPoint[] }) {
+export function WebTrafficChart({
+  data,
+  previousData,
+  unit = "day",
+}: {
+  data: WebTimeseriesPoint[];
+  previousData?: WebTimeseriesPoint[];
+  unit?: "hour" | "day" | "month";
+}) {
   const uid = useId().replace(/:/g, "");
-  const chartData = data.map((point) => ({
+  const hasPrevious = Boolean(previousData && previousData.length > 0);
+  const chartData = data.map((point, index) => ({
     ...point,
-    dayLabel: formatShortDay(point.date),
+    dayLabel: formatWebBucket(point.date, unit),
+    previousPageviews: hasPrevious ? previousData?.[index]?.pageviews : undefined,
   }));
 
   return (
@@ -189,6 +221,17 @@ export function WebTrafficChart({ data }: { data: WebTimeseriesPoint[] }) {
         <YAxis tickLine={false} axisLine={false} width={44} tick={axisTickStyle} />
         <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
         <ChartLegend content={<ChartLegendContent />} />
+        {hasPrevious ? (
+          <Area
+            type="monotone"
+            dataKey="previousPageviews"
+            stroke="var(--color-previousPageviews)"
+            strokeDasharray="4 4"
+            fill="none"
+            strokeWidth={1.75}
+            isAnimationActive={false}
+          />
+        ) : null}
         <Area
           type="monotone"
           dataKey="pageviews"

@@ -10,7 +10,7 @@ export const trafficMessages = {
   unavailable: "Umami no respondió correctamente. Inténtalo de nuevo.",
   invalid_response: "Umami devolvió un formato de estadísticas incompatible.",
 };
-export const socialMessage = "Métricas de redes desactivadas. Puedes importarlas, recogerlas con la extensión o usar el respaldo público.";
+export const socialMessage = "Métricas de redes sociales desactivadas. Puedes importarlas, recogerlas con la extensión o usar el respaldo público.";
 export const qaLabel = (render: AnalyticsReport["operations"]["renders"][number]) => {
   if (!render.qa) return "Sin resultado de calidad verificable";
   const result = render.qa.passed ? "QA aprobado" : "QA con fallos";

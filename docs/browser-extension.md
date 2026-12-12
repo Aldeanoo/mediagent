@@ -24,7 +24,7 @@ Cuando haya cambios en la extensión, vuelve a ejecutar `pnpm extension:release`
 
 1. En la web de Marketing OS (`http://localhost:3000` o `http://127.0.0.1:3000`), abre **Configuración → Extensión del navegador**. La web detecta automáticamente si la extensión está instalada con su ID fijo (se puede sobrescribir opcionalmente con `NEXT_PUBLIC_EXTENSION_ID`).
 2. Pulsa **Generar código**. En el menú de la extensión, abre **Configuración**, conserva la URL predeterminada de la API (`http://127.0.0.1:8787` o `http://localhost:8787`), pega el código y pulsa **Emparejar**.
-3. Abre el popup y pulsa **Actualizar ahora**, o utiliza **Sincronizar ahora** desde **Analíticas → Redes** en la web. Consulta el estado por red y abre **Ver registro** para revisar qué páginas se abrieron, a qué hora y con qué resultado. Puedes pausar cada red desde su interruptor.
+3. Abre el popup y pulsa **Actualizar ahora**, o utiliza **Sincronizar ahora** desde **Analíticas → Redes sociales** en la web. Consulta el estado por red y abre **Ver registro** para revisar qué páginas se abrieron, a qué hora y con qué resultado. Puedes pausar cada red desde su interruptor.
 4. Si quieres desvincular este navegador, pulsa **Desemparejar**. La extensión elimina el token, la alarma y las últimas lecturas de este navegador.
 
 > **Clave privada de firma:** la clave privada RSA-2048 correspondiente a `"key"` no se versiona en el repositorio. Se guarda localmente en `%APPDATA%/MarketingOS/extension-signing-key.pem` y solo es necesaria si en el futuro se empaqueta un `.crx`.
