@@ -1,0 +1,109 @@
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import sharp from "sharp";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { hashFile, mediaEngine, mediaFacts, readMedia } from "../src/index.ts";
+import { ffmpeg, ffmpegBase, run } from "../src/process.ts";
+import { videoStream } from "../src/probe.ts";
+
+let dir: string;
+
+/** Encodes a test pattern. `audio: false` leaves the file silent. */
+async function clip(name: string, options: { size: string; seconds?: number; fps?: number; audio?: boolean; video?: string[] }) {
+  const path = join(dir, name);
+  const seconds = options.seconds ?? 4;
+  await run(ffmpeg, [
+    ...ffmpegBase, "-f", "lavfi", "-i", `testsrc2=size=${options.size}:rate=${options.fps ?? 30}:duration=${seconds}`,
+    ...(options.audio === false ? [] : ["-f", "lavfi", "-i", `sine=frequency=440:sample_rate=48000:duration=${seconds}`]),
+    ...(options.video ?? ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]),
+    ...(options.audio === false ? [] : ["-c:a", "aac", "-shortest"]), "-movflags", "+faststart", path,
+  ]);
+  return path;
+}
+
+const out = (name: string) => join(dir, "out-" + name);
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "mos-upload-test-"));
+});
+
+afterAll(async () => {
+  if (dir) await rm(dir, { recursive: true, force: true });
+});
+
+describe("a finished video uploaded as a version", () => {
+  it("keeps a valid H.264 upload as is and makes a verified 720p preview, poster and storyboard", async () => {
+    const source = await clip("valid.mp4", { size: "1080x1920" });
+    const before = await stat(source);
+    const sha256 = await hashFile(source);
+    const result = await mediaEngine.importVersion(source, out("valid"));
+    if (!result.ok) throw new Error(JSON.stringify(result.blockers));
+    expect(result).toMatchObject({ sha256, converted: false, warnings: [] });
+    expect(result.final.outputPath).toBe(source);
+    expect(result.final.deliverable).toMatchObject({ kind: "final", sha256, width: 1080, height: 1920, qa: { passed: true } });
+    expect(result.preview.deliverable).toMatchObject({ kind: "preview", width: 720, height: 1280, qa: { passed: true } });
+    expect(result.preview.deliverable.qa?.fileSha256).toBe(await hashFile(result.preview.outputPath));
+    expect(mediaFacts(await readMedia(result.preview.outputPath))).toMatchObject({ videoCodec: "h264", audioCodec: "aac", width: 720, height: 1280 });
+    expect((await sharp(result.posterPath).metadata()).width).toBe(720);
+    expect(result.storyboardPaths).toHaveLength(2);
+    for (const frame of result.storyboardPaths) expect((await stat(frame)).size).toBeGreaterThan(0);
+    const after = await stat(source);
+    expect([await hashFile(source), after.mtimeMs, after.size]).toEqual([sha256, before.mtimeMs, before.size]);
+  }, 60_000);
+
+  it("converts HEVC and HDR uploads once to H.264 SDR BT.709 and says so", async () => {
+    const hevc = await clip("hevc.mp4", { size: "720x1280", video: ["-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", "log-level=error"] });
+    const hdr = await clip("hdr.mp4", { size: "720x1280", video: [
+      "-vf", "format=yuv420p10le,setparams=range=limited:color_trc=arib-std-b67:color_primaries=bt2020:colorspace=bt2020nc",
+      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p10le",
+      "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc",
+    ] });
+    for (const [name, source] of [["hevc", hevc], ["hdr", hdr]] as const) {
+      const sha256 = await hashFile(source);
+      const result = await mediaEngine.importVersion(source, out(name));
+      if (!result.ok) throw new Error(JSON.stringify(result.blockers));
+      expect(result.converted, name).toBe(true);
+      expect(result.final.outputPath).toBe(join(out(name), "final.mp4"));
+      expect(result.final.deliverable.sha256).not.toBe(sha256);
+      expect(result.final.deliverable.qa?.checks).toContainEqual(expect.objectContaining({ name: "sdr_bt709", passed: true }));
+      const video = videoStream(await readMedia(result.final.outputPath));
+      expect(video).toMatchObject({ codec_name: "h264", color_transfer: "bt709", color_primaries: "bt709", pix_fmt: "yuv420p" });
+      expect(await hashFile(source)).toBe(sha256);
+    }
+  }, 90_000);
+
+  it("refuses horizontal, silent-only, damaged and small videos without writing anything", async () => {
+    const valid = await clip("for-damage.mp4", { size: "720x1280" });
+    const damaged = join(dir, "damaged.mp4");
+    const bytes = await readFile(valid);
+    await writeFile(damaged, bytes.subarray(0, Math.floor(bytes.length * 0.6)));
+    const audioOnly = join(dir, "audio.m4a");
+    await run(ffmpeg, [...ffmpegBase, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4", "-c:a", "aac", audioOnly]);
+    const cases = [
+      [await clip("horizontal.mp4", { size: "2560x1440", seconds: 1 }), "not_vertical"],
+      [audioOnly, "no_video"],
+      [damaged, "damaged"],
+      [join(dir, "garbage.mp4"), "damaged"],
+      [await clip("small.mp4", { size: "360x640" }), "too_small"],
+    ] as const;
+    await writeFile(cases[3][0], "not a video at all");
+    for (const [source, code] of cases) {
+      const target = out("refused-" + code + "-" + cases.findIndex(([path]) => path === source));
+      const result = await mediaEngine.importVersion(source, target);
+      expect(result.ok, source).toBe(false);
+      if (!result.ok) expect(result.blockers.map((b) => b.code), source).toEqual([code]);
+      expect(await readdir(target).catch(() => [])).toEqual([]);
+    }
+  }, 60_000);
+
+  it("accepts a silent, short, 15 fps, oversized video with its warnings", async () => {
+    const source = await clip("odd.mp4", { size: "1440x2560", seconds: 2, fps: 15, audio: false });
+    const result = await mediaEngine.importVersion(source, out("odd"));
+    if (!result.ok) throw new Error(JSON.stringify(result.blockers));
+    expect(result.warnings.map((w) => w.code)).toEqual(["no_audio", "unusual_duration", "unusual_fps", "unusual_size"]);
+    expect(result.converted).toBe(false);
+    expect(result.preview.deliverable.qa?.passed).toBe(true);
+    expect(mediaFacts(await readMedia(result.preview.outputPath)).hasAudio).toBe(false);
+  }, 60_000);
+});
