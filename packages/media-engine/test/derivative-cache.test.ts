@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EditPlan, EditingPreferences, type MediaAsset, type RenderContext } from "@mos/schemas";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { audioCacheDir } from "../src/derivative-cache.ts";
+import { audioCacheDir, cacheKey, lookupDerivativeCache, storeDerivativeCache } from "../src/derivative-cache.ts";
 import { makeContactSheet } from "../src/contact-sheet.ts";
 import * as processMod from "../src/process.ts";
 import { makeProxy } from "../src/proxy.ts";
@@ -44,6 +44,23 @@ describe("content-hashed audio mix and derivative reuse", () => {
     editing: EditingPreferences.parse({}),
     getAsset: async () => asset,
     getTranscript: async () => null,
+  });
+
+  it("honors MOS_DISABLE_DERIVATIVE_CACHE even when a valid entry exists", async () => {
+    const output = join(workspaceDir, "escape-hatch.txt");
+    const meta = output + ".cache.json";
+    await writeFile(output, "verified output");
+    const key = cacheKey({ op: "escape-hatch-test" });
+    await storeDerivativeCache(meta, key, "test-tool", { output }, { ready: true });
+    expect(await lookupDerivativeCache(meta, key, "test-tool", { output })).toEqual({ ready: true });
+    vi.stubEnv("MOS_DISABLE_DERIVATIVE_CACHE", "1");
+    try {
+      expect(await lookupDerivativeCache(meta, key, "test-tool", { output })).toBeNull();
+      await storeDerivativeCache(meta, key, "test-tool", { output }, { ready: false });
+      expect(await lookupDerivativeCache(meta, key, "test-tool", { output })).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("reuses audio mix and loudness mastering across preview->final and rejects tampered cache", async () => {

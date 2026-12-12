@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { newId, type MediaEngine, type PanelSnapshot } from "@mos/schemas";
+import { MediaAsset, newId, type MediaEngine, type PanelSnapshot } from "@mos/schemas";
 import { Workspace, tryDiskLock } from "@mos/workspace";
 import { hashFile } from "@mos/media-engine";
 import { setEngine, importFiles, proposeRevision, kickRunner, runOne, retryLocalJob, requestChanges, approveRevision, queueFinalRender, reopenLegacyRevision, buildPanelSnapshot, toPanelTransport } from "../src/index.ts";
@@ -72,6 +72,22 @@ it("reuses cached probe metadata only after verifying the original content hash"
   } finally {
     if (priorImportRoots === undefined) delete process.env.MOS_IMPORT_ROOTS;
     else process.env.MOS_IMPORT_ROOTS = priorImportRoots;
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps Deska panel inventory counts complete without an API page limit", async () => {
+  const root = await mkdtemp(join(tmpdir(), "mos-panel-inventory-"));
+  try {
+    const ws = await Workspace.create({ business: { slug: "panel-inventory", name: "Panel inventory" } as never }, root);
+    const businessId = (await ws.business()).id;
+    await ws.upsertAssets(Array.from({ length: 101 }, (_, index) => MediaAsset.parse({
+      id: newId("asset"), businessId, sha256: index.toString(16).padStart(64, "0"), kind: "video",
+      fileName: `clip-${index}.mov`, sizeBytes: 120, probe: { durationSec: 10 }, importedAt: new Date().toISOString(),
+    })));
+    const snapshot = await buildPanelSnapshot(ws, { publishMedia: false });
+    expect(snapshot.inventory.videos).toBe(101);
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

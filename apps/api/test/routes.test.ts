@@ -79,6 +79,10 @@ test("asset and job keyset cursors stay inside the authorized business", async (
   for (const [path, expectedIds] of [[`/v1/businesses/${firstBusiness.id}/assets`, assets.filter((a) => a.businessId === firstBusiness.id).map((a) => a.id)],
     ["/v1/jobs?businessId=" + firstBusiness.id, jobs.filter((j) => j.businessId === firstBusiness.id).map((j) => j.id)]] as const) {
     const join = path.includes("?") ? "&" : "?";
+    const complete = await request("GET", path);
+    const completeRows = await complete.json() as Array<{ id: string }>;
+    expect(complete.headers.get("X-Next-Cursor")).toBeNull();
+    expect(new Set(completeRows.map((row) => row.id))).toEqual(new Set(expectedIds));
     const first = await request("GET", `${path}${join}limit=1`);
     expect(first.status).toBe(200);
     const firstRows = await first.json() as Array<{ id: string }>;

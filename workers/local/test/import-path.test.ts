@@ -143,6 +143,16 @@ test("reuses workspace derivatives on unchanged intake while preserving the mani
     expect(first.assets).toHaveLength(2);
     expect(warm.assets).toHaveLength(2);
     expect(counts).toEqual({ probe: 2, proxy: 2, sheet: 2 });
+    const originalOne = (await ws.assets()).find((asset) => asset.fileName === "one.mov")!;
+    await writeFile(join(source, "one.mov"), "changed clip with a different digest");
+    const changedScan = await inspectSourceFolder(source, false);
+    const changed = await runJob(job({ ...input, manifest: changedScan.manifest }), deps) as { assets: unknown[] };
+    const updatedOne = (await ws.assets()).find((asset) => asset.fileName === "one.mov" && asset.sha256 !== originalOne.sha256)!;
+    expect(changed.assets).toHaveLength(2);
+    expect(updatedOne.id).not.toBe(originalOne.id);
+    expect(updatedOne.derived.proxyPath).toContain(updatedOne.id);
+    expect(updatedOne.derived.proxyPath).not.toBe(originalOne.derived.proxyPath);
+    expect(counts).toEqual({ probe: 3, proxy: 3, sheet: 3 });
     await writeFile(join(source, "three.mov"), "new clip");
     await expect(runJob(job(input), deps)).rejects.toThrow(/La carpeta cambi/);
     await rm(join(source, "two.mov"));
@@ -152,7 +162,7 @@ test("reuses workspace derivatives on unchanged intake while preserving the mani
     const reconciled = await runJob(job({ ...input, manifest: refreshed.manifest }), deps) as { assets: unknown[] };
     expect(reconciled.assets).toHaveLength(2);
     // The intake identifies removed source files; it leaves their inventory records intact for existing revisions.
-    expect(await ws.assets()).toHaveLength(3);
+    expect(await ws.assets()).toHaveLength(4);
   } finally {
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
