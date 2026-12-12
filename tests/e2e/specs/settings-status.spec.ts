@@ -55,6 +55,7 @@ test.describe("Settings compact layout, live connection status, devices, extensi
     // 1. Server-only extension status (no chrome.runtime bridge)
     await page.goto("/app/settings?tab=extension");
     await expect(page.getByRole("heading", { level: 1, name: "Configuración" })).toBeVisible();
+    const views = page.getByRole("navigation", { name: "Secciones de configuración" });
 
     // Header connection status strip shows local worker, extension, and device count
     const strip = page.getByRole("region", { name: "Estado de conexiones" });
@@ -71,7 +72,7 @@ test.describe("Settings compact layout, live connection status, devices, extensi
     await expectNoAxeViolations(makeAxeBuilder, "extension-server-only");
 
     // 2. Devices tab: lists BOTH local worker and browser extension with rich details
-    await page.getByRole("tab", { name: "Dispositivos" }).click();
+    await views.getByRole("link", { name: "Dispositivos" }).click();
     await expect(page.getByRole("heading", { name: "Dispositivos vinculados" })).toBeVisible();
     const workerCard = page.locator('[data-device-kind="worker"]').first();
     await expect(workerCard).toBeVisible();
@@ -93,7 +94,7 @@ test.describe("Settings compact layout, live connection status, devices, extensi
     await expectNoAxeViolations(makeAxeBuilder, "devices");
 
     // 3. Integrations tab: Supabase, MiniMax, Umami, Extension + test buttons
-    await page.getByRole("tab", { name: "Integraciones" }).click();
+    await views.getByRole("link", { name: "Integraciones" }).click();
     await expect(page.getByRole("heading", { name: "Repositorio local y CLI" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Supabase" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "MiniMax" })).toBeVisible();
@@ -108,7 +109,7 @@ test.describe("Settings compact layout, live connection status, devices, extensi
     await expectNoAxeViolations(makeAxeBuilder, "integrations");
 
     // 4. Account tab: email, auth provider, signup date, and Hackathon plan badge
-    await page.getByRole("tab", { name: "Cuenta" }).click();
+    await views.getByRole("link", { name: "Cuenta" }).click();
     await expect(page.getByRole("heading", { name: "Plan actual" })).toBeVisible();
     await expect(page.locator('[data-slot="badge"]', { hasText: /^Hackathon$/ })).toBeVisible();
     await expect(page.getByText("demo@fuocolento.example").first()).toBeVisible();
@@ -164,10 +165,12 @@ test.describe("Settings compact layout, live connection status, devices, extensi
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.goto("/app/settings?tab=profile");
       await expect(page.getByRole("heading", { level: 1, name: "Configuración" })).toBeVisible();
+      const views = page.getByRole("navigation", { name: "Secciones de configuración" });
 
       for (const section of SETTINGS_TABS) {
-        await page.getByRole("tab", { name: section.label, exact: true }).click();
-        await expect(page.getByRole("tab", { name: section.label, exact: true })).toHaveAttribute("aria-selected", "true");
+        const view = views.getByRole("link", { name: section.label, exact: true });
+        await view.click();
+        await expect(view).toHaveAttribute("aria-current", "page");
         // Let layout & async cards settle
         await page.waitForTimeout(150);
 
@@ -209,9 +212,11 @@ test.describe("Settings compact layout, live connection status, devices, extensi
         await page.setViewportSize({ width: vp.width, height: vp.height });
         await page.goto("/app/settings?tab=profile");
         await expect(page.getByRole("heading", { level: 1, name: "Configuración" })).toBeVisible();
+        const views = page.getByRole("navigation", { name: "Secciones de configuración" });
         for (const section of SETTINGS_TABS) {
-          await page.getByRole("tab", { name: section.label, exact: true }).click();
-          await expect(page.getByRole("tab", { name: section.label, exact: true })).toHaveAttribute("aria-selected", "true");
+          const view = views.getByRole("link", { name: section.label, exact: true });
+          await view.click();
+          await expect(view).toHaveAttribute("aria-current", "page");
           await page.waitForTimeout(150);
           await page.screenshot({
             path: resolve(outDir, `${section.value}-${vp.label}-${scheme}.png`),

@@ -28,6 +28,7 @@ test.describe("Marketing OS demo E2E flow", () => {
       page.getByRole("heading", { level: 1, name: "Pizzeria Fuoco Lento" }),
     ).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: /Campañas/i })).toBeVisible();
+    await page.getByRole("navigation", { name: "Secciones del panel" }).getByRole("link", { name: /^Actividad/ }).click();
     await expect(
       page.getByRole("heading", { level: 2, name: /Actividad del estudio/i }),
     ).toBeVisible();

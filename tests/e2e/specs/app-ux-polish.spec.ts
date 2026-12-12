@@ -87,7 +87,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await expectNoAxeViolations(makeAxeBuilder);
   });
 
-  test("organizes Website Studio in accordions, never auto-builds, and confirms before building", async ({
+  test("organizes Website Studio in page views, never auto-builds, and confirms before building", async ({
     page,
     makeAxeBuilder,
   }) => {
@@ -95,10 +95,11 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await page.goto("/app/website");
 
     await expect(page.getByRole("heading", { level: 1, name: "Estudio web" })).toBeVisible();
-    const generateAccordion = page.getByRole("button", { name: /Generar sitio/i }).first();
-    const umamiAccordion = page.getByRole("button", { name: /Analítica Umami/i });
-    await expect(generateAccordion).toHaveAttribute("aria-expanded", "true");
-    await expect(umamiAccordion).toHaveAttribute("aria-expanded", "false");
+    const views = page.getByRole("navigation", { name: "Secciones del estudio web" });
+    const umamiView = views.getByRole("link", { name: "Analítica web" });
+    await expect(views.getByRole("link", { name: "Compilación" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("region", { name: "Compilación" }).getByRole("heading", { name: "Generar sitio", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Analítica web" })).toBeHidden();
 
     // Never auto-starts generation on page load
     const generateBtn = page.getByRole("button", { name: "Generar sitio web" });
@@ -129,9 +130,10 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByRole("button", { name: "Generación en curso" })).toHaveCount(0);
 
-    // Expanding Analítica Umami accordion works
-    await umamiAccordion.click();
-    await expect(umamiAccordion).toHaveAttribute("aria-expanded", "true");
+    // Opening the Analítica web view shows the Umami controls.
+    await umamiView.click();
+    await expect(umamiView).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("region", { name: "Analítica web" })).toBeVisible();
     await expect(page.getByRole("switch", { name: /Activar analítica web con Umami/i })).toBeVisible();
     await expectNoAxeViolations(makeAxeBuilder);
   });
