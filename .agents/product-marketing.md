@@ -10,7 +10,7 @@
 
 **One-liner:** Estudio de marketing guiado por agentes que convierte las grabaciones reales de un negocio con oficio en reels revisados, fotos, calendario editorial, sitio web Astro e informes trazables, sin tocar los originales.
 
-**What it does:** Marketing OS conecta el material grabado con el teléfono en el día a día del local (vídeos 4K HDR del iPhone, fotos HEIC, audio real en el idioma del negocio) con un núcleo compartido de contratos tipados (`@mos/schemas`) y un motor de medios local basado en FFmpeg y transcripción. Un agente editorial inventaría los clips, propone planes de edición que respetan reglas persistentes del negocio, genera previews ligeras en 720p con control de calidad automatizado, aprende nuevas reglas a partir de cada corrección del dueño y renderiza el máster final desde los archivos originales solo tras una aprobación explícita.
+**What it does:** Marketing OS conecta el material grabado con el teléfono en el día a día del local (vídeos 4K HDR del iPhone, fotos HEIC, audio real en el idioma del negocio) con un núcleo compartido de contratos tipados (`@mos/schemas`) y un motor de medios local basado en FFmpeg y transcripción. Un agente editorial inventaría los clips, propone planes de edición que respetan reglas persistentes del negocio, genera previews ligeras en 720p con control de calidad automatizado, aprende nuevas reglas a partir de cada corrección del dueño y renderiza el máster en alta calidad desde los archivos originales solo cuando el dueño elige la versión que quiere usar.
 
 **Product category:** Sistema operativo de marketing guiado por agentes (agent-first marketing OS) para negocios locales y de oficio; vive entre editores de vídeo cortos asistidos por IA y agencias de contenido mensual.
 
@@ -36,12 +36,12 @@
 **Jobs to be done:**
 - Transformar grabaciones crudas de cocina o taller (HEVC 4K HLG, 60 fps, tomas largas con fallos y dedos en el objetivo) en piezas listas para publicar sin aprender edición de vídeo.
 - Corregir una preview en lenguaje natural («empieza con la pizza entrando al horno», «subtítulos abajo») y que el sistema recuerde ese criterio en todos los vídeos siguientes.
-- Mantener redes sociales, calendario y sitio web alimentados únicamente con material real aprobado, sin inventar precios, horarios ni promesas falsas.
+- Mantener redes sociales, calendario y sitio web alimentados únicamente con material real que el dueño eligió, sin inventar precios, horarios ni promesas falsas.
 
 **Use cases:**
 - Inventario automático de un lote semanal de clips (proxy, hoja de contacto con marcas de tiempo, transcripción con marcas por palabra y detección de tomas descartables).
-- Ciclo de revisión v1 → corrección con aprendizaje de regla → v2 → aprobación explícita → máster 1080p/4K desde los originales en solo lectura.
-- Generación de un sitio web estático Astro (`@mos/website`) a partir del perfil del negocio y del material ya aprobado, descargable como proyecto ZIP editable.
+- Ciclo de versiones v1 → corrección con aprendizaje de regla → v2 → «Usar esta versión» → máster 1080p/4K desde los originales en solo lectura.
+- Generación de un sitio web estático Astro (`@mos/website`) a partir del perfil del negocio y de las versiones en uso, descargable como proyecto ZIP editable.
 - Propuesta de calendario editorial respetando idiomas de producto (`business.languages.ui` para el dueño, `business.languages.content` para subtítulos y copys) y confirmación explícita antes de publicar.
 
 ---
@@ -51,7 +51,7 @@
 | Persona | Cares about | Challenge | Value we promise |
 |---|---|---|---|
 | **Dueño de negocio con oficio** (Decision Maker / Reviewer) | Llenar mesas entre semana, recibir encargos, sonar auténtico y no dedicar la noche a editar vídeo | Graba en el móvil durante el servicio, pero los clips mueren en la galería; las agencias son caras y genéricas, y editar a mano le quita horas de oficio | Revisa previews de 720p en minutos desde la Web App o el panel de Deska, corrige en su idioma y solo aprueba lo que representa su casa |
-| **Operador técnico / Creador con agente** (Technical Influencer / Implementer) | Control local de archivos, reproducibilidad, contratos estrictos y cero caja negra | Conectar FFmpeg, transcripciones, aprobaciones y webs a mano para un cliente o negocio familiar es frágil y se rompe entre herramientas | Un núcleo con esquemas Zod, 25 herramientas MCP, worker local con leases e idempotencia y proyecto Astro reproducible en ZIP |
+| **Operador técnico / Creador con agente** (Technical Influencer / Implementer) | Control local de archivos, reproducibilidad, contratos estrictos y cero caja negra | Conectar FFmpeg, transcripciones, versiones y webs a mano para un cliente o negocio familiar es frágil y se rompe entre herramientas | Un núcleo con esquemas Zod, 25 herramientas MCP, worker local con leases e idempotencia y proyecto Astro reproducible en ZIP |
 | **Micro-agencia / Freelance de redes** (Champion) | Escalar cuentas locales sin rehacer el briefing cada lunes | Cada cliente repite las mismas correcciones de tono, encuadre y subtítulos por WhatsApp | Memoria editorial por negocio (`preferences.json` con `StyleRule` versionadas) y trazabilidad por ID desde la toma original hasta el informe |
 
 ---
@@ -76,7 +76,7 @@
 
 | Tipo | Competidor | Qué hace bien | Dónde falla para nuestro ICP |
 |---|---|---|---|
-| **Directo** | **CapCut** | Edición móvil/desktop rápida, plantillas y subtítulos automáticos con baja fricción inicial | Sigue siendo edición manual clip a clip; no inventaría lotes desde una carpeta de solo lectura, no aprende reglas editoriales persistentes entre sesiones, ni conecta aprobaciones con calendario y sitio web |
+| **Directo** | **CapCut** | Edición móvil/desktop rápida, plantillas y subtítulos automáticos con baja fricción inicial | Sigue siendo edición manual clip a clip; no inventaría lotes desde una carpeta de solo lectura, no aprende reglas editoriales persistentes entre sesiones, ni conecta la versión elegida con calendario y sitio web |
 | **Directo** | **Opus Clip** | Recorte automático rápido de vídeos largos (podcasts, entrevistas) a clips verticales con subtítulos | Optimizado para monólogos frontales en vídeo largo; no gestiona múltiples tomas de cocina/taller con selección visual por hoja de contacto, no ofrece ciclo de revisión con reglas aprendidas ni render máster local desde originales 4K HLG |
 | **Directo** | **Descript** | Edición basada en transcripción de texto y flujo sólido para audio/vídeo hablado | Pensado para creadores y equipos de podcast/marketing que operan una línea de tiempo; no actúa como agente autónomo que propone campañas, aplica QA técnico automatizado, construye la web Astro del negocio ni trabaja vía MCP/Deska |
 | **Secundario** | **Agencias de marketing local / community managers** | Trato humano, estrategia y ejecución llave en mano | Coste recurrente alto para un negocio pequeño, dependencia de terceros para cada cambio, pérdida de autenticidad del oficio y correcciones dispersas sin versión ni trazabilidad |
@@ -88,12 +88,12 @@
 
 **Key differentiators (verificados en el repositorio):**
 1. **Memoria editorial que aprende de cada corrección (`StyleRule`):** Al pedir cambios con `request_changes` (`learnRule: true`), el feedback queda vinculado a la revisión y pasa a `preferences.json` como regla activa (`source.kind = "correction"`). El agente consulta esas reglas y declara `rulesApplied` en cada `EditPlan` posterior (`packages/schemas/src/business.ts`, `packages/mcp/src/server.ts`).
-2. **Originales en solo lectura y máster real desde fuente:** Las carpetas autorizadas nunca se modifican ni se copian al repositorio (`workspaces/<slug>/inventory/assets.json` guarda ruta absoluta y SHA-256). Las previews se renderizan en 720p y el máster final (1080p/4K) se renderiza desde los originales tras aprobación explícita, con tone-mapping HDR HLG a SDR BT.709 (`docs/integration.md`, `packages/media-engine`).
+2. **Originales en solo lectura y máster real desde fuente:** Las carpetas autorizadas nunca se modifican ni se copian al repositorio (`workspaces/<slug>/inventory/assets.json` guarda ruta absoluta y SHA-256). Las previews se renderizan en 720p y el máster final (1080p/4K) se renderiza desde los originales cuando el dueño elige esa versión, con tone-mapping HDR HLG a SDR BT.709 (`docs/integration.md`, `packages/media-engine`).
 3. **Motor controlado con QA verificable, no prompts sueltos:** Los agentes solo emiten un `EditPlan` tipado en JSON; `MediaEngine` construye argumentos FFmpeg controlados y ejecuta hasta 21 comprobaciones de QA (duración, resolución, SDR BT.709, continuidad de palabras habladas, sonoridad −14 LUFS, pico real, sincronía de subtítulos) antes de dar por válida una revisión (`packages/media-engine`, `workspaces/fuoco-lento`).
 4. **Mismo núcleo, tres formas de entrar:** Un único workspace y contratos Zod (`@mos/schemas`) compartidos entre agente local MCP/CLI, Web App y Community Panel de Deska, con los mismos IDs (`biz_`, `ast_`, `cnt_`, `rev_`, `rul_`, `job_`) y control optimista de versiones (`expectedVersion`, HTTP 409).
-5. **Del reel aprobado a la web estática sin inventar datos:** Website Studio (`@mos/website`) genera un proyecto Astro completo y un ZIP editable tomando únicamente material con `approvedRevisionId` y QA aprobada; lo desconocido queda marcado como pendiente (`pending`), nunca inventado (`docs/website-studio.md`, `packages/website`).
+5. **Del reel en uso a la web estática sin inventar datos:** Website Studio (`@mos/website`) genera un proyecto Astro completo y un ZIP editable tomando únicamente la versión en uso de cada pieza (`inUseRevisionId`) con QA superada; lo desconocido queda marcado como pendiente (`pending`), nunca inventado (`docs/website-studio.md`, `packages/website`).
 
-**How we do it differently:** En vez de darte otra línea de tiempo donde editas tú cada semana, o una IA que genera contenido inventado de la nada, Marketing OS parte siempre de tu material real grabado, separa la decisión creativa del agente de la ejecución determinista del motor de medios y exige tu aprobación explícita antes de renderizar el final o publicar.
+**How we do it differently:** En vez de darte otra línea de tiempo donde editas tú cada semana, o una IA que genera contenido inventado de la nada, Marketing OS parte siempre de tu material real grabado, separa la decisión creativa del agente de la ejecución determinista del motor de medios y espera a que elijas la versión que quieres usar antes de renderizarla en alta calidad o publicarla.
 
 **Why that's better:** Menos tiempo editando, cero riesgo de perder originales o publicar datos inventados, y una calidad que mejora de una semana a la siguiente en lugar de empezar de cero con cada vídeo.
 
@@ -106,7 +106,7 @@
 | Objection | Response (basada en el repo) |
 |---|---|
 | «La IA hace vídeos falsos o genéricos que no parecen de mi negocio» | Marketing OS no genera vídeos sintéticos: edita exclusivamente las tomas reales que tú grabas en tu local, conserva tu voz y tu color natural (`colorProfile: "natural"` con conversión HLG→SDR BT.709) y obliga a mantener al protagonista real cuando así lo define tu marca (`mustAppear: true`). |
-| «No quiero que una herramienta publique cosas sin mi permiso ni que invente precios u horarios» | Ninguna pieza pasa a máster final ni se programa sin aprobación explícita sobre una revisión concreta (`approveRevision`). Los campos que no rellenas van a `pending` y la web los muestra como «pendiente de confirmar», nunca inventados. |
+| «No quiero que una herramienta publique cosas sin mi permiso ni que invente precios u horarios» | Ninguna versión pasa a alta calidad ni se confirma en el calendario sin que la elijas tú (`use_revision`). Una versión nueva no sustituye a la que está en uso hasta que la eliges. Los campos que no rellenas van a `pending` y la web los muestra como «pendiente de confirmar», nunca inventados. |
 | «No tengo tiempo ni perfil técnico para aprender otro editor ni usar la terminal» | Si llevas el local, apruebas o pides cambios en español natural desde la Web App (móvil o escritorio) o desde el panel de Deska. La CLI y el servidor MCP quedan para quien prefiera trabajar con su propio agente en local. |
 | «Me da miedo que borre o estropee mis vídeos originales de 4K» | Las carpetas de origen autorizadas son estrictamente de solo lectura (`add_source_folder`). Todo lo derivado (proxies, previews, storyboards, exportaciones y web) se escribe en `workspaces/<slug>/` sin tocar los originales. |
 
@@ -120,7 +120,7 @@
 ## Switching Dynamics (JTBD Four Forces)
 
 - **Push (qué les empuja a salir de lo actual):** Decenas de vídeos útiles acumulados en el carrete del móvil que nunca se publican; repetir cada semana las mismas indicaciones al editor o a la agencia; pagar cuotas mensuales sin notar coherencia entre redes y web.
-- **Pull (qué les atrae de Marketing OS):** Ver una preview real de su propio material con subtítulos en el idioma del vídeo, pedir un cambio en una frase y comprobar que el siguiente reel ya nace con esa regla aplicada y la web se actualiza con el mismo material aprobado.
+- **Pull (qué les atrae de Marketing OS):** Ver una preview real de su propio material con subtítulos en el idioma del vídeo, pedir un cambio en una frase y comprobar que el siguiente reel ya nace con esa regla aplicada y la web se actualiza con la versión que eligió.
 - **Habit (qué les frena por inercia):** Subir una historia rápida desde Instagram sin editar, o seguir enviando clips sueltos por WhatsApp al familiar/freelance de siempre.
 - **Anxiety (qué les preocupa al cambiar):** Miedo a que el setup local (FFmpeg, worker) sea complicado, miedo a perder calidad de imagen 4K HDR o miedo a que un agente publique algo fuera de tono sin revisión.
 
@@ -140,7 +140,7 @@
 **How they describe us:**
 - `[NEED: recoger descripciones literales tras demos con usuarios reales y feedback del jurado de la Deskathon]`
 
-**Words to use:** material real, oficio, tomas, lote, preview 720p, máster final, revisión, regla aprendida, aprobación explícita, originales en solo lectura, sin inventar datos, pendientes de confirmar.
+**Words to use:** material real, oficio, tomas, lote, preview 720p, máster final, versión, versión en uso, regla aprendida, elección explícita, originales en solo lectura, sin inventar datos, pendientes de confirmar.
 
 **Words to avoid:** plataforma revolucionaria, magia de IA, piloto automático total, contenido viral garantizado, solución integral 360°, ecosistema omnicanal, optimizar/potenciar/transformar sin cifra ni mecanismo.
 
@@ -153,7 +153,7 @@
 | **EditPlan** | Plan de edición estructurado en JSON (clips, tiempos, subtítulos, cierre, música, `rulesApplied`) que el agente envía al motor de medios. |
 | **Revisión (`rev_`)** | Versión inmutable de una pieza (`plan.json`, `preview.mp4`, `storyboard/`, `qa.json`, `final.mp4`). Nunca se sobrescribe una revisión anterior. |
 | **Regla aprendida (`rul_`)** | Criterio editorial persistente guardado en `preferences.json` a partir de una corrección del dueño (`source.kind = "correction"`). |
-| **Website Studio** | Generador de sitios estáticos Astro (`@mos/website`) que publica solo contenido aprobado y exporta el proyecto editable en ZIP. |
+| **Website Studio** | Generador de sitios estáticos Astro (`@mos/website`) que publica solo las versiones en uso y exporta el proyecto editable en ZIP. |
 
 ---
 
@@ -165,8 +165,8 @@ Cada valor es una frase pronunciable, una promesa concreta y el coste real que a
 Si falta un horario, un precio o una métrica, el sistema lo marca como pendiente en vez de rellenarlo con texto plausible.  
 *Costs us:* Demos menos «perfectas» cuando faltan datos del cliente y más fricción inicial porque el dueño tiene que confirmar horarios, precios y métricas reales en lugar de dejar que la IA rellene huecos.
 
-**2. Nada sale ni se renderiza como final sin tu aprobación explícita.**  
-Una preview nunca se convierte en máster ni en publicación programada por omisión; tú revisas la versión exacta y das el visto bueno.  
+**2. Nada sale ni se renderiza en alta calidad sin que elijas la versión.**  
+Una preview nunca se convierte en máster ni en publicación confirmada por omisión; tú revisas la versión exacta y pulsas «Usar esta versión».  
 *Costs us:* No podemos vender la promesa de «marketing 100 % en piloto automático sin intervención», aunque sea un reclamo popular en competidores.
 
 **3. Los originales no se tocan.**  
@@ -183,7 +183,7 @@ Cuando un ejecutor remoto o una integración no está conectada, la interfaz lo 
 
 **Where each one is enforced:**
 1. *No inventar datos:* `Business.pending` en `packages/schemas/src/business.ts`, `Report.metrics` con fuente y fecha obligatorias en `packages/schemas/src/content.ts`, etiquetas «Precio pendiente» / «Horario pendiente» en `packages/website/src/mapper.ts` y `AGENTS.md` regla 10.
-2. *Aprobación explícita:* `approveRevision` exige `preview` con QA aprobada (`docs/audit-hardening.md` AUD-01), `Publication.externalConfirmation` en `packages/schemas/src/content.ts`, `skills/content-calendar/SKILL.md` paso 5.
+2. *Elección explícita:* `useRevision` exige una `preview` con QA superada (`useBlocker` en `packages/schemas/src/versions.ts`), una entrada `confirmed` del calendario exige una versión en uso, `Publication.externalConfirmation` en `packages/schemas/src/content.ts`, `skills/content-calendar/SKILL.md` paso 5.
 3. *Originales en solo lectura:* `AGENTS.md` regla 4, `add_source_folder` en `packages/mcp/src/server.ts`, aislamiento de medios en `packages/website/src/media.ts` (`scopedFile`, bloqueo de symlinks).
 4. *Reglas aprendidas:* `StyleRule` en `packages/schemas/src/business.ts`, `request_changes` con `learnRule` en `packages/mcp/src/server.ts`, caso verificado en `workspaces/fuoco-lento/preferences.json` (`rul_01M9HVV1WWDJ16CQW2SEX4CN5S`).
 5. *Sin simulaciones falsas:* `AGENTS.md` regla 6, `docs/audit-hardening.md` AUD-08 (Modal/Colab desactivados con motivo cuando no están disponibles), verificación FFprobe + QA de 21 comprobaciones en `packages/media-engine`.
@@ -211,7 +211,7 @@ Perfil construido a partir del tono ya presente en `AGENTS.md`, `README.md`, `do
 **Terms we own:** núcleo compartido, originales en solo lectura, preview 720p, revisión inmutable, regla aprendida, máster verificado, Website Studio.
 
 **Never use (and why):**
-- **«Piloto automático» / «sin esfuerzo»:** Contradice nuestra promesa de aprobación explícita y revisión humana.
+- **«Piloto automático» / «sin esfuerzo»:** Contradice nuestra promesa de elección explícita y revisión humana.
 - **«Magia de IA» / «revolucionario» / «game-changer»:** Suena a humo de pitch genérico y erosiona la confianza de negocios prácticos.
 - **«Plataforma all-in-one»:** Frase de plantilla que podría firmar cualquier competidor (falla el swap test).
 - **«Viralidad garantizada»:** Promesa infalsificable; Marketing OS trabaja con métricas atribuibles a fuente y fecha.
@@ -225,8 +225,8 @@ Perfil construido a partir del tono ya presente en `AGENTS.md`, `README.md`, `do
 **Metrics (técnicas verificadas en el repo):**
 - **25 herramientas MCP** en `packages/mcp/src/server.ts` cubriendo onboarding, inventario, transcripción, producción, revisión con aprendizaje de reglas, Website Studio, calendario, informes y panel de Deska.
 - **3 superficies sobre un mismo núcleo** (`@mos/schemas` + `@mos/core` + `@mos/workspace`): agente local (MCP/CLI), Web App (Next.js + Hono + Supabase) y Community Panel de Deska sin red.
-- **21 comprobaciones automáticas de QA** ejecutadas sobre la revisión aprobada v2 del reel real «Dal banco al forno» (`cnt_01M9HVSFDJ713KNY193AW061VN`, 34,13 s, 1080×1920, H.264 NVENC, SDR BT.709, 41 palabras verificadas sin cortes internos, −13,8 LUFS, pico real −1,4 dBTP; 20 en verde y 1 aviso no bloqueante de pausa de 2,43 s).
-- **Caso de ejemplo real end-to-end (Pizzeria Fuoco Lento, `isExample: true`):** lote de 12 tomas reales grabadas en cocina (4 clips 4K HEVC HLG 60 fps + 8 Live Photos, 2 descartadas automáticamente por objetivo tapado), 6 reglas activas (5 de onboarding + 1 aprendida de corrección en v1→v2: abrir con la pizza entrando al horno en los 3 primeros segundos), máster 1080p verificado y sitio web Astro estático generado a partir del material aprobado.
+- **21 comprobaciones automáticas de QA** ejecutadas sobre la v2 elegida del reel real «Dal banco al forno» (`cnt_01M9HVSFDJ713KNY193AW061VN`, 34,13 s, 1080×1920, H.264 NVENC, SDR BT.709, 41 palabras verificadas sin cortes internos, −13,8 LUFS, pico real −1,4 dBTP; 20 en verde y 1 aviso no bloqueante de pausa de 2,43 s).
+- **Caso de ejemplo real end-to-end (Pizzeria Fuoco Lento, `isExample: true`):** lote de 12 tomas reales grabadas en cocina (4 clips 4K HEVC HLG 60 fps + 8 Live Photos, 2 descartadas automáticamente por objetivo tapado), 6 reglas activas (5 de onboarding + 1 aprendida de corrección en v1→v2: abrir con la pizza entrando al horno en los 3 primeros segundos), máster 1080p verificado y sitio web Astro estático generado a partir de la versión en uso.
 - **Rendimiento y SEO medidos en Website Studio (Fuoco Lento):** ver cifras exactas antes/después en `docs/skill-trials/web-seo.md`.
 
 **Customers:** `[NEED: primeros negocios piloto reales; hoy Fuoco Lento es negocio ficticio de ejemplo (`isExample: true`) usando metraje real autorizado de cocina]`.

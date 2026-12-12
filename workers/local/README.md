@@ -7,7 +7,7 @@
 | `proxy` | `assetId` | Rutas del MP4 y póster en `inventory/proxies/`. |
 | `contact_sheet` | `assetId`, `frames?` | Ruta en `inventory/contact-sheets/` y tiempos. |
 | `transcribe` | `assetId`, `language?`, `model?` | `{ transcript }` con fecha de creación. |
-| `render_preview`, `render_final` | `plan` | `RenderResult` con QA en `deliverable.qa`. El orquestador decide el estado con ese informe. |
+| `render_preview` (vista previa), `render_final` (alta calidad de la versión elegida) | `plan` | `RenderResult` con QA en `deliverable.qa`. El orquestador decide el estado con ese informe. |
 | `photo_enhance` | `assetId`, `aspect?` | Ruta y dimensiones del JPG en `inventory/enhanced/`. |
 | `build_website` | Ajustes del sitio | Proyecto Astro, compilación y metadatos de salida. |
 

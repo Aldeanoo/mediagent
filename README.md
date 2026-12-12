@@ -67,13 +67,13 @@ flowchart LR
 
 ## Demo de Pizzeria Fuoco Lento
 
-El negocio es ficticio, la interfaz está en español y las tomas de cocina y los subtítulos están en italiano. El E2E real requiere el lote 0112 autorizado, que se indica con `MOS_DEMO_FOOTAGE`. Crea inventario y derivados, monta una vista previa, registra una corrección del gancho, conserva una regla aprendida y aprueba la segunda revisión antes de generar el máster.
+El negocio es ficticio, la interfaz está en español y las tomas de cocina y los subtítulos están en italiano. El E2E real requiere el lote 0112 autorizado, que se indica con `MOS_DEMO_FOOTAGE`. Crea inventario y derivados, monta una vista previa, registra una corrección del gancho, conserva una regla aprendida y elige la segunda versión, que pasa a estar en uso cuando su máster en alta calidad supera la QA.
 
 ```bash
 pnpm exec tsx scripts/e2e-demo.ts final
 ```
 
-En un espacio nuevo, `pnpm exec tsx scripts/seed-demo.ts "<ruta-absoluta-al-lote-0112>" --approve-preview` prepara el negocio y llega hasta la aprobación de la segunda vista previa. El [guion de cinco minutos](docs/demo-runbook.md) indica qué preparar antes y qué enseñar en cada interfaz.
+En un espacio nuevo, `pnpm exec tsx scripts/seed-demo.ts "<ruta-absoluta-al-lote-0112>" --use-preview` prepara el negocio y llega hasta elegir la segunda versión, que queda preparando su alta calidad. El [guion de cinco minutos](docs/demo-runbook.md) indica qué preparar antes y qué enseñar en cada interfaz.
 
 ## Paquetes
 

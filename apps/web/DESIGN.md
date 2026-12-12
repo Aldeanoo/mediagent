@@ -37,7 +37,7 @@ Todos los tokens se definen con su valor **Hex exacto** en el bloque `:root:has(
 | `--border` | `border-border` | `#E7E5E4` | `oklch(0.9232 0.0026 48.72)` | Divisores hairline `1px` y bordes sutiles de tarjetas sobre blanco. |
 | `--input` | `border-input` | `#8A8179` | `oklch(0.8687 0.0043 56.37)` | Borde visible de campos de formulario y controles interactivos. |
 | `--ring` | `ring-ring` | `#B83823` | `oklch(0.5277 0.1680 31.95)` | Contorno de foco visible (`:focus-visible`, **5.86:1** sobre `#FFFFFF`). |
-| `--success` | `bg-success` / `text-success` | `#5A6B3A` | `oklch(0.5012 0.0747 124.68)` | Oliva editorial para aprobaciones, QA verificado, sincronía en tiempo real y etiquetas «Así sí» (**5.86:1** sobre `#FFFFFF`, **5.20:1** sobre `--success-soft`, AA). |
+| `--success` | `bg-success` / `text-success` | `#5A6B3A` | `oklch(0.5012 0.0747 124.68)` | Oliva editorial para piezas listas, versiones en uso, QA verificado, sincronía en tiempo real y etiquetas «Así sí» (**5.86:1** sobre `#FFFFFF`, **5.20:1** sobre `--success-soft`, AA). |
 | `--success-foreground` | `text-success-foreground` | `#FFFFFF` | `oklch(1.0000 0.0000 0.00)` | Texto sobre `--success` (**5.86:1**, AA). |
 | `--success-soft` | `bg-success-soft` | `#EEF4E8` | `oklch(0.9587 0.0156 127.60)` | Fondo suave de confirmación y badges «Así sí». |
 | `--warning` | `bg-warning` / `text-warning` | `#B7791F` | `oklch(0.6264 0.1248 70.45)` | Ocre de aviso para iconos, bordes y estados gráficos (**3.40:1** sobre `#FFFFFF`, AA gráfico). |
