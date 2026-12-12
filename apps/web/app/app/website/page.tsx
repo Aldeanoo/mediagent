@@ -25,6 +25,7 @@ import {
 import { PageBody } from "@/components/workspace/page-layout";
 import {
   PAGE_TAB_PARAM,
+  PAGE_SUBNAV_SCROLL_MARGIN,
   PageSubnav,
   PageSubview,
   usePageTabs,
@@ -67,7 +68,7 @@ import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { isExpired } from "@/lib/signed-media";
 import { api } from "@/lib/api";
-import { formatBytes, formatDateShort } from "@/lib/utils";
+import { cn, formatBytes, formatDateShort } from "@/lib/utils";
 
 const WEBSITE_TABS = [
   { id: "build", label: "Compilación", icon: Hammer },
@@ -600,6 +601,13 @@ function WebsiteBuilds({
   });
 
   const mounted = useRef(false);
+  const umamiAnchor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (nav.active !== "umami" || window.location.hash !== "#umami") return;
+    const frame = requestAnimationFrame(() => umamiAnchor.current?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [nav.active]);
+
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -1018,7 +1026,7 @@ function WebsiteBuilds({
       </PageSubview>
 
       <PageSubview nav={nav} id="umami" className="workspace-view-enter">
-        <div id="umami" className="rounded-xl border border-border bg-card text-card-foreground shadow-xs">
+        <div id="umami" ref={umamiAnchor} className={cn("rounded-xl border border-border bg-card text-card-foreground shadow-xs", PAGE_SUBNAV_SCROLL_MARGIN)}>
           <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4">
             <div className="flex min-w-0 flex-col gap-0.5">
               <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">

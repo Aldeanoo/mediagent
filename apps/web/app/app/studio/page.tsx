@@ -61,6 +61,7 @@ function StudioInner() {
       key={activeBusinessId}
       bundle={activeBundle}
       initialCampaign={params.get("campaign")}
+      linkedAssetId={params.get("asset")}
     />
   );
 }
@@ -68,9 +69,11 @@ function StudioInner() {
 function BusinessStudio({
   bundle,
   initialCampaign,
+  linkedAssetId,
 }: {
   bundle: BusinessBundle;
   initialCampaign: string | null;
+  linkedAssetId: string | null;
 }) {
   const businessId = bundle.business.id;
   const { jobs, refreshAll } = useWorkspace();
@@ -250,7 +253,9 @@ function BusinessStudio({
             </p>
           ) : null}
           <InventoryGrid
+            key={linkedAssetId}
             assets={assets}
+            linkedAssetId={nav.active === "inventory" ? linkedAssetId : null}
             onRefresh={() => void loadAssets()}
             listReady={!assetError && !assetsLoading}
           />

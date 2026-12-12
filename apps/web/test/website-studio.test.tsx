@@ -151,7 +151,10 @@ it("opens Analítica web from the page bar, saves Umami Cloud config, and queues
   expect(await screen.findByText(/Umami activado/)).toBeVisible();
 });
 
-it("opens Analítica web from an older #umami link without adding a history entry", async () => {
+it("opens Analítica web from an older #umami link without adding a history entry", async ({ onTestFinished }) => {
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: scrollIntoView, configurable: true });
+  onTestFinished(() => { Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView"); });
   latestWebsiteBuild.mockResolvedValue(null);
   window.history.replaceState(null, "", "/app/website#umami");
   const entries = window.history.length;
@@ -161,6 +164,7 @@ it("opens Analítica web from an older #umami link without adding a history entr
   expect(screen.getByRole("link", { name: "Analítica web" })).toHaveAttribute("aria-current", "page");
   expect(window.location.search).toBe("?tab=umami");
   expect(window.history.length).toBe(entries);
+  await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" }));
 
   // Leaving the view drops #umami, so following an older #umami link again reopens it.
   await userEvent.setup().click(screen.getByRole("link", { name: "Compilación" }));
