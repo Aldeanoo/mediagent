@@ -938,16 +938,16 @@ export function GlobalSearch() {
           value={query}
           onValueChange={setQuery}
         />
+        {searchingRemote && query.trim().length >= 2 ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground"
+          >
+            <Spinner className="size-3.5" />
+            <span>Buscando en transcripciones e inventario…</span>
+          </div>
+        ) : null}
         <CommandList>
-          {searchingRemote && query.trim().length >= 2 ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground"
-            >
-              <Spinner className="size-3.5" />
-              <span>Buscando en transcripciones e inventario…</span>
-            </div>
-          ) : null}
 
           {orderedGroupEntries.length === 0 && query.trim().length > 0 ? (
             <div className="flex flex-col items-center gap-3 px-6 py-8 text-center">
