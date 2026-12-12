@@ -21,7 +21,7 @@ test.describe("Shell footer, global Ctrl+K search, and rule image attachments", 
     await page.keyboard.press("Control+k");
     await search.fill("Configurar Umami");
     await dialog.getByRole("option", { name: /Configurar Umami/i }).first().click();
-    await expect(page).toHaveURL(/\/app\/website#umami$/);
+    await expect(page).toHaveURL(/\/app\/website\?tab=umami#umami$/);
     await expect(page.locator("#umami")).toBeInViewport();
   });
 

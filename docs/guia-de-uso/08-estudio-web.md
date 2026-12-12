@@ -56,7 +56,7 @@ Para publicarlo en internet (Netlify, Cloudflare Pages, Vercel o tu servidor web
 
 Marketing OS integra **Umami** sin cookies invasivas y añade automáticamente eventos (`data-umami-event`) en botones clave del sitio generado (reservar, WhatsApp, teléfono, correo y redes sociales).
 
-1. En **Estudio web** (`/app/website`), abre la tarjeta **Analítica web (Umami)**.
+1. En **Estudio web**, abre la sección **Analítica web** en la barra de la página (`/app/website?tab=umami`).
 2. Activa el interruptor **Seguimiento Umami** (**Activa**).
 3. Elige una de las dos modalidades gratuitas:
    - **Opción A · Umami Cloud (Hobby gratis):** hasta 100.000 eventos/mes. Introduce tu **Clave de API de Umami Cloud** (se envía por cabecera `x-umami-api-key`) y el **ID del sitio (UUID)**.

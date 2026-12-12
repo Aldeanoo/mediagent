@@ -779,7 +779,7 @@ export function AnalyticsDashboard({
                       </Button>
                     ) : (
                       <Button variant="outline" size="sm" className="w-full justify-between" asChild>
-                        <Link href="/app/website#umami">
+                        <Link href="/app/website?tab=umami">
                           <span>Activar Umami en el estudio web</span>
                           <ArrowRight aria-hidden="true" className="size-3.5" />
                         </Link>
