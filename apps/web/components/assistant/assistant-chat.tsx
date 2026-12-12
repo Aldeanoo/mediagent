@@ -198,15 +198,15 @@ export function AssistantChat({ variant, pathname, headingId, actions }: {
 
       {mounted ? <ChatSession key={historyKey} {...{
         historyKey, businessId: businessId ?? undefined, businessName, pathname, status, failed, retry, refreshAll,
-        listClassName: variant === "page" ? "min-h-24" : "min-h-0",
+        variant,
       }} /> : <div className="flex-1" />}
     </section>
   );
 }
 
-function ChatSession({ historyKey, businessId, businessName, pathname, status: service, failed, retry, refreshAll, listClassName }: {
+function ChatSession({ historyKey, businessId, businessName, pathname, status: service, failed, retry, refreshAll, variant }: {
   historyKey: string; businessId?: string; businessName: string; pathname: string;
-  status: ChatStatus | null; failed: boolean; retry: () => void; refreshAll: () => Promise<void>; listClassName: string;
+  status: ChatStatus | null; failed: boolean; retry: () => void; refreshAll: () => Promise<void>; variant: "page" | "drawer";
 }) {
   const maxInput = service?.maxInputChars ?? 4000;
   const transport = useMemo(() => chatTransport(businessId, maxInput), [businessId, maxInput]);
@@ -267,9 +267,10 @@ function ChatSession({ historyKey, businessId, businessName, pathname, status: s
   const live = streaming ? "MiniMax está respondiendo." : hasAnswer ? "Respuesta disponible." : "";
   return (
     <>
-      {/* The scroller is absolute so the message history never counts towards the height of the page. */}
-      <StickToBottom className={cn("relative flex-1", listClassName)} initial="instant" resize="instant">
-        <StickToBottom.Content scrollClassName="absolute inset-0 overscroll-contain" className="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-5 px-4 py-5 sm:px-5">
+      {/* The scroller is absolute so the message history never counts towards the height of the page.
+          Only the drawer contains overscroll: on a short viewport the chat page has to scroll on past the list. */}
+      <StickToBottom className={cn("relative flex-1", variant === "page" ? "min-h-24" : "min-h-0")} initial="instant" resize="instant">
+        <StickToBottom.Content scrollClassName={cn("absolute inset-0", variant === "drawer" && "overscroll-contain")} className="mx-auto flex min-h-full w-full max-w-[46rem] flex-col gap-5 px-4 py-5 sm:px-5">
           {messages.length ? (
             <div aria-label="Conversación" role="log" aria-live="off" className="flex min-w-0 flex-col gap-6">
               {messages.map((message, index) => (

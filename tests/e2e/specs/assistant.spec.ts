@@ -71,6 +71,28 @@ test("chat page keeps every control reachable on a short viewport", async ({ pag
     main.parentElement!.scrollHeight - main.parentElement!.clientHeight)).toBe(0);
 });
 
+test("chat page scrolls on once a long message list is at its end", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.addInitScript(() => localStorage.setItem("mos.assistant.v1:fuoco-lento-demo", JSON.stringify(
+    Array.from({ length: 20 }, (_, index) => (
+      { id: `seed-${index}`, role: "user", parts: [{ type: "text", text: `Mensaje ${index}` }] })),
+  )));
+  await page.goto("/app/chat");
+  // The list opens at its end, so this gesture has nothing left to scroll inside it.
+  await expect(page.getByText("Mensaje 19", { exact: true })).toBeInViewport();
+  const about = page.getByRole("button", { name: "Sobre Marketing OS" });
+  await expect(about).not.toBeInViewport();
+
+  // Real gestures over the message list; hover() would scroll the page by itself.
+  const log = page.getByRole("log", { name: "Conversación" });
+  const box = (await log.locator("xpath=../..").boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, 2000);
+    return about.evaluate((button) => button.getBoundingClientRect().bottom <= window.innerHeight);
+  }).toBe(true);
+});
+
 test("mobile assistant fills the screen and supports Escape and axe", async ({ page, makeAxeBuilder }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/app/analytics");
