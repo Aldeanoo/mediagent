@@ -16,6 +16,7 @@ export function createMediaEngine(): MediaEngine {
 export const mediaEngine = createMediaEngine();
 
 export { detectHardware, probe, makeProxy, makeContactSheet, transcribe, validatePlan, render, verify, enhancePhoto };
+export { detectVideoAcceleration, type VideoAccelerationCaps } from "./hardware.ts";
 export { EnginePlanError } from "./validate.ts";
 export { makePanelVideo } from "./panel-video.ts";
 export { hashFile, readMedia, mediaFacts } from "./probe.ts";

@@ -40,7 +40,7 @@ export function videoFilters(hdr: MediaProbe["hdr"], width: string | number, hei
   ];
 }
 
-function encodeFlags(encoder: string, preview: boolean): string[] {
+export function encodeFlags(encoder: string, preview: boolean): string[] {
   const options: Record<string, string[]> = {
     h264_nvenc: ["-preset", preview ? "p3" : "p5", "-rc", "vbr", "-cq", preview ? "23" : "18", "-b:v", "0"],
     h264_qsv: ["-preset", "fast", "-global_quality", preview ? "23" : "18"],

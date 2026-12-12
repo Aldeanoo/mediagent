@@ -1,8 +1,80 @@
 import { join } from "node:path";
-import { AssetId, type MediaEngine } from "@mos/schemas";
+import { AssetId, type MediaAsset, type MediaEngine } from "@mos/schemas";
+import { detectHardware, detectVideoAcceleration, type VideoAccelerationCaps } from "./hardware.ts";
 import { requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
-import { aac, checkOutputs, cudaDecode, cudaVideo, encodeH264, fileInput, frameArgs, mp4, original, videoFilters, videoThreads, writeOutput } from "./video.ts";
+import {
+  aac, checkOutputs, colorParams, cudaDecode, cudaVideo, encodeFlags, encodeH264,
+  fileInput, frameArgs, mp4, original, toneMap, videoFilters, videoThreads, writeOutput,
+} from "./video.ts";
+
+export function rotationFilters(rotation: number | undefined): string[] | null {
+  const normalized = (((rotation ?? 0) % 360) + 360) % 360;
+  if (normalized === 0) return [];
+  if (normalized === 270) return ["transpose=1"];
+  if (normalized === 90) return ["transpose=2"];
+  if (normalized === 180) return ["hflip", "vflip"];
+  return null;
+}
+
+export function buildGpuProxyArgs(
+  asset: MediaAsset,
+  input: string,
+  short: number,
+  caps: VideoAccelerationCaps,
+): string[] | null {
+  if (process.env.MOS_DISABLE_GPU_PROXY === "1") return null;
+  if (!caps.cudaDecode) return null;
+  const hdr = asset.probe.hdr;
+  if (hdr ? !caps.scaleCudaP010 : !caps.scaleCuda) return null;
+  const codec = asset.probe.videoCodec;
+  if (!cudaVideo(codec)) return null;
+  // NVIDIA NVDEC does not support 10-bit H.264 (High 10 Profile); let CPU decode handle it.
+  if (hdr && codec === "h264") return null;
+  const width = asset.probe.width;
+  const height = asset.probe.height;
+  if (!width || !height) return null;
+  const rotFilters = rotationFilters(asset.probe.rotation);
+  if (rotFilters === null) return null;
+
+  const normalizedRot = (((asset.probe.rotation ?? 0) % 360) + 360) % 360;
+  const swapped = normalizedRot === 90 || normalizedRot === 270;
+  const targetW = width >= height ? Math.max(2, 2 * Math.round((width * short / height) / 2)) : short;
+  const targetH = width >= height ? short : Math.max(2, 2 * Math.round((height * short / width) / 2));
+  const scaleW = swapped ? targetH : targetW;
+  const scaleH = swapped ? targetW : targetH;
+
+  // Keep decode + 4K->540p scaling in VRAM (scale_cuda), then download the 16x smaller frame for
+  // transpose and exact zscale/hable SDR tone-mapping (SSIM ~0.989 vs full-CPU zscale).
+  const filters = hdr
+    ? [
+        "fps=30",
+        "scale_cuda=w=" + scaleW + ":h=" + scaleH + ":format=p010:interp_algo=lanczos",
+        "hwdownload",
+        "format=p010",
+        ...rotFilters,
+        ...toneMap(hdr),
+        "format=yuv420p",
+        "setsar=1",
+        colorParams,
+      ]
+    : [
+        "fps=30",
+        "scale_cuda=w=" + scaleW + ":h=" + scaleH + ":format=yuv420p:interp_algo=lanczos",
+        "hwdownload",
+        "format=yuv420p",
+        ...rotFilters,
+        "setsar=1",
+        colorParams,
+      ];
+
+  return [
+    ...ffmpegBase, "-filter_threads", "4", "-progress", "pipe:1", ...videoThreads,
+    ...(normalizedRot !== 0 ? ["-display_rotation:v:0", "0"] : []),
+    "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
+    ...fileInput, "-i", input, "-map", "0:V:0", "-map", "0:a:0?", "-vf", filters.join(","),
+  ];
+}
 
 export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgress) => {
   requireAbsolute(outDir);
@@ -12,7 +84,7 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
   const posterPath = join(outDir, id + ".jpg");
   await checkOutputs([proxyPath, posterPath], [input]);
   const short = Math.max(2, 2 * Math.floor(Math.min(540, asset.probe.width ?? 540, asset.probe.height ?? 540) / 2));
-  const filters = [
+  const cpuFilters = [
     "fps=30",
     ...videoFilters(asset.probe.hdr, "'if(gte(iw,ih),-2," + short + ")'", "'if(gte(iw,ih)," + short + ",-2)'"),
   ];
@@ -23,11 +95,25 @@ export const makeProxy: MediaEngine["makeProxy"] = async (asset, outDir, onProgr
     if (value > progress) onProgress?.(progress = value, label);
   }, "Codificando proxy");
 
-  await writeOutput(proxyPath, (draft) => encodeH264((accelerate) => [
-    ...ffmpegBase, "-filter_threads", "4", "-progress", "pipe:1", ...videoThreads,
-    ...(accelerate && cudaVideo(asset.probe.videoCodec) ? cudaDecode : []),
-    ...fileInput, "-i", input, "-map", "0:V:0", "-map", "0:a:0?", "-vf", filters.join(","),
-  ], [...aac, ...mp4, draft], { preview: true, onLine: report }));
+  const [hw, accel] = await Promise.all([detectHardware(), detectVideoAcceleration()]);
+  const gpuArgs = hw.preferred === "h264_nvenc" ? buildGpuProxyArgs(asset, input, short, accel) : null;
+
+  await writeOutput(proxyPath, async (draft) => {
+    const tail = [...aac, ...mp4, draft];
+    if (gpuArgs) {
+      try {
+        await run(ffmpeg, [...gpuArgs, ...encodeFlags("h264_nvenc", true), ...tail], { onLine: report });
+        return;
+      } catch {
+        // Automatic fallback to the CPU zscale/scale pipeline (which still tries NVENC -> libx264).
+      }
+    }
+    await encodeH264((accelerate) => [
+      ...ffmpegBase, "-filter_threads", "4", "-progress", "pipe:1", ...videoThreads,
+      ...(accelerate && cudaVideo(asset.probe.videoCodec) ? cudaDecode : []),
+      ...fileInput, "-i", input, "-map", "0:V:0", "-map", "0:a:0?", "-vf", cpuFilters.join(","),
+    ], tail, { preview: true, onLine: report });
+  });
   const posterTime = Math.floor(Math.min(1, duration / 4) * 30) / 30;
   await writeOutput(posterPath, (draft) => run(ffmpeg, frameArgs(proxyPath, posterTime, draft)));
   onProgress?.(1, "Proxy listo");
