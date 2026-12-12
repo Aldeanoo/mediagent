@@ -210,7 +210,11 @@ function BusinessStudio({
 
   return (
     <div className="flex flex-col gap-6">
-      <PageSubnav nav={nav} label="Secciones del estudio" counts={{ inventory: assets.length }} />
+      <PageSubnav
+        nav={nav}
+        label="Secciones del estudio"
+        counts={{ campaigns: contents.length, inventory: assets.length }}
+      />
       <PageHeader
         icon={Clapperboard}
         title="Estudio de contenido"

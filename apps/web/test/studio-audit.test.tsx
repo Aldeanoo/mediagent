@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EditPlan, newId, type Job, type MediaAsset } from "@mos/schemas";
 import StudioPage from "../app/app/studio/page.tsx";
@@ -232,6 +232,17 @@ it("shows only the last selected campaign when two campaign requests finish out 
   expect(await screen.findByText(/no tiene piezas/i)).toBeVisible();
   await act(async () => { late.resolve({ campaign: first, contents: [item] }); });
   expect(screen.queryByText(item.title)).not.toBeInTheDocument();
+});
+
+it("counts the selected campaign's pieces beside the Campañas tab", async () => {
+  const campaign = fixtures.campaigns[0]!;
+  const pieces = fixtures.contents.filter((item) => item.campaignId === campaign.id);
+  vi.mocked(api.listCampaigns).mockResolvedValue([campaign]);
+  vi.mocked(api.getCampaign).mockResolvedValue({ campaign, contents: pieces });
+
+  render(<StudioPage />);
+  const bar = screen.getByRole("navigation", { name: "Secciones del estudio" });
+  expect(await within(bar).findByRole("link", { name: `Campañas ${pieces.length}` })).toBeInTheDocument();
 });
 
 it("never uses an expired URL, recovers playback and shows pending execution after recording feedback", async () => {
