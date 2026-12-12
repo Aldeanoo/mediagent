@@ -19,6 +19,7 @@
     "extension:release": "node scripts/extension-release.mjs",
     "panel:check": "node tools/deska-panel-dev/check-panel.mjs",
     "panel:release": "node tools/deska-panel-dev/release-panel.mjs",
+    "bench:import": "tsx tools/bench/import.ts",
     "postinstall": "node scripts/link-skills.mjs"
   },
   "devDependencies": {
