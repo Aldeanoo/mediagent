@@ -28,6 +28,15 @@ export function CreatePiece({ businessId, assetIds, onCreated, onCampaignCreated
   const prefix = React.useId();
   const requestId = React.useRef<string | null>(null);
   const busy = React.useRef(false);
+  const createCampaignButton = React.useRef<HTMLButtonElement>(null);
+  const restoreCampaignFocus = React.useRef(false);
+
+  // Cancelling the campaign form unhides the piece form; hand the focus back to the button that opened it.
+  React.useEffect(() => {
+    if (creatingCampaign || !restoreCampaignFocus.current) return;
+    restoreCampaignFocus.current = false;
+    createCampaignButton.current?.focus();
+  }, [creatingCampaign]);
 
   React.useEffect(() => {
     let active = true;
@@ -72,7 +81,7 @@ export function CreatePiece({ businessId, assetIds, onCreated, onCampaignCreated
     {creatingCampaign && (
       <div className="flex min-w-0 flex-col gap-3">
         <p className="text-sm font-medium">Nueva campaña</p>
-        <CreateCampaignForm businessId={businessId} onCancel={() => setCreatingCampaign(false)}
+        <CreateCampaignForm businessId={businessId} onCancel={() => { restoreCampaignFocus.current = true; setCreatingCampaign(false); }}
           onCreated={(campaign) => {
             setInventory((current) => current && { ...current, campaigns: [...current.campaigns, campaign] });
             setCampaignId(campaign.id);
@@ -100,7 +109,7 @@ export function CreatePiece({ businessId, assetIds, onCreated, onCampaignCreated
             </select>
             {!inventory.campaigns.length && <>
               <FieldDescription>El negocio aún no tiene campañas. Crea una para poder crear la pieza.</FieldDescription>
-              <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => setCreatingCampaign(true)}>Crear campaña</Button>
+              <Button ref={createCampaignButton} type="button" variant="outline" size="sm" className="self-start" onClick={() => setCreatingCampaign(true)}>Crear campaña</Button>
             </>}
           </Field>
         </div>
