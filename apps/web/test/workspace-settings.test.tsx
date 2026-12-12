@@ -8,10 +8,10 @@ import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState } from "../lib/mock-data.ts";
 
 const { router } = vi.hoisted(() => ({ router: { replace: vi.fn() } }));
-vi.mock("next/navigation", () => ({
+vi.mock("next/navigation", async () => ({
+  ...await import("./history-search-params.ts"),
   useRouter: () => router,
   usePathname: () => "/app/settings",
-  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/env", () => ({
   isMockMode: () => true,
@@ -56,6 +56,7 @@ function Harness() {
 }
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/app/settings");
   localStorage.clear();
   vi.resetAllMocks();
   vi.mocked(api.listJobs).mockResolvedValue([]);
@@ -85,7 +86,7 @@ it("clears forms on selection, ignores late profile and jobs, and saves the matc
   expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("combobox", { name: "Negocio" }), { target: { value: last.business.id } });
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("tab", { name: "Marca" }));
+  await user.click(await screen.findByRole("link", { name: "Marca" }));
   expect(await screen.findByDisplayValue("Tono Último")).toBeInTheDocument();
 
   const lateJob = { ...createInitialMockState().jobs[0]!, businessId: slow.business.id, progressLabel: "Trabajo ajeno" };
@@ -93,9 +94,9 @@ it("clears forms on selection, ignores late profile and jobs, and saves the matc
   expect(screen.queryByText("Trabajo ajeno")).not.toBeInTheDocument();
   expect(screen.queryByDisplayValue("Tono Lento")).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole("tab", { name: "Negocio" }));
+  await user.click(screen.getByRole("link", { name: "Negocio" }));
   fireEvent.click(screen.getByRole("button", { name: "Guardar cambios" }));
-  await user.click(screen.getByRole("tab", { name: "Marca" }));
+  await user.click(screen.getByRole("link", { name: "Marca" }));
   fireEvent.click(screen.getByRole("button", { name: "Guardar tono de marca" }));
   expect(api.updateBusiness).toHaveBeenCalledWith(last.business.id,
     expect.objectContaining({ name: "Último", expectedVersion: last.business.version }));
@@ -118,11 +119,11 @@ it("shows only the active business's available compute destinations and keeps lo
   vi.mocked(api.computeCapabilities).mockImplementation(async (id) => id === first.business.id ? late.promise : unavailable);
   const user = userEvent.setup();
   render(<WorkspaceProvider><Harness /></WorkspaceProvider>);
-  await user.click(await screen.findByRole("tab", { name: "Cómputo" }));
+  await user.click(await screen.findByRole("link", { name: "Cómputo" }));
   expect(api.computeCapabilities).toHaveBeenCalledWith(first.business.id);
   fireEvent.change(screen.getByRole("combobox", { name: "Negocio" }), { target: { value: last.business.id } });
   await screen.findByDisplayValue("Último");
-  await user.click(screen.getByRole("tab", { name: "Cómputo" }));
+  await user.click(screen.getByRole("link", { name: "Cómputo" }));
   expect((await screen.findByText("Modal sin proveedor activo.")).closest("li")).toHaveTextContent("Modal · Desactivado");
   expect(screen.getByText("Colab sin proveedor activo.").closest("li")).toHaveTextContent("Colab · Desactivado");
   expect(screen.getByText(/Predeterminado/)).toHaveTextContent("Equipo local");
