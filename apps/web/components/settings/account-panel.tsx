@@ -67,7 +67,7 @@ export function AccountPanel({
     <div className="grid gap-4 @2xl:grid-cols-2 items-start">
       <Card className="py-4 gap-3">
         <CardHeader className="px-4">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             <Avatar className="size-10 rounded-lg">
               <AvatarFallback className="rounded-lg bg-primary-soft text-primary font-semibold text-sm">
                 {initialsOf(displayName, displayEmail)}
