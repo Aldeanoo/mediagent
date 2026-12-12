@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import StudioPage from "../app/app/studio/page.tsx";
+import { CreateCampaignDialog } from "../components/studio/create-campaign.tsx";
 import { CreatePiece } from "../components/studio/create-piece.tsx";
 import { api } from "../lib/api.ts";
 import { createInitialMockState } from "../lib/mock-data.ts";
@@ -85,4 +86,37 @@ it("offers to create a campaign from Crear pieza when there are none and presele
   await waitFor(() => expect(onCampaignCreated).toHaveBeenCalledWith(created));
   expect(await screen.findByRole("combobox", { name: "Campaña" })).toHaveValue(created.id);
   expect(screen.getByRole("button", { name: "Crear pieza" })).toBeEnabled();
+});
+
+it("ignores Esc while the campaign is being created and closes once it is done", async () => {
+  let finish!: (campaign: typeof created) => void;
+  vi.mocked(api.createCampaign).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  const onOpenChange = vi.fn();
+  const onCreated = vi.fn();
+  render(<CreateCampaignDialog businessId={businessId} open onOpenChange={onOpenChange} onCreated={onCreated} />);
+  fill("Verano", "Abrir la terraza");
+  fireEvent.submit(campaignForm());
+  await screen.findByRole("button", { name: "Creando campaña…" });
+
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(onOpenChange).not.toHaveBeenCalled();
+
+  finish(created);
+  await waitFor(() => expect(onCreated).toHaveBeenCalledWith(created));
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it("closes the campaign dialog on Esc when nothing is in flight", async () => {
+  const onOpenChange = vi.fn();
+  render(<CreateCampaignDialog businessId={businessId} open onOpenChange={onOpenChange} onCreated={vi.fn()} />);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+});
+
+it("returns the focus to Crear campaña when the campaign form is cancelled in Crear pieza", async () => {
+  render(<CreatePiece businessId={businessId} assetIds={[]} onCreated={vi.fn()} />);
+  const open = await screen.findByRole("button", { name: "Crear campaña" });
+  fireEvent.click(open);
+  fireEvent.click(within(campaignForm()).getByRole("button", { name: "Cancelar" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Crear campaña" })).toHaveFocus());
 });
