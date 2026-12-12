@@ -218,11 +218,24 @@ export const AddRuleBody = z.object({
   attachments: z.array(RuleAttachment).max(20).optional(),
 });
 
-/** Minimum fields to open a campaign; id, status, timestamps and version are set by the API. */
-export const CreateCampaignBody = z.object({
+/**
+ * Single owner of the input rules to open a campaign (API body, core and MCP). Only the input is
+ * constrained: `Campaign.title`/`objective` stay lax so stored data keeps parsing.
+ */
+export const CampaignInputFields = {
   title: Campaign.shape.title.trim().min(1).max(120),
   objective: Campaign.shape.objective.trim().min(1).max(1000),
+};
+
+/** Minimum fields to open a campaign; id, status, timestamps and version are set by the API. */
+export const CreateCampaignBody = z.object(CampaignInputFields).strict();
+
+/** Core/MCP input: the API fields plus the optional source assets. */
+export const CreateCampaignInput = z.object({
+  ...CampaignInputFields,
+  sourceAssetIds: Campaign.shape.sourceAssetIds.optional(),
 }).strict();
+export type CreateCampaignInput = z.input<typeof CreateCampaignInput>;
 
 export const RequestRuleAttachmentUploadBody = z.object({
   fileName: z.string().min(1).max(255),

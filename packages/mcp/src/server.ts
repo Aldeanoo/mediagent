@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
-import { CalendarEntry, MediaAnalysis, PanelIntakeCatalog, Report, RevisionMode, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, planBase, type Job } from "@mos/schemas";
+import { CalendarEntry, CampaignInputFields, MediaAnalysis, PanelIntakeCatalog, Report, RevisionMode, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, planBase, type Job } from "@mos/schemas";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
@@ -350,7 +350,7 @@ export function createServer(): McpServer {
   // ===== Production =====
   server.registerTool(
     "create_campaign",
-    { description: "Create a campaign (a batch of contents with one objective).", inputSchema: { ...businessArg, title: z.string(), objective: z.string(), sourceAssetIds: z.array(z.string()).optional() } },
+    { description: "Create a campaign (a batch of contents with one objective).", inputSchema: { ...businessArg, ...CampaignInputFields, sourceAssetIds: z.array(z.string()).optional() } },
     safe(async ({ business, ...input }) => ok(await (await ws(business)).createCampaign(input))),
   );
 

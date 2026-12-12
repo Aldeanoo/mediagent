@@ -18,6 +18,25 @@ const TINY_PNG = Buffer.from(
 const hash = async (path: string) => createHash("sha256").update(await readFile(path)).digest("hex");
 
 describe("MCP server", () => {
+  it("create_campaign applies the same input rules as the API", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mos-mcp-campaign-"));
+    process.env.MOS_WORKSPACES_DIR = dir;
+    const ws = await Workspace.create({ business: { slug: "campaign-rules", name: "Campaign rules" } as never }, dir);
+    const { createServer } = await import("../src/server.ts");
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer().connect(a);
+    const client = new Client({ name: "campaign-test", version: "0" });
+    await client.connect(b);
+    const create = (title: string) => client.callTool({ name: "create_campaign", arguments: { business: "campaign-rules", title, objective: "Reels" } });
+    expect((await create("")).isError).toBe(true);
+    expect((await create("   ")).isError).toBe(true);
+    expect((await create("x".repeat(121))).isError).toBe(true);
+    expect(await ws.campaigns()).toHaveLength(0);
+    const ok = await create("  Verano  ");
+    expect(ok.isError).toBeFalsy();
+    expect((await ws.campaigns())[0]).toMatchObject({ title: "Verano" });
+  });
+
   it("returns complete media, content, and job lists unless a media limit is requested", async () => {
     const dir = await mkdtemp(join(tmpdir(), "mos-mcp-lists-"));
     process.env.MOS_WORKSPACES_DIR = dir;

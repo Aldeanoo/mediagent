@@ -8,6 +8,7 @@ import {
   Calendar,
   Campaign,
   ContentItem,
+  CreateCampaignInput,
   Job,
   MAX_RULE_ATTACHMENT_BYTES,
   MediaAsset,
@@ -431,10 +432,13 @@ export class Workspace {
   contentDir(campaignId: string, contentId: string) { return this.p("campaigns", campaignId, "contents", contentId); }
   revisionDir(campaignId: string, contentId: string, n: number) { return this.p("campaigns", campaignId, "contents", contentId, "revisions", String(n)); }
 
-  async createCampaign(input: { title: string; objective: string; sourceAssetIds?: string[] }): Promise<Campaign> {
+  async createCampaign(input: CreateCampaignInput): Promise<Campaign> {
+    const parsed = CreateCampaignInput.safeParse(input);
+    if (!parsed.success) throw new WorkspaceError("invalid", parsed.error.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; "), parsed.error.issues);
+    const { title, objective, sourceAssetIds } = parsed.data;
     const b = await this.business();
     const now = nowIso();
-    const c = Campaign.parse({ id: newId("campaign"), businessId: b.id, title: input.title, objective: input.objective, sourceAssetIds: input.sourceAssetIds ?? [], createdAt: now, updatedAt: now });
+    const c = Campaign.parse({ id: newId("campaign"), businessId: b.id, title, objective, sourceAssetIds: sourceAssetIds ?? [], createdAt: now, updatedAt: now });
     await writeJson(join(this.campaignDir(c.id), "campaign.json"), c);
     return c;
   }
