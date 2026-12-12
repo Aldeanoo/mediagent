@@ -1,4 +1,4 @@
-import { AnalyticsIngestBatch, AnalyticsIngestResponse, ExtensionConfig, ExtensionPairRequest, ExtensionPairResponse } from "./analytics-ingest.ts";
+import { AnalyticsIngestBatch, AnalyticsIngestResponse, ExtensionConfig, ExtensionPairRequest, ExtensionPairResponse, ExtensionStatusResponse } from "./analytics-ingest.ts";
 import { z } from "zod";
 import {
   AnalyticsFileImportBody,
@@ -16,7 +16,7 @@ import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Re
 import { EditPlan } from "./edit-plan.ts";
 import { HardwareReport } from "./engine.ts";
 import { BusinessId, ContentId, DeviceId, IsoDate, JobId, RevisionId } from "./ids.ts";
-import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
+import { Device, DeviceMetadata, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
 import { BrowserBatchRequest, CreatePieceRequest, PathImportRequest, PathPreviewRequest } from "./intake.ts";
 
@@ -135,8 +135,24 @@ export const ManualPreparationReceipt = Publication.pick({ id: true, contentId: 
 export type ManualPreparationReceipt = z.infer<typeof ManualPreparationReceipt>;
 
 export const LinkStartResponse = z.object({ code: z.string().length(8), expiresAt: IsoDate, verifyUrl: z.string() });
-export const LinkCompleteBody = z.object({ code: z.string().length(8), deviceName: z.string().max(80), capabilities: HardwareReport.optional() });
+export const LinkCompleteBody = z.object({
+  code: z.string().length(8),
+  deviceName: z.string().max(80),
+  capabilities: HardwareReport.optional(),
+  metadata: DeviceMetadata.optional(),
+});
 export const LinkCompleteResponse = z.object({ deviceId: DeviceId, deviceToken: z.string(), businessIds: z.array(BusinessId) });
+
+export const SystemStatusResponse = z.object({
+  apiOk: z.boolean(),
+  database: z.enum(["supabase", "postgres", "memory"]),
+  supabaseConnected: z.boolean(),
+  storageConfigured: z.boolean(),
+  minimaxAvailable: z.boolean(),
+  minimaxLabel: z.string(),
+  checkedAt: IsoDate,
+});
+export type SystemStatusResponse = z.infer<typeof SystemStatusResponse>;
 
 export const SyncChange = z.object({
   entity: z.enum(["business", "brand", "preferences", "asset", "campaign", "content", "revision", "deliverable", "job", "calendar", "rule"]),
@@ -161,6 +177,7 @@ export const WorkerClaimBody = z.object({
   types: z.array(JobType),
   leaseSeconds: z.number().int().min(30).max(3600).default(300),
   capabilities: HardwareReport.optional(),
+  metadata: DeviceMetadata.optional(),
 });
 export const JobProgressBody = z.object({ progress: z.number().min(0).max(1), label: z.string().optional() });
 
@@ -244,6 +261,7 @@ export type WorkerClaimBody = z.infer<typeof WorkerClaimBody>;
  */
 export const API_ROUTES = {
   health: { method: "GET", path: "/v1/health" },
+  systemStatus: { method: "GET", path: "/v1/system/status", res: SystemStatusResponse },
   listBusinesses: { method: "GET", path: "/v1/businesses", res: z.array(Business) },
   createBusiness: { method: "POST", path: "/v1/businesses", body: CreateBusinessBody, res: BusinessBundle },
   getBusiness: { method: "GET", path: "/v1/businesses/:businessId", res: BusinessBundle },
@@ -259,6 +277,7 @@ export const API_ROUTES = {
   ingestAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/ingest", body: AnalyticsIngestBatch, res: AnalyticsIngestResponse },
   refreshPublicAnalytics: { method: "POST", path: "/v1/businesses/:businessId/analytics/public-sync", res: z.object({ jobId: JobId.optional(), message: z.string() }) },
   extensionConfig: { method: "GET", path: "/v1/extension/config", res: ExtensionConfig },
+  extensionStatus: { method: "GET", path: "/v1/extension/status", res: ExtensionStatusResponse },
   extensionPair: { method: "POST", path: "/v1/extension/pair", body: ExtensionPairRequest, res: ExtensionPairResponse },
   extensionLinkStart: { method: "POST", path: "/v1/businesses/:businessId/extension/link", res: LinkStartResponse },
   importAnalyticsFiles: { method: "POST", path: "/v1/businesses/:businessId/analytics/import", body: AnalyticsFileImportBody, res: AnalyticsFileImportResult },

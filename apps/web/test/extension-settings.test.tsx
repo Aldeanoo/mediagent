@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ExtensionSettings } from "../components/analytics/extension-settings.tsx";
 import { getExtensionId } from "../lib/env.ts";
 
-const { listDevices, extensionLinkStart, revokeDevice } = vi.hoisted(() => ({
+const { listDevices, extensionLinkStart, revokeDevice, extensionStatus } = vi.hoisted(() => ({
   listDevices: vi.fn(),
   extensionLinkStart: vi.fn(),
   revokeDevice: vi.fn(),
+  extensionStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -16,6 +17,7 @@ vi.mock("@/lib/api", () => ({
     listDevices,
     extensionLinkStart,
     revokeDevice,
+    extensionStatus,
   },
 }));
 
@@ -26,6 +28,13 @@ const originalEnvExtensionId = process.env.NEXT_PUBLIC_EXTENSION_ID;
 beforeEach(() => {
   vi.resetAllMocks();
   listDevices.mockResolvedValue([]);
+  extensionStatus.mockResolvedValue({
+    paired: false,
+    connected: false,
+    activeCount: 0,
+    recentReadingsCount: 0,
+    devices: [],
+  });
   delete (window as { chrome?: unknown }).chrome;
   delete process.env.NEXT_PUBLIC_EXTENSION_ID;
 });
@@ -114,5 +123,46 @@ describe("ExtensionSettings web bridge", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /No se detectó la extensión instalada en este navegador/,
     );
+  });
+
+  it("shows Conectada from server status even when chrome.runtime bridge does not respond", async () => {
+    const now = new Date().toISOString();
+    extensionStatus.mockResolvedValue({
+      paired: true,
+      connected: true,
+      activeCount: 1,
+      browser: "Chrome",
+      browserVersion: "131",
+      os: "Windows",
+      extensionVersion: "1.0.0",
+      pairedAt: now,
+      lastSeenAt: now,
+      lastReadAt: now,
+      lastIngestAt: now,
+      recentReadingsCount: 3,
+      devices: [
+        {
+          deviceId: newId("device"),
+          name: "Extensión de Marketing OS",
+          businessId,
+          online: true,
+          browser: "Chrome",
+          browserVersion: "131",
+          os: "Windows",
+          extensionVersion: "1.0.0",
+          pairedAt: now,
+          lastSeenAt: now,
+          lastReadAt: now,
+          lastIngestAt: now,
+          lastIngestAccepted: 3,
+        },
+      ],
+    });
+    render(<ExtensionSettings businessId={businessId} isMock={false} settings />);
+
+    expect(await screen.findByText("Conectada (servidor)")).toBeVisible();
+    expect(screen.getByText("Chrome 131 · Windows")).toBeVisible();
+    expect(screen.getByText("v1.0.0")).toBeVisible();
+    expect(screen.getByText("Extensión no detectada en este navegador")).toBeVisible();
   });
 });

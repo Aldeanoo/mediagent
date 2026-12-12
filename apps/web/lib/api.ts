@@ -24,6 +24,7 @@ import {
   type CreateBusinessBody,
   type CreateJobBody,
   type Device,
+  type ExtensionStatusResponse,
   type FeedbackBody,
   type ImportCsvBody,
   type ImportCsvResponse,
@@ -45,6 +46,7 @@ import {
   type SaveUmamiConfigResponse,
   type SocialAnalyticsResponse,
   type StyleRule,
+  type SystemStatusResponse,
   type UpdateBusinessBody,
   type UpdateRuleAttachmentBody,
   type UploadRequestBody,
@@ -257,6 +259,34 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request<{ ok: boolean }>("health");
     },
 
+    async systemStatus(): Promise<SystemStatusResponse> {
+      if (resolveMockMode()) return mockStore.systemStatus();
+      return request("systemStatus", { resSchema: API_ROUTES.systemStatus.res });
+    },
+
+    async chatStatus(): Promise<{ available: boolean; label: string; maxInputChars: number }> {
+      if (resolveMockMode()) return { available: true, label: "MiniMax M4", maxInputChars: 4000 };
+      const url = `${resolveBaseUrl()}/v1/chat/status`;
+      let response: Response;
+      try {
+        response = await resolveFetch()(url, { cache: "no-store", headers: { Accept: "application/json" } });
+      } catch (err) {
+        throw new ApiClientError(0, "network_error", `No se pudo consultar MiniMax en ${resolveBaseUrl()}.`, err);
+      }
+      if (!response.ok) {
+        throw new ApiClientError(response.status, "http_error", `Error ${response.status} al consultar MiniMax.`);
+      }
+      const parsed = z.object({
+        available: z.boolean(),
+        label: z.string(),
+        maxInputChars: z.number().int().positive(),
+      }).safeParse(await response.json().catch(() => undefined));
+      if (!parsed.success) {
+        throw new ApiClientError(502, "invalid_response", "Respuesta inesperada del estado de MiniMax.");
+      }
+      return parsed.data;
+    },
+
     async listBusinesses(): Promise<Business[]> {
       if (resolveMockMode()) return mockStore.listBusinesses();
       return request("listBusinesses", { resSchema: API_ROUTES.listBusinesses.res });
@@ -373,6 +403,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
     async extensionLinkStart(businessId: string): Promise<LinkStartResult> {
       if (resolveMockMode()) return mockStore.linkStart(businessId);
       return request("extensionLinkStart", { params: { businessId }, resSchema: API_ROUTES.extensionLinkStart.res });
+    },
+
+    async extensionStatus(businessId?: string): Promise<ExtensionStatusResponse> {
+      if (resolveMockMode()) return mockStore.extensionStatus(businessId);
+      return request("extensionStatus", {
+        query: { businessId },
+        resSchema: API_ROUTES.extensionStatus.res,
+      });
     },
 
     async importAnalyticsCsv(

@@ -72,6 +72,7 @@ const verifyUser = devToken
 const minimaxConfig = { apiKey: process.env.MINIMAX_API_KEY, baseURL: process.env.MINIMAX_BASE_URL, model: process.env.MINIMAX_MODEL };
 const app = createApp({
   repo, verifyUser,
+  databaseKind: supabase ? "supabase" : connection ? "postgres" : "memory",
   analyticsService,
   chat: minimaxChat({ ...minimaxConfig, label: process.env.MINIMAX_MODEL_LABEL }),
   revisionPlanner: minimaxRevisionPlanner(minimaxConfig),

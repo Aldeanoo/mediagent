@@ -1,5 +1,5 @@
 import {
-  AssetId, AttachmentId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, type HardwareReport, IsoDate, Job, MediaAsset,
+  AssetId, AttachmentId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, type DeviceKind, type DeviceMetadata, type HardwareReport, IsoDate, Job, MediaAsset,
   Notification, Preferences, Revision, RuleAttachmentKind, RuleId, RULE_ATTACHMENT_MIMES, UploadRequestBody, type JobType,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -49,8 +49,10 @@ export interface LinkedDevice {
   id: string;
   businessId: string;
   name: string;
+  kind?: DeviceKind;
   tokenHash: string;
   capabilities?: HardwareReport;
+  metadata?: DeviceMetadata;
 }
 
 export interface Claim {
@@ -59,6 +61,7 @@ export interface Claim {
   worker: string;
   leaseSeconds: number;
   capabilities?: HardwareReport;
+  metadata?: DeviceMetadata;
 }
 
 export interface ListPage {
@@ -81,6 +84,7 @@ export interface Transaction {
   activeDevice(id: string, businessId: string): Promise<boolean>;
   devices(businessId: string): Promise<Device[]>;
   deviceById(id: string): Promise<(Device & { businessId: string }) | undefined>;
+  touchDevice(id: string, businessId: string, patch?: { metadata?: DeviceMetadata }): Promise<void>;
   revokeDevice(id: string): Promise<Device | undefined>;
   addLink(link: PendingLink): Promise<boolean>;
   redeemLink(hash: string, now: string, device: Omit<LinkedDevice, "businessId">): Promise<LinkedDevice | undefined>;

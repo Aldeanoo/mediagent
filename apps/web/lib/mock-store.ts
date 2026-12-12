@@ -1,4 +1,5 @@
 import {
+  ANALYTICS_EXTENSION_NAME,
   Brand,
   type BrowserBatchRequest,
   type CreatePieceRequest,
@@ -9,6 +10,7 @@ import {
   ContentItem,
   CreateBusinessBody,
   CreateJobBody,
+  ExtensionStatusResponse,
   FeedbackBody,
   Job,
   JobHandle,
@@ -21,6 +23,7 @@ import {
   SearchResponse,
   SignedUrl,
   StyleRule,
+  SystemStatusResponse,
   type RuleAttachmentKind,
   UpdateBrandBody,
   UpdateBusinessBody,
@@ -785,6 +788,60 @@ export const mockStore = {
 
   listDevices(businessId: string): Device[] {
     return readState().devices.filter((d) => d.businessIds.includes(businessId));
+  },
+
+  extensionStatus(businessId?: string): ExtensionStatusResponse {
+    const state = readState();
+    const active = state.devices
+      .filter((d) => !d.revokedAt && (d.kind === "extension" || d.name === ANALYTICS_EXTENSION_NAME))
+      .filter((d) => !businessId || d.businessIds.includes(businessId));
+    const mapped = active.map((d) => ({
+      deviceId: d.id,
+      name: d.name,
+      businessId: businessId ?? d.businessIds[0]!,
+      pairedAt: d.pairedAt,
+      lastSeenAt: d.lastSeenAt,
+      lastReadAt: d.metadata?.lastReadAt ?? d.lastSeenAt,
+      lastIngestAt: d.metadata?.lastIngestAt,
+      lastIngestAccepted: d.metadata?.lastIngestAccepted,
+      online: Boolean(d.workerOnline),
+      browser: d.metadata?.browser,
+      browserVersion: d.metadata?.browserVersion,
+      os: d.metadata?.os,
+      platform: d.metadata?.platform,
+      extensionVersion: d.metadata?.extensionVersion,
+      extensionId: d.metadata?.extensionId,
+    }));
+    const primary = mapped[0];
+    return ExtensionStatusResponse.parse({
+      paired: mapped.length > 0,
+      connected: mapped.some((d) => d.online),
+      activeCount: mapped.length,
+      browser: primary?.browser,
+      browserVersion: primary?.browserVersion,
+      os: primary?.os,
+      platform: primary?.platform,
+      extensionVersion: primary?.extensionVersion,
+      extensionId: primary?.extensionId,
+      pairedAt: primary?.pairedAt,
+      lastSeenAt: primary?.lastSeenAt,
+      lastReadAt: primary?.lastReadAt,
+      lastIngestAt: primary?.lastIngestAt,
+      recentReadingsCount: primary?.lastIngestAccepted ?? 0,
+      devices: mapped,
+    });
+  },
+
+  systemStatus(): SystemStatusResponse {
+    return SystemStatusResponse.parse({
+      apiOk: true,
+      database: "memory",
+      supabaseConnected: false,
+      storageConfigured: false,
+      minimaxAvailable: true,
+      minimaxLabel: "MiniMax M4",
+      checkedAt: nowIso(),
+    });
   },
 
   revokeDevice(deviceId: string): Device {

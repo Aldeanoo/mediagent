@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Job, LocalWorkerJobType, type MediaEngine } from "@mos/schemas";
 import { ApiClientError, createApiClient } from "@mos/sync";
 import { z } from "zod";
-import { detectDeviceCapabilities, workspaceModule } from "./modules.ts";
+import { detectDeviceCapabilities, detectDeviceMetadata, workspaceModule } from "./modules.ts";
 import { uploadIntakeDerivative, uploadRender, uploadWebsite } from "./upload.ts";
 import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps } from "./worker-context.ts";
 
@@ -131,7 +131,7 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
 }
 
 export async function workerLoop(client: Client, options: {
-  deviceId: string; workspaceDir?: string; types?: string[]; once?: boolean;
+  deviceId: string; businessId?: string; workspaceDir?: string; types?: string[]; once?: boolean;
 }) {
   const types = options.types?.map((type) => LocalWorkerJobType.parse(type)) ?? LocalWorkerJobType.options;
   const mod = await workspaceModule("@mos/worker-local", "workers/local");
@@ -143,20 +143,26 @@ export async function workerLoop(client: Client, options: {
   process.on("SIGTERM", halt);
   let lastReportAt = 0;
   let cachedCapabilities = await detectDeviceCapabilities();
+  let cachedMetadata = await detectDeviceMetadata({ workspaceDir: options.workspaceDir, businessId: options.businessId });
   const reportIntervalMs = 15 * 60_000;
   try {
     while (!stop.signal.aborted) {
       try {
         const now = Date.now();
         let capabilities = undefined;
+        let metadata = undefined;
         if (!lastReportAt || now - lastReportAt >= reportIntervalMs) {
-          if (lastReportAt) cachedCapabilities = await detectDeviceCapabilities();
+          if (lastReportAt) {
+            cachedCapabilities = await detectDeviceCapabilities();
+            cachedMetadata = await detectDeviceMetadata({ workspaceDir: options.workspaceDir, businessId: options.businessId });
+          }
           capabilities = cachedCapabilities;
+          metadata = cachedMetadata;
         }
         const { job } = await client("workerClaim", {
-          body: { deviceId: options.deviceId, types, leaseSeconds, capabilities }, signal: stop.signal,
+          body: { deviceId: options.deviceId, types, leaseSeconds, capabilities, metadata }, signal: stop.signal,
         });
-        if (capabilities) lastReportAt = now;
+        if (capabilities || metadata) lastReportAt = now;
         if (job) await executeClaim(client, job, handler, { ...options, signal: stop.signal });
         if (!job && !options.once) await delay(2500, undefined, { signal: stop.signal }).catch(() => undefined);
       } catch (error) {

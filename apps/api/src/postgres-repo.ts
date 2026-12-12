@@ -1,5 +1,5 @@
 import pg, { type PoolClient } from "pg";
-import { Device, Job } from "@mos/schemas";
+import { ANALYTICS_EXTENSION_NAME, Device, DeviceMetadata, Job } from "@mos/schemas";
 import { addSeconds } from "./queue.ts";
 import {
   entities, type Claim, type Entity, type EntityData, type LinkedDevice, type ListPage, type PendingLink,
@@ -50,19 +50,41 @@ function decode<E extends Entity>(entity: E, row: DbRow | undefined): Row<E> | u
 export interface DeviceRow {
   id: string;
   name: string;
+  kind?: string | null;
   business_id: string;
+  paired_at?: Date | string | null;
   revoked_at: Date | string | null;
   last_seen_at: Date | string | null;
+  updated_at?: Date | string | null;
   capabilities?: unknown | null;
+  metadata?: unknown | null;
 }
 
 export function decodeDevice(row: DeviceRow) {
-  const date = (value: string | Date | null) => value ? new Date(value).toISOString() : undefined;
+  const date = (value: string | Date | null | undefined) => value ? new Date(value).toISOString() : undefined;
   const lastSeenAt = date(row.last_seen_at);
+  const pairedAt = date(row.paired_at) ?? date(row.updated_at);
+  const kind = row.kind === "extension" || row.kind === "worker"
+    ? row.kind
+    : row.name === ANALYTICS_EXTENSION_NAME ? "extension" : "worker";
+  const parsedMeta = row.metadata ? DeviceMetadata.safeParse(row.metadata) : undefined;
+  const metadata = parsedMeta?.success ? parsedMeta.data : undefined;
+  const onlineWindowMs = kind === "extension" ? 86_400_000 : 180_000;
+  const activityStamp = [lastSeenAt, metadata?.lastIngestAt, metadata?.lastReadAt]
+    .filter((value): value is string => Boolean(value))
+    .sort()
+    .at(-1);
   return Device.parse({
-    id: row.id, name: row.name, businessIds: [row.business_id], lastSeenAt, revokedAt: date(row.revoked_at),
-    workerOnline: !row.revoked_at && !!lastSeenAt && Date.parse(lastSeenAt) > Date.now() - 180_000,
+    id: row.id,
+    name: row.name,
+    kind,
+    businessIds: [row.business_id],
+    pairedAt,
+    lastSeenAt,
+    revokedAt: date(row.revoked_at),
+    workerOnline: !row.revoked_at && !!activityStamp && Date.parse(activityStamp) > Date.now() - onlineWindowMs,
     capabilities: row.capabilities ?? undefined,
+    metadata,
   });
 }
 
@@ -142,10 +164,16 @@ class PostgresTransaction implements Transaction {
   }
 
   async claimJob(claim: Claim): Promise<Job | null> {
-    if (claim.capabilities && claim.businessIds[0]) {
+    if ((claim.capabilities || claim.metadata) && claim.businessIds[0]) {
+      const cleanedMeta = claim.metadata
+        ? Object.fromEntries(Object.entries(claim.metadata).filter(([, v]) => v !== undefined))
+        : undefined;
       await this.client.query(
-        "update public.devices set capabilities = $1 where id = $2 and business_id = $3 and revoked_at is null",
-        [claim.capabilities, claim.worker, claim.businessIds[0]],
+        `update public.devices
+         set capabilities = coalesce($1::jsonb, capabilities),
+             metadata = case when $2::jsonb is null then metadata else coalesce(metadata, '{}'::jsonb) || $2::jsonb end
+         where id = $3 and business_id = $4 and revoked_at is null`,
+        [claim.capabilities ?? null, cleanedMeta && Object.keys(cleanedMeta).length ? cleanedMeta : null, claim.worker, claim.businessIds[0]],
       );
     }
     const { rows } = await this.client.query<{ data: unknown }>(
@@ -189,6 +217,19 @@ class PostgresTransaction implements Transaction {
     return row && { ...decodeDevice(row), businessId: row.business_id };
   }
 
+  async touchDevice(id: string, businessId: string, patch?: { metadata?: DeviceMetadata }) {
+    const cleanedMeta = patch?.metadata
+      ? Object.fromEntries(Object.entries(patch.metadata).filter(([, v]) => v !== undefined))
+      : undefined;
+    await this.client.query(
+      `update public.devices
+       set last_seen_at = clock_timestamp(),
+           metadata = case when $1::jsonb is null then metadata else coalesce(metadata, '{}'::jsonb) || $1::jsonb end
+       where id = $2 and business_id = $3 and revoked_at is null`,
+      [cleanedMeta && Object.keys(cleanedMeta).length ? cleanedMeta : null, id, businessId],
+    );
+  }
+
   async revokeDevice(id: string) {
     const device = await this.deviceById(id);
     if (!device) return;
@@ -209,9 +250,12 @@ class PostgresTransaction implements Transaction {
        where id = $1 and used_at is null and expires_at > clock_timestamp() returning business_id`, [hash]);
     if (!rows[0]) return;
     const businessId = rows[0].business_id;
-    await this.client.query("insert into public.devices(id,name,business_id,token_hash,capabilities) values ($1,$2,$3,$4,$5)",
-      [device.id, device.name, businessId, device.tokenHash, device.capabilities ?? null]);
-    return { ...device, businessId };
+    const kind = device.kind ?? (device.name === ANALYTICS_EXTENSION_NAME ? "extension" : "worker");
+    await this.client.query(
+      "insert into public.devices(id,name,kind,business_id,token_hash,paired_at,last_seen_at,capabilities,metadata) values ($1,$2,$3,$4,$5,clock_timestamp(),clock_timestamp(),$6,$7)",
+      [device.id, device.name, kind, businessId, device.tokenHash, device.capabilities ?? null, device.metadata ?? null],
+    );
+    return { ...device, kind, businessId };
   }
 }
 
