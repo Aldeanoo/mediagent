@@ -11,16 +11,15 @@ test("the business selector changes the reel and editorial workflow", async ({ p
   await expect(page).toHaveURL(/\/para\/talleres$/);
   await expect(page.getByRole("heading", { name: /Enseña la reparación/ })).toBeVisible();
   await expect(page.getByText("Ejemplo ilustrativo").first()).toBeVisible();
-  const gallery = page.getByRole("group", { name: "Pasos en el estudio" });
-  await expect(gallery.getByRole("radio", { name: "Panel" })).toBeChecked();
-  await gallery.getByRole("radio", { name: "Panel" }).focus();
+  const journeyTabs = page.getByRole("tablist", { name: "Recorrido del lote grabado al reel publicado" });
+  await expect(journeyTabs.getByRole("tab", { name: /Importar material/ })).toHaveAttribute("aria-selected", "true");
+  await journeyTabs.getByRole("tab", { name: /Importar material/ }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(gallery.getByRole("radio", { name: "Estudio" })).toBeChecked();
-  await expect(gallery.getByText("Así detectamos el desgaste", { exact: true })).toBeVisible();
-  await gallery.locator('label[for="lp-view-rules"]').click();
-  await expect(gallery.getByText(/Descarta tomas donde se lean matrículas/).first()).toBeVisible();
-  await gallery.locator('label[for="lp-view-chat"]').click();
-  await expect(gallery.getByRole("blockquote")).toHaveText(/cambia el primer plano/i);
+  await expect(journeyTabs.getByRole("tab", { name: /Plan de edición/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Así detectamos el desgaste", { exact: true }).first()).toBeVisible();
+  await journeyTabs.getByRole("tab", { name: /Corrección → regla/ }).click();
+  await expect(page.getByText(/Descarta tomas donde se lean matrículas/).first()).toBeVisible();
+  await expect(page.getByRole("blockquote")).toHaveText(/cambia el primer plano/i);
   expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 
   await nav.getByText("Taller mecánico", { exact: true }).first().click();
