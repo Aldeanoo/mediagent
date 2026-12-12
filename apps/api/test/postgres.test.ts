@@ -20,7 +20,7 @@ const migrations = [
   "010_device_capabilities.sql",
   "011_device_extension_metadata.sql",
   "012_data_read_indexes.sql",
-  "012_version_uploads.sql",
+  "013_version_uploads.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {

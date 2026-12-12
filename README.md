@@ -65,7 +65,7 @@ flowchart LR
    if (!(Test-Path .env)) { Copy-Item .env.example .env }
    ```
 
-3. En Supabase, aplica las **12 migraciones** (`001_schema.sql` a `012_version_uploads.sql`, incluidas `008_analytics_ingest.sql` y `009_content_intake.sql`), crea el bucket privado `marketing-os` (límite 500 MiB por archivo, el máximo de un vídeo subido como versión) y rellena `.env`. Arranca API y Web en dos terminales (`http://localhost:3000` y `http://127.0.0.1:8787`):
+3. En Supabase, aplica las **13 migraciones** (`001_schema.sql` a `013_version_uploads.sql`, incluidas `008_analytics_ingest.sql` y `009_content_intake.sql`), crea el bucket privado `marketing-os` (límite 500 MiB por archivo, el máximo de un vídeo subido como versión) y rellena `.env`. Arranca API y Web en dos terminales (`http://localhost:3000` y `http://127.0.0.1:8787`):
 
    ```bash
    pnpm --filter @mos/api start

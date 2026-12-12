@@ -138,9 +138,9 @@ La Web App (`apps/web/next.config.ts`) lee automáticamente el `.env` de la raí
 
 ## Configurar Supabase (modo real)
 
-### Paso 1. Aplicar las 12 migraciones (`001` → `012`)
+### Paso 1. Aplicar las 13 migraciones (`001` → `013`)
 
-El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **12 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
+El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **13 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
 
 1. `001_schema.sql` — tablas base, RLS y publicaciones Realtime (`jobs`, `contents`, `revisions`, `notifications`).
 2. `002_queue.sql` — cola de trabajos, índices de reclamación y `claim_job`.
@@ -153,9 +153,10 @@ El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **12
 9. `009_content_intake.sql` — afinidad de dispositivo en `claim_job` para `import_path`.
 10. `010_device_capabilities.sql` — columna `devices.capabilities` y permiso de lectura para `authenticated`.
 11. `011_device_extension_metadata.sql` — metadatos de cliente y extensión para el estado de dispositivos.
-12. `012_version_uploads.sql` — tabla `version_uploads` con la reserva de cada vídeo subido como versión.
+12. `012_data_read_indexes.sql` — índices de lectura para el último build de la web y las páginas de `assets` y `jobs`.
+13. `013_version_uploads.sql` — tabla `version_uploads` con la reserva de cada vídeo subido como versión.
 
-`apply-settings.sql` es una copia agrupada de la migración `011` para bases que ya tienen aplicadas `001`–`010`. No ejecutes ambos archivos para el mismo proyecto.
+`apply-settings.sql` es una copia agrupada de la migración `011` para bases que ya tienen aplicadas `001`–`010`. No ejecutes ambos archivos para el mismo proyecto. `apply-perf.sql` es, del mismo modo, una copia de la migración `012`.
 
 Tienes dos opciones para aplicarlas:
 
@@ -165,7 +166,7 @@ Tienes dos opciones para aplicarlas:
   pnpm --filter @mos/api db:migrate
   ```
 
-- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `012_version_uploads.sql` en ese mismo orden.
+- **Opción B — Manual desde el SQL Editor de Supabase:** abre **SQL Editor** en tu proyecto y ejecuta cada archivo del `001_schema.sql` al `013_version_uploads.sql` en ese mismo orden.
 
 ### Paso 2. Crear el bucket privado de Storage
 
