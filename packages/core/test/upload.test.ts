@@ -146,6 +146,26 @@ describe("a video uploaded as a version", () => {
     expect(await hashFile(join(panel, card.videoFile!))).toBe(uploaded.preview!.sha256);
   }, 60_000);
 
+  it("tells the panel while an upload is processed and which version another one starts from", async () => {
+    const t = await setup();
+    const card = async (s = t) => (await buildPanelSnapshot(s.ws, { publishMedia: false })).contents[0]!;
+    await t.generate("v1");
+    const { job } = await uploadVersion(t.ws, t.id, await video(t.source, "second.mp4"));
+    const processing = await card();
+    expect(processing).toMatchObject({ revision: 1, status: "rendering", processingUpload: true });
+    expect(processing.uploaded).toBeUndefined();
+    expect((await runOne(t.ws, job)).status).toBe("completed");
+    const done = await card();
+    expect(done).toMatchObject({ revision: 2, status: "ready", uploaded: true, planBase: 1 });
+    expect(done.processingUpload).toBeUndefined();
+
+    const only = await setup();
+    await only.upload(await video(only.source, "first.mp4"));
+    const uploadedOnly = await card(only);
+    expect(uploadedOnly).toMatchObject({ revision: 1, uploaded: true });
+    expect(uploadedOnly.planBase).toBeUndefined();
+  }, 60_000);
+
   it("keeps a silent, short, 15 fps, oversized video with its warnings", async () => {
     const t = await setup();
     const { job, warnings } = await t.upload(await video(t.source, "odd.mp4", { size: "1440x2560", seconds: 2, fps: 15, audio: false }));

@@ -26,6 +26,10 @@ export const PanelContentCard = z.object({
   uploaded: z.boolean().optional(),
   /** uploaded version only: its warnings and the conversion notice, one per line */
   uploadNotes: z.string().max(1000).optional(),
+  /** uploaded version only: number of the latest generated version another version starts from; absent when there is none */
+  planBase: z.number().int().optional(),
+  /** an uploaded video is being processed into the next version; the card still shows the current one */
+  processingUpload: z.boolean().optional(),
   /** relative to the panel package root, e.g. "media/cnt_xxx-r2.mp4" */
   videoFile: z.string().max(200).optional(),
   posterFile: z.string().max(200).optional(),
@@ -104,8 +108,11 @@ export const PanelDecision = z.object({
   contentId: z.string().max(40),
   revision: z.number().int(),
   decision: z.enum(["use_revision", "request_changes", "upload_version"]),
-  /** "upload_version" only: absolute path of the video on the computer running the agent */
-  path: z.string().max(1024).optional(),
+  /**
+   * "upload_version" only: absolute path of the video on the computer running the agent.
+   * Bounded so that a page of panel decisions with full feedback still fits Deska's 64 KiB answer.
+   */
+  path: z.string().max(512).optional(),
   /** where the requested changes go; "new" when absent */
   mode: RevisionMode.optional(),
   feedback: z.string().max(2000).optional(),
