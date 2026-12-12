@@ -24,7 +24,7 @@ import { assertAllowed, releaseRendering, staleVersion } from "./versions.ts";
  * is the uploaded object itself.
  */
 
-type Storage = Pick<ObjectStorage, "upload" | "objectSize" | "readObject" | "signedUrl">;
+type Storage = Pick<ObjectStorage, "upload" | "objectSize" | "readObject" | "signedUrl" | "remove">;
 
 /** Reading 500 MB to hash and probe it needs more than the default minute. */
 const READ_TIMEOUT_MS = 10 * 60_000;
@@ -127,11 +127,16 @@ async function confirmUpload(
   const { businessId } = content;
   const sizeBytes = await storage.objectSize(businessId, "deliverable", id, file);
   if (sizeBytes === null) throw new ApiFailure(409, "upload_incomplete", "Completa la subida del vídeo antes de confirmarla.");
+  // A refused video never becomes a version: its object (up to 500 MB) goes at once.
+  const refuse = async (blockers: readonly UploadIssue[]) => {
+    await discardObject(storage, businessId, { id, file }, "rechazado al confirmarlo");
+    return uploadRejected(blockers);
+  };
   const tooLarge = uploadSizeBlocker(sizeBytes);
-  if (tooLarge) throw uploadRejected([tooLarge]);
+  if (tooLarge) throw await refuse([tooLarge]);
   const { sha256, check } = await withObjectCopy(storage, { businessId, kind: "deliverable", id, file, sizeBytes },
     async (path, sha256) => ({ sha256, check: checkUploadedVideo(await probeVideo(path)) }), { timeoutMs: READ_TIMEOUT_MS });
-  if (check.blockers.length) throw uploadRejected(check.blockers);
+  if (check.blockers.length) throw await refuse(check.blockers);
 
   return repo.run(async (tx) => {
     const current = await lookup(tx, true);
@@ -147,6 +152,40 @@ async function confirmUpload(
     return answer(created);
   });
 }
+
+/**
+ * Deletes an uploaded video nothing will reference. Cleanup is best effort: a failure is logged with the object key
+ * (an id, no user data) and the flow that called it goes on.
+ */
+async function discardObject(storage: Storage, businessId: string, upload: { id: string; file: string }, why: string) {
+  try {
+    await storage.remove(businessId, "deliverable", upload.id, upload.file);
+  } catch (error) {
+    console.warn("No se pudo borrar el vídeo subido " + objectKey(businessId, "deliverable", upload.id, upload.file) + " (" + why + ").",
+      error instanceof Error ? error.name : "Error");
+  }
+}
+
+/**
+ * After an `import_version` job ends for good, the uploaded object is deleted when no version publishes it: the job
+ * failed (no version), or the version publishes a converted or repackaged file. `stillPublished` tells whether a
+ * deliverable already uses its id. Jobs that will run again, and uploads published as they are, keep it.
+ */
+export async function discardEndedUpload(storage: Storage | undefined, job: Job, stillPublished: (id: string) => Promise<boolean>) {
+  if (!storage || job.type !== "import_version") return;
+  const ended = job.status === "failed" ? !job.error?.retryable : job.status === "completed" && !keptAsUploaded(publishedFlags(job.result));
+  if (!ended) return;
+  let upload: { id: string; file: string };
+  try {
+    upload = importInput(job).upload;
+  } catch {
+    return;
+  }
+  if (await stillPublished(upload.id)) return;
+  await discardObject(storage, job.businessId, upload, job.status === "failed" ? "la tarea falló" : "se publicó una copia convertida");
+}
+
+const publishedFlags = (result: Job["result"]) => ({ converted: result?.converted === true, remuxed: result?.remuxed === true });
 
 function importInput(job: Job) {
   const input = ImportVersionJobInput.safeParse(job.input);

@@ -9,7 +9,7 @@ import {
   MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, MediaAsset, Revision, UPLOAD_BLOCKERS, newId,
 } from "@mos/schemas";
 import { ObjectStorage } from "@mos/storage";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createApp } from "../src/app.ts";
 import { MemoryRepo } from "../src/memory-repo.ts";
 
@@ -50,13 +50,17 @@ async function harness() {
   const repo = new MemoryRepo(() => now);
   const objects = new Map<string, Buffer>();
   let reads = 0;
+  let deletesFail = false;
   const address = (key: string) => "https://storage.example/" + encodeURIComponent(key);
   const keyOf = (url: string) => decodeURIComponent(new URL(url).pathname.slice(1));
   const storage = new ObjectStorage({
     presignPut: async (key) => ({ url: address(key), expiresAt: new Date(startAt + 7_200_000).toISOString() }),
     presignGet: async (key) => ({ url: address(key), expiresAt: new Date(startAt + 120_000).toISOString() }),
     head: async (key) => objects.has(key) ? { sizeBytes: objects.get(key)!.length } : null,
-    delete: async (key) => { objects.delete(key); },
+    delete: async (key) => {
+      if (deletesFail) throw new Error("storage down");
+      objects.delete(key);
+    },
   }, async (url) => {
     reads++;
     return new Response(new Uint8Array(objects.get(keyOf(String(url)))!));
@@ -166,6 +170,7 @@ async function harness() {
     jump: (ms: number) => { now += ms; },
     /** objects read from storage so far */
     reads: () => reads,
+    failDeletes: () => { deletesFail = true; },
   };
 }
 
@@ -204,8 +209,10 @@ describe("a finished video uploaded from the browser as a version", () => {
       [clips.silentAudio, UPLOAD_BLOCKERS.no_video],
       [clips.damaged, UPLOAD_BLOCKERS.damaged],
     ] as const) {
-      const { response } = await h.upload(path, bytes);
+      const { response, objectKey } = await h.upload(path, bytes);
       expect(response.status).toBe(422);
+      // A refused video is deleted at once.
+      expect(h.objects.has(objectKey)).toBe(false);
       expect(await h.errorOf(response)).toMatchObject({ code: "upload_rejected", message: blocker.message, details: { blockers: [blocker] } });
     }
     // A ticket whose PUT never arrived.
@@ -252,6 +259,8 @@ describe("a finished video uploaded from the browser as a version", () => {
     });
     expect(v2.editPlan).toBeUndefined();
     expect(await (await h.request("GET", "/v1/deliverables/" + v2.final!.id + "/url")).json()).toMatchObject({ location: "remote" });
+    // Published as uploaded: its object is the final file and stays.
+    expect(h.objects.has(objectKey)).toBe(true);
 
     // An uploaded version cannot be reworked.
     const rework = await h.request("POST", path + "/revise", { revisionId: v2.id, editPlan: h.plan(3), mode: "replace" });
@@ -301,9 +310,12 @@ describe("a finished video uploaded from the browser as a version", () => {
   test("a version upload converted on the worker publishes the new file", async () => {
     const h = await harness();
     const { path, contentId } = await h.seedContent();
-    expect((await h.upload(path, clips.valid)).response.status).toBe(202);
+    const { objectKey, response } = await h.upload(path, clips.valid);
+    expect(response.status).toBe(202);
     const job = (await h.claim())!;
     expect((await h.finish(job, { converted: true })).status).toBe(200);
+    // The original upload is no longer published: only the converted file stays.
+    expect(h.objects.has(objectKey)).toBe(false);
     const v2 = (await h.view(contentId)).revisions.find(({ number }) => number === 2)!;
     expect(v2.upload).toMatchObject({ converted: true, sourceCodec: "hevc", sha256: sha(clips.valid) });
     expect(v2.final?.objectKey).toBe(h.businessId + "/deliverable/" + v2.final!.id + "/" + job.id + "-1-final.mp4");
@@ -323,20 +335,26 @@ describe("a finished video uploaded from the browser as a version", () => {
   test("a failed decode or QA releases the content without leaving a usable version", async () => {
     const h = await harness();
     const { path, contentId, revisionId: v1 } = await h.seedContent();
-    expect((await h.upload(path, clips.valid)).response.status).toBe(202);
+    const first = await h.upload(path, clips.valid);
+    expect(first.response.status).toBe(202);
     const decode = (await h.claim())!;
     expect((await h.fail(decode)).status).toBe(200);
+    expect(h.objects.has(first.objectKey)).toBe(false);
     expect((await h.view(contentId))).toMatchObject({ content: { status: "draft", currentRevisionId: v1 }, revisions: [{ id: v1 }] });
 
     // A retryable failure keeps the content until the queue gives up.
-    expect((await h.upload(path, clips.valid)).response.status).toBe(202);
+    const second = await h.upload(path, clips.valid);
+    expect(second.response.status).toBe(202);
     const flaky = (await h.claim())!;
     expect((await h.fail(flaky, "handler_failed", true)).status).toBe(200);
     expect((await h.view(contentId)).content.status).toBe("rendering");
+    // It will run again: its video stays until then.
+    expect(h.objects.has(second.objectKey)).toBe(true);
     const retried = (await h.claim())!;
     expect(retried.id).toBe(flaky.id);
     const qa = await h.finish(retried, { qaPassed: false });
     expect(Job.parse(await qa.json())).toMatchObject({ status: "failed", error: { code: "qa_failed" } });
+    expect(h.objects.has(second.objectKey)).toBe(false);
     expect((await h.view(contentId))).toMatchObject({ content: { status: "draft", currentRevisionId: v1 } });
     expect((await h.view(contentId)).revisions).toHaveLength(1);
   }, 30_000);
@@ -344,7 +362,8 @@ describe("a finished video uploaded from the browser as a version", () => {
   test("an upload whose worker vanished releases the content when the queue gives up", async () => {
     const h = await harness();
     const { path, contentId } = await h.seedContent();
-    expect((await h.upload(path, clips.valid)).response.status).toBe(202);
+    const { objectKey, response } = await h.upload(path, clips.valid);
+    expect(response.status).toBe(202);
     for (let attempt = 1; attempt <= 3; attempt++) {
       expect((await h.claim(30))?.attempts).toBe(attempt);
       expect((await h.view(contentId)).content.status).toBe("rendering");
@@ -352,6 +371,7 @@ describe("a finished video uploaded from the browser as a version", () => {
     }
     expect(await h.claim(30)).toBeNull();
     expect((await h.view(contentId))).toMatchObject({ content: { status: "draft" } });
+    expect(h.objects.has(objectKey)).toBe(false);
     expect((await h.view(contentId)).revisions).toHaveLength(1);
   }, 30_000);
 
@@ -365,6 +385,22 @@ describe("a finished video uploaded from the browser as a version", () => {
     const refused = await h.request("POST", path + "/revise", { revisionId: v1.id, editPlan: h.plan(2) });
     expect(refused.status).toBe(409);
     expect((await h.errorOf(refused)).code).toBe("no_generated_version");
+  }, 30_000);
+
+  test("a storage that cannot delete a refused video is logged and the refusal still answers", async () => {
+    const h = await harness();
+    const { path } = await h.seedContent();
+    h.failDeletes();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const { objectKey, response } = await h.upload(path, clips.horizontal);
+      expect(response.status).toBe(422);
+      expect((await h.errorOf(response)).code).toBe("upload_rejected");
+      expect(h.objects.has(objectKey)).toBe(true);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(objectKey), "Error");
+    } finally {
+      warn.mockRestore();
+    }
   }, 30_000);
 
   test("a ticket is good only for its own content, its own file and until it expires", async () => {

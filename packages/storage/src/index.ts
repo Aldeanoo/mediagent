@@ -102,6 +102,11 @@ export class ObjectStorage {
     return SignedUrl.parse({ location: "remote", ...await this.provider.presignGet(key, downloadSeconds) });
   }
 
+  /** Deletes a business-scoped object; deleting one that does not exist is not an error. */
+  async remove(businessId: string, kind: string, id: string, file: string) {
+    await this.provider.delete(objectKey(businessId, kind, id, file));
+  }
+
   async objectSize(businessId: string, kind: string, id: string, file: string) {
     return (await this.provider.head(objectKey(businessId, kind, id, file)))?.sizeBytes ?? null;
   }

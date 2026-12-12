@@ -79,9 +79,10 @@ export async function releaseRendering(tx: Transaction, content: Row<"content">,
  * left alone: a local workspace may be rendering them. An ended upload only counts when nothing changed the content
  * after it ended.
  */
-export async function releaseEndedPreviews(tx: Transaction, businessId: string) {
+export async function releaseEndedPreviews(tx: Transaction, businessId: string): Promise<Job[]> {
   const rendering = (await tx.list("content", [businessId])).filter(({ data }) => data.status === "rendering");
-  if (!rendering.length) return;
+  if (!rendering.length) return [];
+  const endedUploads: Job[] = [];
   const jobs = (await tx.list("job", [businessId])).filter(({ data }) => data.type === "render_preview" || data.type === "import_version");
   for (const { id, data } of rendering) {
     const own = jobs.filter((job) => job.data.input.contentId === id && (job.data.type === "render_preview"
@@ -90,7 +91,10 @@ export async function releaseEndedPreviews(tx: Transaction, businessId: string) 
     if (!own.length || own.some((job) => isJobActive(job.data))) continue;
     const content = await tx.get("content", id, true);
     if (content) await releaseRendering(tx, content);
+    endedUploads.push(...own.filter((job) => job.data.type === "import_version").map(({ data }) => data));
   }
+  /** uploads that ended here, so their objects can be discarded once this transaction commits */
+  return endedUploads;
 }
 
 /** A preview job, or the processing of an uploaded video, ended as failed in this transaction. */

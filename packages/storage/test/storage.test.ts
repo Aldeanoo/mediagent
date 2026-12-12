@@ -45,3 +45,15 @@ test("lets only a version upload reach 500 MB and signs objects up to that size"
     { maxBytes: Infinity })).rejects.toThrow("500 MB");
   expect(await storage.signedUrl(business, "deliverable", file, "reel.mp4")).toMatchObject({ location: "remote" });
 });
+
+test("removes only a scoped object", async () => {
+  const provider: StorageProvider = {
+    presignPut: vi.fn(), presignGet: vi.fn(), head: vi.fn(async () => null), delete: vi.fn(async () => undefined),
+  };
+  const storage = new ObjectStorage(provider);
+  const business = newId("business");
+  const file = newId("deliverable");
+  await storage.remove(business, "deliverable", file, "reel.mp4");
+  expect(provider.delete).toHaveBeenCalledWith(`${business}/deliverable/${file}/reel.mp4`);
+  await expect(storage.remove(business, "deliverable", file, "../reel.mp4")).rejects.toThrow();
+});

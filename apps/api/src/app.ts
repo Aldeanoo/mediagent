@@ -36,14 +36,14 @@ import { searchBusiness } from "./search.ts";
 import { completePath, confirmPath, createPiece, intakeMediaFile, previewPath, saveBrowserBatch } from "./intake.ts";
 import { chatPaths, type minimaxChat } from "./chat.ts";
 import {
-  assertImportObjects, completeVersionUpload, importResult, publishUploadedVersion, requestVersionUpload, versionSource,
+  assertImportObjects, completeVersionUpload, discardEndedUpload, importResult, publishUploadedVersion, requestVersionUpload, versionSource,
 } from "./version-upload.ts";
 import { CHAT_BODY_BYTES } from "./chat-limits.ts";
 
 export interface AppOptions {
   repo: Repo;
   verifyUser: VerifyUser;
-  storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject">;
+  storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject" | "remove">;
   webOrigin?: string;
   chat?: ReturnType<typeof minimaxChat>;
   linkVerifyUrl?: string;
@@ -127,6 +127,8 @@ export function createApp(options: AppOptions) {
     repo, umamiTraffic(process.env), process.env.MOS_ANALYTICS_MANUAL_PREPARATION !== "0",
   );
   const analyticsService = options.analyticsService ?? createAnalyticsService({ repo });
+  /** A deliverable with this id exists: its object is published and must stay. */
+  const publishedDeliverable = async (deliverableId: string) => Boolean(await repo.run((tx) => tx.get("deliverable", deliverableId)));
 
   const ingestPath = /^\/v1\/businesses\/biz_[0-9A-HJKMNP-TV-Z]{26}\/analytics\/ingest$/;
   const webOrigins = ["http://localhost:3000", options.webOrigin];
@@ -773,15 +775,16 @@ export function createApp(options: AppOptions) {
         if (!(error instanceof ApiFailure && error.status === 404)) throw error;
       }
     }
-    return repo.run(async (tx) => {
+    const { job, ended } = await repo.run(async (tx) => {
       const job = await tx.claimJob({
         ...body, types: body.types.filter((type) => LocalWorkerJobType.safeParse(type).success),
         worker: device.deviceId, businessIds: [device.businessId],
       });
       // Claiming can end jobs whose last lease expired.
-      await releaseEndedPreviews(tx, device.businessId);
-      return { job };
+      return { job, ended: await releaseEndedPreviews(tx, device.businessId) };
     });
+    for (const upload of ended) await discardEndedUpload(options.storage, upload, publishedDeliverable);
+    return { job };
   });
   route("workerAssetSource", async (c) => {
     c.header("Cache-Control", "no-store");
@@ -848,7 +851,7 @@ export function createApp(options: AppOptions) {
       await repo.run(async (tx) => assertLease(tx, claimed, device.deviceId, claimedAttempt));
       await assertImportObjects(options.storage, claimed, importResult(body.result));
     }
-    return repo.run(async (tx) => {
+    const finished = await repo.run(async (tx) => {
       await guardDevice(tx, device);
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
       if (repeated(row.data)) return row.data;
@@ -895,6 +898,8 @@ export function createApp(options: AppOptions) {
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
       return finishJob(tx, row, now, { ...outcome, completionReceipt });
     });
+    await discardEndedUpload(options.storage, finished, publishedDeliverable);
+    return finished;
   });
   route("jobFail", async (c) => {
     const error = await readBody(c, z.object({ error: JobError }));
@@ -906,6 +911,9 @@ export function createApp(options: AppOptions) {
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
       const failed = await finishJob(tx, row, now, { status: "failed", error: error.error });
       await releaseFailedPreview(tx, failed);
+      return failed;
+    }).then(async (failed) => {
+      await discardEndedUpload(options.storage, failed, publishedDeliverable);
       return failed;
     });
   });
