@@ -29,11 +29,11 @@ test.describe("Bilingual public routes (ES/EN), SEO hreflang, and 4-step workflo
     });
     await expect(tablist.getByRole("tab")).toHaveCount(4);
     await tablist.getByRole("tab", { name: /Edit plan & QA/ }).click();
-    await expect(page.getByText(/QA 20\/21/)).toBeVisible();
+    await expect(page.getByRole("tabpanel").getByText(/QA 20\/21/)).toBeVisible();
     await tablist.getByRole("tab", { name: /Correction → rule/ }).click();
-    await expect(page.getByText(/Start with the pizza sliding into the oven/)).toBeVisible();
+    await expect(page.getByRole("tabpanel").getByText(/Start with the pizza sliding into the oven/)).toBeVisible();
     await tablist.getByRole("tab", { name: /Publish & analytics/ }).click();
-    await expect(page.getByText(/Astro website \(ZIP\)/)).toBeVisible();
+    await expect(page.getByRole("tabpanel").getByText(/Astro website \(ZIP\)/)).toBeVisible();
 
     // Navigate to an English non-real vertical via business selector and verify Illustrative example
     const nav = page.getByRole("navigation", { name: "Main navigation" });
@@ -79,7 +79,7 @@ test.describe("Bilingual public routes (ES/EN), SEO hreflang, and 4-step workflo
     // Visitor preferring English lands on Spanish vertical -> HTTP 200 (no redirect) + English banner
     const enContext = await browser.newContext({
       baseURL,
-      extraHTTPHeaders: { "Accept-Language": "en-US,en;q=0.9" },
+      locale: "en-US",
     });
     const page = await enContext.newPage();
     const response = await page.goto("/para/pizzerias");
@@ -102,7 +102,7 @@ test.describe("Bilingual public routes (ES/EN), SEO hreflang, and 4-step workflo
     // Visitor preferring Spanish lands on English vertical -> HTTP 200 (no redirect) + Spanish banner
     const esContext = await browser.newContext({
       baseURL,
-      extraHTTPHeaders: { "Accept-Language": "es-ES,es;q=0.9" },
+      locale: "es-ES",
     });
     const esPage = await esContext.newPage();
     const esResponse = await esPage.goto("/en/for/pizzerias");
