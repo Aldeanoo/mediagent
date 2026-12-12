@@ -28,6 +28,84 @@ export const EditClip = z.object({
 });
 export type EditClip = z.infer<typeof EditClip>;
 
+/**
+ * Safe-zone insets expressed in pixels on a standard 1080x1920 vertical canvas
+ * (scaled proportionally to the render resolution). Defaults keep bottom
+ * subtitles above the 320 px Reels/TikTok UI bar and respect a top/side safe area.
+ */
+export const DEFAULT_SUBTITLE_SAFE_ZONE = {
+  bottomPx: 320,
+  topPx: 180,
+  leftPx: 90,
+  rightPx: 120,
+} as const;
+
+export const SubtitleSafeZone = z.object({
+  /** Minimum bottom inset in 1080x1920 reference px (default 320 px for Reels/TikTok UI). */
+  bottomPx: z.number().min(0).max(960).default(DEFAULT_SUBTITLE_SAFE_ZONE.bottomPx),
+  /** Minimum top inset in 1080x1920 reference px (default 180 px). */
+  topPx: z.number().min(0).max(960).default(DEFAULT_SUBTITLE_SAFE_ZONE.topPx),
+  /** Minimum left inset in 1080x1920 reference px (default 90 px). */
+  leftPx: z.number().min(0).max(400).default(DEFAULT_SUBTITLE_SAFE_ZONE.leftPx),
+  /** Minimum right inset in 1080x1920 reference px (default 120 px for Reels/TikTok action rail). */
+  rightPx: z.number().min(0).max(400).default(DEFAULT_SUBTITLE_SAFE_ZONE.rightPx),
+});
+export type SubtitleSafeZone = z.infer<typeof SubtitleSafeZone>;
+
+export const BlurMaskKeyframe = z.object({
+  /** seconds on the OUTPUT timeline */
+  t: z.number().nonnegative(),
+  /** normalized 0..1 top-left X on the output frame */
+  x: z.number().min(0).max(1),
+  /** normalized 0..1 top-left Y on the output frame */
+  y: z.number().min(0).max(1),
+  /** optional normalized 0..1 width override (defaults to mask.w) */
+  w: z.number().gt(0).max(1).optional(),
+  /** optional normalized 0..1 height override (defaults to mask.h) */
+  h: z.number().gt(0).max(1).optional(),
+});
+export type BlurMaskKeyframe = z.infer<typeof BlurMaskKeyframe>;
+
+export const BlurMask = z
+  .object({
+    /** seconds on the OUTPUT timeline */
+    start: z.number().nonnegative(),
+    end: z.number().positive(),
+    mode: z.enum(["gaussian", "pixelate"]).default("gaussian"),
+    /** relative blur/mosaic intensity 1..100 (default 45), scaled with output resolution */
+    strength: z.number().min(1).max(100).default(45),
+    /** normalized 0..1 region (required when keyframes is omitted; w/h also act as defaults for keyframes) */
+    x: z.number().min(0).max(1).optional(),
+    y: z.number().min(0).max(1).optional(),
+    w: z.number().gt(0).max(1).optional(),
+    h: z.number().gt(0).max(1).optional(),
+    /** optional time-ordered keyframes for tracking a moving region across [start, end] */
+    keyframes: z.array(BlurMaskKeyframe).min(1).max(120).optional(),
+    /** optional review/QA note (e.g. "third-party shirt logo") */
+    note: z.string().max(160).optional(),
+  })
+  .refine((m) => m.end > m.start, { message: "blur mask needs end > start", path: ["end"] })
+  .refine(
+    (m) => {
+      if (m.keyframes && m.keyframes.length > 0) {
+        return m.keyframes.every((kf) => (kf.w ?? m.w) !== undefined && (kf.h ?? m.h) !== undefined);
+      }
+      return m.x !== undefined && m.y !== undefined && m.w !== undefined && m.h !== undefined;
+    },
+    { message: "blur mask needs either (x, y, w, h) or keyframes with w and h" },
+  )
+  .refine(
+    (m) => {
+      if (!m.keyframes || m.keyframes.length < 2) return true;
+      for (let i = 1; i < m.keyframes.length; i++) {
+        if (m.keyframes[i]!.t <= m.keyframes[i - 1]!.t) return false;
+      }
+      return true;
+    },
+    { message: "blur mask keyframes must have strictly increasing timestamps", path: ["keyframes"] },
+  );
+export type BlurMask = z.infer<typeof BlurMask>;
+
 export const TextOverlay = z.object({
   text: z.string().min(1).max(120),
   /** seconds on the OUTPUT timeline */
@@ -52,9 +130,12 @@ export const EditPlan = z
         style: z.enum(["karaoke", "static"]).default("karaoke"),
         position: z.enum(["bottom", "middle", "top"]).default("bottom"),
         activeWordColor: z.string().default("#E53935"),
+        safeZone: SubtitleSafeZone.optional(),
       })
       .default({ enabled: false, style: "karaoke", position: "bottom", activeWordColor: "#E53935" }),
     overlays: z.array(TextOverlay).max(20).default([]),
+    /** optional regional blur/pixelate masks (e.g. third-party logos, faces, plates) */
+    blurMasks: z.array(BlurMask).max(30).default([]),
     music: z
       .object({
         source: z.enum(["epidemic", "local"]),
