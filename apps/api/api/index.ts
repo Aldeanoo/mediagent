@@ -1,5 +1,8 @@
 import { handle } from "hono/vercel";
-import { getVercelApp } from "../src/vercel.ts";
+// dist/vercel.mjs is produced by scripts/bundle-vercel.mjs (Vercel buildCommand):
+// it inlines the @mos/* workspace packages, which only ship TypeScript sources.
+// @ts-ignore -- generated at build time
+import { getVercelApp } from "../dist/vercel.mjs";
 
 const handler = handle(getVercelApp());
 

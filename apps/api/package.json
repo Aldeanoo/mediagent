@@ -12,17 +12,21 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.103",
+    "@hono/node-server": "^1.19.0",
     "@mos/analytics": "workspace:*",
     "@mos/schemas": "workspace:*",
     "@mos/storage": "workspace:*",
     "@mos/workspace": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
-    "@ai-sdk/openai-compatible": "3.0.103",
     "ai": "^7.1.4",
-    "@hono/node-server": "^1.19.0",
     "hono": "^4.10.0",
     "pg": "^8.16.0",
     "zod": "^4.6.7"
   },
-  "devDependencies": { "@electric-sql/pglite": "^0.6.3", "@types/pg": "^8.15.0" }
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@types/pg": "^8.15.0",
+    "esbuild": "0.27.7"
+  }
 }
