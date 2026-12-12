@@ -123,14 +123,26 @@ class PostgresTransaction implements Transaction {
   async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage) {
     if (!businessIds.length) return [];
     const { component, scope, version, stamp } = columns(entity);
+    const keyset = page?.order === "updatedAt" && page.afterStamp && page.after;
+    const direction = page?.descending ? "desc" : "asc";
     const { rows } = await this.client.query<DbRow>(
       `select ${selection(entity)} from public.${tables[entity]} where ${scope} = any($1::text[])
         and ($2::timestamptz is null or ${stamp} > $2)
         and ($3::timestamptz is null or ${stamp} <= $3)
-        and ($4::text is null or id > $4)
+        and ($4::text is null or (${keyset ? `${stamp}, id) ${page?.descending ? "<" : ">"} ($5::timestamptz, $4::text` : "id > $4"}))
         ${component ? `and ${version} > 0` : ""}
-        order by ${page ? "id" : `${stamp}, id`} limit $5`, [businessIds, since ?? null, until ?? null, page?.after ?? null, page?.limit ?? null]);
+        order by ${page?.order === "updatedAt" ? `${stamp} ${direction}, id ${direction}` : page ? "id" : `${stamp}, id`}
+        limit ${page ? `$${keyset ? 6 : 5}` : "$5"}`,
+      [businessIds, since ?? null, until ?? null, page?.after ?? null, ...(keyset ? [page.afterStamp] : []), page?.limit ?? null]);
     return rows.map((row) => decode(entity, row)!);
+  }
+
+  async latestWebsiteBuildJob(businessId: string) {
+    const { rows } = await this.client.query<DbRow>(
+      `select ${selection("job")} from public.jobs
+       where business_id = $1 and data->>'type' = 'build_website'
+       order by data->>'createdAt' desc, id desc limit 1`, [businessId]);
+    return decode("job", rows[0]);
   }
 
   async put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null) {

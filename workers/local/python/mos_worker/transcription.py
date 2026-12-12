@@ -13,6 +13,8 @@ import time
 
 
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+CUDA_COMPUTE = "float16"
+CPU_COMPUTE = "int8"
 
 
 def iso_now():
@@ -29,15 +31,34 @@ def progress(value, label):
     print("MOS_PROGRESS " + json.dumps({"progress": value, "label": label}), file=sys.stderr, flush=True)
 
 
-def faster_whisper_engine(model, device):
+def faster_whisper_engine(model, device, compute=None):
     from faster_whisper import BatchedInferencePipeline, WhisperModel
 
-    compute = "float16" if device == "cuda" else "int8"
+    compute = compute or (CUDA_COMPUTE if device == "cuda" else CPU_COMPUTE)
     engine = WhisperModel(model, device=device, compute_type=compute)
     return BatchedInferencePipeline(model=engine)
 
 
-def decode(pipeline, source, language, batch_size):
+def release_engine(pipeline):
+    """Free the CTranslate2 weights (VRAM or RAM) held by a pipeline."""
+    whisper = getattr(getattr(pipeline, "model", None), "model", None)
+    unload = getattr(whisper, "unload_model", None)
+    if callable(unload):
+        try:
+            unload()
+        except (RuntimeError, ValueError):
+            pass
+    del whisper, pipeline
+    gc.collect()
+
+
+def cuda_devices():
+    import ctranslate2
+
+    return ctranslate2.get_cuda_device_count()
+
+
+def decode(pipeline, source, language, batch_size, report=progress):
     segments, info = pipeline.transcribe(
         str(source), language=language, beam_size=5, best_of=5, without_timestamps=False,
         word_timestamps=True, batch_size=batch_size, vad_filter=True,
@@ -54,42 +75,71 @@ def decode(pipeline, source, language, batch_size):
                     item["probability"] = word.probability
                 words.append(item)
         if info.duration > 0:
-            progress(min(.99, .1 + .89 * segment.end / info.duration), "Transcribiendo palabras")
+            report(min(.99, .1 + .89 * segment.end / info.duration), "Transcribiendo palabras")
     return words, rows, info.language
 
 
-def try_cuda(source, language, model):
-    import ctranslate2
-
-    if ctranslate2.get_cuda_device_count() < 1:
-        return None
-    progress(.06, "Cargando Faster-Whisper en CUDA")
-    engine = faster_whisper_engine(model, "cuda")
-    for batch in (4, 2, 1):
-        try:
-            return decode(engine, source, language, batch)
-        except RuntimeError as error:
-            message = str(error).lower()
-            if batch == 1 or ("memory" not in message and "alloc" not in message):
-                raise
-            gc.collect()
+def is_memory_error(error):
+    message = str(error).lower()
+    return "memory" in message or "alloc" in message
 
 
-def transcribe_one(source: Path, language: str | None, model: str, identifier: str):
-    progress(0, "Iniciando transcripción")
+class OneShotModels:
+    """Model source for the one-shot CLI: load on demand, release right after."""
+
+    def __init__(self, factory=faster_whisper_engine):
+        self.factory = factory
+
+    def get(self, model, device, compute):
+        return self.factory(model, device, compute)
+
+    def drop(self, model, device, compute):
+        gc.collect()
+
+
+def run_transcription(models, source, language, model, identifier, report=progress,
+                      log=lambda message: print(message, file=sys.stderr, flush=True),
+                      cuda_count=cuda_devices, compute_type=None, device_override=None):
+    """Transcribe with CUDA float16 first, then CPU int8. Returns (transcript, device)."""
+    report(0, "Iniciando transcripción")
     result = None
-    if os.environ.get("MOS_WHISPER_DEVICE") != "cpu":
+    device = "cpu"
+    cuda_compute = compute_type or CUDA_COMPUTE
+    cpu_compute = compute_type or CPU_COMPUTE
+    requested_device = device_override if device_override is not None else os.environ.get("MOS_WHISPER_DEVICE")
+    if requested_device != "cpu":
+        engine = None
         try:
-            result = try_cuda(source, language, model)
+            if cuda_count() >= 1:
+                report(.06, "Cargando Faster-Whisper en CUDA")
+                engine = models.get(model, "cuda", cuda_compute)
+                for batch in (4, 2, 1):
+                    try:
+                        result = decode(engine, source, language, batch, report)
+                        device = "cuda"
+                        break
+                    except RuntimeError as error:
+                        if batch == 1 or not is_memory_error(error):
+                            raise
+                        gc.collect()
+                engine = None
         except (RuntimeError, ValueError, OSError) as exc:
-            print(f"Faster-Whisper CUDA no disponible; reintento CPU int8: {exc}", file=sys.stderr, flush=True)
-            gc.collect()
+            engine = None
+            log(f"Faster-Whisper CUDA no disponible; reintento CPU int8: {exc}")
+            # Release the CUDA weights so the CPU retry and other GPU jobs get the memory back.
+            models.drop(model, "cuda", cuda_compute)
+            result = None
     if result is None:
-        progress(.06, "Cargando Faster-Whisper en CPU int8")
-        result = decode(faster_whisper_engine(model, "cpu"), source, language, 1)
+        report(.06, "Cargando Faster-Whisper en CPU int8")
+        result = decode(models.get(model, "cpu", cpu_compute), source, language, 1, report)
     words, segments, actual_language = result
-    progress(1, "Transcripción lista")
+    report(1, "Transcripción lista")
     return {
         "assetId": identifier, "language": actual_language or language or "und",
         "model": model, "words": words, "segments": segments, "createdAt": iso_now(),
-    }
+    }, device
+
+
+def transcribe_one(source: Path, language: str | None, model: str, identifier: str):
+    transcript, _device = run_transcription(OneShotModels(), source, language, model, identifier)
+    return transcript

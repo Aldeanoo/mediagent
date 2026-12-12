@@ -52,6 +52,58 @@ function harness(storage?: ObjectStorage) {
   return { repo, app, request, business, code, link, jump: (ms: number) => { now += ms; } };
 }
 
+test("asset and job keyset cursors stay inside the authorized business", async () => {
+  const { repo, request, business } = harness();
+  const firstBusiness = await business(user);
+  const secondBusiness = await business(secondUser);
+  const stamp = new Date(startAt).toISOString();
+  const assets: MediaAsset[] = [];
+  const jobs: Job[] = [];
+  for (const [businessId, count] of [[firstBusiness.id, 3], [secondBusiness.id, 1]] as const) {
+    for (let index = 0; index < count; index++) {
+      const asset = MediaAsset.parse({
+        id: newId("asset"), businessId, sha256: String(index + 1).repeat(64), kind: "video", fileName: `clip-${index}.mov`,
+        sizeBytes: 1200, probe: {}, importedAt: stamp,
+      });
+      const job = Job.parse({ id: newId("job"), businessId, type: "proxy", status: "queued", createdAt: stamp,
+        updatedAt: stamp, input: { assetId: asset.id }, idempotencyKey: `${businessId}-${index}`, maxAttempts: 2 });
+      assets.push(asset);
+      jobs.push(job);
+      await repo.run(async (tx) => {
+        await tx.put("asset", asset.id, businessId, asset, null);
+        await tx.put("job", job.id, businessId, job, null);
+      });
+    }
+  }
+
+  for (const [path, expectedIds] of [[`/v1/businesses/${firstBusiness.id}/assets`, assets.filter((a) => a.businessId === firstBusiness.id).map((a) => a.id)],
+    ["/v1/jobs?businessId=" + firstBusiness.id, jobs.filter((j) => j.businessId === firstBusiness.id).map((j) => j.id)]] as const) {
+    const join = path.includes("?") ? "&" : "?";
+    const complete = await request("GET", path);
+    const completeRows = await complete.json() as Array<{ id: string }>;
+    expect(complete.headers.get("X-Next-Cursor")).toBeNull();
+    expect(new Set(completeRows.map((row) => row.id))).toEqual(new Set(expectedIds));
+    const first = await request("GET", `${path}${join}limit=1`);
+    expect(first.status).toBe(200);
+    const firstRows = await first.json() as Array<{ id: string }>;
+    expect(firstRows).toHaveLength(1);
+    const cursor = first.headers.get("X-Next-Cursor");
+    expect(cursor).toBeTruthy();
+    const second = await request("GET", `${path}${join}limit=2&cursor=${encodeURIComponent(cursor!)}`);
+    const secondRows = await second.json() as Array<{ id: string; businessId?: string }>;
+    const ids = [...firstRows, ...secondRows].map((row) => row.id);
+    expect(new Set(ids)).toEqual(new Set(expectedIds));
+    expect(secondRows.every((row) => row.businessId === undefined || row.businessId === firstBusiness.id)).toBe(true);
+
+    const foreign = assets.find((asset) => asset.businessId === secondBusiness.id)!;
+    const crafted = Buffer.from(JSON.stringify({ stamp, id: foreign.id }), "utf8").toString("base64url");
+    const isolated = await request("GET", `${path}${join}limit=500&cursor=${encodeURIComponent(crafted)}`);
+    const isolatedRows = await isolated.json() as Array<{ id: string; businessId?: string }>;
+    expect(isolatedRows.every((row) => !expectedIds.includes(row.id) || row.businessId === undefined || row.businessId === firstBusiness.id)).toBe(true);
+    expect(isolatedRows.some((row) => row.id === foreign.id)).toBe(false);
+  }
+});
+
 test("intake fences path jobs to one device and atomically publishes metadata and the batch", async () => {
   const { request, business, link } = harness();
   const { id } = await business();

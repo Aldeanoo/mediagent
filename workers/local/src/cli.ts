@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { shutdownMediaWorkers } from "@mos/media-engine";
 import { EditingPreferences, Job, MediaAsset, Transcript } from "@mos/schemas";
 import { z } from "zod";
 import { runJob } from "./index.ts";
@@ -39,4 +40,6 @@ try {
 } catch (error) {
   process.stderr.write((error instanceof Error ? error.message : String(error)) + "\n");
   process.exitCode = 1;
+} finally {
+  await shutdownMediaWorkers().catch(() => {});
 }

@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { readdir, stat } from "node:fs/promises";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { cpus, freemem } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { digestRenderData, hashFile } from "@mos/media-engine";
+import { z } from "zod";
 import {
   ContentId,
   EditPlan,
@@ -19,19 +22,60 @@ import {
   type Job,
   type MediaAsset,
   type MediaEngine,
+  MediaProbe,
   type RenderJobInput,
   type Revision,
   type RevisionMode,
   type StyleRule,
   type VersionBlocker,
 } from "@mos/schemas";
-import { digestRenderData } from "@mos/media-engine";
-import { Workspace, WorkspaceError, nowIso, withDiskLock } from "@mos/workspace";
+import { Workspace, WorkspaceError, nowIso, withDiskLock, writeJson } from "@mos/workspace";
 import { getEngine } from "./engine.ts";
 import { validateLocalSource } from "./local-source.ts";
 import { assertReviewedPreview, captureRevisionInputs, hasUsableRender, missingRenderInputs } from "./revision-inputs.ts";
 
 export const MEDIA_EXTENSIONS = new Set([".mov", ".mp4", ".m4v", ".webm", ".heic", ".heif", ".avif", ".jpg", ".jpeg", ".png", ".webp", ".wav", ".m4a", ".mp3"]);
+
+const ImportCacheRecord = z.object({
+  sha256: z.string().regex(/^[a-f0-9]{64}$/),
+  sizeBytes: z.number().int().nonnegative(),
+  kind: z.enum(["video", "photo", "live-photo-motion", "audio"]),
+  probe: MediaProbe,
+});
+const ImportCache = z.record(z.string(), ImportCacheRecord);
+type ImportCache = z.infer<typeof ImportCache>;
+
+async function readImportCache(path: string): Promise<ImportCache> {
+  try {
+    const raw = JSON.parse(await readFile(path, "utf8")) as unknown;
+    const parsed = ImportCache.safeParse(raw);
+    return parsed.success ? parsed.data : {};
+  } catch { return {}; }
+}
+
+function fileIdentity(path: string, info: Awaited<ReturnType<typeof stat>>) {
+  // dev + ino are the filesystem's file ID where Node exposes one (including Windows file IDs).
+  return JSON.stringify([path, info.size, info.mtimeMs, info.dev || null, info.ino || null]);
+}
+
+function sameFileState(a: Awaited<ReturnType<typeof stat>>, b: Awaited<ReturnType<typeof stat>>) {
+  return a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs
+    && a.dev === b.dev && a.ino === b.ino;
+}
+
+/** Returns cached technical facts only after re-hashing the unchanged original. */
+export async function cachedImportProbe(ws: Workspace, path: string): Promise<MediaProbe | undefined> {
+  try {
+    const before = await stat(path);
+    if (!before.isFile()) return undefined;
+    const identity = fileIdentity(await realpath(path), before);
+    const cached = (await readImportCache(ws.p("inventory", "import-metadata.json")))[identity];
+    if (!cached) return undefined;
+    const digest = await hashFile(path);
+    const after = await stat(path);
+    return digest === cached.sha256 && sameFileState(before, after) ? cached.probe : undefined;
+  } catch { return undefined; }
+}
 
 export function withReviewLock<T>(ws: Workspace, contentId: string, fn: () => Promise<T>) {
   return withDiskLock(ws.p(`.review-${ContentId.parse(contentId)}.sqlite`), fn);
@@ -57,27 +101,75 @@ export async function scanFolder(folder: string, opts: { recursive?: boolean; in
   return out.sort();
 }
 
+export function defaultImportConcurrency() {
+  const configured = Number(process.env.MOS_IMPORT_CONCURRENCY);
+  if (Number.isInteger(configured) && configured >= 1) return Math.min(16, configured);
+  const cpuSlots = Math.max(1, Math.floor(cpus().length / 2));
+  const memorySlots = Math.max(1, Math.floor(freemem() / 1024 ** 3));
+  return Math.max(1, Math.min(4, cpuSlots, memorySlots));
+}
+
+async function mapConcurrent<T, R>(items: T[], concurrency: number, mapper: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const index = next++;
+      if (index >= items.length) return;
+      results[index] = await mapper(items[index]!, index);
+    }
+  }));
+  return results;
+}
+
 /** Registers files from an authorized folder: hash + probe only, originals untouched. */
 export async function importFiles(ws: Workspace, files: string[], onProgress?: (p: number, label?: string) => void,
-  options: { engine?: MediaEngine; validatePath?: boolean; signal?: AbortSignal } = {},
+  options: { engine?: MediaEngine; validatePath?: boolean; signal?: AbortSignal; concurrency?: number } = {},
 ): Promise<{ imported: MediaAsset[]; skipped: { path: string; reason: string }[] }> {
   const engine = options.engine ?? await getEngine();
   const business = await ws.business();
   const imported: MediaAsset[] = [];
   const skipped: { path: string; reason: string }[] = [];
   const existing = new Map((await ws.assets()).map((a) => [a.sha256, a]));
-  for (const [i, path] of files.entries()) {
-    options.signal?.throwIfAborted();
-    onProgress?.(i / files.length, `Analizando ${path.split(/[\\/]/).pop()}`);
-    if (!(await ws.isAuthorizedSourcePath(path))) {
-      skipped.push({ path, reason: "not inside an authorized source folder" });
-      continue;
-    }
+  const cachePath = ws.p("inventory", "import-metadata.json");
+  const cache = await readImportCache(cachePath);
+  const cacheUpdates: ImportCache = {};
+  let completed = 0;
+  const requestedConcurrency = options.concurrency;
+  const concurrency = Number.isInteger(requestedConcurrency) && requestedConcurrency! > 0
+    ? Math.min(16, requestedConcurrency!) : defaultImportConcurrency();
+  type FileOutcome = { path: string; probe: Awaited<ReturnType<MediaEngine["probe"]>> } | { path: string; reason: string };
+  const outcomes = await mapConcurrent<string, FileOutcome>(files, concurrency, async (path): Promise<FileOutcome> => {
     try {
+      options.signal?.throwIfAborted();
+      if (!(await ws.isAuthorizedSourcePath(path))) return { path, reason: "not inside an authorized source folder" };
       if (options.validatePath) await validateLocalSource(path, "file");
       const before = await stat(path);
       if (!before.isFile()) throw new Error("La ruta no es un archivo.");
-      const pr = await engine.probe(path);
+      const identity = fileIdentity(await realpath(path), before);
+      const cached = cache[identity];
+      let pr: Awaited<ReturnType<MediaEngine["probe"]>>;
+      let refreshCache = !cached;
+      if (cached) {
+        // A metadata hit never bypasses content integrity: hash the original and only reuse
+        // ffprobe facts when both its digest and filesystem identity still match.
+        const digest = await hashFile(path);
+        const afterHash = await stat(path);
+        if (!sameFileState(before, afterHash)) throw new Error("El archivo cambió durante el análisis.");
+        if (digest === cached.sha256) {
+          pr = { sha256: digest, sizeBytes: cached.sizeBytes, kind: cached.kind, probe: cached.probe };
+        } else {
+          pr = await engine.probe(path);
+          refreshCache = true;
+        }
+      } else {
+        pr = await engine.probe(path);
+      }
+      options.signal?.throwIfAborted();
+      const afterProbe = await stat(path);
+      if (!sameFileState(before, afterProbe) || (options.validatePath && pr.sizeBytes !== afterProbe.size)) {
+        throw new Error("El archivo cambió durante el análisis.");
+      }
       if (options.validatePath) {
         await validateLocalSource(path, "file");
         const after = await stat(path);
@@ -85,6 +177,22 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
           || before.ino !== after.ino || pr.sizeBytes !== after.size) throw new Error("El archivo cambió durante el análisis.");
       }
       if (pr.kind === "other") throw new Error("Formato de medio no reconocido.");
+      if (refreshCache) cacheUpdates[identity] = { sha256: pr.sha256, sizeBytes: pr.sizeBytes, kind: pr.kind, probe: pr.probe };
+      return { path, probe: pr };
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      return { path, reason: (error as Error).message };
+    } finally {
+      completed++;
+      onProgress?.(files.length ? completed / files.length : 1, `Analizando ${path.split(/[\\/]/).pop()}`);
+    }
+  });
+  for (const outcome of outcomes) {
+    if (!("probe" in outcome)) {
+      skipped.push({ path: outcome.path, reason: outcome.reason });
+      continue;
+    }
+    const { path, probe: pr } = outcome;
       const prev = existing.get(pr.sha256);
       const asset: MediaAsset = {
         id: prev?.id ?? newId("asset"),
@@ -102,12 +210,16 @@ export async function importFiles(ws: Workspace, files: string[], onProgress?: (
       };
       imported.push(asset);
       existing.set(asset.sha256, asset);
-    } catch (e) {
-      skipped.push({ path, reason: (e as Error).message });
-    }
   }
   options.signal?.throwIfAborted();
   const updated = new Map((await ws.upsertAssets(imported)).map((asset) => [asset.sha256, asset]));
+  if (Object.keys(cacheUpdates).length) {
+    await withDiskLock(ws.p(".import-metadata.sqlite"), async () => {
+      const latest = await readImportCache(cachePath);
+      const merged = { ...latest, ...cacheUpdates };
+      await writeJson(cachePath, Object.fromEntries(Object.entries(merged).sort(([a], [b]) => a.localeCompare(b))));
+    }).catch(() => undefined);
+  }
   onProgress?.(1, "Importación completada");
   return { imported: [...new Set(imported.map(({ sha256 }) => sha256))].map((hash) => updated.get(hash)!), skipped };
 }

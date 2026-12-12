@@ -13,6 +13,9 @@ describe("API client (real mode)", () => {
     expect(buildRoutePath("listJobs", undefined, { businessId: DEMO_IDS.business })).toBe(
       `/v1/jobs?businessId=${DEMO_IDS.business}`
     );
+    expect(buildRoutePath("listAssets", { businessId: DEMO_IDS.business })).toBe(
+      `/v1/businesses/${DEMO_IDS.business}/assets`
+    );
     expect(API_ROUTES.deliverableUrl.path).toBe("/v1/deliverables/:deliverableId/url");
   });
 
@@ -317,4 +320,12 @@ describe("API client (mock mode fixtures)", () => {
     const link = await client.linkStart(DEMO_IDS.business);
     expect(link.code).toHaveLength(8);
   });
+});
+
+it("keeps web media requests unpaginated unless the caller asks for a limit", async () => {
+  const asset = createInitialMockState().assets[0]!;
+  const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(Response.json(Array.from({ length: 101 }, () => asset)));
+  const client = createApiClient({ baseUrl: "https://api.example.test", mockMode: false, fetchImpl });
+  expect(await client.listAssets(DEMO_IDS.business)).toHaveLength(101);
+  expect(fetchImpl.mock.calls[0]![0]).toBe(`https://api.example.test/v1/businesses/${DEMO_IDS.business}/assets`);
 });
