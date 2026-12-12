@@ -31,6 +31,9 @@ export type ExtensionBridgeStatus =
       paired: boolean;
       lastRunAt: string | null;
       lastResults: ExtensionExternalNetworkResult[];
+      version?: string;
+      browser?: string;
+      os?: string;
     };
 
 export type ExtensionSyncFailureReason =
@@ -115,6 +118,9 @@ export async function queryExtensionStatus(options?: {
     paired: parsed.data.paired,
     lastRunAt: parsed.data.lastRunAt,
     lastResults: parsed.data.lastResults,
+    version: parsed.data.version,
+    browser: parsed.data.browser,
+    os: parsed.data.os,
   };
 }
 

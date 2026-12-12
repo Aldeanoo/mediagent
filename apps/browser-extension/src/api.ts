@@ -7,6 +7,7 @@ import {
   ExtensionPairResponse,
   type AnalyticsIngestItem,
 } from "@mos/schemas/analytics-ingest";
+import { collectClientMetadata } from "./client-metadata.ts";
 import type { Connection } from "./state.ts";
 
 export class ApiError extends Error {}
@@ -57,7 +58,8 @@ async function request<T>(base: string, route: string, schema: ZodType<T>, optio
 }
 
 export async function pair(apiBaseUrl: string, code: string): Promise<Connection> {
-  const parsed = ExtensionPairRequest.safeParse({ code });
+  const client = collectClientMetadata();
+  const parsed = ExtensionPairRequest.safeParse({ code, client });
   if (!parsed.success) {
     throw new ApiError("La API rechazó el código de emparejamiento. Genera un código nuevo en Marketing OS.");
   }
@@ -70,6 +72,6 @@ export function config(connection: Connection): Promise<ExtensionConfig> {
 }
 
 export function ingest(connection: Connection, businessId: string, collectedAt: string, items: AnalyticsIngestItem[]) {
-  const batch = AnalyticsIngestBatch.parse({ source: "extension", collectedAt, items });
+  const batch = AnalyticsIngestBatch.parse({ source: "extension", collectedAt, items, client: collectClientMetadata() });
   return request(connection.apiBaseUrl, `/v1/businesses/${encodeURIComponent(businessId)}/analytics/ingest`, AnalyticsIngestResponse, { token: connection.token, body: batch });
 }
