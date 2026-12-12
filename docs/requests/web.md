@@ -35,7 +35,7 @@ Las propuestas originales se registraron durante el desarrollo de `apps/web`, qu
 
 Resuelto por el orquestador: 1–7 añadidos a API_ROUTES/tipos (incl. setRuleActive y revisionImageUrl). El backend debe filtrar ?businessId= en servidor.
 
-## Pendientes
+## Guía de reels (resuelta)
 
 8. **Guía de reels: las pestañas de inspección son ahora vistas de la barra de la página**
    - Para: orquestador (propietario de `docs/`).
@@ -45,3 +45,4 @@ Resuelto por el orquestador: 1–7 añadidos a API_ROUTES/tipos (incl. setRuleAc
      - `docs/guia-de-uso/05-reels.md:20`: «abre la pestaña **Fotogramas**».
      - Mismo término en `docs/guia-de-uso/05-reels.md:58` y `:79` («La pestaña **Control QA**», «la pestaña **Fotogramas**») y en `docs/guia-de-uso/06-reglas-de-negocio.md:50` («abre la pestaña **Reglas aplicadas**»).
    - Propuesta. Describir las vistas en la barra de la página de la pieza en lugar de pestañas junto al reproductor; en la lista de Estudio siguen como pestañas junto a la decisión.
+   - Aplicada en las guías de [reels](../guia-de-uso/05-reels.md) y [reglas de negocio](../guia-de-uso/06-reglas-de-negocio.md).
