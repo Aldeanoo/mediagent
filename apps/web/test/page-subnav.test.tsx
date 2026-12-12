@@ -82,7 +82,6 @@ it("switches the view in the URL, keeps other params, moves aria-current and foc
   expect(window.location.pathname).toBe("/app/studio");
   expect(new URLSearchParams(window.location.search).get("campaign")).toBe("cmp_1");
   expect(new URLSearchParams(window.location.search).get("tab")).toBe("notifications");
-  expect(window.location.hash).toBe("#top");
   expect(window.history.length).toBe(before + 1);
   expect(currentLinks()).toEqual([screen.getByRole("link", { name: /Avisos/ })]);
   expect(screen.getByRole("link", { name: "Campañas" })).not.toHaveAttribute("aria-current");
@@ -92,6 +91,18 @@ it("switches the view in the URL, keeps other params, moves aria-current and foc
   // Re-selecting the active tab adds no history entry.
   await user.click(screen.getByRole("link", { name: /Avisos/ }));
   expect(window.history.length).toBe(before + 1);
+});
+
+it("switches in place to the same URL the tab links to, dropping the old view's hash", async () => {
+  visit("/app/studio?campaign=cmp_1#importar");
+  const user = userEvent.setup();
+  render(<Page />);
+  const href = screen.getByRole("link", { name: /Avisos/ }).getAttribute("href");
+
+  await user.click(screen.getByRole("link", { name: /Avisos/ }));
+
+  expect(window.location.hash).toBe("");
+  expect(`${window.location.search}${window.location.hash}`).toBe(href);
 });
 
 it("follows the URL on back and forward without a full reload", async () => {

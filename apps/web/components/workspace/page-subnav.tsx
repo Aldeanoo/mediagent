@@ -64,6 +64,8 @@ export function usePageTabs<Id extends string>(tabs: PageTabList<Id>): PageTabs<
     if (id === active) return;
     const url = new URL(window.location.href);
     url.searchParams.set(PAGE_TAB_PARAM, id);
+    // Same URL as `hrefFor`: a hash names an anchor in the view being left.
+    url.hash = "";
     window.history.pushState(null, "", url);
   };
 

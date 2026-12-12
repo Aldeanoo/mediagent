@@ -161,4 +161,11 @@ it("opens Analítica web from an older #umami link without adding a history entr
   expect(screen.getByRole("link", { name: "Analítica web" })).toHaveAttribute("aria-current", "page");
   expect(window.location.search).toBe("?tab=umami");
   expect(window.history.length).toBe(entries);
+
+  // Leaving the view drops #umami, so following an older #umami link again reopens it.
+  await userEvent.setup().click(screen.getByRole("link", { name: "Compilación" }));
+  expect(`${window.location.search}${window.location.hash}`).toBe("?tab=build");
+  window.location.hash = "umami";
+  await waitFor(() => expect(window.location.search).toBe("?tab=umami"));
+  expect(screen.getByRole("link", { name: "Analítica web" })).toHaveAttribute("aria-current", "page");
 });
