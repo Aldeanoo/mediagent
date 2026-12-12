@@ -14,7 +14,7 @@ export function chatLimits(env: NodeJS.ProcessEnv = process.env) {
     global: integer("MOS_CHAT_GLOBAL_PER_HOUR", 300, 1, 50000),
     input: integer("MOS_CHAT_MAX_INPUT_CHARS", 4000, 100, 16000),
     output: integer("MOS_CHAT_MAX_OUTPUT_TOKENS", 3072, 256, 16384),
-    trustedHeader: env.MOS_CHAT_TRUSTED_IP_HEADER?.trim().toLowerCase(),
+    trustedHeader: env.MOS_CHAT_TRUSTED_IP_HEADER?.trim().toLowerCase() || (env.VERCEL === "1" ? "x-real-ip" : undefined),
   };
 }
 

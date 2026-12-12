@@ -27,6 +27,7 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | Guía | Contenido |
 | --- | --- |
 | [Configuración](setup.md) | Requisitos, modos de ejecución, Supabase, MCP y Deska. |
+| [Despliegue gratuito (Vercel + Worker)](despliegue.md) | Despliegue en Vercel Hobby (Web y API), Supabase Auth/Passkeys, worker remoto en PC, respaldo en Colab y Cloudflare Tunnel. |
 | [Demo de cinco minutos](demo-runbook.md) | Preparación y guion de Fuoco Lento. |
 | [Arquitectura](architecture.md) | Versiones de cada pieza, trabajos y sincronización entre equipos. |
 | [Herramientas MCP](mcp-tools.md) | Entradas y salidas de las 33 herramientas locales. |
