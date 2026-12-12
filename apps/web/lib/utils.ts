@@ -84,6 +84,7 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   transcribe: "Transcripción",
   render_preview: "Generar vista previa 720p",
   render_final: "Preparar alta calidad",
+  import_version: "Procesar vídeo subido",
   photo_enhance: "Ajuste de foto",
   qa: "Control de calidad",
   analytics_public_sync: "Actualizar estadísticas públicas",

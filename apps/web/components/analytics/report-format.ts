@@ -23,7 +23,8 @@ const jobLabels: Record<JobStatus, string> = {
 };
 const jobTypeLabels = {
   import: "Importación", proxy: "Proxy", contact_sheet: "Hoja de contacto", transcribe: "Transcripción",
-  render_preview: "Render de previsualización", render_final: "Render de alta calidad", photo_enhance: "Mejora de foto",
+  render_preview: "Render de previsualización", render_final: "Render de alta calidad",
+  import_version: "Vídeo subido", photo_enhance: "Mejora de foto",
   qa: "Control de calidad", analytics_public_sync: "Actualizar estadísticas públicas", build_website: "Compilación web", report: "Informe",
 };
 export const pieceLabel = (status: ContentStatus) => pieceLabels[status];
