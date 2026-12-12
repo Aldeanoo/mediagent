@@ -5,6 +5,7 @@ import { Users } from "lucide-react";
 import { AnalyticsPlatform, Competitor, type Business, type SocialAnalyticsResponse } from "@mos/schemas";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { PAGE_SUBNAV_SCROLL_MARGIN } from "@/components/workspace/page-subnav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -62,7 +63,7 @@ export function Competitors({ business, comparison, onSaved }: {
   }
 
   return (
-    <Card id="competencia" className="scroll-mt-20 min-w-0">
+    <Card id="competencia" className={`${PAGE_SUBNAV_SCROLL_MARGIN} min-w-0`}>
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">

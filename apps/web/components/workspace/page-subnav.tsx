@@ -26,6 +26,12 @@ export type PageTabList<Id extends string> = readonly [PageTab<Id>, ...PageTab<I
 
 export const PAGE_TAB_PARAM = "tab";
 
+/**
+ * Scroll margin for anything scrolled into view on a page with this bar (a sub-view,
+ * an `id` anchor): clears the workspace top bar (h-14) plus this sticky bar (h-12).
+ */
+export const PAGE_SUBNAV_SCROLL_MARGIN = "scroll-mt-30";
+
 export interface PageTabs<Id extends string> {
   readonly tabs: PageTabList<Id>;
   readonly active: Id;
@@ -274,7 +280,7 @@ export function PageSubview<Id extends string>({
       tabIndex={-1}
       aria-label={tab.label}
       hidden={!active}
-      className={cn("min-w-0 scroll-mt-30 outline-none", className)}
+      className={cn("min-w-0 outline-none", PAGE_SUBNAV_SCROLL_MARGIN, className)}
     >
       {children}
     </section>
