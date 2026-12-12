@@ -166,7 +166,7 @@ export function AssistantChat({ variant, pathname, headingId, actions }: {
   // On /app/chat this is the page title; in the drawer it sits under the host page's h1.
   const Heading = variant === "page" ? "h1" : "h2";
   return (
-    <section aria-labelledby={headingId} className={cn(
+    <section aria-labelledby={headingId} data-chat-page={variant === "page" || undefined} className={cn(
       "flex min-w-0 flex-col overflow-hidden bg-background text-foreground",
       // The page variant fills the flex column its host gives it. The message list scrolls; when the fixed
       // rows plus the list's minimum height do not fit, the section grows and the page scrolls too.
