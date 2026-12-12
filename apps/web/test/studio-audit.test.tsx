@@ -9,7 +9,10 @@ import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
 import { loadUploadSession, uploadIntakeFile } from "../lib/intake-upload.ts";
 
 const { useWorkspace, query } = vi.hoisted(() => ({ useWorkspace: vi.fn(), query: new URLSearchParams() }));
-vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace }));
+vi.mock("@/components/providers/workspace-provider", () => ({
+  useWorkspace,
+  useActiveBundleOptional: () => useWorkspace().activeBundle ?? null,
+}));
 vi.mock("next/navigation", () => ({ useSearchParams: () => query }));
 vi.mock("@/lib/api", async (load) => ({
   ...await load<typeof import("../lib/api.ts")>(),

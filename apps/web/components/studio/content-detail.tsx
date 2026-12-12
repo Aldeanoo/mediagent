@@ -82,6 +82,7 @@ import {
   type PageTabs,
 } from "@/components/workspace/page-subnav";
 import { FeedbackForm, type FeedbackFormPayload } from "./feedback-form.tsx";
+import { MissingProfileNotice, useProfileGate } from "@/components/workspace/missing-profile-notice";
 import { RevisionRecovery } from "./revision-recovery.tsx";
 import { UploadedVersionSummary, UploadNoticeList, useVersionUpload, VersionUploadProgress } from "./version-upload.tsx";
 import {
@@ -230,6 +231,7 @@ export function ContentDetail({
   );
   const [compareOpen, setCompareOpen] = React.useState(false);
   const [changesDialogOpen, setChangesDialogOpen] = React.useState(false);
+  const profileGate = useProfileGate("revise-content", businessId);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [actionBusy, setActionBusy] = React.useState(false);
@@ -1219,6 +1221,7 @@ export function ContentDetail({
                           Describe los cambios. La versión en uso no cambia hasta que elijas «Usar esta versión».
                         </DialogDescription>
                       </DialogHeader>
+                      <MissingProfileNotice action="revise-content" missing={profileGate.missing} />
                       <FeedbackForm
                         key={activeRevision.id}
                         revisionId={activeRevision.id}

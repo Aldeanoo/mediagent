@@ -34,7 +34,10 @@ const {
 }));
 
 vi.mock("next/navigation", () => import("./history-search-params.ts"));
-vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace: () => workspace }));
+vi.mock("@/components/providers/workspace-provider", () => ({
+  useWorkspace: () => workspace,
+  useActiveBundleOptional: () => null,
+}));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/api.ts")>()),
   api: { analyticsReport, socialAnalytics, webAnalytics, confirmManualPreparation },

@@ -32,6 +32,7 @@ import {
   type PageTabs,
 } from "@/components/workspace/page-subnav";
 import { useWorkspace } from "@/components/providers/workspace-provider";
+import { MissingProfileNotice, useProfileGate } from "@/components/workspace/missing-profile-notice";
 import {
   EmptyStateCard,
   EntityStatusBadge,
@@ -584,6 +585,7 @@ function WebsiteBuilds({
   isMock: boolean;
 }) {
   const { refreshAll } = useWorkspace();
+  const profileGate = useProfileGate("generate-website", businessId);
   const [build, setBuild] = useState<LatestWebsiteBuild>();
   const [refresh, setRefresh] = useState(0);
   const [loadError, setLoadError] = useState(false);
@@ -1108,6 +1110,8 @@ function WebsiteBuilds({
             </div>
           </dl>
 
+          <MissingProfileNotice action="generate-website" missing={profileGate.missing} />
+
           {isMock ? (
             <p className="text-xs text-muted-foreground">
               En modo demostración no se encola una compilación real; conecta la API y tu equipo vinculado para compilar el paquete Astro.
@@ -1129,7 +1133,7 @@ function WebsiteBuilds({
               onClick={() => void confirmGeneration()}
             >
               {submitting ? <Spinner aria-hidden="true" data-icon="inline-start" /> : null}
-              {submitting ? "Enviando…" : "Generar sitio"}
+              {submitting ? "Enviando…" : profileGate.missing.length > 0 ? "Continuar igual" : "Generar sitio"}
             </Button>
           </DialogFooter>
         </DialogContent>
