@@ -7,7 +7,7 @@ import { Command } from "commander";
 import { z } from "zod";
 import { apiOrigin, configDir, loadCredentials, loadEnv, loadSettings, root, saveCredentials, saveSettings } from "./config.ts";
 import { doctor } from "./doctor.ts";
-import { detectDeviceCapabilities, loadAdapter } from "./modules.ts";
+import { detectDeviceCapabilities, detectDeviceMetadata, loadAdapter } from "./modules.ts";
 import { workerLoop } from "./worker.ts";
 
 loadEnv();
@@ -57,8 +57,9 @@ program.command("link").alias("login").description("Enlaza el equipo con el cód
     const settings = await loadSettings();
     const apiUrl = origin(settings?.apiUrl ?? (await loadCredentials())?.apiUrl);
     const capabilities = await detectDeviceCapabilities();
+    const metadata = await detectDeviceMetadata({ workspaceDir: settings?.workspaceDir, businessId: settings?.businessId });
     const linked = await createApiClient({ baseUrl: apiUrl })("linkComplete", {
-      body: LinkCompleteBody.parse({ code: options.code.trim().toUpperCase(), deviceName: options.name, capabilities }),
+      body: LinkCompleteBody.parse({ code: options.code.trim().toUpperCase(), deviceName: options.name, capabilities, metadata }),
     });
     await saveCredentials({ ...linked, apiUrl });
     console.log("Dispositivo enlazado", linked.deviceId);
@@ -130,7 +131,8 @@ program.command("worker").description("Reclama y ejecuta trabajos locales.")
     const { call, credentials, apiUrl } = await session();
     const stored = await loadSettings();
     const workspaceDir = options.workspaceDir ?? (stored?.apiUrl === apiUrl ? stored.workspaceDir : undefined);
-    await workerLoop(call, { ...options, workspaceDir, deviceId: credentials.deviceId });
+    const businessId = stored?.apiUrl === apiUrl ? stored.businessId : credentials.businessIds[0];
+    await workerLoop(call, { ...options, workspaceDir, businessId, deviceId: credentials.deviceId });
   });
 
 try {

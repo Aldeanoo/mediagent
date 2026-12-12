@@ -1,4 +1,4 @@
-import { Device, Job, Notification, newId } from "@mos/schemas";
+import { ANALYTICS_EXTENSION_NAME, Device, type DeviceMetadata, Job, Notification, newId } from "@mos/schemas";
 import { addSeconds, transition } from "./queue.ts";
 import { type AnyRow, type Claim, type Entity, type EntityData, type LinkedDevice, type ListPage, type PendingLink,
   type Repo, type Row, type Transaction } from "./repo.ts";
@@ -7,7 +7,7 @@ interface State {
   rows: Map<string, AnyRow>;
   organizations: Map<string, Set<string>>;
   links: Map<string, PendingLink>;
-  devices: Map<string, LinkedDevice & { revokedAt?: string; lastSeenAt?: string }>;
+  devices: Map<string, LinkedDevice & { pairedAt?: string; revokedAt?: string; lastSeenAt?: string }>;
   leaseSeconds: Map<string, number>;
 }
 
@@ -86,6 +86,7 @@ class MemoryTransaction implements Transaction {
     if (!device || device.revokedAt || !claim.businessIds.includes(device.businessId)) return null;
     device.lastSeenAt = now;
     if (claim.capabilities) device.capabilities = claim.capabilities;
+    if (claim.metadata) device.metadata = { ...(device.metadata ?? {}), ...claim.metadata };
     const jobs = (await this.list("job", claim.businessIds)).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
     for (let row of jobs) {
       let job = row.data;
@@ -135,10 +136,19 @@ class MemoryTransaction implements Transaction {
     return !!device && device.businessId === businessId && !device.revokedAt;
   }
 
-  private deviceSchema(device: LinkedDevice & { revokedAt?: string; lastSeenAt?: string }) {
+  private deviceSchema(device: LinkedDevice & { pairedAt?: string; revokedAt?: string; lastSeenAt?: string }) {
+    const kind = device.kind ?? (device.name === ANALYTICS_EXTENSION_NAME ? "extension" : "worker");
+    const onlineWindowMs = kind === "extension" ? 86_400_000 : 180_000;
+    const activityStamp = [device.lastSeenAt, device.metadata?.lastIngestAt, device.metadata?.lastReadAt]
+      .filter((value): value is string => Boolean(value))
+      .sort()
+      .at(-1);
     return Device.parse({
-      ...device, businessIds: [device.businessId],
-      workerOnline: !device.revokedAt && !!device.lastSeenAt && Date.parse(device.lastSeenAt) > this.clock() - 180_000,
+      ...device,
+      kind,
+      businessIds: [device.businessId],
+      pairedAt: device.pairedAt,
+      workerOnline: !device.revokedAt && !!activityStamp && Date.parse(activityStamp) > this.clock() - onlineWindowMs,
     });
   }
 
@@ -149,6 +159,16 @@ class MemoryTransaction implements Transaction {
   async deviceById(id: string) {
     const item = [...this.state.devices.values()].find((device) => device.id === id);
     return item && { ...this.deviceSchema(item), businessId: item.businessId };
+  }
+
+  async touchDevice(id: string, businessId: string, patch?: { metadata?: DeviceMetadata }) {
+    const item = [...this.state.devices.values()].find((device) => device.id === id && device.businessId === businessId && !device.revokedAt);
+    if (!item) return;
+    item.lastSeenAt = await this.now();
+    if (patch?.metadata) {
+      const cleaned = Object.fromEntries(Object.entries(patch.metadata).filter(([, v]) => v !== undefined));
+      item.metadata = { ...(item.metadata ?? {}), ...cleaned };
+    }
   }
 
   async revokeDevice(id: string) {
@@ -173,7 +193,8 @@ class MemoryTransaction implements Transaction {
     const link = this.state.links.get(hash);
     if (!link || Date.parse(link.expiresAt) <= Date.parse(now)) return;
     this.state.links.delete(hash);
-    const device = { ...input, businessId: link.businessId };
+    const kind = input.kind ?? (input.name === ANALYTICS_EXTENSION_NAME ? "extension" : "worker");
+    const device = { ...input, kind, businessId: link.businessId, pairedAt: now, lastSeenAt: now };
     this.state.devices.set(device.tokenHash, device);
     return device;
   }

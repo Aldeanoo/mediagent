@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { platform } from "node:os";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { HardwareReport } from "@mos/schemas";
+import { type DeviceMetadata, HardwareReport } from "@mos/schemas";
 import { z } from "zod";
 import type { WorkspaceAdapter, createApiClient } from "@mos/sync";
 import { root } from "./config.ts";
@@ -57,4 +58,36 @@ export async function detectDeviceCapabilities(): Promise<HardwareReport | undef
   } catch {
     return undefined;
   }
+}
+
+export async function detectDeviceMetadata(options?: {
+  workspaceDir?: string;
+  businessId?: string;
+}): Promise<DeviceMetadata> {
+  const osLabel = platform() === "win32" ? "Windows" : platform() === "darwin" ? "macOS" : "Linux";
+  const workspaceDir = options?.workspaceDir
+    ? resolve(options.workspaceDir)
+    : resolve(root, process.env.MOS_WORKSPACES_DIR || "workspaces");
+  let sourceFolders: string[] | undefined;
+  if (options?.businessId) {
+    try {
+      const mod = await workspaceModule("@mos/workspace", "packages/workspace");
+      const Workspace = mod?.Workspace as {
+        open?: (ref: string, dir: string) => Promise<{ sources(): Promise<Array<{ path: string }>> }>;
+      } | undefined;
+      if (typeof Workspace?.open === "function") {
+        const ws = await Workspace.open(options.businessId, workspaceDir);
+        const folders = (await ws.sources()).map((source) => source.path).filter(Boolean).slice(0, 20);
+        if (folders.length) sourceFolders = folders;
+      }
+    } catch {
+      // Optional: workspace may not exist locally yet.
+    }
+  }
+  return {
+    os: osLabel,
+    platform: process.platform,
+    workspaceDir,
+    ...(sourceFolders ? { sourceFolders } : {}),
+  };
 }

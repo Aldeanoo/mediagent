@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Job } from "@mos/schemas";
+import { ANALYTICS_EXTENSION_NAME, type DeviceMetadata, Job } from "@mos/schemas";
 import { columns, decodeDevice, tables, type DeviceRow } from "./postgres-repo.ts";
 import { addSeconds } from "./queue.ts";
 import {
@@ -17,6 +17,19 @@ type Operation =
 
 type RestResult<T> = { data: T | null; error: { code?: string } | null };
 const key = (entity: Entity, id: string) => entity + ":" + id;
+
+const DEVICE_COLUMNS = "id,name,kind,business_id,paired_at,last_seen_at,revoked_at,updated_at,capabilities,metadata";
+const LEGACY_DEVICE_COLUMNS = "id,name,business_id,last_seen_at,revoked_at,updated_at,capabilities";
+
+function isMissingColumnError(error: { code?: string } | null | undefined) {
+  return error?.code === "42703" || error?.code === "PGRST204";
+}
+
+function cleanMetadata(metadata?: DeviceMetadata): Record<string, unknown> | undefined {
+  if (!metadata) return undefined;
+  const entries = Object.entries(metadata).filter(([, value]) => value !== undefined);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
 
 function unwrap<T>(result: RestResult<T>): T | null {
   if (result.error) {
@@ -132,9 +145,22 @@ class SupabaseTransaction implements Transaction {
   async claimJob(claim: Claim): Promise<Job | null> {
     const businessId = claim.businessIds[0];
     if (!businessId) return null;
-    if (claim.capabilities) {
-      unwrap(await this.client.from("devices").update({ capabilities: claim.capabilities })
-        .eq("id", claim.worker).eq("business_id", businessId).is("revoked_at", null));
+    if (claim.capabilities || claim.metadata) {
+      const cleanedMeta = cleanMetadata(claim.metadata);
+      const patch: Record<string, unknown> = {};
+      if (claim.capabilities) patch.capabilities = claim.capabilities;
+      if (cleanedMeta) {
+        const current = await this.deviceById(claim.worker);
+        patch.metadata = { ...(current?.metadata ?? {}), ...cleanedMeta };
+      }
+      const update = await this.client.from("devices").update(patch)
+        .eq("id", claim.worker).eq("business_id", businessId).is("revoked_at", null);
+      if (isMissingColumnError(update.error) && claim.capabilities) {
+        unwrap(await this.client.from("devices").update({ capabilities: claim.capabilities })
+          .eq("id", claim.worker).eq("business_id", businessId).is("revoked_at", null));
+      } else {
+        unwrap(update);
+      }
     }
     const response = unwrap(await this.client.rpc("mos_claim_device", {
       p_types: claim.types, p_device: claim.worker, p_lease: claim.leaseSeconds, p_business: businessId,
@@ -165,15 +191,39 @@ class SupabaseTransaction implements Transaction {
   }
 
   async devices(businessId: string) {
-    const rows = unwrap(await this.client.from("devices").select("id,name,business_id,last_seen_at,revoked_at,capabilities")
-      .eq("business_id", businessId).order("id")) as DeviceRow[] | null;
+    const res = await this.client.from("devices").select(DEVICE_COLUMNS)
+      .eq("business_id", businessId).order("id");
+    const rows = (isMissingColumnError(res.error)
+      ? unwrap(await this.client.from("devices").select(LEGACY_DEVICE_COLUMNS).eq("business_id", businessId).order("id"))
+      : unwrap(res)) as DeviceRow[] | null;
     return (rows ?? []).map(decodeDevice);
   }
 
   async deviceById(id: string) {
-    const row = unwrap(await this.client.from("devices").select("id,name,business_id,last_seen_at,revoked_at,capabilities")
-      .eq("id", id).maybeSingle()) as DeviceRow | null;
+    const res = await this.client.from("devices").select(DEVICE_COLUMNS)
+      .eq("id", id).maybeSingle();
+    const row = (isMissingColumnError(res.error)
+      ? unwrap(await this.client.from("devices").select(LEGACY_DEVICE_COLUMNS).eq("id", id).maybeSingle())
+      : unwrap(res)) as DeviceRow | null;
     return row ? { ...decodeDevice(row), businessId: row.business_id } : undefined;
+  }
+
+  async touchDevice(id: string, businessId: string, patch?: { metadata?: DeviceMetadata }) {
+    const now = new Date().toISOString();
+    const cleanedMeta = cleanMetadata(patch?.metadata);
+    const payload: Record<string, unknown> = { last_seen_at: now };
+    if (cleanedMeta) {
+      const existing = await this.deviceById(id);
+      payload.metadata = { ...(existing?.metadata ?? {}), ...cleanedMeta };
+    }
+    const res = await this.client.from("devices").update(payload)
+      .eq("id", id).eq("business_id", businessId).is("revoked_at", null);
+    if (isMissingColumnError(res.error)) {
+      unwrap(await this.client.from("devices").update({ last_seen_at: now })
+        .eq("id", id).eq("business_id", businessId).is("revoked_at", null));
+      return;
+    }
+    unwrap(res);
   }
 
   async revokeDevice(id: string) {
@@ -197,11 +247,28 @@ class SupabaseTransaction implements Transaction {
       p_hash: hash, p_device_id: device.id, p_name: device.name, p_device_hash: device.tokenHash,
     }));
     if (typeof businessId !== "string") return undefined;
-    if (device.capabilities) {
-      unwrap(await this.client.from("devices").update({ capabilities: device.capabilities })
+    const kind = device.kind ?? (device.name === ANALYTICS_EXTENSION_NAME ? "extension" : "worker");
+    const now = new Date().toISOString();
+    const fullPatch: Record<string, unknown> = {
+      kind,
+      paired_at: now,
+      last_seen_at: now,
+      ...(device.capabilities ? { capabilities: device.capabilities } : {}),
+      ...(device.metadata ? { metadata: cleanMetadata(device.metadata) } : {}),
+    };
+    const update = await this.client.from("devices").update(fullPatch)
+      .eq("id", device.id).eq("business_id", businessId);
+    if (isMissingColumnError(update.error)) {
+      const legacyPatch: Record<string, unknown> = {
+        last_seen_at: now,
+        ...(device.capabilities ? { capabilities: device.capabilities } : {}),
+      };
+      unwrap(await this.client.from("devices").update(legacyPatch)
         .eq("id", device.id).eq("business_id", businessId));
+    } else {
+      unwrap(update);
     }
-    return { ...device, businessId };
+    return { ...device, kind, businessId };
   }
 }
 

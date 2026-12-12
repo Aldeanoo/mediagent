@@ -104,14 +104,37 @@ export const Notification = z.object({
 });
 export type Notification = z.infer<typeof Notification>;
 
+export const DeviceKind = z.enum(["worker", "extension"]);
+export type DeviceKind = z.infer<typeof DeviceKind>;
+
+export const DeviceMetadata = z.object({
+  browser: z.string().trim().min(1).max(80).optional(),
+  browserVersion: z.string().trim().min(1).max(40).optional(),
+  os: z.string().trim().min(1).max(80).optional(),
+  platform: z.string().trim().min(1).max(80).optional(),
+  extensionVersion: z.string().trim().min(1).max(40).optional(),
+  extensionId: z.string().trim().min(1).max(64).optional(),
+  userAgent: z.string().trim().min(1).max(320).optional(),
+  lastReadAt: IsoDate.optional(),
+  lastIngestAt: IsoDate.optional(),
+  lastIngestAccepted: z.number().int().nonnegative().optional(),
+  workspaceDir: z.string().trim().min(1).max(400).optional(),
+  sourceFolders: z.array(z.string().trim().min(1).max(400)).max(20).optional(),
+  cliVersion: z.string().trim().min(1).max(40).optional(),
+});
+export type DeviceMetadata = z.infer<typeof DeviceMetadata>;
+
 export const Device = z.object({
   id: DeviceId,
   name: z.string(),
+  kind: DeviceKind.default("worker"),
   /** linked business scope */
   businessIds: z.array(BusinessId),
   workerOnline: z.boolean().default(false),
+  pairedAt: IsoDate.optional(),
   lastSeenAt: IsoDate.optional(),
   revokedAt: IsoDate.optional(),
   capabilities: HardwareReport.optional(),
+  metadata: DeviceMetadata.optional(),
 });
 export type Device = z.infer<typeof Device>;

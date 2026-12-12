@@ -32,7 +32,17 @@ test("pairs a single-use extension, enforces route and business scope, and dedup
   const wrongPurpose = await req("/v1/link/complete", "POST", { code, deviceName: "Local worker" });
   expect(wrongPurpose.status).toBe(400);
 
-  const pair = await req("/v1/extension/pair", "POST", { code });
+  const pair = await req("/v1/extension/pair", "POST", {
+    code,
+    client: {
+      browser: "Chrome",
+      browserVersion: "131",
+      os: "Windows",
+      platform: "Windows",
+      extensionVersion: "1.0.0",
+      extensionId: "boaceooedcmicgcmfklgcomgafdhddbc",
+    },
+  });
   expect(pair.status).toBe(200);
   expect(pair.headers.get("access-control-allow-origin")).toBe(origin);
   const { token } = await pair.json();
@@ -86,6 +96,36 @@ test("pairs a single-use extension, enforces route and business scope, and dedup
   const devices = await (await req(root + "/devices")).json();
   expect(JSON.stringify(devices)).not.toContain(token);
   const extension = devices.find((device: { name: string }) => device.name === "Extensión de Marketing OS");
+  expect(extension).toMatchObject({
+    kind: "extension",
+    workerOnline: true,
+    metadata: {
+      browser: "Chrome",
+      browserVersion: "131",
+      os: "Windows",
+      extensionVersion: "1.0.0",
+      lastIngestAccepted: 2,
+    },
+  });
+  const extStatusRes = await req("/v1/extension/status?businessId=" + business.id);
+  expect(extStatusRes.status).toBe(200);
+  const extStatus = await extStatusRes.json();
+  expect(extStatus).toMatchObject({
+    paired: true,
+    connected: true,
+    activeCount: 1,
+    browser: "Chrome",
+    os: "Windows",
+    extensionVersion: "1.0.0",
+    recentReadingsCount: 2,
+  });
+  expect(extStatus.lastIngestAt).toBeTruthy();
+  const sysStatusRes = await req("/v1/system/status");
+  expect(sysStatusRes.status).toBe(200);
+  expect(await sysStatusRes.json()).toMatchObject({ apiOk: true, database: "memory" });
   expect((await req("/v1/devices/" + extension.id + "/revoke", "POST")).status).toBe(200);
   expect((await req("/v1/extension/config", "GET", undefined, token)).status).toBe(401);
+  const afterRevoke = await (await req("/v1/extension/status?businessId=" + business.id)).json();
+  expect(afterRevoke.paired).toBe(false);
+  expect(afterRevoke.activeCount).toBe(0);
 });

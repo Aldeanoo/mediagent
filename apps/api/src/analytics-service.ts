@@ -184,6 +184,32 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       return new Set(daily.flatMap(({ reading }) => reading?.source === "extension" && reading.status === "ok" && reading.collectedAt >= since
         ? [reading.profileUrl] : []));
     },
+    async extensionSummary(businessId: string, now: string): Promise<{
+      latestCollectedAt?: string;
+      recentCount24h: number;
+      totalReadings: number;
+    }> {
+      const store = await storeFor(businessId);
+      const nowMs = Date.parse(now);
+      const since24h = new Date(nowMs - 86_400_000).toISOString();
+      const lookback = new Date(nowMs - 30 * 86_400_000).toISOString().slice(0, 10);
+      const daily = await store.listDailySnapshots(businessId, lookback);
+      const timestamps: string[] = [];
+      let recentCount24h = 0;
+      for (const snap of daily) {
+        if (snap.source !== "extension" && snap.reading?.source !== "extension") continue;
+        const stamp = snap.reading?.collectedAt ?? (snap.date ? `${snap.date}T00:00:00.000Z` : undefined);
+        if (!stamp) continue;
+        timestamps.push(stamp);
+        if (stamp >= since24h) recentCount24h += 1;
+      }
+      timestamps.sort();
+      return {
+        latestCollectedAt: timestamps.at(-1),
+        recentCount24h,
+        totalReadings: timestamps.length,
+      };
+    },
     async listIntegrations(businessId: string, actor: Actor): Promise<IntegrationSummary[]> {
       const { business } = await loadBusinessAndContents(businessId, actor);
       return buildIntegrationSummaries(business);
