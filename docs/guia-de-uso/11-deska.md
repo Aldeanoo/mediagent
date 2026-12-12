@@ -70,20 +70,21 @@ El repositorio incluye [`.mcp.json`](../../.mcp.json) en la raíz para cualquier
 2. Comprueba que el servidor responde llamando a `list_businesses` y después a `get_business` con `{"business": "fuoco-lento"}`.
 3. Todas las herramientas (salvo `list_businesses`, `create_business` y `check_hardware`) aceptan `business?` (slug o ID); si se omite, usan `MOS_DEFAULT_BUSINESS` o el único negocio local existente.
 
-### Flujo recomendado y herramientas principales (33 herramientas)
+### Flujo recomendado y herramientas principales (41 herramientas)
 
-El servidor [`packages/mcp/src/server.ts`](../../packages/mcp/src/server.ts) expone **33 herramientas**. El orden de trabajo recomendado para un agente es:
+El servidor [`packages/mcp/src/server.ts`](../../packages/mcp/src/server.ts) expone **41 herramientas**. El orden de trabajo recomendado para un agente es:
 
 1. **Contexto del negocio:** `list_businesses`, `get_business`, `create_business`, `update_business`, `add_rule`, `set_rule_active`, `check_hardware`.
 2. **Inventario (sin tocar originales):** `preview_source_folder` → confirmación humana → `add_source_folder` + `import_media` (con el `manifest` de la vista previa) → `wait_for_jobs` → `list_media` → `prepare_media` (`contact_sheet`, `transcribe`, `proxy`, `photo_enhance`) → `get_contact_sheet` / `get_transcript` → `record_media_analysis`.
 3. **Producción y revisión de reels:** `create_campaign` → `create_content` → `render_preview` → `wait_for_jobs` → `get_content` (revisar QA y storyboard) → `get_panel_snapshot` → si hay cambios: `request_changes` (`learnRule: true` por defecto) y nuevo `render_preview` (`mode: "new"` crea otra versión, `mode: "replace"` rehace la actual) → cuando el usuario elija una versión: `use_revision` (encola su alta calidad si no la tiene). Un vídeo ya editado entra como versión nueva con `upload_version`. *(Para trabajos fallidos, `get_job_status` / `retry_job`.)*
 4. **Calendario, informes y web:** `get_calendar`, `set_calendar`, `write_report`, `list_reports`, `generate_website`, `preview_website`.
+5. **Referencias de estilo:** `add_style_reference` → `get_style_reference` → `record_style_analysis` → `apply_style_to_content` o `save_business_style`; además `list_styles`, `update_style_profile` y `delete_style_reference`. Ver [Referencias de estilo](15-referencias-de-estilo.md).
 
-Consulta los parámetros exactos de las 33 herramientas en [Referencia de herramientas MCP](../mcp-tools.md).
+Consulta los parámetros exactos de las 41 herramientas en [Referencia de herramientas MCP](../mcp-tools.md).
 
 ## 3. Skills del repositorio (`skills/`)
 
-El repositorio incluye **6 skills operativas** en `skills/` para que tu agente siga el procedimiento exacto de cada fase sin saltarse controles:
+El repositorio incluye **7 skills operativas** en `skills/` para que tu agente siga el procedimiento exacto de cada fase sin saltarse controles:
 
 | Skill | Archivo | Cuándo activarla |
 | --- | --- | --- |
@@ -93,6 +94,7 @@ El repositorio incluye **6 skills operativas** en `skills/` para que tu agente s
 | `quality-control` | [`skills/quality-control/SKILL.md`](../../skills/quality-control/SKILL.md) | Pasar la puerta de QA técnica, visual (storyboard y zonas seguras 9:16) y de reglas tras cada `render_preview`, alta calidad de `use_revision` o `upload_version`. |
 | `content-calendar` | [`skills/content-calendar/SKILL.md`](../../skills/content-calendar/SKILL.md) | Proponer 2 semanas de calendario usando solo piezas con versión en uso y redactar copy nativo por red. |
 | `website-studio` | [`skills/website-studio/SKILL.md`](../../skills/website-studio/SKILL.md) | Generar y previsualizar el sitio Astro con las versiones en uso y gestionar peticiones del panel. |
+| `style-reference` | [`skills/style-reference/SKILL.md`](../../skills/style-reference/SKILL.md) | Analizar un vídeo de referencia y aplicar o guardar su perfil de edición. |
 
 > **Nota para mantenedores:** `skills/` es la única copia versionada. `.claude/skills/` y `.agents/skills/` se generan desde ahí en cada `pnpm install` (o con `pnpm skills`) y están en `.gitignore`. Edita siempre `skills/<nombre>/SKILL.md`; los cambios en las copias generadas se pierden.
 

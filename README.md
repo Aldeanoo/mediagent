@@ -77,7 +77,7 @@ Una fecha confirmada del calendario exige una versión en uso, y la web solo pub
 Empieza por el **[Índice de la guía de uso](docs/guia-de-uso/00-indice.md)** o salta directamente al tema que necesites:
 
 - **Empezar:** [01. Qué es Marketing OS](docs/guia-de-uso/01-que-es.md) · [02. Instalación, `.env` y Supabase](docs/guia-de-uso/02-instalacion.md) · [03. Tu primer negocio](docs/guia-de-uso/03-primer-negocio.md)
-- **Producción:** [04. Material y carpetas fuente](docs/guia-de-uso/04-material.md) · [05. Reels, revisiones y QA](docs/guia-de-uso/05-reels.md) · [06. Reglas del negocio](docs/guia-de-uso/06-reglas-de-negocio.md) · [07. Calendario](docs/guia-de-uso/07-calendario.md)
+- **Producción:** [04. Material y carpetas fuente](docs/guia-de-uso/04-material.md) · [05. Reels, revisiones y QA](docs/guia-de-uso/05-reels.md) · [06. Reglas del negocio](docs/guia-de-uso/06-reglas-de-negocio.md) · [07. Calendario](docs/guia-de-uso/07-calendario.md) · [15. Referencias de estilo](docs/guia-de-uso/15-referencias-de-estilo.md)
 - **Web y métricas:** [08. Estudio web (Astro y Umami)](docs/guia-de-uso/08-estudio-web.md) · [09. Analíticas y extensión Chrome/Edge](docs/guia-de-uso/09-analiticas.md)
 - **Agentes y ajuste:** [10. Asistente (`Ctrl+J`)](docs/guia-de-uso/10-asistente.md) · [11. Deska, MCP y skills](docs/guia-de-uso/11-deska.md) · [12. Configuración y temas](docs/guia-de-uso/12-configuracion-y-temas.md)
 - **Ayuda:** [13. Solución de problemas](docs/guia-de-uso/13-solucion-de-problemas.md) · [14. Seguridad y privacidad](docs/guia-de-uso/14-seguridad-y-privacidad.md)
@@ -86,8 +86,8 @@ Empieza por el **[Índice de la guía de uso](docs/guia-de-uso/00-indice.md)** o
 
 | Interfaz | Para qué sirve |
 | --- | --- |
-| Repo, agente y CLI | El servidor MCP trabaja por stdio sobre el espacio local (33 herramientas y 6 skills). La CLI (`marketing-os`) enlaza el equipo con la API, reporta sus capacidades de hardware, sincroniza y ejecuta la cola remota. |
-| [Web App](apps/web/README.md) | Landings por vertical (`/para/<vertical>`), acceso configurable, onboarding en 5 pasos, subida e indexación de contenido sin doble subida, revisión, asistente lateral (`Ctrl+J`), búsqueda (`Ctrl+K`), reglas con imágenes, calendario interactivo, estudio web, analíticas y temas claro/oscuro/personalizado. La web pública también tiene versión en inglés (`/en`). |
+| Repo, agente y CLI | El servidor MCP trabaja por stdio sobre el espacio local (41 herramientas y 7 skills). La CLI (`marketing-os`) enlaza el equipo con la API, reporta sus capacidades de hardware, sincroniza y ejecuta la cola remota. |
+| [Web App](apps/web/README.md) | Landings por vertical (`/para/<vertical>`), acceso configurable, onboarding en 5 pasos, subida e indexación de contenido sin doble subida, revisión, asistente lateral (`Ctrl+J`), búsqueda (`Ctrl+K`), reglas con imágenes, referencias de estilo, calendario interactivo, estudio web, analíticas y temas claro/oscuro/personalizado. La web pública también tiene versión en inglés (`/en`). |
 | [Extensión de navegador](docs/browser-extension.md) | Extensión MV3 para Chrome/Edge (ID fijo `boaceooedcmicgcmfklgcomgafdhddbc`) que recoge estadísticas de Instagram, TikTok, YouTube y Facebook desde tu sesión sin cookies ni claves OAuth. |
 | [Community Panel de Deska](apps/deska-panel/README.md) | Reproduce vistas previas empaquetadas, admite alta de contenido por ruta local y guarda decisiones para que el agente las tramite mediante 15 Panel Actions. |
 

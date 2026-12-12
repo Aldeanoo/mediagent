@@ -15,7 +15,7 @@
 **Product category:** Sistema operativo de marketing guiado por agentes (agent-first marketing OS) para negocios locales y de oficio; vive entre editores de vídeo cortos asistidos por IA y agencias de contenido mensual.
 
 **Product type:** Núcleo local-first de código propietario (monorepo TypeScript + adaptador Python) accesible desde tres superficies que comparten los mismos IDs, estados y versiones:
-1. Repositorio local con tu propio agente por servidor MCP (`@mos/mcp`, 33 herramientas sobre stdio) y CLI (`marketing-os`).
+1. Repositorio local con tu propio agente por servidor MCP (`@mos/mcp`, 41 herramientas sobre stdio) y CLI (`marketing-os`).
 2. Web App en navegador (`apps/web`, Next.js) respaldada por API Hono (`apps/api`, puerto 8787) y Supabase Auth/Storage/Realtime.
 3. Community Panel de Deska (`apps/deska-panel`), con revisión sin red y cola local de decisiones.
 
@@ -51,7 +51,7 @@
 | Persona | Cares about | Challenge | Value we promise |
 |---|---|---|---|
 | **Dueño de negocio con oficio** (Decision Maker / Reviewer) | Llenar mesas entre semana, recibir encargos, sonar auténtico y no dedicar la noche a editar vídeo | Graba en el móvil durante el servicio, pero los clips mueren en la galería; las agencias son caras y genéricas, y editar a mano le quita horas de oficio | Revisa previews de 720p en minutos desde la Web App o el panel de Deska, corrige en su idioma y solo pone en uso la versión que representa su casa |
-| **Operador técnico / Creador con agente** (Technical Influencer / Implementer) | Control local de archivos, reproducibilidad, contratos estrictos y cero caja negra | Conectar FFmpeg, transcripciones, versiones y webs a mano para un cliente o negocio familiar es frágil y se rompe entre herramientas | Un núcleo con esquemas Zod, 33 herramientas MCP, worker local con leases e idempotencia y proyecto Astro reproducible en ZIP |
+| **Operador técnico / Creador con agente** (Technical Influencer / Implementer) | Control local de archivos, reproducibilidad, contratos estrictos y cero caja negra | Conectar FFmpeg, transcripciones, versiones y webs a mano para un cliente o negocio familiar es frágil y se rompe entre herramientas | Un núcleo con esquemas Zod, 41 herramientas MCP, worker local con leases e idempotencia y proyecto Astro reproducible en ZIP |
 | **Micro-agencia / Freelance de redes** (Champion) | Escalar cuentas locales sin rehacer el briefing cada lunes | Cada cliente repite las mismas correcciones de tono, encuadre y subtítulos por WhatsApp | Memoria editorial por negocio (`preferences.json` con `StyleRule` versionadas) y trazabilidad por ID desde la toma original hasta el informe |
 
 ---
@@ -225,7 +225,7 @@ Perfil construido a partir del tono ya presente en `AGENTS.md`, `README.md`, `do
 *Solo hechos verificables en este repositorio y en el workspace de ejemplo Fuoco Lento (marcado `isExample: true`).*
 
 **Metrics (técnicas verificadas en el repo):**
-- **33 herramientas MCP** en `packages/mcp/src/server.ts` cubriendo onboarding, inventario, transcripción, producción, revisión con aprendizaje de reglas, Website Studio, calendario, informes y panel de Deska.
+- **41 herramientas MCP** en `packages/mcp/src/server.ts` cubriendo onboarding, inventario, transcripción, producción, revisión con aprendizaje de reglas, Website Studio, calendario, informes y panel de Deska.
 - **3 superficies sobre un mismo núcleo** (`@mos/schemas` + `@mos/core` + `@mos/workspace`): agente local (MCP/CLI), Web App (Next.js + Hono + Supabase) y Community Panel de Deska sin red.
 - **21 comprobaciones automáticas de QA** ejecutadas sobre la v2 elegida del reel real «Dal banco al forno» (`cnt_01M9HVSFDJ713KNY193AW061VN`, 34,13 s, 1080×1920, H.264 NVENC, SDR BT.709, 41 palabras verificadas sin cortes internos, −13,8 LUFS, pico real −1,4 dBTP; 20 en verde y 1 aviso no bloqueante de pausa de 2,43 s).
 - **Caso de ejemplo real end-to-end (Pizzeria Fuoco Lento, `isExample: true`):** lote de 12 tomas reales grabadas en cocina (4 clips 4K HEVC HLG 60 fps + 8 Live Photos, 2 descartadas automáticamente por objetivo tapado), 6 reglas activas (5 de onboarding + 1 aprendida de corrección en v1→v2: abrir con la pizza entrando al horno en los 3 primeros segundos), máster 1080p verificado y sitio web Astro estático generado a partir de la versión en uso.

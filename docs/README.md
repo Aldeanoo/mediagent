@@ -8,7 +8,7 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | --- | --- | --- |
 | 00 | [Índice](guia-de-uso/00-indice.md) | Rutas rápidas e índice completo de la guía de uso. |
 | 01 | [Qué es Marketing OS](guia-de-uso/01-que-es.md) | Concepto, flujo completo de grabaciones a máster y reglas que aprenden. |
-| 02 | [Instalación y puesta en marcha](guia-de-uso/02-instalacion.md) | Requisitos, `.env`, migraciones `001`–`013`, bucket privado y modo demo vs. real. |
+| 02 | [Instalación y puesta en marcha](guia-de-uso/02-instalacion.md) | Requisitos, `.env`, migraciones `001`–`014`, bucket privado y modo demo vs. real. |
 | 03 | [Tu primer negocio](guia-de-uso/03-primer-negocio.md) | Asistente de alta con **Rellenar con IA**, marca, idiomas y acceso con passkey, enlace mágico e invitado. |
 | 04 | [Material y carpetas fuente](guia-de-uso/04-material.md) | Subir desde navegador (PUT/TUS) frente a carpeta del equipo vinculado (`marketing-os link`). |
 | 05 | [Reels, revisiones y QA](guia-de-uso/05-reels.md) | Plan → preview 720p → correcciones y versiones → versión en uso en alta calidad, vídeos subidos, QA y zonas seguras 9:16. |
@@ -21,6 +21,7 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | 12 | [Configuración y temas](guia-de-uso/12-configuracion-y-temas.md) | Estado de dispositivos, extensión y trabajadores, plan Hackathon, temas y 9 secciones de Configuración. |
 | 13 | [Solución de problemas](guia-de-uso/13-solucion-de-problemas.md) | Errores frecuentes: puertos, extensión, MiniMax, `PGRST202`, Storage 50 MB y OAuth. |
 | 14 | [Seguridad y privacidad](guia-de-uso/14-seguridad-y-privacidad.md) | Claves en servidor, originales de solo lectura y privacidad sin cookies. |
+| 15 | [Referencias de estilo](guia-de-uso/15-referencias-de-estilo.md) | Analiza un vídeo y aplica o guarda su perfil de edición. |
 
 ## Referencia técnica
 
@@ -30,9 +31,9 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | [Despliegue gratuito (Vercel + Worker)](despliegue.md) | Despliegue en Vercel Hobby (Web y API), Supabase Auth/Passkeys, worker remoto en PC, respaldo en Colab y Cloudflare Tunnel. |
 | [Demo de cinco minutos](demo-runbook.md) | Preparación y guion de Fuoco Lento. |
 | [Arquitectura](architecture.md) | Versiones de cada pieza, trabajos y sincronización entre equipos. |
-| [Herramientas MCP](mcp-tools.md) | Entradas y salidas de las 33 herramientas locales. |
+| [Herramientas MCP](mcp-tools.md) | Entradas y salidas de las 41 herramientas locales. |
 | [API HTTP](api.md) | Métodos, rutas, autenticación y operaciones. |
-| [Modelo de datos](data-model.md) | Archivos locales, tablas, migraciones `001`–`013` y Storage. |
+| [Modelo de datos](data-model.md) | Archivos locales, tablas, migraciones `001`–`014` y Storage. |
 | [Seguridad](security.md) | Límites de acceso, credenciales y medios privados. |
 | [Diagnóstico](troubleshooting.md) | Windows, FFmpeg, HDR, NVENC y servicios externos. |
 | [Contribuir](contributing.md) | Ámbito, ramas, convenciones y pruebas. |
