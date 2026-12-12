@@ -980,7 +980,8 @@ export function ContentDetail({
                   </p>
                 ) : null}
 
-                {showUse && useReason ? (
+                {/* While an upload is processed its own notice explains why nothing can change. */}
+                {showUse && useReason && !(processingUpload && useReason.code === "content_rendering") ? (
                   <p className="text-xs text-muted-foreground">{useReason.message}</p>
                 ) : null}
                 {isCurrentRevision && createBlocker && !processingUpload ? (

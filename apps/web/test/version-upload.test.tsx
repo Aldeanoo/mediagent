@@ -105,6 +105,7 @@ it("uploads a valid video with its progress, shows it processing and then the up
   expect(await screen.findByRole("button", { name: "Procesando vídeo" })).toBeDisabled();
   expect(screen.getByText(/^Procesando vídeo\. La versión nueva aparecerá cuando termine/)).toBeVisible();
   expect(screen.getByText("El vídeo no tiene audio.")).toBeVisible();
+  expect(screen.queryByText("La versión actual se está generando. Espera a que termine.")).not.toBeInTheDocument();
 
   const v3 = uploadedV3({ converted: true, sourceCodec: "hevc", warnings: [{ code: "unusual_fps", message: "Tiene 29.97 fps; lo habitual es 24, 25, 30, 50 o 60 fps." }] });
   vi.mocked(api.getContent).mockResolvedValue({ content: content({ currentRevisionId: v3.id }), revisions: [...generated(), v3] });
