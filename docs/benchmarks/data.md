@@ -17,6 +17,7 @@ El plan `EXPLAIN (ANALYZE, BUFFERS)` usó `Index Scan` en `jobs_website_build_la
 
 - `latestWebsiteBuild`: Postgres y Supabase filtran por `business_id` y tipo y leen una única fila ordenada por `createdAt`/`id`. El repositorio en memoria conserva el mismo comportamiento. `requireScope` se ejecuta antes de consultar.
 - Índice parcial `jobs_website_build_latest`, idempotente y limitado a builds de website. El índice preexistente `jobs(business_id, updated_at)` sigue cubriendo lecturas por actualización/cola. Las tablas de entidades ya tienen índices por negocio y `updated_at`; `assets` y `jobs` tienen clave única compuesta `(business_id,id)`.
+- `SyncClient.push()` con cola y lote vacíos: el conteo instrumentado en prueba pasa de 1 escritura local + 1 petición HTTP a 0 escrituras + 0 peticiones. Los reintentos con registros pendientes siguen enviando el lote persistido.
 
 ## Limitaciones
 
