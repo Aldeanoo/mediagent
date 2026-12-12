@@ -323,7 +323,8 @@ function AuthFormInner({ mode }: { mode: Mode }) {
       </header>
 
       <main id="main-content" tabIndex={-1} className="auth-layout">
-        <div className="auth-sheet">
+        <div className="auth-form-column">
+          <div className="auth-sheet">
           {!mock && (recovery === "request" || recovery === "update") ? (
             <PasswordRecovery key={recovery} updatePassword={recovery === "update"} />
           ) : (
@@ -357,20 +358,23 @@ function AuthFormInner({ mode }: { mode: Mode }) {
                 )
               )}
 
-              {feedback && (
-                <Alert
-                  variant={feedback.kind === "error" ? "destructive" : "success"}
-                  role={feedback.kind === "error" ? "alert" : "status"}
-                  aria-live={feedback.kind === "error" ? "assertive" : "polite"}
-                >
-                  {feedback.kind === "error" ? (
-                    <AlertCircle aria-hidden="true" />
-                  ) : (
-                    <CheckCircle2 aria-hidden="true" />
-                  )}
-                  <AlertDescription>{feedback.text}</AlertDescription>
-                </Alert>
-              )}
+              <div className="auth-feedback-slot" data-has-feedback={feedback ? "true" : "false"}>
+                {feedback && (
+                  <Alert
+                    className="auth-feedback-alert"
+                    variant={feedback.kind === "error" ? "destructive" : "success"}
+                    role={feedback.kind === "error" ? "alert" : "status"}
+                    aria-live={feedback.kind === "error" ? "assertive" : "polite"}
+                  >
+                    {feedback.kind === "error" ? (
+                      <AlertCircle aria-hidden="true" />
+                    ) : (
+                      <CheckCircle2 aria-hidden="true" />
+                    )}
+                    <AlertDescription>{feedback.text}</AlertDescription>
+                  </Alert>
+                )}
+              </div>
 
               {/* 1. Zero-third-party methods first: Passkey -> Email (password / 6-digit OTP / magic link) -> Guest -> Web3 */}
               {hasNativeMethods && (
@@ -430,7 +434,7 @@ function AuthFormInner({ mode }: { mode: Mode }) {
                         </div>
                       )}
 
-                      <form className="auth-fields" onSubmit={submit}>
+                      <form className="auth-fields" data-mode={mode} onSubmit={submit}>
                         {activeEmailMethod === "email_otp" && otpSent ? (
                           <>
                             <div className="auth-otp-target">
@@ -518,6 +522,9 @@ function AuthFormInner({ mode }: { mode: Mode }) {
                                       ¿Olvidaste tu contraseña?
                                     </Link>
                                   )}
+                                  {register && (
+                                    <span className="auth-password-hint">Mínimo 6 caracteres</span>
+                                  )}
                                 </div>
                                 <Input
                                   id="auth-password"
@@ -528,7 +535,6 @@ function AuthFormInner({ mode }: { mode: Mode }) {
                                   disabled={!ready || busy}
                                   required
                                 />
-                                {register && <p className="auth-help">Mínimo 6 caracteres.</p>}
                               </Field>
                             )}
 
@@ -582,7 +588,7 @@ function AuthFormInner({ mode }: { mode: Mode }) {
 
                       {register && hasPasskey && (
                         <p className="auth-help auth-passkey-register-note">
-                          Una vez creada tu cuenta podrás añadir una passkey desde tu perfil.
+                          Podrás añadir una passkey desde tu perfil al crear tu cuenta.
                         </p>
                       )}
                     </div>
@@ -609,8 +615,7 @@ function AuthFormInner({ mode }: { mode: Mode }) {
                         )}
                       </Button>
                       <p id="auth-guest-hint" className="auth-help">
-                        Prueba la demo al instante sin registro. Podrás convertir tu cuenta después
-                        añadiendo tu correo o vinculando un proveedor.
+                        Sin registro · Podrás convertir tu cuenta después.
                       </p>
                     </div>
                   )}
@@ -671,11 +676,12 @@ function AuthFormInner({ mode }: { mode: Mode }) {
               )}
 
               <p className="auth-legal">
-                Al continuar, aceptas los <Link href="/legal/terminos">términos de uso</Link>.
-                Consulta la <Link href="/legal/privacidad">política de privacidad</Link>.
+                Aceptas los <Link href="/legal/terminos">términos de uso</Link> y la{" "}
+                <Link href="/legal/privacidad">política de privacidad</Link>.
               </p>
             </>
           )}
+          </div>
         </div>
 
         <aside aria-label="Vista del estudio" className="auth-visual">
@@ -689,13 +695,15 @@ function AuthFormInner({ mode }: { mode: Mode }) {
             </p>
           </div>
           <figure>
-            {/* eslint-disable-next-line @next/next/no-img-element -- Pre-encoded product capture. */}
-            <img
-              src="/landing/studio-768.webp"
-              width={1440}
-              height={900}
-              alt="Estudio de Marketing OS con la segunda revisión del reel de Fuoco Lento"
-            />
+            <div className="auth-visual-frame">
+              {/* eslint-disable-next-line @next/next/no-img-element -- Pre-encoded product capture. */}
+              <img
+                src="/landing/studio-768.webp"
+                width={1440}
+                height={900}
+                alt="Estudio de Marketing OS con la segunda revisión del reel de Fuoco Lento"
+              />
+            </div>
             <figcaption>Del banco al horno · Pizzeria Fuoco Lento</figcaption>
           </figure>
         </aside>
@@ -915,7 +923,7 @@ function PasswordRecovery({ updatePassword }: { updatePassword: boolean }) {
 
 export function AuthForm({ mode }: { mode: "login" | "register" }) {
   return (
-    <React.Suspense fallback={<div className="min-h-dvh bg-background" />}>
+    <React.Suspense fallback={<div className="h-dvh overflow-hidden bg-background" />}>
       <AuthFormInner mode={mode} />
     </React.Suspense>
   );
