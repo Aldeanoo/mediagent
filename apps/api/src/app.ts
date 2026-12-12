@@ -15,7 +15,7 @@ import {
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, getRow,
+import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, createCampaign, deleteRuleAttachment, getRow,
   patchBrand, patchBusiness, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
 } from "./operations.ts";
 import { assertAllowed, isActivePreview, recordFeedback, releaseEndedPreviews, releaseFailedPreview, useRevision } from "./versions.ts";
@@ -837,6 +837,10 @@ export function createApp(options: AppOptions) {
     await requireScope(tx, actor(c), businessId);
     return (await tx.list("campaign", [businessId])).map((row) => row.data);
   }));
+  route("createCampaign", async (c) => {
+    const body = await readBody(c, r.createCampaign.body);
+    return repo.run((tx) => createCampaign(tx, actor(c), id(c, "businessId"), body));
+  }, 201);
   route("getCampaign", (c) => repo.run(async (tx) => {
     const row = await getRow(tx, actor(c), "campaign", id(c, "campaignId"));
     const contents = (await tx.list("content", [row.businessId])).map(({ data }) => data).filter(({ campaignId }) => campaignId === row.id);

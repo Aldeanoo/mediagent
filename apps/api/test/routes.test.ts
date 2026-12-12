@@ -632,3 +632,26 @@ test("registers a probed upload only after PUT and grants its original to the ac
   jump(61_000);
   expect((await complete(expired.objectKey)).status).toBe(410);
 }, 30_000);
+
+test("creates a campaign scoped to its business and rejects foreign businesses and invalid bodies", async () => {
+  const { request, business } = harness();
+  const { id } = await business();
+  const path = "/v1/businesses/" + id + "/campaigns";
+  expect(api.listCampaigns.res.parse(await (await request("GET", path)).json())).toEqual([]);
+
+  const created = await request("POST", path, { title: "  Verano  ", objective: "Abrir la terraza" });
+  expect(created.status).toBe(201);
+  const campaign = api.createCampaign.res.parse(await created.json());
+  expect(campaign).toMatchObject({ businessId: id, title: "Verano", objective: "Abrir la terraza", status: "planning", contentIds: [], sourceAssetIds: [], version: 1 });
+  expect(api.listCampaigns.res.parse(await (await request("GET", path)).json())).toEqual([campaign]);
+  expect((await request("GET", "/v1/campaigns/" + campaign.id)).status).toBe(200);
+
+  expect((await request("POST", path, { title: "Ajena", objective: "x" }, secondUser)).status).toBe(404);
+  expect((await request("GET", path, undefined, secondUser)).status).toBe(404);
+  for (const body of [{}, { title: "  ", objective: "x" }, { title: "a", objective: "" }, { title: "a".repeat(121), objective: "x" },
+    { title: "a", objective: "x", businessId: newId("business") }]) {
+    expect((await request("POST", path, body)).status).toBe(400);
+  }
+  expect((await request("POST", path, { title: "a", objective: "x" }, "")).status).toBe(401);
+  expect(api.listCampaigns.res.parse(await (await request("GET", path)).json())).toEqual([campaign]);
+});
