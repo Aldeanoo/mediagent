@@ -108,14 +108,15 @@ export type PendingUseState = "preparing" | "failed";
 
 /**
  * HQ state of the version waiting to be in use: "preparing" while its render may still finish,
- * "failed" when only the person can start it again.
+ * "failed" when only the person can start it again, also when no render of it is known (lost or never synced).
  */
 export function pendingUseState(content: Pick<ContentItem, "pendingUseRevisionId">, jobs: readonly Job[]): PendingUseState | undefined {
   const revisionId = content.pendingUseRevisionId;
   if (!revisionId) return undefined;
   const job = latestFinalJob(jobs, revisionId);
+  if (!job) return "failed";
   // A completed job means the content is about to show the new version in use.
-  return job && !isJobActive(job) && (job.status === "failed" || job.status === "cancelled") ? "failed" : "preparing";
+  return !isJobActive(job) && (job.status === "failed" || job.status === "cancelled") ? "failed" : "preparing";
 }
 
 /** The person chose a version. Without an HQ file it waits as pending, and the version in use stays in use. */

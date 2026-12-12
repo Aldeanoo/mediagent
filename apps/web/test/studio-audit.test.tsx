@@ -156,6 +156,13 @@ it("offers to retry the high quality render after it failed and asks for it agai
   await waitFor(() => expect(api.useRevision).toHaveBeenCalledExactlyOnceWith(content.id, DEMO_IDS.revOven1));
 });
 
+it("offers to retry the high quality render of a pending version without any known render", async () => {
+  const content = demoContent({ pendingUseRevisionId: DEMO_IDS.revOven1 });
+  renderDetail(content, []);
+  expect(await screen.findByRole("button", { name: "Reintentar alta calidad" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: /^v1/ })).not.toHaveTextContent("Preparando alta calidad");
+});
+
 it("keeps showing the preparation while a failed HQ render waits for its automatic retry", async () => {
   const content = demoContent({ pendingUseRevisionId: DEMO_IDS.revOven1 });
   const retrying = finalJob(DEMO_IDS.revOven1, {

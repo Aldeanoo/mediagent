@@ -205,6 +205,8 @@ export function ContentDetail({
   const [actionError, setActionError] = React.useState<string | null>(null);
   /** Last rework that failed, so the person can try again or give a manual plan. */
   const [recovery, setRecovery] = React.useState<{ revisionId: string; mode: RevisionMode } | null>(null);
+  /** HQ render this view just started. It counts as preparing until the job list of the workspace shows it. */
+  const [startedFinal, setStartedFinal] = React.useState<{ revisionId: string; jobId: string } | null>(null);
 
   const contentRequest = React.useRef(0);
   const mutationInFlight = React.useRef(false);
@@ -390,6 +392,9 @@ export function ContentDetail({
         throw new Error("La API devolvió otra pieza.");
       }
       setContent(result.content);
+      if (result.job && ["queued", "analyzing", "processing"].includes(result.job.status)) {
+        setStartedFinal({ revisionId: revision.id, jobId: result.job.jobId });
+      }
       if (result.content.inUseRevisionId === revision.id && !result.job) {
         setActionMessage(`v${revision.number} está en uso.`);
         toast.success(`v${revision.number} en uso`);
@@ -468,7 +473,9 @@ export function ContentDetail({
   const isPendingUse = Boolean(activeRevision && content.pendingUseRevisionId === activeRevision.id);
   const hasVerifiedFinal = Boolean(verifiedRender(activeRevision ?? undefined, "final"));
   const pendingRevision = revisions.find((rev) => rev.id === content.pendingUseRevisionId);
-  const highQuality = pendingUseState(content, jobs);
+  const startedUnlisted = Boolean(startedFinal && content.pendingUseRevisionId === startedFinal.revisionId
+    && !jobs.some((job) => job.id === startedFinal.jobId));
+  const highQuality = startedUnlisted ? "preparing" : pendingUseState(content, jobs);
   const createBlocker = newVersionBlocker(content);
   const replaceBlocker = activeRevision ? reworkBlocker(content, activeRevision.id) : undefined;
   const useReason = activeRevision ? useBlocker(content, activeRevision) : undefined;

@@ -158,6 +158,9 @@ describe("shared checks of the API, the local core and the demo", () => {
     const pending = content({ pendingUseRevisionId: first });
     const stopped = job("failed", NOW, { code: "qa_failed", message: "QA", retryable: false });
     expect(pendingUseState(content(), [stopped])).toBeUndefined();
+    // Without any HQ render of it nothing will finish: the person can start one.
+    expect(pendingUseState(pending, [])).toBe("failed");
+    expect(pendingUseState(pending, [Job.parse({ ...stopped, input: { revisionId: "rev_other" }, status: "queued", error: undefined })])).toBe("failed");
     expect(pendingUseState(pending, [stopped])).toBe("failed");
     expect(pendingUseState(pending, [job("failed", NOW, { code: "lease", message: "Reintento", retryable: true })])).toBe("preparing");
     expect(pendingUseState(pending, [stopped, job("queued", "2026-12-01T10:01:00.000Z")])).toBe("preparing");
