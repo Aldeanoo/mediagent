@@ -4,7 +4,7 @@ import {
   UPLOAD_BLOCKERS, checkUploadedVideo, type ImportedVersion, type MediaEngine, type MediaProbe, type QaReport, type UploadedFile,
 } from "@mos/schemas";
 import { sampleTimes } from "./contact-sheet.ts";
-import { hashFile, mediaFacts, readMedia, requireAbsolute } from "./probe.ts";
+import { hashFile, mediaFacts, readMedia, readMediaOrNothing, requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
 import { aac, checkOutputs, encodeH264, fileInput, frameArgs, mp4, videoFilters, videoThreads, writeOutput } from "./video.ts";
 import { verifyFile, type FileRules } from "./verify.ts";
@@ -41,10 +41,7 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   const { signal, onProgress } = opts;
   const commands: string[][] = [];
   const [sha256, { size: sizeBytes }, data] = await Promise.all([
-    hashFile(input), stat(input), readMedia(input, signal).catch(() => {
-      signal?.throwIfAborted();
-      return undefined;
-    }),
+    hashFile(input), stat(input), readMediaOrNothing(input, signal),
   ]);
   const facts: MediaProbe | undefined = data && mediaFacts(data);
   const check = checkUploadedVideo(facts);

@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { EditPlan, QaReport, Transcript, type MediaEngine, type RenderContext } from "@mos/schemas";
 import { audioStream, hashFile, mediaFacts, readMedia, videoStream } from "./probe.ts";
-import { ffmpeg, run } from "./process.ts";
+import { MediaTimeout, ffmpeg, mediaTimeouts, run } from "./process.ts";
 import { runPython } from "./python-worker.ts";
 import { receiptMatches, renderReceipt } from "./render-receipt.ts";
 import { buildAss } from "./subtitles.ts";
@@ -102,15 +102,25 @@ function streamChecks(data: ProbeData, rules: FileRules, add: AddCheck) {
   }
 }
 
-/** Decodes every frame of the video (and the audio when it is expected) and fails on any error. */
+/** A check that could not run (aborted, timed out) says nothing about the file: it fails the caller instead. */
+function rethrowUnjudged(error: unknown, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  if (error instanceof MediaTimeout) throw error;
+}
+
+/**
+ * Decodes every frame of the video (and the audio when it is expected) and fails on any error. Bounded by
+ * `MOS_DECODE_TIMEOUT_MS`: running past it throws `MediaTimeout` instead of calling the file damaged.
+ */
 async function decodeCheck(path: string, rules: FileRules, add: AddCheck, signal?: AbortSignal) {
+  const timeout = mediaTimeouts.decode();
   try {
     await run(ffmpeg, ["-hide_banner", "-nostdin", "-v", "error", "-xerror", "-err_detect", "explode",
       ...fileInput, "-i", path, "-map", "0:V:0", ...(rules.audio === "none" ? [] : ["-map", rules.audio === "aac" ? "0:a:0" : "0:a:0?"]),
-      "-f", "null", "-"], { signal });
+      "-f", "null", "-"], { signal, timeoutMs: timeout.ms, timeoutSetting: timeout.setting });
     add("full_decode", true);
   } catch (error) {
-    signal?.throwIfAborted();
+    rethrowUnjudged(error, signal);
     add("full_decode", false, error instanceof Error ? error.message : String(error));
   }
 }
@@ -145,7 +155,7 @@ export async function verifyFile(
     }
     streamChecks(data, rules, add);
   } catch (error) {
-    options.signal?.throwIfAborted();
+    rethrowUnjudged(error, options.signal);
     add("probe", false, error instanceof Error ? error.message : String(error));
   }
   if (fileSha256) await decodeCheck(path, rules, add, options.signal);
@@ -187,7 +197,7 @@ export const verify: MediaEngine["verify"] = async (outputPath, inputPlan, ctx, 
     add("audio_duration", Boolean(audio) && Math.abs(Number(audio?.duration ?? data.format?.duration) - expected) <= tolerance,
       audio?.duration ? audio.duration + " s de audio." : undefined);
   } catch (error) {
-    ctx.signal?.throwIfAborted();
+    rethrowUnjudged(error, ctx.signal);
     add("probe", false, error instanceof Error ? error.message : String(error));
   }
 

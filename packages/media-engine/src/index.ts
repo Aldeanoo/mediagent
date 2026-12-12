@@ -21,4 +21,5 @@ export { verifyFile, type FileRules } from "./verify.ts";
 export { EnginePlanError } from "./validate.ts";
 export { makePanelVideo } from "./panel-video.ts";
 export { hashFile, readMedia, mediaFacts } from "./probe.ts";
+export { MediaTimeout, mediaTimeouts } from "./process.ts";
 export { assertRenderFile, bindRenderInputs, digestRenderData } from "./render-inputs.ts";

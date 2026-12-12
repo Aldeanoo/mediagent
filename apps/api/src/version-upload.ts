@@ -11,7 +11,7 @@ import { ApiFailure, invalid, missing } from "./errors.ts";
 import { compareAndPut, getRow } from "./operations.ts";
 import { enqueue } from "./queue.ts";
 import { assertRenderObject, renderAttemptFile } from "./render-result.ts";
-import type { Repo, Transaction } from "./repo.ts";
+import type { Repo, Row, Transaction } from "./repo.ts";
 import { assertAllowed, releaseRendering, staleVersion } from "./versions.ts";
 
 /**
@@ -90,6 +90,25 @@ export async function completeVersionUpload(
   };
   const { content, id, file, job } = await repo.run((tx) => lookup(tx));
   if (job) return answer(job);
+  // A retry while the first confirmation still reads the object waits for it instead of reading it again.
+  const confirmation = importKey(contentId, id);
+  const running = confirming.get(confirmation);
+  if (running) return running;
+  const work = confirmUpload(repo, storage, contentId, key, { content, id, file, lookup })
+    .finally(() => confirming.delete(confirmation));
+  confirming.set(confirmation, work);
+  return work;
+}
+
+/** Confirmations being read in this process, by `importKey`. */
+const confirming = new Map<string, Promise<UploadVersionResult>>();
+
+type Lookup = (tx: Transaction, lock?: boolean) => Promise<{ content: Row<"content">; job?: Job }>;
+
+async function confirmUpload(
+  repo: Repo, storage: Storage | undefined, contentId: string, key: string,
+  { content, id, file, lookup }: { content: Row<"content">; id: string; file: string; lookup: Lookup },
+): Promise<UploadVersionResult> {
   assertAllowed(newVersionBlocker(content.data));
   if (!storage) throw storageMissing();
   const { businessId } = content;

@@ -49,6 +49,7 @@ async function harness() {
   let now = startAt;
   const repo = new MemoryRepo(() => now);
   const objects = new Map<string, Buffer>();
+  let reads = 0;
   const address = (key: string) => "https://storage.example/" + encodeURIComponent(key);
   const keyOf = (url: string) => decodeURIComponent(new URL(url).pathname.slice(1));
   const storage = new ObjectStorage({
@@ -56,7 +57,10 @@ async function harness() {
     presignGet: async (key) => ({ url: address(key), expiresAt: new Date(startAt + 120_000).toISOString() }),
     head: async (key) => objects.has(key) ? { sizeBytes: objects.get(key)!.length } : null,
     delete: async (key) => { objects.delete(key); },
-  }, async (url) => new Response(new Uint8Array(objects.get(keyOf(String(url)))!)));
+  }, async (url) => {
+    reads++;
+    return new Response(new Uint8Array(objects.get(keyOf(String(url)))!));
+  });
   const app = createApp({ repo, storage, verifyUser: async (token) => [owner, stranger].includes(token) ? token : null });
   const request = (method: string, url: string, body?: unknown, token = owner, attempt?: number) => app.request(url, {
     method,
@@ -160,6 +164,8 @@ async function harness() {
   return {
     repo, objects, request, business, businessId, deviceToken, plan, seedContent, view, ticket, upload, claim, finish, fail, errorOf,
     jump: (ms: number) => { now += ms; },
+    /** objects read from storage so far */
+    reads: () => reads,
   };
 }
 
@@ -275,6 +281,19 @@ describe("a finished video uploaded from the browser as a version", () => {
     const renderJob = Job.parse(await (await h.request("GET", "/v1/jobs/" + render!.jobId)).json());
     expect(renderJob.input).toMatchObject({ revisionId: v3.id, basedOnRevisionId: v1, mode: "new" });
     expect((await h.view(contentId)).revisions.find(({ id }) => id === v1)?.editPlan).toEqual(h.plan(0));
+  }, 30_000);
+
+  test("a confirmation repeated while the first one reads the object shares that read", async () => {
+    const h = await harness();
+    const { path } = await h.seedContent();
+    const response = await h.ticket(path, { fileName: "reel.mp4", sizeBytes: clips.valid.length, mime: "video/mp4" });
+    const { objectKey } = api.requestVersionUpload.res.parse(await response.json());
+    h.objects.set(objectKey, clips.valid);
+    const [first, second] = await Promise.all([1, 2].map(() => h.request("POST", path + "/version-upload/complete", { objectKey })));
+    expect([first!.status, second!.status]).toEqual([202, 202]);
+    const [a, b] = await Promise.all([first!, second!].map(async (item) => api.completeVersionUpload.res.parse(await item.json())));
+    expect(a!.job.jobId).toBe(b!.job.jobId);
+    expect(h.reads()).toBe(1);
   }, 30_000);
 
   test("a version upload converted on the worker publishes the new file", async () => {

@@ -2,8 +2,8 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hashFile, mediaEngine, mediaFacts, readMedia } from "../src/index.ts";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { MediaTimeout, hashFile, mediaEngine, mediaFacts, readMedia, verifyFile } from "../src/index.ts";
 import { ffmpeg, ffmpegBase, run } from "../src/process.ts";
 import { videoStream } from "../src/probe.ts";
 
@@ -105,5 +105,24 @@ describe("a finished video uploaded as a version", () => {
     expect(result.converted).toBe(false);
     expect(result.preview.deliverable.qa?.passed).toBe(true);
     expect(mediaFacts(await readMedia(result.preview.outputPath)).hasAudio).toBe(false);
+  }, 60_000);
+});
+
+describe("time limits of the media tools", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("fails a hung probe or decode with media_timeout instead of calling the file damaged", async () => {
+    const source = await clip("timeout.mp4", { size: "720x1280", seconds: 2 });
+    vi.stubEnv("MOS_DECODE_TIMEOUT_MS", "1");
+    await expect(verifyFile(source, { audio: "kept", color: "sdr" })).rejects.toMatchObject({
+      code: "media_timeout", message: expect.stringContaining("MOS_DECODE_TIMEOUT_MS"),
+    });
+    await expect(mediaEngine.importVersion(source, out("timeout-decode"))).rejects.toBeInstanceOf(MediaTimeout);
+    vi.stubEnv("MOS_PROBE_TIMEOUT_MS", "1");
+    await expect(readMedia(source)).rejects.toMatchObject({ code: "media_timeout", message: expect.stringContaining("MOS_PROBE_TIMEOUT_MS") });
+    await expect(mediaEngine.importVersion(source, out("timeout-probe"))).rejects.toBeInstanceOf(MediaTimeout);
+    await expect(mediaEngine.probe(source)).rejects.toBeInstanceOf(MediaTimeout);
+    vi.stubEnv("MOS_PROBE_TIMEOUT_MS", "soon");
+    await expect(readMedia(source)).rejects.toThrow("MOS_PROBE_TIMEOUT_MS debe ser un número");
   }, 60_000);
 });
