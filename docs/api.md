@@ -54,6 +54,7 @@ Hono escucha en `http://127.0.0.1:8787` por defecto. Los contratos de solicitud 
 | `requestUpload` | `POST` | `/v1/businesses/:businessId/uploads` | Ámbito / intento | Reserva la subida. Admite `kind` e `id` según el recurso. |
 | `completeAssetUpload` | `POST` | `/v1/businesses/:businessId/uploads/complete` | Ámbito | Verifica la subida y registra un recurso remoto. |
 | `listCampaigns` | `GET` | `/v1/businesses/:businessId/campaigns` | Ámbito | Lista campañas. |
+| `createCampaign` | `POST` | `/v1/businesses/:businessId/campaigns` | Ámbito | Crea una campaña (`title`, `objective`) en estado `planning`; devuelve la campaña (201). |
 | `getCampaign` | `GET` | `/v1/campaigns/:campaignId` | Ámbito | Devuelve campaña y piezas. |
 | `getContent` | `GET` | `/v1/contents/:contentId` | Ámbito | Devuelve la pieza y todas sus versiones. |
 | `reviseContent` | `POST` | `/v1/contents/:contentId/revise` | Usuario | Valida o prepara el plan siguiente y encola su vista previa. `mode: "new"` (por defecto) crea otra versión. `mode: "replace"` rehace la actual y devuelve `409 version_in_use` si está en uso o pendiente de uso. |
