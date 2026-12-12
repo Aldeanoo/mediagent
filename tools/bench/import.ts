@@ -58,7 +58,7 @@ function phase(scenario: string, name: string, code: string, dirs: { wsRoot: str
     const child = spawn(process.execPath, [
       "--import", "tsx", "--import", pathToFileURL(join(here, "spawn-counter.mjs")).href, join(here, "import-phase.ts"), input,
     ], {
-      cwd: repo, stdio: ["ignore", "pipe", "inherit"],
+      cwd: code, stdio: ["ignore", "pipe", "inherit"],
       env: { ...process.env, MOS_WORKSPACES_DIR: dirs.wsRoot, MOS_IMPORT_ROOTS: [source, scratch].join(delimiter) },
     });
     let out = "";
