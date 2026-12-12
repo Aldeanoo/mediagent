@@ -274,6 +274,11 @@ describe("a finished video uploaded from the browser as a version", () => {
     const busy = await h.ticket(path, { fileName: "other.mp4", sizeBytes: 100, mime: "video/mp4" });
     expect(busy.status).toBe(409);
     expect((await h.errorOf(busy)).code).toBe("content_rendering");
+    const generateWhileUploading = await h.request("POST", api.createJob.path, {
+      businessId: h.businessId, type: "render_preview", input: { revisionId: v1 }, idempotencyKey: "p" + v1,
+    });
+    expect(generateWhileUploading.status).toBe(409);
+    expect((await h.errorOf(generateWhileUploading)).code).toBe("content_rendering");
 
     const job = (await h.claim())!;
     expect(job).toMatchObject({ id: accepted.job.jobId, type: "import_version", input: { source: { location: "remote", objectKey } } });

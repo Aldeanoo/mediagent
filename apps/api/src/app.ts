@@ -11,14 +11,14 @@ import {
   API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
   EditPlan, LocalWorkerJobType, WebAnalyticsFilters, WebsiteBuildResult,
   INTAKE_DERIVATIVES, PathIntakeJobInput, type IntakeDerivative,
-  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, reworkBlocker, websiteArchive, type Job,
+  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, newVersionBlocker, reworkBlocker, websiteArchive, type Job,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
 import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, getRow,
   patchBrand, patchBusiness, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
 } from "./operations.ts";
-import { activeRework, assertAllowed, isActivePreview, recordFeedback, releaseEndedPreviews, releaseFailedPreview, useRevision } from "./versions.ts";
+import { assertAllowed, isActivePreview, recordFeedback, releaseEndedPreviews, releaseFailedPreview, useRevision } from "./versions.ts";
 import { assertLease, enqueue, enqueueRender, finishJob, guardDevice } from "./queue.ts";
 import { assertRenderObject, publishRender, renderAttemptFile } from "./render-result.ts";
 import { applyPush, pullChanges } from "./sync-routes.ts";
@@ -965,12 +965,11 @@ export function createApp(options: AppOptions) {
         const content = await getRow(tx, actor(c), "content", revision.data.contentId, true);
         // Renders the preview of the current version as it is; a rework goes through the revise route.
         assertAllowed(reworkBlocker({ ...content.data, status: "draft" }, revision.data));
-        if (await activeRework(tx, content.businessId, content.id, revision.id)) {
-          throw new ApiFailure(409, "content_rendering", "La versión actual se está generando. Espera a que termine.");
-        }
-        const plan = EditPlan.parse(revision.data.editPlan);
         const existing = (await tx.list("job", [body.businessId])).find(({ data }) => data.type === type && data.compute === "local"
-          && data.input.revisionId === revision.id && data.input.mode !== "replace" && data.status !== "cancelled");
+          && data.input.contentId === content.id && data.input.revisionId === revision.id
+          && data.input.mode !== "replace" && data.status !== "cancelled");
+        if (!existing || !isActivePreview(existing.data)) assertAllowed(newVersionBlocker(content.data));
+        const plan = EditPlan.parse(revision.data.editPlan);
         const job = await enqueueRender(tx, { ...body, compute: "local", input: { ...body.input, revisionId: revision.id, contentId: content.id, plan, mode: "new" },
           idempotencyKey: existing?.data.idempotencyKey ?? "render_preview:" + body.businessId + ":" + hash(revision.id) });
         // A retry renders again: the content waits for it.
