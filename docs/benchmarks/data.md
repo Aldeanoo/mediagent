@@ -33,3 +33,24 @@ Con solo 7 filas el ahorro de transferencia es visible, pero el p50 de red no me
 ## Limitaciones
 
 No se midió el costo de almacenamiento/escritura del índice. La tabla sintética no ejecuta las políticas RLS; la prueba Postgres existente aplica las migraciones, prueba aislamiento por usuario y ejercita la ruta autenticada. No se midieron aún paginación de `listAssets`/`listJobs` ni búsqueda SQL; no se incluyen como optimizaciones aprobadas.
+
+## Auditoría sintética de listas y búsqueda (Bloque D)
+
+Fixture sintético en PGlite: 3 negocios, 5.000 assets y 2.000 jobs por negocio. Assets incluyen análisis, tags, ocho momentos, derivados y rutas; jobs incluyen input y resultado con texto. Cinco iteraciones por caso. Filas/bytes son filas y JSON serializado devuelto por la consulta, sin protocolo de red.
+
+| Ruta | p50 | p95 | Filas | Bytes | Plan |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Antes: lista completa de assets | 124,74 ms | 130,33 ms | 5.000 | 9.891.683 | Bitmap Heap Scan + Sort |
+| Después: primera página de assets (100) | 5,70 ms | 14,02 ms | 100 | 197.901 | Limit + Sort + Bitmap Heap Scan usando índice compuesto |
+| Antes: lista completa de jobs | 27,77 ms | 32,78 ms | 2.000 | 3.625.601 | Bitmap Heap Scan + Sort |
+| Después: primera página de jobs (100) | 4,23 ms | 5,16 ms | 100 | 181.281 | Limit + Sort + Bitmap Heap Scan usando índice compuesto |
+| Búsqueda JS antes (diagnóstico) | 94,38 ms | 115,39 ms | 5.000 cargadas / 1 coincidente | 9.581.683 | Bitmap Heap Scan por `business_id` |
+| Búsqueda SQL probada y descartada | 358,44 ms | 437,93 ms | 1 devuelta | 1.986 | Bitmap Heap Scan, filtro `ILIKE`/regex, 4.999 filas descartadas |
+
+La primera ejecución, que medía 5.000 jobs por negocio, se descartó por incumplir la cardinalidad pedida. La ejecución válida usó 2.000 jobs por negocio.
+
+La variante SQL de búsqueda se descartó: devolvió menos bytes, pero fue 3,8× más lenta en p50 porque escaneó y evaluó las expresiones sobre todos los assets del negocio, y necesitó una pasada de conteo y otra para cargar candidatos. Se conserva la búsqueda existente para mantener también su semántica difusa sin degradar la latencia.
+
+### Diagnóstico de proyección
+
+`listAssets` devuelve `MediaAsset` completo salvo `originalPath` y `listJobs` devuelve `Job` completo; sus consumidores usan esos campos. El repositorio ya aplica `business_id` y orden SQL en Postgres. No se mantuvo otra proyección de lista, ya que el contrato exige cargar los campos completos. La paginación limita filas/bytes por petición cuando se solicita `limit`; la llamada sin `limit` conserva todas las filas por compatibilidad.
