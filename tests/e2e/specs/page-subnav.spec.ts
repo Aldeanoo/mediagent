@@ -77,6 +77,11 @@ test("legacy inventory links reveal the requested asset", async ({ page }) => {
   await page.goto(`/app/studio?tab=inventory&asset=${asset}`);
   const result = page.locator(`[data-linked-asset="${asset}"]`);
   await expect(result).toBeInViewport();
+  await expect.poll(() => result.evaluate((card) => {
+    const barBottom = document.querySelector('[data-slot="page-subnav"]')!.getBoundingClientRect().bottom;
+    const top = card.getBoundingClientRect().top;
+    return top >= barBottom - 1 && top < window.innerHeight;
+  })).toBe(true);
   await expect(page.getByRole("navigation", { name: "Secciones del estudio" }).getByRole("link", { name: /^Inventario/ })).toHaveAttribute("aria-current", "page");
 });
 
@@ -99,4 +104,42 @@ test("the Panel still links to editorial memory and shows sync status", async ({
   await page.getByRole("link", { name: "Revisar o añadir reglas" }).click();
   await expect(page).toHaveURL("/app/rules");
   await expect(page.getByRole("button", { name: "Nueva regla" })).toBeVisible();
+});
+
+test("the demo account email fits at 390px", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/app/settings?tab=account");
+  const email = page.getByText("demo@fuocolento.example", { exact: true });
+  await expect(email).toBeVisible();
+  await expect.poll(() => email.evaluate(async (element) => {
+    await document.fonts.ready;
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return range.getClientRects().length;
+  })).toBe(1);
+});
+
+test("back and forward restore Chat and the previous page view", async ({ page }) => {
+  await page.goto("/app/analytics?tab=web");
+  const chat = page.locator('[data-sidebar="sidebar"]').getByRole("link", { name: "Chat", exact: true });
+  const heading = page.getByRole("heading", { name: "Chat", level: 1 });
+  const webAnalytics = page.getByRole("navigation", { name: "Secciones de analíticas" })
+    .getByRole("link", { name: "Web", exact: true });
+
+  await expect(webAnalytics).toHaveAttribute("aria-current", "page");
+  await chat.click();
+  await expect(page).toHaveURL("/app/chat");
+  await expect(heading).toBeVisible();
+  await expect(chat).toHaveAttribute("aria-current", "page");
+
+  await page.goBack();
+  await expect(page).toHaveURL("/app/analytics?tab=web");
+  await expect(webAnalytics).toHaveAttribute("aria-current", "page");
+
+  await page.goForward();
+  await expect(page).toHaveURL("/app/chat");
+  await expect(heading).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Asistente del proyecto" })).toBeVisible();
+  await expect(chat).toHaveAttribute("aria-current", "page");
 });

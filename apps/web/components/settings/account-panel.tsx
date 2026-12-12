@@ -85,7 +85,7 @@ export function AccountPanel({
           </div>
         </CardHeader>
         <CardContent className="px-4 flex flex-col gap-4">
-          <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
+          <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3 rounded-lg border bg-muted/20 p-3 text-xs sm:grid-cols-2">
             <div className="min-w-0">
               <dt className="text-muted-foreground">Correo electrónico</dt>
               <dd translate="no" className="font-medium text-foreground wrap-anywhere pt-0.5">{displayEmail}</dd>
