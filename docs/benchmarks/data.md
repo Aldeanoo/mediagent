@@ -13,6 +13,17 @@ Hardware informado para esta auditoría: RTX 5060 8 GB, 15,8 GB RAM, Windows 11.
 
 El plan `EXPLAIN (ANALYZE, BUFFERS)` usó `Index Scan` en `jobs_website_build_latest`, con una fila y 3 bloques compartidos en caché. Los bytes son `JSON.stringify(rows)` en el harness y no incluyen el protocolo de red. Es un volumen sintético de jobs; no mide assets, endpoints HTTP en Supabase ni latencia de red.
 
+## Supabase real, solo lectura (antes de aplicar 012)
+
+`node tools/bench/supabase-read.mjs` consulta un negocio visible, sin imprimir sus IDs ni contenidos. Diez peticiones por forma de consulta, tabla pequeña: consulta completa de jobs (el patrón anterior) y filtro/orden/`LIMIT 1` (patrón nuevo, todavía sin el índice 012). Región desconocida.
+
+| Consulta | p50 | p95 | Filas | Bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Tabla de jobs del negocio | 116,11 ms | 175,50 ms | 7 | 24.239 |
+| Solo última build de website, índice aún no aplicado | 121,76 ms | 141,83 ms | 1 | 1.213 |
+
+Con solo 7 filas el ahorro de transferencia es visible, pero el p50 de red no mejora. Esta captura es una referencia del patrón de consulta y no una medición del endpoint HTTP ni del beneficio del índice; se necesita repetir después de aplicar 012 para concluir sobre Supabase real.
+
 ## Cambios mantenidos
 
 - `latestWebsiteBuild`: Postgres y Supabase filtran por `business_id` y tipo y leen una única fila ordenada por `createdAt`/`id`. El repositorio en memoria conserva el mismo comportamiento. `requireScope` se ejecuta antes de consultar.
@@ -21,4 +32,4 @@ El plan `EXPLAIN (ANALYZE, BUFFERS)` usó `Index Scan` en `jobs_website_build_la
 
 ## Limitaciones
 
-No se midió una instancia Supabase real ni el costo de almacenamiento/escritura del índice. La tabla sintética no ejecuta las políticas RLS; la prueba Postgres existente aplica las migraciones, prueba aislamiento por usuario y ejercita la ruta autenticada. No se midieron aún paginación de `listAssets`/`listJobs`, búsqueda SQL ni sincronización redundante; no se incluyen como optimizaciones aprobadas.
+No se midió el costo de almacenamiento/escritura del índice. La tabla sintética no ejecuta las políticas RLS; la prueba Postgres existente aplica las migraciones, prueba aislamiento por usuario y ejercita la ruta autenticada. No se midieron aún paginación de `listAssets`/`listJobs` ni búsqueda SQL; no se incluyen como optimizaciones aprobadas.
