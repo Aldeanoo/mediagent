@@ -595,10 +595,10 @@ export function StyleProfileForm({
           <div className="grid gap-3 sm:grid-cols-2 rounded-lg border border-border bg-muted/25 p-3">
             {(
               [
-                { id: "g-bright", label: "Ajuste brillo (grade)", value: gradeBrightness, set: setGradeBrightness },
-                { id: "g-cont", label: "Ajuste contraste (grade)", value: gradeContrast, set: setGradeContrast },
-                { id: "g-sat", label: "Ajuste saturación (grade)", value: gradeSaturation, set: setGradeSaturation },
-                { id: "g-warm", label: "Ajuste calidez (grade)", value: gradeWarmth, set: setGradeWarmth },
+                { id: "g-bright", label: "Ajuste de brillo (etalonaje)", value: gradeBrightness, set: setGradeBrightness },
+                { id: "g-cont", label: "Ajuste de contraste (etalonaje)", value: gradeContrast, set: setGradeContrast },
+                { id: "g-sat", label: "Ajuste de saturación (etalonaje)", value: gradeSaturation, set: setGradeSaturation },
+                { id: "g-warm", label: "Ajuste de calidez (etalonaje)", value: gradeWarmth, set: setGradeWarmth },
               ] as const
             ).map((item) => (
               <div key={item.id} className="flex flex-col gap-1">

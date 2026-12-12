@@ -1958,7 +1958,7 @@ export const mockStore = {
       (item) => item.businessId === businessId && item.id === referenceId
     );
     const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
-    const toSigned = (url?: string): z.infer<typeof SignedUrl> => {
+    const toSigned = (url?: string | null): z.infer<typeof SignedUrl> => {
       if (!url || (!url.startsWith("/demo/") && !url.startsWith("http://") && !url.startsWith("https://"))) {
         return SignedUrl.parse({ location: "local", deviceId: state.devices[0]?.id });
       }

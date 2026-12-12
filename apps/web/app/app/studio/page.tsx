@@ -247,7 +247,7 @@ function BusinessStudio({
       <PageHeader
         icon={Clapperboard}
         title="Estudio de contenido"
-        description="Revisa tus piezas, compara revisiones de vídeo y aprueba el video final."
+        description="Revisa tus piezas, compara versiones de vídeo y elige la versión en uso."
         actions={
           <div className="flex flex-wrap items-center gap-2">
           <IntakeActions businessId={businessId} jobs={jobs}
