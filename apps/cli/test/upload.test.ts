@@ -58,7 +58,8 @@ test("fails when the file changes between its check and its upload", async () =>
     return new Response(null, { status: 200 });
   });
   await expect(uploadRender(t.client, { businessId: t.businessId, workspaceDir: t.dir, deliverable: t.deliverable }))
-    .rejects.toThrow("El archivo cambió durante la subida.");
+    // The stream may already be reading when the file is rewritten: a short read or a different digest both refuse it.
+    .rejects.toThrow(/^El archivo cambió durante la (subida|lectura)\.$/);
 });
 
 test("accepts an object a previous sync already stored when its streamed digest matches", async () => {
