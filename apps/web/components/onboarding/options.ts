@@ -134,9 +134,9 @@ export const DEFERRED_TOPICS = [
   "fuentes",
   "logotipo",
   "protagonistas",
-  "subtítulos",
+  "estilo de subtítulos",
   "tarjeta de cierre",
-  "música",
+  "música de fondo",
   "perfil de color",
   "resolución",
 ] as const;
