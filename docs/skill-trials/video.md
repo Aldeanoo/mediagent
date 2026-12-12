@@ -6,9 +6,11 @@ Evaluación empírica de cuatro skills externas de vídeo (`short-form-video`, `
 - **Preview v3 generada con `@mos/mcp`:** `.tmp/trial/workspaces/fuoco-lento/campaigns/cmp_01M9HVSFDE64YKHKN7J2MGEPYS/contents/cnt_01M9K55SVHJZ9CESMG58HR7MGT/revisions/1/preview.mp4` (`cnt_01M9K55SVHJZ9CESMG58HR7MGT`, revisión `#1`, `720×1280`, `29,100 s`, QA `29/29`).
 - **Maqueta aislada Remotion:** `.tmp/trial/remotion` (sin añadir Remotion al `package.json` ni a `pnpm-lock.yaml` del monorepo).
 - **Storyboards y evidencias visuales (WebP ≤ 120 KB):**
-  - `docs/skill-trials/assets/storyboard-v2.webp` (116,8 KB)
-  - `docs/skill-trials/assets/storyboard-v3.webp` (115,3 KB)
+  - `docs/skill-trials/assets/storyboard-v2.webp` (108,0 KB)
+  - `docs/skill-trials/assets/storyboard-v3.webp` (110,7 KB)
   - `docs/skill-trials/assets/remotion-mockup.webp` (47,3 KB)
+
+> **Privacidad:** en los dos storyboards se han difuminado caras y tatuajes después de la prueba y se han vuelto a comprimir. Los vídeos evaluados no llevaban ese difuminado.
 
 ---
 
