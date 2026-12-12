@@ -14,7 +14,9 @@
     "lint": "pnpm -r --if-present lint",
     "skills": "node scripts/link-skills.mjs",
     "mcp": "pnpm --filter @mos/mcp start",
-    "extension:release": "node scripts/extension-release.mjs"
+    "extension:release": "node scripts/extension-release.mjs",
+    "panel:check": "node tools/deska-panel-dev/check-panel.mjs",
+    "panel:release": "node tools/deska-panel-dev/release-panel.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

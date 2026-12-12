@@ -4,13 +4,13 @@ import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { card, scenarios, snapshot } from "./fixtures.js";
-import manifest from "../panel.json" with { type: "json" };
-import { failureAnswer, isActionAnswer } from "../state.js";
+import manifest from "../../apps/deska-panel/panel.json" with { type: "json" };
+import { failureAnswer, isActionAnswer } from "../../apps/deska-panel/state.js";
 
 // Keep test-only dependencies outside the folder Deska loads as its package.
 const require = createRequire(import.meta.url);
-const { chromium } = require("../../../node_modules/.mos-panel-browser/node_modules/playwright");
-const axe = require("../../../node_modules/.mos-panel-browser/node_modules/axe-core");
+const { chromium } = require("../../node_modules/.mos-panel-browser/node_modules/playwright");
+const axe = require("../../node_modules/.mos-panel-browser/node_modules/axe-core");
 
 process.argv[2] = "0";
 const { server } = await import("./serve.mjs");

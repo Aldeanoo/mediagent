@@ -14,4 +14,4 @@ pnpm -r test
 node docs/check-links.mjs
 ```
 
-El panel dispone de su propio validador y pruebas con Node. [Comprobaciones del panel](../apps/deska-panel/README.md).
+El panel dispone de `pnpm panel:check`, `pnpm panel:release` y su suite de pruebas en `tools/deska-panel-dev/`. [Comprobaciones del panel](../apps/deska-panel/README.md).

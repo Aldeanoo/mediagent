@@ -9,7 +9,7 @@ if (!process.argv[2]) {
 }
 
 const source = resolve(process.argv[2]);
-const folder = fileURLToPath(new URL("../media/", import.meta.url));
+const folder = fileURLToPath(new URL("../../apps/deska-panel/media/", import.meta.url));
 const clip = resolve(folder, "review.mp4");
 if (source.toLowerCase() === clip.toLowerCase()) {
   throw new Error("El origen debe estar fuera de la ruta de salida review.mp4.");

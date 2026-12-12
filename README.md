@@ -101,6 +101,8 @@ flowchart LR
 
    Para actualizarla tras cambios, vuelve a ejecutar `pnpm extension:release` y pulsa **Recargar** en la ficha de la extensión. [Guía de la extensión](docs/browser-extension.md).
 6. Para **Deska**, abre **Marketplace → Yours → My panels → Create a panel → Load a folder** y elige `apps/deska-panel`. [Protocolo del panel](apps/deska-panel/README.md).
+   Para actualizarla tras cambios, vuelve a ejecutar `pnpm extension:release` y pulsa **Recargar** en la ficha de la extensión. [Guía completa de la extensión](docs/browser-extension.md).
+5. Para **Deska** en desarrollo, carga directamente `apps/deska-panel` (**Marketplace → Yours → My panels → Create a panel → Load a folder**). Para compartir un paquete, ejecuta `pnpm panel:release` y carga `extension/deska-panel`. Añádelo al canvas y permite su MCP. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
 
 ## Demo de Pizzeria Fuoco Lento
 

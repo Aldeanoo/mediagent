@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
-import { checkedInManifest, manifest } from "./manifest.mjs";
-import { isActionAnswer } from "../state.js";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { manifest } from "./manifest.mjs";
+import { isActionAnswer } from "../../apps/deska-panel/state.js";
 
-const data = checkedInManifest();
+const defaultPanelDir = fileURLToPath(new URL("../../apps/deska-panel/", import.meta.url));
 const plain = (value, max) => typeof value === "string" && value.trim().length > 0 &&
   value.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
 const object = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -76,43 +78,52 @@ function largestValue(schema, fill) {
   }
 }
 
-keys(data, ["schema", "id", "name", "version", "description", "author", "category",
-  "permissions", "sdk", "contributes", "agent"], "panel.json");
-assert(data.schema === 1 && data.sdk === 8);
-assert(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(data.id));
-assert(data.version.length <= 64 &&
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(data.version));
-assert(plain(data.name, 40) && plain(data.author, 40) && plain(data.description, 140));
-assert(["productivity", "media", "dev", "ambient", "other"].includes(data.category));
-assert(Array.isArray(data.permissions) && data.permissions.includes("agent") &&
-  data.permissions.every(value => ["agent", "notify"].includes(value)));
-keys(data.contributes, ["panel"], "contributes");
-const panel = data.contributes.panel;
-keys(panel, ["entry", "scope", "size"], "contributes.panel");
-assert(/^[a-zA-Z0-9_-]+\.html$/.test(panel.entry) && existsSync(new URL("../" + panel.entry, import.meta.url)));
-assert(["workspace", "global"].includes(panel.scope));
-keys(panel.size, ["width", "height"], "contributes.panel.size");
-assert(int(panel.size.width, 120, 4000) && int(panel.size.height, 120, 4000));
-keys(data.agent, ["summary", "actions"], "agent");
-assert(plain(data.agent.summary, 200));
-assert(Array.isArray(data.agent.actions) && int(data.agent.actions.length, 1, 16));
-const names = new Set();
-for (const action of data.agent.actions) {
-  keys(action, ["name", "description", "kind", "input", "output"], "agent.actions");
-  assert(/^[a-z][a-z0-9_]{0,39}$/.test(action.name) && !names.has(action.name), action.name);
-  names.add(action.name);
-  assert(plain(action.description, 300), action.name);
-  assert(["read", "write"].includes(action.kind), action.name);
-  validateSchema(action.input, action.name + ".input");
-  if (action.kind === "read") {
-    validateSchema(action.output, action.name + ".output");
-    for (const fill of ["\u0001", "<", "漢"]) {
-      assert(isActionAnswer(action.name, largestValue(action.output, fill)), action.name + ": oversized output");
+export function validateManifest(panelDir = defaultPanelDir) {
+  const resolvedDir = resolve(panelDir);
+  const data = JSON.parse(readFileSync(resolve(resolvedDir, "panel.json"), "utf8"));
+  keys(data, ["schema", "id", "name", "version", "description", "author", "category",
+    "permissions", "sdk", "contributes", "agent"], "panel.json");
+  assert(data.schema === 1 && data.sdk === 8);
+  assert(/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(data.id));
+  assert(data.version.length <= 64 &&
+    /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(data.version));
+  assert(plain(data.name, 40) && plain(data.author, 40) && plain(data.description, 140));
+  assert(["productivity", "media", "dev", "ambient", "other"].includes(data.category));
+  assert(Array.isArray(data.permissions) && data.permissions.includes("agent") &&
+    data.permissions.every(value => ["agent", "notify"].includes(value)));
+  keys(data.contributes, ["panel"], "contributes");
+  const panel = data.contributes.panel;
+  keys(panel, ["entry", "scope", "size"], "contributes.panel");
+  assert(/^[a-zA-Z0-9_-]+\.html$/.test(panel.entry) && existsSync(resolve(resolvedDir, panel.entry)));
+  assert(["workspace", "global"].includes(panel.scope));
+  keys(panel.size, ["width", "height"], "contributes.panel.size");
+  assert(int(panel.size.width, 120, 4000) && int(panel.size.height, 120, 4000));
+  keys(data.agent, ["summary", "actions"], "agent");
+  assert(plain(data.agent.summary, 200));
+  assert(Array.isArray(data.agent.actions) && int(data.agent.actions.length, 1, 16));
+  const names = new Set();
+  for (const action of data.agent.actions) {
+    keys(action, ["name", "description", "kind", "input", "output"], "agent.actions");
+    assert(/^[a-z][a-z0-9_]{0,39}$/.test(action.name) && !names.has(action.name), action.name);
+    names.add(action.name);
+    assert(plain(action.description, 300), action.name);
+    assert(["read", "write"].includes(action.kind), action.name);
+    validateSchema(action.input, action.name + ".input");
+    if (action.kind === "read") {
+      validateSchema(action.output, action.name + ".output");
+      for (const fill of ["\u0001", "<", "漢"]) {
+        assert(isActionAnswer(action.name, largestValue(action.output, fill)), action.name + ": oversized output");
+      }
+    } else {
+      assert(!("output" in action), action.name);
+      assert(isActionAnswer(action.name, { ok: true, revision: "9".repeat(64) }), action.name);
     }
-  } else {
-    assert(!("output" in action), action.name);
-    assert(isActionAnswer(action.name, { ok: true, revision: "9".repeat(64) }), action.name);
   }
+  assert.deepEqual(data, manifest, "Manifest drift. Run pnpm exec tsx tools/deska-panel-dev/manifest.mjs --write");
+  return { actionCount: names.size, manifest: data };
 }
-assert.deepEqual(data, manifest, "Manifest drift. Run node apps/deska-panel/dev/manifest.mjs --write");
-console.log(`Validated ${names.size} Marketing OS actions against the Deska schema subset and shared contracts.`);
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { actionCount } = validateManifest(process.argv[2] ?? defaultPanelDir);
+  console.log(`Validated ${actionCount} Marketing OS actions against the Deska schema subset and shared contracts.`);
+}

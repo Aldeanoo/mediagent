@@ -3,7 +3,8 @@ import { createServer } from "node:http";
 import { extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = resolve(fileURLToPath(new URL("../", import.meta.url)));
+const panelRoot = resolve(fileURLToPath(new URL("../../apps/deska-panel/", import.meta.url)));
+const devRoot = resolve(fileURLToPath(new URL("./", import.meta.url)));
 const types = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css",
@@ -22,9 +23,13 @@ export const server = createServer((req, res) => {
   try {
     const url = new URL(req.url, "http://localhost");
     const entry = ["/", "/dev/index.html"].includes(url.pathname) ? "/dev/harness.html" : url.pathname;
-    const file = resolve(root, "." + decodeURIComponent(entry));
+    const decoded = decodeURIComponent(entry);
+    const inDev = decoded.startsWith("/dev/");
+    const baseRoot = inDev ? devRoot : panelRoot;
+    const relPath = inDev ? decoded.slice("/dev/".length) : decoded.replace(/^\/+/, "");
+    const file = resolve(baseRoot, relPath);
     const type = types[extname(file)];
-    if (!file.startsWith(root + sep) || !type) throw new Error("Unsupported path");
+    if (!file.startsWith(baseRoot + sep) || !type) throw new Error("Unsupported path");
     const { size } = statSync(file);
     const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
     const start = range ? Number(range[1]) : 0;

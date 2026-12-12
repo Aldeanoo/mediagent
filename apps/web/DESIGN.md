@@ -95,7 +95,7 @@ Instalados con la CLI oficial (`pnpm dlx shadcn@latest add …`, registro `@shad
 
 Capturas generadas y revisadas visualmente:
 - **Shell, búsqueda y reglas (`apps/web/.screenshots/shell/`):** `/app`, `/app/studio`, `/app/rules` (con adjuntos y visor ampliado abierto), paleta `Ctrl+K` con resultados para «forno» y menú de usuario del pie en `1440px` y `390px`.
-- **Panel de Deska en tema blanco (`apps/deska-panel/dev/screenshots/white/`):** escenarios de inicio, revisión y reglas con miniaturas locales verificados sin peticiones externas y sin violaciones WCAG A/AA.
+- **Panel de Deska en tema blanco (`tools/deska-panel-dev/screenshots/`):** escenarios de inicio, revisión y reglas con miniaturas locales verificados sin peticiones externas y sin violaciones WCAG A/AA.
 - **Área de trabajo y panel de Deska (`apps/web/.screenshots/layout/`):** Panel web, Estudio de contenido (incluidos Inventario y ficha), Reglas, Estudio web, Calendario mensual y semanal, ocho pestañas de Configuración y siete escenarios del panel. Cada vista se captura en Chromium a 1920, 1440 y 390 px en claro y oscuro. Apariencia incluye otra serie con el preset Océano activo. El índice `revision-visual/index.html` agrupa las capturas por vista.
 - **Pruebas E2E (`tests/e2e/specs/layout-themes.spec.ts`):** persistencia del tema tras recargar, creación por clic y movimiento de un evento vinculado, persistencia de un evento sin pieza y axe en Apariencia, Estudio web y el editor del Calendario con ambos esquemas.
 
