@@ -34,3 +34,14 @@ Las propuestas originales se registraron durante el desarrollo de `apps/web`, qu
    - `SignedUrl`, `UploadTicket`, `LinkStartResponse`, `CreateBusinessBody`, and `FeedbackBody` exportaban valores Zod sin `export type <Name> = z.infer<typeof <Name>>`. Estas exportaciones permiten usar `import type { SignedUrl } from "@mos/schemas"` directamente.
 
 Resuelto por el orquestador: 1–7 añadidos a API_ROUTES/tipos (incl. setRuleActive y revisionImageUrl). El backend debe filtrar ?businessId= en servidor.
+
+## Pendientes
+
+8. **Guía de reels: las pestañas de inspección son ahora vistas de la barra de la página**
+   - Para: orquestador (propietario de `docs/`).
+   - En la ficha de una pieza (`/app/studio/<contentId>`), **Control QA**, **Reglas aplicadas**, **Fotogramas** y **Plan de edición** ya no son cuatro pestañas junto al reproductor. Son vistas de la barra de la página, junto a **Revisión**, y cada una tiene su propia URL (`?tab=qa`, `?tab=rules`, `?tab=storyboard`, `?tab=plan`).
+   - Texto desactualizado:
+     - `docs/guia-de-uso/05-reels.md:16`: «cuatro pestañas de inspección» junto al reproductor.
+     - `docs/guia-de-uso/05-reels.md:20`: «abre la pestaña **Fotogramas**».
+     - Mismo término en `docs/guia-de-uso/05-reels.md:58` y `:79` («La pestaña **Control QA**», «la pestaña **Fotogramas**») y en `docs/guia-de-uso/06-reglas-de-negocio.md:50` («abre la pestaña **Reglas aplicadas**»).
+   - Propuesta. Describir las vistas en la barra de la página de la pieza en lugar de pestañas junto al reproductor; en la lista de Estudio siguen como pestañas junto a la decisión.
