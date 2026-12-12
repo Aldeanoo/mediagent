@@ -8,10 +8,10 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | --- | --- | --- |
 | 00 | [Índice](guia-de-uso/00-indice.md) | Rutas rápidas e índice completo de la guía de uso. |
 | 01 | [Qué es Marketing OS](guia-de-uso/01-que-es.md) | Concepto, flujo completo de grabaciones a máster y reglas que aprenden. |
-| 02 | [Instalación y puesta en marcha](guia-de-uso/02-instalacion.md) | Requisitos, `.env`, migraciones `001`–`011`, bucket privado y modo demo vs. real. |
+| 02 | [Instalación y puesta en marcha](guia-de-uso/02-instalacion.md) | Requisitos, `.env`, migraciones `001`–`012`, bucket privado y modo demo vs. real. |
 | 03 | [Tu primer negocio](guia-de-uso/03-primer-negocio.md) | Asistente de alta con **Rellenar con IA**, marca, idiomas y acceso con passkey, enlace mágico e invitado. |
 | 04 | [Material y carpetas fuente](guia-de-uso/04-material.md) | Subir desde navegador (PUT/TUS) frente a carpeta del equipo vinculado (`marketing-os link`). |
-| 05 | [Reels, revisiones y QA](guia-de-uso/05-reels.md) | Plan → preview 720p → correcciones → aprobación → máster, QA y zonas seguras 9:16. |
+| 05 | [Reels, revisiones y QA](guia-de-uso/05-reels.md) | Plan → preview 720p → correcciones y versiones → versión en uso en alta calidad, vídeos subidos, QA y zonas seguras 9:16. |
 | 06 | [Reglas del negocio](guia-de-uso/06-reglas-de-negocio.md) | Reglas manuales/aprendidas, imágenes de referencia y activación. |
 | 07 | [Calendario editorial](guia-de-uso/07-calendario.md) | Vistas de mes/semana, reprogramación y confirmación de publicaciones. |
 | 08 | [Estudio web (Astro y Umami)](guia-de-uso/08-estudio-web.md) | Generación de sitios Astro, Umami Cloud/autoalojado y ZIP privado. |
@@ -28,10 +28,10 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | --- | --- |
 | [Configuración](setup.md) | Requisitos, modos de ejecución, Supabase, MCP y Deska. |
 | [Demo de cinco minutos](demo-runbook.md) | Preparación y guion de Fuoco Lento. |
-| [Arquitectura](architecture.md) | Revisión editorial, trabajos y sincronización entre equipos. |
-| [Herramientas MCP](mcp-tools.md) | Entradas y salidas de las 34 herramientas locales. |
+| [Arquitectura](architecture.md) | Versiones de cada pieza, trabajos y sincronización entre equipos. |
+| [Herramientas MCP](mcp-tools.md) | Entradas y salidas de las 33 herramientas locales. |
 | [API HTTP](api.md) | Métodos, rutas, autenticación y operaciones. |
-| [Modelo de datos](data-model.md) | Archivos locales, tablas, migraciones `001`–`011` y Storage. |
+| [Modelo de datos](data-model.md) | Archivos locales, tablas, migraciones `001`–`012` y Storage. |
 | [Seguridad](security.md) | Límites de acceso, credenciales y medios privados. |
 | [Diagnóstico](troubleshooting.md) | Windows, FFmpeg, HDR, NVENC y servicios externos. |
 | [Contribuir](contributing.md) | Ámbito, ramas, convenciones y pruebas. |
@@ -46,6 +46,8 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | [Solicitudes de integración](requests/README.md) | Historial de propuestas y pendientes. |
 
 ## Pruebas de skills
+
+Son informes fechados. Describen el flujo de aprobación que existía entonces (revisión aprobada, `approveRevision`, `final_ready`). Hoy una pieza tiene versiones y como mucho una en uso, según la [arquitectura](architecture.md#del-inventario-al-máster).
 
 | Informe | Contenido |
 | --- | --- |

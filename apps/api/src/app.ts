@@ -2,7 +2,7 @@ import { analyticsProfiles, dailyAtLocal } from "@mos/analytics";
 import { ANALYTICS_EXTENSION_NAME, AnalyticsIngestBatch, type DeviceMetadata, type ExtensionClientMetadata } from "@mos/schemas";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { deviceLink } from "./link.ts";
-import { StorageInputError, StorageUnavailable, MAX_UPLOAD_BYTES, type ObjectStorage } from "@mos/storage";
+import { StorageInputError, StorageUnavailable, MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, type ObjectStorage } from "@mos/storage";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
@@ -11,18 +11,20 @@ import {
   API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
   EditPlan, LocalWorkerJobType, WebAnalyticsFilters, WebsiteBuildResult,
   INTAKE_DERIVATIVES, PathIntakeJobInput, type IntakeDerivative,
-  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, websiteArchive,
+  IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, newVersionBlocker, reworkBlocker, websiteArchive, type Job,
 } from "@mos/schemas";
 import { type Actor, type VerifyUser, authenticate, hash, scoped } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
-import { BrandPatch, CreateBusinessInput, RuleBody, addRule, approve, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, feedback, getRow,
-  patchBrand, patchBusiness, renderFinal, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
+import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPreferences, bundle, compareAndPut, createBusiness, deleteRuleAttachment, getRow,
+  patchBrand, patchBusiness, requireScope, setRuleActive, updatePreferences, updateRuleAttachment,
 } from "./operations.ts";
+import { assertAllowed, isActivePreview, recordFeedback, releaseEndedPreviews, releaseFailedPreview, useRevision } from "./versions.ts";
 import { assertLease, enqueue, enqueueRender, finishJob, guardDevice } from "./queue.ts";
 import { assertRenderObject, publishRender, renderAttemptFile } from "./render-result.ts";
-import { pullChanges, pushChanges } from "./sync-routes.ts";
+import { applyPush, pullChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
+import { digest } from "./digest.ts";
 import { reviseContent, type RevisionPlanner } from "./revise.ts";
 import { editorialAnalytics } from "./analytics-report.ts";
 import { createAnalyticsService, type AnalyticsService } from "./analytics-service.ts";
@@ -33,13 +35,16 @@ import { inspectRuleAttachment, ruleAttachmentKeyParts, validateRuleAttachmentFo
 import { searchBusiness } from "./search.ts";
 import { completePath, confirmPath, createPiece, intakeMediaFile, previewPath, saveBrowserBatch } from "./intake.ts";
 import { chatPaths, type minimaxChat } from "./chat.ts";
+import {
+  assertImportObjects, completeVersionUpload, discardEndedUpload, importResult, publishUploadedVersion, requestVersionUpload, versionSource,
+} from "./version-upload.ts";
 import { CHAT_BODY_BYTES } from "./chat-limits.ts";
 import { onboardingResearchPath, type minimaxOnboardingResearch } from "./onboarding-research.ts";
 
 export interface AppOptions {
   repo: Repo;
   verifyUser: VerifyUser;
-  storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject">;
+  storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject" | "remove" | "versionUploadMaxBytes">;
   webOrigin?: string;
   chat?: ReturnType<typeof minimaxChat>;
   onboardingResearch?: ReturnType<typeof minimaxOnboardingResearch>;
@@ -81,7 +86,10 @@ function worker(c: AppContext) {
 
 const attempt = (c: AppContext) => z.string().regex(/^[1-9]\d{0,8}$/).transform(Number).parse(c.req.header("X-Job-Attempt"));
 const objectData = z.record(z.string(), z.unknown());
-const completeBody = z.object({ status: z.enum(["completed", "review"]).default("completed"), result: objectData.optional() });
+// Workers that are not updated yet still report "review" when a preview is done.
+const completeBody = z.object({
+  status: z.enum(["completed", "review"]).default("completed").transform(() => "completed" as const), result: objectData.optional(),
+});
 const imageFile = z.string().regex(/^(?:poster|storyboard-(?:0[1-9]|10))$/);
 const listCursorSchema = z.object({ stamp: IsoDate, id: z.string().min(1).max(256) });
 const defaultListLimit = 100;
@@ -112,9 +120,7 @@ const assetJobInputs = {
   photo_enhance: assetJobInput.extend({ aspect: z.enum(["4:5", "1:1", "9:16", "original"]).optional() }),
 };
 
-const completionDigest = (body: z.output<typeof completeBody>) => hash(JSON.stringify(body, (_key, value: unknown) =>
-  value && typeof value === "object" && !Array.isArray(value)
-    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value));
+const completionDigest = (body: z.output<typeof completeBody>) => digest(body);
 
 async function findDeliverable(tx: Transaction, who: Actor, deliverableId: string) {
   const row = await tx.get("deliverable", deliverableId);
@@ -203,6 +209,8 @@ export function createApp(options: AppOptions) {
     repo, umamiTraffic(process.env), process.env.MOS_ANALYTICS_MANUAL_PREPARATION !== "0",
   );
   const analyticsService = options.analyticsService ?? createAnalyticsService({ repo });
+  /** A deliverable with this id exists: its object is published and must stay. */
+  const publishedDeliverable = async (deliverableId: string) => Boolean(await repo.run((tx) => tx.get("deliverable", deliverableId)));
 
   const ingestPath = /^\/v1\/businesses\/biz_[0-9A-HJKMNP-TV-Z]{26}\/analytics\/ingest$/;
   const webOrigins = ["http://localhost:3000", "http://127.0.0.1:3000", options.webOrigin];
@@ -214,7 +222,7 @@ export function createApp(options: AppOptions) {
     },
     allowHeaders: ["Content-Type", "Authorization", "X-Job-Attempt", "Idempotency-Key"],
     allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    exposeHeaders: ["x-vercel-ai-ui-message-stream", "Retry-After"],
+    exposeHeaders: ["x-vercel-ai-ui-message-stream", "Retry-After", "X-Next-Cursor"],
   }));
   app.use("/v1/*", async (c, next) => {
     const path = c.req.path;
@@ -695,8 +703,12 @@ export function createApp(options: AppOptions) {
   route("requestUpload", async (c) => {
     const businessId = id(c, "businessId");
     const body = await readBody(c, r.requestUpload.body);
-    if (body.sizeBytes > MAX_UPLOAD_BYTES) throw invalid("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
     const kind = z.enum(["asset", "deliverable", "asset-poster", "intake-media", "revision-image", "website"]).default("asset").parse(c.req.query("kind"));
+    const tooLarge = () => invalid("El archivo supera el límite de 50 MB y debe quedarse en el espacio de trabajo local.");
+    // Only the converted file of an uploaded version (checked with its job below) may be larger.
+    if (body.sizeBytes > MAX_UPLOAD_BYTES && !(kind === "deliverable" && c.req.query("jobId") && body.fileName === "final.mp4")) throw tooLarge();
+    let maxBytes = MAX_UPLOAD_BYTES;
+    let versionUpload = false;
     const objectId = kind === "asset"
       ? newId("asset")
       : (kind === "asset-poster" || kind === "intake-media" ? AssetId : kind === "revision-image" ? RevisionId : kind === "website" ? JobId : DeliverableId).parse(c.req.query("id"));
@@ -737,12 +749,17 @@ export function createApp(options: AppOptions) {
           const job = await getRow(tx, device, "job", jobId, true);
           if (job.businessId !== businessId) throw missing();
           await assertLease(tx, job.data, device.deviceId, attempt(c));
-          const expected = job.data.type === "render_preview" ? "preview.mp4"
-            : job.data.type === "render_final" ? "final.mp4" : undefined;
-          if (!expected || !((body.fileName === expected && body.mime === "video/mp4")
-            || (body.fileName === "poster.jpg" && body.mime === "image/jpeg"))) {
+          const expected = job.data.type === "render_preview" ? ["preview.mp4"]
+            : job.data.type === "render_final" ? ["final.mp4"]
+              // An uploaded version publishes its preview and, only when it was converted, a new final file.
+              : job.data.type === "import_version" ? ["preview.mp4", "final.mp4"] : [];
+          if (!((expected.includes(body.fileName) && body.mime === "video/mp4")
+            || (expected.length && body.fileName === "poster.jpg" && body.mime === "image/jpeg"))) {
             throw invalid("El archivo no corresponde al render reservado.");
           }
+          versionUpload = job.data.type === "import_version";
+          if (versionUpload && body.fileName === "final.mp4") maxBytes = MAX_VERSION_UPLOAD_BYTES;
+          if (body.sizeBytes > maxBytes) throw tooLarge();
           upload = { ...body, fileName: renderAttemptFile(job.data, body.fileName) };
         }
         if (!jobId) {
@@ -762,7 +779,7 @@ export function createApp(options: AppOptions) {
         if (!valid || body.mime !== "image/jpeg") throw invalid("La imagen debe ser JPEG y usar el nombre de archivo de su vista previa.");
       }
       if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para solicitar una subida.");
-      const ticket = await options.storage.upload(businessId, kind, objectId, upload);
+      const ticket = await options.storage.upload(businessId, kind, objectId, upload, { maxBytes, versionUpload });
       if (kind === "asset" && !await tx.put("asset_upload", objectId, businessId, {
         ...body, id: objectId, expiresAt: ticket.expiresAt,
       }, null)) throw conflict(null);
@@ -824,15 +841,23 @@ export function createApp(options: AppOptions) {
   }));
   route("sendFeedback", async (c) => {
     const body = await readBody(c, r.sendFeedback.body);
-    return repo.run((tx) => feedback(tx, actor(c), id(c, "contentId"), body));
+    return repo.run((tx) => recordFeedback(tx, actor(c), id(c, "contentId"), body));
   });
   route("reviseContent", async (c) => reviseContent(repo, actor(c), id(c, "contentId"),
     await readBody(c, r.reviseContent.body), { planner: options.revisionPlanner, signal: c.req.raw.signal }), 202);
-  route("approve", async (c) => {
-    const { revisionId } = await readBody(c, r.approve.body);
-    return repo.run((tx) => approve(tx, actor(c), id(c, "contentId"), revisionId));
+  route("useRevision", async (c) => {
+    const { revisionId } = await readBody(c, r.useRevision.body);
+    return repo.run((tx) => useRevision(tx, actor(c), id(c, "contentId"), revisionId));
   });
-  route("renderFinal", (c) => repo.run((tx) => renderFinal(tx, actor(c), id(c, "revisionId"))), 202);
+  route("requestVersionUpload", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const body = await readBody(c, r.requestVersionUpload.body);
+    return requestVersionUpload(repo, options.storage, actor(c), id(c, "contentId"), body);
+  });
+  route("completeVersionUpload", async (c) => {
+    const body = await readBody(c, r.completeVersionUpload.body);
+    return completeVersionUpload(repo, options.storage, actor(c), id(c, "contentId"), body);
+  }, 202);
   route("deliverableUrl", async (c) => {
     const deliverableId = id(c, "deliverableId");
     const record = await repo.run((tx) => findDeliverable(tx, actor(c), deliverableId));
@@ -843,7 +868,8 @@ export function createApp(options: AppOptions) {
       return options.storage.signedUrl(record.businessId, "deliverable", deliverableId,
         file === "video" ? record.file.kind + ".mp4" : "poster.jpg");
     }
-    if (!record.file.objectKey || record.file.location === "local" || staysLocal(record.file)) return { location: "local" };
+    // Up to 500 MB: the file of an uploaded version may be that large.
+    if (!record.file.objectKey || record.file.location === "local" || record.file.sizeBytes > MAX_VERSION_UPLOAD_BYTES) return { location: "local" };
     if (!options.storage) return unavailable("storage_unavailable", "Configura Supabase Storage para abrir el entregable.");
     return options.storage.deliverableUrl(record.businessId, deliverableId, record.file.objectKey);
   });
@@ -931,24 +957,25 @@ export function createApp(options: AppOptions) {
       if (type === "build_website") {
         return buildWebsite(tx, actor(c), body.businessId, BuildWebsiteBody.parse(body.input), body.idempotencyKey);
       }
-      if (type === "render_final") {
-        const revisionId = RevisionId.parse(body.input.revisionId);
-        const revision = await getRow(tx, actor(c), "revision", revisionId);
-        if (revision.businessId !== body.businessId) throw missing();
-        return renderFinal(tx, actor(c), revisionId, body.input);
-      }
+      if (type === "render_final") throw invalid("La alta calidad se prepara al usar una versión.");
+      if (type === "import_version") throw invalid("Sube el vídeo desde las versiones del contenido.");
       if (type === "render_preview") {
         const revision = await getRow(tx, actor(c), "revision", RevisionId.parse(body.input.revisionId));
         if (revision.businessId !== body.businessId) throw missing();
         const content = await getRow(tx, actor(c), "content", revision.data.contentId, true);
-        if (content.data.currentRevisionId !== revision.id || content.data.approvedRevisionId === revision.id) {
-          throw new ApiFailure(409, "stale_revision", "El render requiere una revisión actual pendiente de aprobación.");
-        }
+        // Renders the preview of the current version as it is; a rework goes through the revise route.
+        assertAllowed(reworkBlocker({ ...content.data, status: "draft" }, revision.data));
+        const existing = (await tx.list("job", [body.businessId])).find(({ data }) => data.type === type && data.compute === "local"
+          && data.input.contentId === content.id && data.input.revisionId === revision.id
+          && data.input.mode !== "replace" && data.status !== "cancelled");
+        if (!existing || !isActivePreview(existing.data)) assertAllowed(newVersionBlocker(content.data));
         const plan = EditPlan.parse(revision.data.editPlan);
-        const existing = (await tx.list("job", [body.businessId])).find(({ data }) =>
-          data.type === type && data.compute === "local" && data.input.revisionId === revision.id && data.status !== "cancelled");
-        const job = await enqueueRender(tx, { ...body, compute: "local", input: { ...body.input, revisionId: revision.id, contentId: content.id, plan },
+        const job = await enqueueRender(tx, { ...body, compute: "local", input: { ...body.input, revisionId: revision.id, contentId: content.id, plan, mode: "new" },
           idempotencyKey: existing?.data.idempotencyKey ?? "render_preview:" + body.businessId + ":" + hash(revision.id) });
+        // A retry renders again: the content waits for it.
+        if (isActivePreview(job) && content.data.status !== "rendering") {
+          await compareAndPut(tx, "content", content, { ...content.data, status: "rendering", updatedAt: await tx.now() });
+        }
         return { jobId: job.id, status: job.status };
       }
       const input = assetJobInputs[type].parse(body.input);
@@ -973,10 +1000,16 @@ export function createApp(options: AppOptions) {
         if (!(error instanceof ApiFailure && error.status === 404)) throw error;
       }
     }
-    return repo.run(async (tx) => ({ job: await tx.claimJob({
-      ...body, types: body.types.filter((type) => LocalWorkerJobType.safeParse(type).success),
-      worker: device.deviceId, businessIds: [device.businessId],
-    }) }));
+    const { job, ended } = await repo.run(async (tx) => {
+      const job = await tx.claimJob({
+        ...body, types: body.types.filter((type) => LocalWorkerJobType.safeParse(type).success),
+        worker: device.deviceId, businessIds: [device.businessId],
+      });
+      // Claiming can end jobs whose last lease expired.
+      return { job, ended: await releaseEndedPreviews(tx, device.businessId) };
+    });
+    for (const upload of ended) await discardEndedUpload(options.storage, upload, publishedDeliverable);
+    return { job };
   });
   route("workerAssetSource", async (c) => {
     c.header("Cache-Control", "no-store");
@@ -1002,6 +1035,18 @@ export function createApp(options: AppOptions) {
       return { asset, source };
     });
   });
+  route("workerVersionSource", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const device = worker(c);
+    const claimedAttempt = attempt(c);
+    const job = await repo.run(async (tx) => {
+      await guardDevice(tx, device);
+      const row = await getRow(tx, device, "job", id(c, "jobId"), true);
+      await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+      return row.data;
+    });
+    return { source: await versionSource(options.storage, job) };
+  });
   route("jobProgress", async (c) => {
     const body = await readBody(c, r.jobProgress.body);
     const device = worker(c);
@@ -1020,12 +1065,21 @@ export function createApp(options: AppOptions) {
     const device = worker(c);
     const claimedAttempt = attempt(c);
     const completionReceipt = { deviceId: device.deviceId, digest: completionDigest(body) };
-    return repo.run(async (tx) => {
+    const repeated = (job: Job) => job.attempts === claimedAttempt && job.completionReceipt?.deviceId === device.deviceId
+      && job.completionReceipt.digest === completionReceipt.digest && (job.status === "completed" || job.status === "failed");
+    // The files of an uploaded version are checked before the transaction that publishes them (up to 500 MB).
+    const claimed = await repo.run(async (tx) => {
+      await guardDevice(tx, device);
+      return (await getRow(tx, device, "job", id(c, "jobId"))).data;
+    });
+    if (claimed.type === "import_version" && !repeated(claimed)) {
+      await repo.run(async (tx) => assertLease(tx, claimed, device.deviceId, claimedAttempt));
+      await assertImportObjects(options.storage, claimed, importResult(body.result));
+    }
+    const finished = await repo.run(async (tx) => {
       await guardDevice(tx, device);
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
-      if (row.data.attempts === claimedAttempt && row.data.completionReceipt?.deviceId === device.deviceId
-        && row.data.completionReceipt.digest === completionReceipt.digest
-        && ["completed", "review", "approved"].includes(row.data.status)) return row.data;
+      if (repeated(row.data)) return row.data;
       await assertLease(tx, row.data, device.deviceId, claimedAttempt);
       if (row.data.type === "analytics_public_sync") {
         const batches = z.object({ batches: z.array(AnalyticsIngestBatch).max(2) }).parse(body.result).batches;
@@ -1054,16 +1108,23 @@ export function createApp(options: AppOptions) {
         const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
         return finishJob(tx, row, now, { status: "completed", result, completionReceipt });
       }
+      if (row.data.type === "import_version") {
+        const outcome = await publishUploadedVersion(tx, device, row.data, importResult(body.result));
+        const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
+        return finishJob(tx, row, now, { ...outcome, completionReceipt });
+      }
       const render = row.data.type === "render_preview" || row.data.type === "render_final";
       if (render) {
         const deliverable = Deliverable.parse(body.result?.deliverable);
         const name = row.data.type === "render_preview" ? "preview.mp4" : "final.mp4";
         await assertRenderObject(options.storage, row.businessId, deliverable, renderAttemptFile(row.data, name));
       }
-      const outcome = render ? await publishRender(tx, device, row.data, body.result) : { ...body, result: body.result };
+      const outcome = render ? await publishRender(tx, device, row.data, body.result) : { status: body.status, result: body.result };
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
       return finishJob(tx, row, now, { ...outcome, completionReceipt });
     });
+    await discardEndedUpload(options.storage, finished, publishedDeliverable);
+    return finished;
   });
   route("jobFail", async (c) => {
     const error = await readBody(c, z.object({ error: JobError }));
@@ -1073,7 +1134,12 @@ export function createApp(options: AppOptions) {
       await guardDevice(tx, device);
       const row = await getRow(tx, device, "job", id(c, "jobId"), true);
       const now = await assertLease(tx, row.data, device.deviceId, claimedAttempt);
-      return finishJob(tx, row, now, { status: "failed", error: error.error });
+      const failed = await finishJob(tx, row, now, { status: "failed", error: error.error });
+      await releaseFailedPreview(tx, failed);
+      return failed;
+    }).then(async (failed) => {
+      await discardEndedUpload(options.storage, failed, publishedDeliverable);
+      return failed;
     });
   });
   route("listNotifications", (c) => repo.run(async (tx) => {
@@ -1150,7 +1216,7 @@ export function createApp(options: AppOptions) {
   });
   route("syncPush", async (c) => {
     const body = await readBody(c, r.syncPush.body);
-    return repo.run((tx) => pushChanges(tx, actor(c), body, options.storage));
+    return applyPush(repo, actor(c), body, options.storage);
   });
   const chatOptions = { ...options, analyticsService };
   app.get(chatPaths.status, (c) => options.chat?.status(c)

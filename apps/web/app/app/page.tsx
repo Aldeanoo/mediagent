@@ -181,8 +181,7 @@ function Dashboard() {
     (j) =>
       j.status === "queued" ||
       j.status === "analyzing" ||
-      j.status === "processing" ||
-      j.status === "review"
+      j.status === "processing"
   );
   const completedJobsCount = jobs.filter((j) => j.status === "completed").length;
   const unreadNotifications = notifications.filter((n) => !n.read);

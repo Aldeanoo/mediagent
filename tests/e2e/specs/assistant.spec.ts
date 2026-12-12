@@ -23,8 +23,8 @@ test("opens with Ctrl+J, streams, docks, confirms a proposal and shows the quota
   await composer.press("Enter");
   await expect(drawer.getByText("Dal banco al forno", { exact: true })).toBeVisible();
   await expect(drawer.getByRole("button", { name: "Detener respuesta" })).toBeVisible();
-  await expect(drawer.getByText("La revisión final pasó QA.")).toBeVisible();
-  await expect(drawer.locator("pre code")).toHaveText("final_ready\n");
+  await expect(drawer.getByText("La versión en uso pasó QA.")).toBeVisible();
+  await expect(drawer.locator("pre code")).toHaveText("ready\n");
   await expect(drawer.getByRole("button", { name: "Regenerar respuesta" })).toBeVisible();
   expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 

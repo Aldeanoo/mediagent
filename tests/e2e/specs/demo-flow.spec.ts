@@ -1,4 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** Set E2E_SHOTS_DIR to keep a screenshot of each step of the versions walk. */
+const shotsDir = process.env.E2E_SHOTS_DIR;
+async function shot(page: Page, name: string) {
+  if (shotsDir) await page.screenshot({ path: `${shotsDir}/${name}.png`, fullPage: true });
+}
 
 test.describe("Marketing OS demo E2E flow", () => {
   test("landing loads with localized status, primary CTAs, and enters the demo workspace", async ({
@@ -12,7 +18,7 @@ test.describe("Marketing OS demo E2E flow", () => {
         name: /De tu cocina al reel final, sin perder tu oficio\./i,
       }),
     ).toBeVisible();
-    await expect(page.getByText("Versión 2 · Final listo")).toBeVisible();
+    await expect(page.getByText("Versión 2 · En uso")).toBeVisible();
     await expect(page.getByRole("link", { name: "Crear cuenta gratis" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Entrar" }).first()).toBeVisible();
 
@@ -48,12 +54,10 @@ test.describe("Marketing OS demo E2E flow", () => {
     await expect(
       page.getByRole("heading", { level: 2, name: "Dal banco al forno" }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Versión v2 aprobada" }),
-    ).toBeDisabled();
-    await expect(
-      page.getByRole("button", { name: "Versión final lista" }),
-    ).toBeDisabled();
+    await expect(page.getByRole("radio", { name: /^v2 · 0:34/ })).toContainText("En uso");
+    await expect(page.getByRole("radio", { name: /^v1 · 0:32/ })).not.toContainText("En uso");
+    await expect(page.getByRole("button", { name: "Usar esta versión" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Crear otra versión" })).toBeEnabled();
     await expect(page.getByRole("tab", { name: /Control QA/i })).toBeVisible();
 
     const standaloneLink = page.getByRole("link", { name: /Ver ficha/i });
@@ -64,7 +68,7 @@ test.describe("Marketing OS demo E2E flow", () => {
     ).toBeVisible();
   });
 
-  test("requesting changes on v2 persists feedback as a rule and appears in Rules", async ({
+  test("creating another version from v2 persists feedback as a rule and appears in Rules", async ({
     page,
   }) => {
     await page.goto("/app/studio");
@@ -73,12 +77,12 @@ test.describe("Marketing OS demo E2E flow", () => {
       page.getByRole("heading", { level: 2, name: "Dal banco al forno" }),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Pedir cambios" }).click();
+    await page.getByRole("button", { name: "Crear otra versión" }).click();
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
 
-    const feedbackField = dialog.getByLabel(/Pedir cambios sobre la revisión v2/i);
+    const feedbackField = dialog.getByLabel(/Qué quieres cambiar de v2/i);
     await expect(feedbackField).toBeVisible();
     await feedbackField.fill(
       "Baja el volumen de la música cuando Matteo abre la puerta del horno.",
@@ -89,15 +93,17 @@ test.describe("Marketing OS demo E2E flow", () => {
     });
     await expect(learnRuleCheckbox).toBeChecked();
 
-    await dialog.getByRole("button", { name: "Pedir cambios" }).click();
+    await dialog.getByRole("button", { name: "Enviar cambios" }).click();
 
-    await expect(page.getByText("Corrección registrada en v2")).toBeVisible();
+    await expect(page.getByText("Versión v3 creada. Se está generando su vista previa.")).toBeVisible();
+    await expect(page.getByRole("radio", { name: /^v2/ })).toContainText("En uso");
+    await page.getByRole("radio", { name: /^v2/ }).click();
+    await expect(page.getByText("Comentario sobre v2")).toBeVisible();
     await expect(
       page
         .getByText(/Baja el volumen de la música cuando Matteo abre la puerta del horno\./i)
         .first(),
     ).toBeVisible();
-    await expect(page.getByText("Cambios pedidos").first()).toBeVisible();
 
     await page.goto("/app/rules");
     await expect(
@@ -106,6 +112,46 @@ test.describe("Marketing OS demo E2E flow", () => {
         { exact: true },
       ),
     ).toBeVisible();
+  });
+
+  test("a new version waits until the person uses it, and any version can be put in use", async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto("/app/studio/cnt_01M9HVSFDJ713KNY193AW061VN");
+    const v2 = page.getByRole("radio", { name: /^v2/ });
+    await expect(v2).toContainText("En uso");
+    await shot(page, "01-v2-en-uso");
+
+    await page.getByRole("button", { name: "Crear otra versión" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(/Qué quieres cambiar de v2/i).fill("Empieza con la pizza saliendo del horno.");
+    await expect(dialog.getByRole("option", { name: "Trabajar en la actual" })).toBeDisabled();
+    await expect(dialog.getByText("Esta versión está en uso")).toBeVisible();
+    await shot(page, "02-crear-otra-version");
+    await dialog.getByRole("button", { name: "Enviar cambios" }).click();
+
+    const v3 = page.getByRole("radio", { name: /^v3/ });
+    await expect(v3).toBeVisible();
+    await expect(page.getByText("Generando").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Crear otra versión" })).toBeDisabled();
+    await shot(page, "03-v3-generando");
+    await expect(page.getByText("Lista", { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+    await expect(v2).toContainText("En uso");
+    await expect(v3).not.toContainText("En uso");
+    await shot(page, "04-v3-lista-v2-sigue-en-uso");
+
+    await page.getByRole("button", { name: "Usar esta versión" }).click();
+    await expect(v3).toContainText("Preparando alta calidad");
+    await expect(v2).toContainText("En uso");
+    await shot(page, "05-v3-preparando-alta-calidad");
+    await expect(v3).toContainText("En uso", { timeout: 20_000 });
+    await expect(v2).not.toContainText("En uso");
+    await shot(page, "06-v3-en-uso");
+
+    await page.getByRole("radio", { name: /^v1/ }).click();
+    await page.getByRole("button", { name: "Usar esta versión" }).click();
+    await expect(page.getByRole("radio", { name: /^v1/ })).toContainText("En uso", { timeout: 20_000 });
+    await expect(v3).not.toContainText("En uso");
+    await shot(page, "07-v1-antigua-en-uso");
   });
 
   test("toggling a business rule switches between Activa and Pausada and the filter bar works via keyboard", async ({

@@ -32,7 +32,7 @@ describe("FeedbackForm", () => {
       />
     );
 
-    await user.click(screen.getByRole("button", { name: /pedir cambios/i }));
+    await user.click(screen.getByRole("button", { name: "Enviar cambios" }));
 
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(
@@ -68,20 +68,21 @@ describe("FeedbackForm", () => {
     );
 
     await user.type(
-      screen.getByLabelText(/pedir cambios sobre la revisión v2/i),
+      screen.getByLabelText(/qué quieres cambiar de v2/i),
       "Baja los subtítulos para dejar ver la pala"
     );
     await user.type(
       screen.getByLabelText(/texto resumido de la regla/i),
       "Subtítulos siempre abajo"
     );
-    await user.click(screen.getByRole("button", { name: /pedir cambios/i }));
+    await user.click(screen.getByRole("button", { name: "Enviar cambios" }));
 
     expect(onSubmit).toHaveBeenCalledWith({
       revisionId: DEMO_IDS.revOven2,
       feedback: "Baja los subtítulos para dejar ver la pala",
       learnRule: true,
       ruleText: "Subtítulos siempre abajo",
+      mode: "new",
     });
 
     expect(await screen.findByRole("status")).toHaveTextContent(
@@ -109,16 +110,44 @@ describe("FeedbackForm", () => {
     expect(screen.queryByLabelText(/texto resumido de la regla/i)).not.toBeInTheDocument();
 
     await user.type(
-      screen.getByLabelText(/pedir cambios sobre la revisión v2/i),
+      screen.getByLabelText(/qué quieres cambiar de v2/i),
       "Cambia solo este plano final"
     );
-    await user.click(screen.getByRole("button", { name: /pedir cambios/i }));
+    await user.click(screen.getByRole("button", { name: "Enviar cambios" }));
 
     expect(onSubmit).toHaveBeenCalledWith({
       revisionId: DEMO_IDS.revOven2,
       feedback: "Cambia solo este plano final",
       learnRule: false,
       ruleText: undefined,
+      mode: "new",
     });
+  });
+
+  it("sends the chosen place for the changes and blocks the current version when it is in use", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue({});
+    const { rerender } = render(
+      <FeedbackForm revisionId={DEMO_IDS.revOven2} revisionNumber={2} onSubmitFeedback={onSubmit} withMode />
+    );
+    const mode = screen.getByRole("combobox", { name: "Dónde aplicar los cambios" });
+    expect(mode).toHaveValue("new");
+    await user.selectOptions(mode, "replace");
+    await user.type(screen.getByLabelText(/qué quieres cambiar de v2/i), "Sube la voz");
+    await user.click(screen.getByRole("button", { name: "Enviar cambios" }));
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "replace" }));
+
+    rerender(
+      <FeedbackForm
+        revisionId={DEMO_IDS.revOven2}
+        revisionNumber={2}
+        onSubmitFeedback={onSubmit}
+        withMode
+        replaceBlockedReason="Esta versión está en uso"
+      />
+    );
+    expect(screen.getByRole("option", { name: "Trabajar en la actual" })).toBeDisabled();
+    expect(mode).toHaveValue("new");
+    expect(mode).toHaveAccessibleDescription("Esta versión está en uso");
   });
 });

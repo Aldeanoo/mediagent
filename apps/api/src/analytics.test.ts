@@ -158,26 +158,29 @@ test("uses real HTTP against a loopback Umami fixture and refuses redirects", as
 async function editorialFixture(repo: MemoryRepo, businessId: string, stamp = createdAt) {
   const id = newId("content");
   const revisionId = newId("revision");
-  const content = ContentItem.parse({
+  // Stored before versions in use: the repo returns it as the version in use.
+  const legacy = {
     id, businessId, campaignId: newId("campaign"), kind: "reel", title: "Test reel", status: "approved",
-    currentRevisionId: revisionId, approvedRevisionId: revisionId, createdAt: old, updatedAt: old,
-  });
+    currentRevisionId: revisionId, approvedRevisionId: revisionId, createdAt: old, updatedAt: old, version: 1,
+  };
+  const content = ContentItem.parse(legacy);
   const file = Deliverable.parse({
     id: newId("deliverable"), revisionId, kind: "preview", width: 720, height: 1280, sizeBytes: 120, sha256: "a".repeat(64),
     path: "fixtures/preview.mp4", renderSeconds: 18.5, createdAt: stamp,
     qa: { passed: false, checks: [{ name: "test-blocker", passed: false }], fileSha256: "a".repeat(64), at: stamp },
   });
-  const job = Job.parse({
+  const legacyJob = {
     id: newId("job"), businessId, type: "render_preview", status: "review", attempts: 1, idempotencyKey: revisionId,
     input: { revisionId }, result: { privatePath: "fixtures/original.mp4" },
     createdAt: "2026-07-06T12:00:01.000Z", updatedAt: stamp, finishedAt: stamp,
-  });
+  };
+  const job = Job.parse(legacyJob);
   await repo.run(async (tx) => {
-    await tx.put("content", id, businessId, content, null);
+    await tx.put("content", id, businessId, legacy as never, null);
     await tx.put("revision", revisionId, businessId, Revision.parse({
       id: revisionId, contentId: id, number: 2, preview: file, createdAt: old,
     }), null);
-    await tx.put("job", job.id, businessId, job, null);
+    await tx.put("job", job.id, businessId, legacyJob as never, null);
   });
   return { content, revisionId, file, job };
 }
@@ -203,7 +206,7 @@ test("reports in-period records and older linked pieces even without Umami, pres
     source: "Marketing OS",
     pieces: [{ id: content.id, updatedAt: old }],
     renders: [{ id: file.id, contentId: content.id, renderSeconds: 18.5, qa: { passed: false, at: createdAt } }],
-    jobs: [{ id: job.id, contentId: content.id, revisionId, elapsedSeconds: 86400, status: "review" }],
+    jobs: [{ id: job.id, contentId: content.id, revisionId, elapsedSeconds: 86400, status: "completed" }],
   });
   const mismatchedQa = { ...file, qa: { ...file.qa!, fileSha256: "b".repeat(64) } };
   await repo.run((tx) => tx.put("deliverable", file.id, id, mismatchedQa, null));
@@ -212,7 +215,7 @@ test("reports in-period records and older linked pieces even without Umami, pres
   expect(rerun.operations.renders[0]?.qa).toBeUndefined();
 });
 
-test("issues a manual confirmation for the current approved revision and refuses stale or unauthorized receipts", async () => {
+test("issues a manual confirmation for the version in use and refuses stale or unauthorized receipts", async () => {
   const { request, business, repo } = harness();
   const { id } = await business();
   const { id: other } = await business(undefined, authorization, "fixture-two");
@@ -222,7 +225,7 @@ test("issues a manual confirmation for the current approved revision and refuses
   };
   const analytics = AnalyticsReport.parse(await (await request(reportPath(id))).json());
   expect(analytics.manualPreparation).toMatchObject({ status: "ready", language: "it",
-    approvedRevisions: [{ contentId: content.id, revisionId, number: 2 }] });
+    inUseRevisions: [{ contentId: content.id, revisionId, number: 2 }] });
   expect((await request(receiptPath(id), "POST", { ...input, confirmed: false })).status).toBe(400);
   expect((await request(receiptPath(id), "POST", { ...input, externalConfirmation: "untrusted" })).status).toBe(400);
   expect((await request(receiptPath(id), "POST", input, "Bearer other-fixture-user")).status).toBe(404);
@@ -238,9 +241,9 @@ test("issues a manual confirmation for the current approved revision and refuses
   expect(Date.parse(receipt.confirmedAt)).toBeGreaterThanOrEqual(Date.parse(clock));
   expect(Date.parse(receipt.confirmedAt)).toBeLessThan(Date.parse(clock) + 1000);
   const row = await repo.run((tx) => tx.get("content", content.id));
-  expect(row?.data.status).toBe("approved");
+  expect(row?.data).toMatchObject({ status: "ready", inUseRevisionId: revisionId });
   expect((await repo.run((tx) => tx.get("calendar", id)))?.data.entries).toEqual([]);
-  await repo.run((tx) => tx.put("content", content.id, id, { ...content, status: "in_review" }, row!.version));
+  await repo.run((tx) => tx.put("content", content.id, id, { ...content, inUseRevisionId: undefined }, row!.version));
   expect((await request(receiptPath(id), "POST", input)).status).toBe(409);
 
   const disabled = harness({}, undefined, false);

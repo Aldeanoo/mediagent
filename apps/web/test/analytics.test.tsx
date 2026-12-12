@@ -93,7 +93,7 @@ const fixture: AnalyticsReport = {
         title: "Reel de prueba",
         campaignId: newId("campaign"),
         kind: "reel",
-        status: "approved",
+        status: "ready",
         createdAt: at,
         updatedAt: at,
       },
@@ -105,7 +105,7 @@ const fixture: AnalyticsReport = {
   manualPreparation: {
     status: "ready",
     language: "it",
-    approvedRevisions: [{ contentId, revisionId, number: 2, title: "Reel de prueba" }],
+    inUseRevisions: [{ contentId, revisionId, number: 2, title: "Reel de prueba" }],
   },
 };
 
@@ -292,7 +292,7 @@ it("labels demo mode clearly as Ejemplo while allowing interactive exploration",
   expect(await screen.findAllByText("Ejemplo")).not.toHaveLength(0);
 });
 
-it("sends the approved revision and an explicit manual confirmation, then exposes the receipt", async () => {
+it("sends the version in use and an explicit manual confirmation, then exposes the receipt", async () => {
   const user = userEvent.setup();
   analyticsReport.mockResolvedValue(fixture);
   const receipt = {
@@ -310,7 +310,7 @@ it("sends the approved revision and an explicit manual confirmation, then expose
   };
   confirmManualPreparation.mockResolvedValue(receipt);
   render(<AnalyticsPage />);
-  await user.selectOptions(await screen.findByLabelText("Revisión aprobada"), revisionId);
+  await user.selectOptions(await screen.findByLabelText("Versión en uso"), revisionId);
   await user.selectOptions(screen.getByLabelText("Plataforma"), "instagram");
   fireEvent.change(screen.getByLabelText("Fecha prevista (UTC)"), {
     target: { value: "2026-07-14T12:00" },

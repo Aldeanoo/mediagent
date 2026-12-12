@@ -33,7 +33,7 @@ function suggestions(pathname: string) {
 
 const proposalTitles = {
   add_rule: "Crear regla",
-  request_changes: "Pedir cambios",
+  request_changes: "Registrar cambios",
   add_calendar_entry: "Añadir al calendario",
 };
 
@@ -106,8 +106,8 @@ const Message = memo(function Message({ message, streaming, onCopy, onConfirmed,
         {reviews.map(({ data, id }) => (
           <div key={id ?? data.revisionId} className="flex flex-col items-start gap-2 rounded-xl border p-3">
             <p className="font-semibold">{data.title}</p>
-            <Button asChild size="sm" variant="outline"><Link href={`/app/studio/${data.contentId}`}>
-              Revisar en Estudio <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
+            <Button asChild size="sm" variant="outline"><Link href={`/app/studio/${data.contentId}?rev=${data.revisionId}`}>
+              Ver versión en Estudio <ArrowUpRight aria-hidden="true" data-icon="inline-end" />
             </Link></Button>
           </div>
         ))}

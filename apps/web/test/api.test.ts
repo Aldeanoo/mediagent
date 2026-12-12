@@ -66,6 +66,18 @@ describe("API client (real mode)", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("shows why the API refused the calendar instead of a version conflict", async () => {
+    const calendar = createInitialMockState().calendars[0]!;
+    const reason = { code: "validation_error", message: "Elige una versión en uso de «Reel» antes de confirmar su fecha." };
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
+      applied: [], conflicts: [{ entity: "calendar", id: calendar.businessId, current: { version: 1 }, reason }],
+    }));
+    const client = createApiClient({ mockMode: false, getAccessToken: () => "test-token", fetchImpl });
+    const error = await client.saveCalendar(calendar).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ status: 400, ...reason });
+    expect(error).toHaveProperty("isVersionConflict", false);
+  });
+
   it("surfaces HTTP 409 version_conflict as ApiClientError", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
@@ -191,7 +203,7 @@ describe("API client (real mode)", () => {
             id: DEMO_IDS.ntfRev2Ready,
             businessId: DEMO_IDS.business,
             title: "Preview lista",
-            body: "Lista para aprobar",
+            body: "Lista para usar",
             read: true,
             createdAt: "2026-12-10T18:00:00.000Z",
           }),
@@ -272,7 +284,7 @@ describe("API client (mock mode fixtures)", () => {
     resetMockState();
   });
 
-  it("returns valid Zod fixtures for Fuoco Lento and supports review mutations", async () => {
+  it("returns valid Zod fixtures for Fuoco Lento and supports version mutations", async () => {
     const client = createApiClient({ mockMode: true });
 
     const businesses = await client.listBusinesses();
@@ -300,9 +312,10 @@ describe("API client (mock mode fixtures)", () => {
     expect(fb.rule?.source.kind).toBe("correction");
     expect(fb.job).toBeUndefined();
 
-    const approved = await client.approve(DEMO_IDS.contentOvenReel, DEMO_IDS.revOven2);
-    expect(approved.approvedRevisionId).toBe(DEMO_IDS.revOven2);
-    expect(approved.status).toBe("approved");
+    const used = await client.useRevision(DEMO_IDS.contentOvenReel, DEMO_IDS.revOven2);
+    expect(used.content.inUseRevisionId).toBe(DEMO_IDS.revOven2);
+    expect(used.content.status).toBe("ready");
+    expect(used.job).toBeUndefined();
 
     const link = await client.linkStart(DEMO_IDS.business);
     expect(link.code).toHaveLength(8);

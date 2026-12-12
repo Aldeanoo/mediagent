@@ -8,7 +8,7 @@ Las reglas del negocio son la memoria editorial de Marketing OS. Guardan todo lo
 
 Puedes crear reglas por cuatro vías; todas se guardan dentro de las preferencias versionadas del negocio (`preferences.rules[]`):
 
-1. **Al pedir cambios en una revisión (aprendizaje automático):** en **Estudio de contenido**, escribe tu corrección y deja marcada la casilla **Guardar como regla del negocio**. La regla queda registrada con origen **Aprendida** y enlaza a la revisión que la originó (**Ver revisión de origen**).
+1. **Al describir cambios de una versión (aprendizaje automático):** en **Estudio de contenido**, pulsa **Crear otra versión**, escribe tu corrección y deja marcada la casilla **Guardar como regla del negocio**. La regla queda registrada con origen **Aprendida** y enlaza a la revisión que la originó (**Ver revisión de origen**).
 2. **Manualmente desde `/app/rules`:**
    1. Abre **Reglas del negocio** (`/app/rules`). En la cabecera verás el contador `X/Y activas`.
    2. Pulsa **Nueva regla** en la cabecera y, en el diálogo **Añadir regla manual**, escribe la **Indicación** (mínimo 3 caracteres).

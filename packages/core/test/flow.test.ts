@@ -4,41 +4,10 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
 import { MediaAsset, newId, type MediaEngine, type PanelSnapshot } from "@mos/schemas";
-import { Workspace, tryDiskLock } from "@mos/workspace";
 import { hashFile } from "@mos/media-engine";
-import { setEngine, importFiles, proposeRevision, kickRunner, runOne, retryLocalJob, requestChanges, approveRevision, queueFinalRender, reopenLegacyRevision, buildPanelSnapshot, toPanelTransport } from "../src/index.ts";
-
-function fakeEngine(): MediaEngine {
-  const write = async (p: string) => { await mkdir(join(p, ".."), { recursive: true }); await writeFile(p, "x".repeat(2048)); return p; };
-  return {
-    detectHardware: async () => ({ ffmpegVersion: "test", gpus: [], encoders: [], preferred: "libx264", hasCudaWhisper: false, checkedAt: new Date().toISOString() }),
-    probe: async (p) => ({ sha256: await hashFile(p), sizeBytes: 2048, kind: "video", probe: { durationSec: 30, width: 2160, height: 3840, rotation: 0, hasAudio: true, hdr: "hlg" } }),
-    makeProxy: async (a, out) => ({ proxyPath: await write(join(out, `${a.id}.mp4`)), posterPath: await write(join(out, `${a.id}.jpg`)) }),
-    makeContactSheet: async (_a, out) => ({ path: await write(out), timestamps: [0, 1] }),
-    transcribe: async (a, options) => ({ assetId: a.id, language: options.language!, model: options.model!, words: [], segments: [] }),
-    validatePlan: async () => ({ ok: true, estimatedDurationSec: 6 }),
-    render: async (_plan, kind, ctx) => {
-      const out = await write(join(ctx.outDir, `${kind}.mp4`));
-      return { outputPath: out, posterPath: await write(join(ctx.outDir, "poster.jpg")), storyboardPaths: [await write(join(ctx.outDir, "storyboard", "01.jpg"))], commands: [["ffmpeg"]], deliverable: { kind, location: "local", mime: "video/mp4", width: 720, height: 1280, durationSec: 6, sizeBytes: 2048, sha256: await hashFile(out), encoder: "fake" } };
-    },
-    verify: async (path) => ({ passed: true, fileSha256: await hashFile(path), checks: [{ name: "duration", passed: true, severity: "blocker" }], at: new Date().toISOString() }),
-    enhancePhoto: async (_a, out) => ({ path: await write(out), width: 1, height: 1 }),
-  };
-}
-
-async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "mos-audit-"));
-  const ws = await Workspace.create({ business: { slug: "fixture", name: "Fixture", languages: { ui: "es", content: "it" } } as never }, root);
-  const source = join(root, "source");
-  await mkdir(source);
-  const original = join(source, "original.mov");
-  await writeFile(original, "original");
-  await ws.addSource(source);
-  const { imported: [asset] } = await importFiles(ws, [original]);
-  const campaign = await ws.createCampaign({ title: "Lote", objective: "Reels" });
-  const content = await ws.createContent({ campaignId: campaign.id, kind: "reel", title: "Prueba" });
-  return { ws, content, asset: asset!, original, plan: { title: "Reel", clips: [{ assetId: asset!.id, start: 0, end: 6 }] } };
-}
+import { Workspace, tryDiskLock } from "@mos/workspace";
+import { setEngine, importFiles, proposeRevision, kickRunner, runOne, retryLocalJob, requestChanges, useRevision, buildPanelSnapshot, toPanelTransport } from "../src/index.ts";
+import { fakeEngine, fixture } from "./support.ts";
 
 it("reuses cached probe metadata only after verifying the original content hash", async () => {
   const root = await mkdtemp(join(tmpdir(), "mos-import-cache-"));
@@ -157,7 +126,7 @@ it("cancels a concurrent import before persisting its partial results", async ()
 });
 
 describe("local review loop", () => {
-  it("import → preview → changes (rule learned) → new revision → approve → final → panel", async () => {
+  it("import → preview → changes (rule learned) → new version → use → HQ file → panel", async () => {
     setEngine(fakeEngine());
     const root = await mkdtemp(join(tmpdir(), "mos-core-"));
     process.env.MOS_PANEL_DIR = join(root, "panel");
@@ -175,7 +144,7 @@ describe("local review loop", () => {
     const r1 = await proposeRevision(ws, content.id, { title: "El horno", clips: [{ assetId, start: 1, end: 7 }] });
     await kickRunner(ws);
     expect((await ws.job(r1.job.id)).status).toBe("completed");
-    expect((await ws.content(content.id)).status).toBe("in_review");
+    expect((await ws.content(content.id)).status).toBe("ready");
 
     const correction = { contentId: content.id, revisionId: r1.revision.id, feedback: "El pizzaiolo debe aparecer hablando al principio" };
     const { rule } = await requestChanges(ws, correction);
@@ -185,14 +154,12 @@ describe("local review loop", () => {
     const r2 = await proposeRevision(ws, content.id, { title: "El horno v2", clips: [{ assetId, start: 0, end: 6 }], rulesApplied: [rule!.id] });
     await kickRunner(ws);
     expect(r2.revision.number).toBe(2);
-    await expect(approveRevision(ws, content.id, r1.revision.id)).rejects.toThrow("revisión actual");
-    await expect(requestChanges(ws, correction)).rejects.toThrow("revisión actual");
+    await expect(requestChanges(ws, correction)).rejects.toMatchObject({ code: "stale_revision" });
 
-    await approveRevision(ws, content.id, r2.revision.id);
-    const fj = await queueFinalRender(ws, content.id);
+    const chosen = await useRevision(ws, content.id, r2.revision.id);
     await kickRunner(ws);
-    expect((await ws.job(fj.id)).status).toBe("completed");
-    expect((await ws.content(content.id)).status).toBe("final_ready");
+    expect((await ws.job(chosen.job!.id)).status).toBe("completed");
+    expect(await ws.content(content.id)).toMatchObject({ status: "ready", inUseRevisionId: r2.revision.id });
 
     const mediaDir = join(root, "panel", "media");
     await mkdir(mediaDir, { recursive: true });
@@ -206,6 +173,7 @@ describe("local review loop", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     const snap = await buildPanelSnapshot(ws);
+    expect(snap.contents[0]).toMatchObject({ revision: 2, revisionId: r2.revision.id, inUseRevisionId: r2.revision.id });
     expect(snap.contents[0]!.videoFile).toMatch(/^media\/cnt_.*-r2-final\.mp4$/);
     expect(snap.rules).toHaveLength(1);
     expect((await readdir(mediaDir)).filter((name) => name.startsWith(old))).toEqual([]);
@@ -219,7 +187,8 @@ describe("local review loop", () => {
     await kickRunner(ws);
     expect((await ws.job(draft.job.id)).error?.code).toBe("qa_failed");
     expect((await ws.revision(blocked.id, draft.revision.id)).preview?.qa?.passed).toBe(false);
-    await expect(approveRevision(ws, blocked.id, draft.revision.id)).rejects.toThrow("QA superado");
+    expect((await ws.content(blocked.id)).status).toBe("draft");
+    await expect(useRevision(ws, blocked.id, draft.revision.id)).rejects.toMatchObject({ code: "preview_required" });
   }, 15_000);
 
   it("uses the same settings, transcripts, card and music after workspace edits, and rejects changed originals", async () => {
@@ -248,14 +217,13 @@ describe("local review loop", () => {
     await writeFile(ws.p("music", "track.wav"), "replacement music");
     await writeFile(legacy, "{}");
     expect((await runOne(ws, job)).status).toBe("completed");
-    await approveRevision(ws, content.id, revision.id);
     await ws.updatePreferences((p) => ({
       ...p, editing: { ...p.editing, previewResolution: "1080p", closingCard: { ...p.editing.closingCard, assetPath: "brand/other.mov" } },
     }));
-    const final = await queueFinalRender(ws, content.id);
+    const final = (await useRevision(ws, content.id, revision.id)).job!;
     await writeFile(original, "changed");
     expect((await runOne(ws, final)).error?.code).toBe("render_input_changed");
-    expect((await ws.content(content.id)).status).toBe("approved");
+    expect(await ws.content(content.id)).toMatchObject({ status: "ready", pendingUseRevisionId: revision.id });
     await writeFile(original, "original");
     expect((await runOne(ws, await retryLocalJob(ws, final.id))).status).toBe("completed");
     expect(seen).toHaveLength(2);
@@ -266,19 +234,20 @@ describe("local review loop", () => {
     expect((await ws.job(final.id)).attempts).toBe(2);
   });
 
-  it("rejects a revision whose frozen snapshot no longer matches the approved preview", async () => {
+  it("never renders in HQ other inputs than the ones of the chosen preview", async () => {
     setEngine(fakeEngine());
     const { ws, content, plan } = await fixture();
     const { revision, job } = await proposeRevision(ws, content.id, plan);
     await runOne(ws, job);
-    await approveRevision(ws, content.id, revision.id);
+    const { job: final } = await useRevision(ws, content.id, revision.id);
     await ws.updateRevision(content.id, revision.id, (current) => ({
       ...current, renderInputs: { ...current.renderInputs!, preferencesVersion: current.renderInputs!.preferencesVersion + 1 },
     }));
 
-    const final = await queueFinalRender(ws, content.id);
-    expect(await runOne(ws, final)).toMatchObject({ status: "failed", error: { code: "invalid_render_inputs", retryable: false } });
+    expect(await runOne(ws, final!)).toMatchObject({ status: "failed", error: { code: "stale_revision", retryable: false } });
     expect((await ws.revision(content.id, revision.id)).final).toBeUndefined();
+    expect((await ws.content(content.id)).inUseRevisionId).toBeUndefined();
+    await expect(useRevision(ws, content.id, revision.id)).rejects.toMatchObject({ code: "invalid_render_inputs" });
   });
 
   it("recovers an abandoned claim once and unlocks exhausted and orphaned previews", async () => {
@@ -329,8 +298,7 @@ describe("local review loop", () => {
     const { ws, content, plan } = await fixture();
     const { revision, job: preview } = await proposeRevision(ws, content.id, plan);
     await runOne(ws, preview);
-    await approveRevision(ws, content.id, revision.id);
-    const final = await queueFinalRender(ws, content.id);
+    const final = (await useRevision(ws, content.id, revision.id)).job!;
     await ws.updateJob(final.id, { attempts: final.maxAttempts - 1 });
     const commit = ws.updateJob.bind(ws);
     const interrupted = new Proxy(ws, {
@@ -353,35 +321,7 @@ describe("local review loop", () => {
       status: "completed", attempts: final.maxAttempts, result: { deliverableId: delivered.id, path: delivered.path },
     });
     expect((await ws.revision(content.id, revision.id)).final).toEqual(delivered);
-  });
-
-  it("keeps legacy approvals readable and requires explicit re-review before rendering", async () => {
-    setEngine(fakeEngine());
-    const { ws, content, plan } = await fixture();
-    const { revision } = await ws.createRevision(content.id, {});
-    await ws.updateContent(content.id, (item) => ({ ...item, approvedRevisionId: revision.id, status: "approved" }));
-    await expect(queueFinalRender(ws, content.id)).rejects.toMatchObject({ code: "render_inputs_missing" });
-    await reopenLegacyRevision(ws, content.id, revision.id);
-    const replacement = await proposeRevision(ws, content.id, plan);
-    expect(replacement.revision.number).toBe(2);
-    expect(await ws.revision(content.id, revision.id)).toEqual(revision);
-  });
-
-  it("can approve a fresh demo reel with pinned inputs while preserving its historical approval", async () => {
-    setEngine(fakeEngine());
-    const { ws, content, plan } = await fixture();
-    const { revision: legacy } = await ws.createRevision(content.id, {});
-    await ws.updateContent(content.id, (item) => ({ ...item, approvedRevisionId: legacy.id, status: "approved" }));
-    const historical = await ws.content(content.id);
-
-    const demo = await ws.createContent({ campaignId: content.campaignId, kind: "reel", title: content.title });
-    const { revision, job } = await proposeRevision(ws, demo.id, plan);
-    await kickRunner(ws);
-    expect(await ws.job(job.id)).toMatchObject({ status: "completed" });
-    expect((await ws.revision(demo.id, revision.id)).renderInputs).toBeDefined();
-    expect(await approveRevision(ws, demo.id, revision.id)).toMatchObject({ approvedRevisionId: revision.id });
-    expect(await ws.content(content.id)).toEqual(historical);
-    expect(await ws.revision(content.id, legacy.id)).toEqual(legacy);
+    expect((await ws.content(content.id)).inUseRevisionId).toBe(revision.id);
   });
 
   it("preserves transcript variants, calendar entries and reports across reimports and revisions", async () => {
@@ -430,7 +370,7 @@ describe("local review loop", () => {
       business: { id: newId("business"), name: "Test", isExample: true },
       inventory: { videos: 0, photos: 0, analyzed: 0, totalMinutes: 0 },
       contents: Array.from({ length: 50 }, (_, index) => ({
-        contentId: index ? newId("content") : focus, title: "Test", revision: 1, status: "in_review",
+        contentId: index ? newId("content") : focus, title: "Test", revision: 1, status: "ready",
         caption: "🍕".repeat(1000), storyboardFiles: ["media/storyboard.jpg"], updatedAt: now,
       })),
       jobs: [],
