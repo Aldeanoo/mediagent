@@ -3,11 +3,12 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
+import type { VersionErrorCode } from "@mos/schemas";
 import type { z } from "zod";
 
 export class WorkspaceError extends Error {
   constructor(
-    public code: "not_found" | "version_conflict" | "invalid" | "path_escape" | "exists" | "invalid_transition",
+    public code: "not_found" | "version_conflict" | "invalid" | "path_escape" | "exists" | "invalid_transition" | VersionErrorCode,
     message: string,
     public details?: unknown,
   ) {

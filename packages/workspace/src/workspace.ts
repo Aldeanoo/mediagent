@@ -22,6 +22,7 @@ import {
   AssetId,
   canTransition,
   newId,
+  settledContentStatus,
   type ContentStatus,
   type JobStatus,
   type JobType,
@@ -482,8 +483,13 @@ export class Workspace {
     if (!r) throw new WorkspaceError("not_found", `revision ${ref} of ${contentId}`);
     return r;
   }
-  /** Creates revision n+1. Never overwrites an existing revision. */
-  async createRevision(contentId: string, data: Partial<Omit<Revision, "id" | "contentId" | "number" | "createdAt">>): Promise<{ revision: Revision; dir: string }> {
+  /**
+   * Creates revision n+1 and makes it current. Never overwrites an existing revision or the version in use.
+   * `status` is the content status written in that same update; by default, what the new revision supports.
+   */
+  async createRevision(
+    contentId: string, data: Partial<Omit<Revision, "id" | "contentId" | "number" | "createdAt">>, status?: ContentStatus,
+  ): Promise<{ revision: Revision; dir: string }> {
     const c = await this.content(contentId);
     return withDiskLock(this.p(`.revisions-${c.id}.sqlite`), async () => {
       const n = ((await this.revisions(contentId)).at(-1)?.number ?? 0) + 1;
@@ -492,7 +498,7 @@ export class Workspace {
       const revision = Revision.parse({ ...data, id: newId("revision"), contentId, number: n, createdAt: nowIso() });
       if (revision.editPlan) await writeJson(join(dir, "plan.json"), revision.editPlan);
       await writeJson(join(dir, "revision.json"), revision);
-      await this.updateContent(contentId, (x) => ({ ...x, currentRevisionId: revision.id }));
+      await this.updateContent(contentId, (x) => ({ ...x, currentRevisionId: revision.id, status: status ?? settledContentStatus(revision) }));
       return { revision, dir };
     });
   }
@@ -535,9 +541,11 @@ export class Workspace {
           published.delete(id);
           continue;
         }
-        if (!entry.format.trim() || !content || content.businessId !== b.id || content.status === "rejected" ||
-          (entry.status === "confirmed" && !["approved", "final_ready", "scheduled", "published"].includes(content.status))) {
+        if (!entry.format.trim() || !content || content.businessId !== b.id) {
           throw new WorkspaceError("invalid", `La entrada del calendario no coincide con un contenido elegible (${entry.contentId}).`);
+        }
+        if (entry.status === "confirmed" && !content.inUseRevisionId) {
+          throw new WorkspaceError("invalid", `Elige una versión en uso de «${content.title}» antes de confirmar su fecha (${entry.contentId}).`);
         }
       }
       if (published.size) throw new WorkspaceError("invalid", "Conserva las entradas publicadas al actualizar el calendario.");
