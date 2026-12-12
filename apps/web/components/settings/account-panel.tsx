@@ -68,7 +68,7 @@ export function AccountPanel({
       <Card className="py-4 gap-3">
         <CardHeader className="px-4">
           <div className="flex min-w-0 items-center gap-3">
-            <Avatar className="size-10 rounded-lg">
+            <Avatar className="size-10 shrink-0 rounded-lg">
               <AvatarFallback className="rounded-lg bg-primary-soft text-primary font-semibold text-sm">
                 {initialsOf(displayName, displayEmail)}
               </AvatarFallback>
@@ -78,7 +78,7 @@ export function AccountPanel({
                 <UserRound aria-hidden="true" className="size-4 text-primary shrink-0" />
                 Cuenta
               </CardTitle>
-              <CardDescription translate="no" className="text-xs truncate">
+              <CardDescription translate="no" className="text-xs wrap-anywhere">
                 {isMock ? "Espacio de demostración · " + displayEmail : displayEmail}
               </CardDescription>
             </div>
@@ -88,11 +88,11 @@ export function AccountPanel({
           <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
             <div className="min-w-0">
               <dt className="text-muted-foreground">Correo electrónico</dt>
-              <dd translate="no" className="font-medium text-foreground truncate pt-0.5">{displayEmail}</dd>
+              <dd translate="no" className="font-medium text-foreground wrap-anywhere pt-0.5">{displayEmail}</dd>
             </div>
             <div className="min-w-0">
               <dt className="text-muted-foreground">Proveedor de acceso</dt>
-              <dd className="font-medium text-foreground truncate pt-0.5">{formatProvider(userProvider, isMock)}</dd>
+              <dd className="font-medium text-foreground wrap-anywhere pt-0.5">{formatProvider(userProvider, isMock)}</dd>
             </div>
             <div className="min-w-0">
               <dt className="text-muted-foreground">Fecha de alta</dt>
@@ -100,7 +100,7 @@ export function AccountPanel({
             </div>
             <div className="min-w-0">
               <dt className="text-muted-foreground">Negocio activo</dt>
-              <dd className="font-medium text-foreground truncate pt-0.5">{businessName}</dd>
+              <dd className="font-medium text-foreground wrap-anywhere pt-0.5">{businessName}</dd>
             </div>
           </dl>
 

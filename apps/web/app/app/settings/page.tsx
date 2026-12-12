@@ -630,7 +630,7 @@ function BusinessSettings({
             <h1 className="text-lg font-semibold tracking-tight text-foreground leading-tight">
               Configuración
             </h1>
-            <p className="text-xs text-muted-foreground truncate">
+            <p className="text-xs text-muted-foreground">
               Negocio, equipo local, extensión, integraciones y cuenta.
             </p>
           </div>
