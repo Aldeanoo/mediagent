@@ -262,16 +262,19 @@ export async function useRevision(ws: Workspace, contentId: string, revisionId: 
     assertAllowed(useBlocker(content, revision));
     if (!hasFinal) await assertReviewedPreview(ws, revision);
     // Queue first: a choice without its job would wait forever, a job without its choice only stores a file.
-    const job = hasFinal ? undefined : await queueFinalRender(ws, contentId, revision);
+    const render = hasFinal ? undefined : await queueFinalRender(ws, contentId, revision);
+    const job = render?.job;
     const next = chooseVersion(content, revision.id, hasFinal);
-    // Asking for an HQ render touches the content even when the choice stays, so a retry after a failed render shows
-    // as a change and the panel closes the notice of the earlier decision.
-    const unchanged = !job && next.inUseRevisionId === content.inUseRevisionId && next.pendingUseRevisionId === content.pendingUseRevisionId;
+    // Starting an HQ render touches the content even when the choice stays, so a retry after a failed render shows
+    // as a change and the panel closes the notice of the earlier decision. Asking again while it runs changes nothing.
+    const unchanged = !render?.started
+      && next.inUseRevisionId === content.inUseRevisionId && next.pendingUseRevisionId === content.pendingUseRevisionId;
     return { content: unchanged ? content : await ws.updateContent(contentId, () => next, content.version), job };
   });
 }
 
-async function queueFinalRender(ws: Workspace, contentId: string, revision: Revision): Promise<Job> {
+/** The HQ render of a version. `started` is false when a render of it was already queued or running. */
+async function queueFinalRender(ws: Workspace, contentId: string, revision: Revision): Promise<{ job: Job; started: boolean }> {
   const renderInputsSha256 = digestRenderData(revision.renderInputs);
   const render = {
     type: "render_final", input: { contentId, revisionId: revision.id, renderInputsSha256 },
@@ -280,12 +283,12 @@ async function queueFinalRender(ws: Workspace, contentId: string, revision: Revi
   let { job, created } = await ws.createJob({ ...render, idempotencyKey: key });
   while (!created && ["completed", "failed"].includes(job.status)) {
     if (job.status === "failed" && job.error?.retryable && job.attempts < job.maxAttempts) {
-      return ws.updateJob(job.id, { status: "queued" }, { status: "failed" });
+      return { job: await ws.updateJob(job.id, { status: "queued" }, { status: "failed" }), started: true };
     }
     // This job is over and the version still lacks its file. Everyone asking again gets the same successor.
     ({ job, created } = await ws.createJob({ ...render, idempotencyKey: `${key}:${job.id}` }));
   }
-  return job;
+  return { job, started: created };
 }
 
 const ATTACHMENT_KIND_ES: Record<"do" | "dont" | "reference", string> = {

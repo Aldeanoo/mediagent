@@ -318,6 +318,13 @@ describe("version in use", () => {
 
     const first = await useRevision(t.ws, t.id, v2);
     expect(await card()).toMatchObject({ pendingUseRevisionId: v2, highQuality: "preparing" });
+    // Asking again while that render waits returns it and leaves the content as it was.
+    const waiting = await t.state();
+    await tick();
+    const again = await useRevision(t.ws, t.id, v2);
+    expect(again.job!.id).toBe(first.job!.id);
+    expect(again.content).toEqual(waiting);
+    expect(await t.state()).toEqual(waiting);
     expect((await runOne(t.ws, first.job!)).error).toMatchObject({ code: "qa_failed", retryable: false });
     const failed = await card();
     expect(failed).toMatchObject({ inUseRevisionId: v1, pendingUseRevisionId: v2, highQuality: "failed" });
