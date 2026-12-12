@@ -228,7 +228,6 @@ it("lets the owner skip the networks and the research: no channels, a pending gr
 
   fireEvent.click(screen.getByRole("button", { name: "Crear negocio" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/habla a cámara/i);
-  expect(screen.getByRole("group", { name: /se habla a cámara/i })).toHaveAttribute("aria-invalid", "true");
   expect(createBusiness).not.toHaveBeenCalled();
 
   fireEvent.click(chip(/alguien habla a cámara/i));

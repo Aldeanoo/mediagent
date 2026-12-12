@@ -58,6 +58,26 @@ it("keeps the business draft after a failed create and creates an example only a
   expect(auth.getSession).not.toHaveBeenCalled();
 }, 15_000);
 
+it("sends a visitor without a session to the login page and opens the flow for one with a session", async () => {
+  auth.getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+  const { unmount } = render(<OnboardingFlow />);
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/auth/login?next=/onboarding"));
+  expect(screen.queryByLabelText(/nombre del negocio/i)).not.toBeInTheDocument();
+  unmount();
+
+  auth.getSession.mockResolvedValueOnce({ data: { session: { access_token: "token" } }, error: null });
+  render(<OnboardingFlow />);
+  expect(await screen.findByLabelText(/nombre del negocio/i)).toBeVisible();
+});
+
+it("shows the session error and retries the check", async () => {
+  auth.getSession.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ data: { session: { access_token: "token" } }, error: null });
+  render(<OnboardingFlow />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo comprobar tu sesión");
+  fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+  expect(await screen.findByLabelText(/nombre del negocio/i)).toBeVisible();
+});
+
 it("requests a recovery link through the same origin and handles retry", async () => {
   query.set("recovery", "request");
   auth.resetPasswordForEmail.mockResolvedValueOnce({ error: new Error("Failed to fetch") })

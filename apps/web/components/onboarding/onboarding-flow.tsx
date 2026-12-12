@@ -34,6 +34,8 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 
+const AUTH_NOT_CONFIGURED = "Supabase Auth todavía no está configurado.";
+
 type AiStatus = "ai" | "failed" | "skipped";
 
 const LINK_TO_SOCIAL = {
@@ -52,9 +54,14 @@ export function OnboardingFlow() {
   const headingRef = React.useRef<HTMLHeadingElement | null>(null);
   const submittingRef = React.useRef(false);
   const researchedKey = React.useRef<string | null>(null);
-  const [authReady, setAuthReady] = React.useState(() => mock);
-  const [authAttempt, retryAuth] = React.useReducer((count: number) => count + 1, 0);
+  const [sessionReady, setSessionReady] = React.useState(false);
+  const authReady = mock || sessionReady;
+  const [authAttempt, bumpAuthAttempt] = React.useReducer((count: number) => count + 1, 0);
   const [authError, setAuthError] = React.useState<string | null>(null);
+  const retryAuth = () => {
+    setAuthError(null);
+    bumpAuthAttempt();
+  };
 
   const [screen, setScreen] = React.useState(0);
   const [draft, setDraft] = React.useState<OnboardingFlowDraft>(emptyFlowDraft);
@@ -68,30 +75,25 @@ export function OnboardingFlow() {
   const { state: researchState } = research;
 
   React.useEffect(() => {
-    if (mock) {
-      setAuthReady(true);
-      return;
-    }
-    setAuthError(null);
-    const client = getSupabaseBrowserClient();
-    if (!client) {
-      setAuthError("Supabase Auth todavía no está configurado.");
-      return;
-    }
+    if (mock) return;
     let mounted = true;
-    void client.auth
-      .getSession()
-      .then(({ data, error }) => {
+    // Everything runs in a promise callback: the check is asynchronous anyway.
+    void Promise.resolve()
+      .then(async () => {
+        const client = getSupabaseBrowserClient();
+        if (!client) throw new Error(AUTH_NOT_CONFIGURED);
+        const { data, error } = await client.auth.getSession();
         if (error) throw error;
         if (!mounted) return;
         if (!data.session?.access_token) {
           router.replace("/auth/login?next=/onboarding");
           return;
         }
-        setAuthReady(true);
+        setSessionReady(true);
       })
-      .catch(() => {
-        if (mounted) setAuthError("No se pudo comprobar tu sesión. Vuelve a intentarlo.");
+      .catch((err: unknown) => {
+        if (!mounted) return;
+        setAuthError(err instanceof Error && err.message === AUTH_NOT_CONFIGURED ? AUTH_NOT_CONFIGURED : "No se pudo comprobar tu sesión. Vuelve a intentarlo.");
       });
     return () => {
       mounted = false;
@@ -130,15 +132,6 @@ export function OnboardingFlow() {
     setScreen(1);
   };
 
-  // A finished research moves the flow on exactly once; failures wait for the owner's choice.
-  React.useEffect(() => {
-    if (researchState.phase === "done" && researchState.result) {
-      finishResearch(researchState.result);
-      research.reset();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [researchState.phase, researchState.result]);
-
   const buildRequest = (extra: Partial<OnboardingResearchRequest> = {}): OnboardingResearchRequest => {
     const classified = classifyLink(link);
     return {
@@ -149,9 +142,11 @@ export function OnboardingFlow() {
     };
   };
 
-  const startResearch = (extra: Partial<OnboardingResearchRequest> = {}) => {
+  // A finished research moves the flow on exactly once; failures wait for the owner's choice.
+  const startResearch = async (extra: Partial<OnboardingResearchRequest> = {}) => {
     researchedKey.current = JSON.stringify([draft.name.trim(), draft.city.trim(), link.trim()]);
-    void research.run(buildRequest(extra));
+    const result = await research.run(buildRequest(extra));
+    if (result) finishResearch(result);
   };
 
   const writeByHand = () => {

@@ -81,7 +81,6 @@ export function ChipSelect({
       role="group"
       aria-labelledby={legendId}
       aria-describedby={[hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}
-      aria-invalid={error ? true : undefined}
       className="flex flex-col gap-2"
     >
       <div className="flex flex-col gap-0.5">

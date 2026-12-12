@@ -10,7 +10,7 @@ import {
   type ResearchSource,
 } from "./research-types";
 
-export type ResearchPhase = "idle" | "researching" | "disambiguation" | "done" | "failed";
+export type ResearchPhase = "idle" | "researching" | "disambiguation" | "failed";
 
 export interface ResearchFailure {
   code: string;
@@ -29,8 +29,9 @@ const IDLE: ResearchState = { phase: "idle", progress: null, sources: [], error:
 
 /**
  * The only way the web calls `POST /v1/onboarding/research`: streams the progress, and
- * ends in `done`, `disambiguation` (several homonyms) or `failed` with the reason. A
- * failure is never swallowed and never moves the flow on by itself.
+ * ends with the result (`run` resolves to it and the state goes back to `idle`), in
+ * `disambiguation` (several homonyms) or in `failed` with the reason. A failure is never
+ * swallowed and never moves the flow on by itself; those two end states resolve to `null`.
  */
 export function useOnboardingResearch() {
   const [state, setState] = React.useState<ResearchState>(IDLE);
@@ -38,7 +39,7 @@ export function useOnboardingResearch() {
 
   React.useEffect(() => () => abortRef.current?.abort(), []);
 
-  const run = React.useCallback(async (request: OnboardingResearchRequest) => {
+  const run = React.useCallback(async (request: OnboardingResearchRequest): Promise<OnboardingResearchResult | null> => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -60,10 +61,10 @@ export function useOnboardingResearch() {
         onProgress: (progress) => setState((prev) => ({ ...prev, progress })),
         onSource: (source) => setState((prev) => ({ ...prev, sources: [...prev.sources, source] })),
       });
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted) return null;
       if (result.status === "needs_disambiguation" && result.candidates.length >= 2) {
         setState((prev) => ({ ...prev, phase: "disambiguation", result }));
-        return;
+        return null;
       }
       if (result.status === "not_found") {
         setState((prev) => ({
@@ -75,18 +76,20 @@ export function useOnboardingResearch() {
             message: "No encontramos información pública de este negocio. Puedes reintentar con su web o escribirlo a mano.",
           },
         }));
-        return;
+        return null;
       }
-      setState((prev) => ({ ...prev, phase: "done", result, error: null }));
+      setState({ ...IDLE });
+      return result;
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         setState((prev) => (prev.phase === "researching" ? { ...IDLE } : prev));
-        return;
+        return null;
       }
       const error: ResearchFailure = err instanceof OnboardingResearchError
         ? { code: err.code, message: err.message }
         : { code: "unknown", message: "No se pudo completar la investigación. Inténtalo de nuevo o escribe los datos a mano." };
       setState((prev) => ({ ...prev, phase: "failed", error }));
+      return null;
     }
   }, []);
 
