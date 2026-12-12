@@ -23,14 +23,14 @@ export function AppearanceSettings() {
   const update = (patch: Partial<WorkspaceTheme>) => updateTheme({ ...theme, ...patch });
 
   return (
-    <PageBody variant="grid">
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2" className="flex items-center gap-2"><Palette aria-hidden="true" className="size-4 text-primary" /> Apariencia</CardTitle>
+    <PageBody variant="grid" className="gap-4">
+      <Card className="py-4 gap-3">
+        <CardHeader className="px-4">
+          <CardTitle as="h2" className="flex items-center gap-2 text-base"><Palette aria-hidden="true" className="size-4 text-primary" /> Apariencia</CardTitle>
           <CardDescription>Elige el modo de color y los detalles del espacio de trabajo.</CardDescription>
         </CardHeader>
-        <CardContent>
-          <FieldGroup>
+        <CardContent className="px-4">
+          <FieldGroup className="gap-3.5">
             <ToggleGroup
               type="single"
               variant="outline"
@@ -50,8 +50,8 @@ export function AppearanceSettings() {
               <FieldLabel htmlFor="custom-theme">Tema personalizado</FieldLabel>
             </Field>
             {theme.custom ? (
-              <FieldGroup className="workspace-view-enter">
-                <Field>
+              <FieldGroup className="workspace-view-enter gap-3">
+                <Field className="gap-1.5">
                   <span className="text-sm font-medium" id="theme-presets">Preajustes</span>
                   <ToggleGroup type="single" variant="outline" aria-labelledby="theme-presets" className="flex-wrap gap-1 [--gap:1]"
                     value={THEME_PRESETS.find(({ primary, accent }) => theme.primary.toLowerCase() === primary.toLowerCase() && theme.accent.toLowerCase() === accent.toLowerCase())?.name ?? ""}
@@ -61,7 +61,7 @@ export function AppearanceSettings() {
                     }}
                   >
                     {THEME_PRESETS.map(({ name, primary }) => (
-                      <ToggleGroupItem key={name} value={name} className="gap-1.5">
+                      <ToggleGroupItem key={name} value={name} className="gap-1.5 h-8 text-xs">
                         <span className="size-3 rounded-full border border-current" style={{ backgroundColor: primary }} aria-hidden="true" />
                         {name}
                       </ToggleGroupItem>
@@ -70,39 +70,41 @@ export function AppearanceSettings() {
                 </Field>
                 <div className="grid grid-cols-2 gap-3">
                   {(["primary", "accent"] as const).map((field) => (
-                    <Field key={field}>
+                    <Field key={field} className="gap-1.5">
                       <FieldLabel htmlFor={field}>{field === "primary" ? "Color primario" : "Color de acento"}</FieldLabel>
-                      <Input id={field} name={field} type="color" className="h-10 p-1" value={theme[field]} onChange={(event) => update({ [field]: event.target.value })} />
+                      <Input id={field} name={field} type="color" className="h-8 p-1" value={theme[field]} onChange={(event) => update({ [field]: event.target.value })} />
                     </Field>
                   ))}
                 </div>
-                <Field>
-                  <FieldLabel htmlFor="theme-radius">Radio de bordes <span className="tabular-nums text-muted-foreground">{theme.radius} px</span></FieldLabel>
-                  <input id="theme-radius" name="radius" type="range" min={4} max={20} className="min-h-8 w-full accent-primary" value={theme.radius} onChange={(event) => update({ radius: event.target.valueAsNumber })} />
-                </Field>
-                <Field>
-                  <span id="theme-density" className="text-sm font-medium">Densidad</span>
-                  <ToggleGroup type="single" variant="outline" aria-labelledby="theme-density" value={theme.density}
-                    onValueChange={(density) => {
-                      if (density === "compact" || density === "comfortable") update({ density });
-                    }}
-                  >
-                    <ToggleGroupItem value="comfortable">Cómoda</ToggleGroupItem>
-                    <ToggleGroupItem value="compact">Compacta</ToggleGroupItem>
-                  </ToggleGroup>
-                </Field>
-                <Button type="button" variant="outline" onClick={() => updateTheme({ ...DEFAULT_THEME, mode: theme.mode, custom: true })}>Restablecer personalización</Button>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-end">
+                  <Field className="gap-1.5">
+                    <FieldLabel htmlFor="theme-radius">Radio de bordes <span className="tabular-nums text-muted-foreground">{theme.radius} px</span></FieldLabel>
+                    <input id="theme-radius" name="radius" type="range" min={4} max={20} className="min-h-7 w-full accent-primary" value={theme.radius} onChange={(event) => update({ radius: event.target.valueAsNumber })} />
+                  </Field>
+                  <Field className="gap-1.5">
+                    <span id="theme-density" className="text-sm font-medium">Densidad</span>
+                    <ToggleGroup type="single" variant="outline" aria-labelledby="theme-density" value={theme.density}
+                      onValueChange={(density) => {
+                        if (density === "compact" || density === "comfortable") update({ density });
+                      }}
+                    >
+                      <ToggleGroupItem value="comfortable" className="h-8 text-xs">Cómoda</ToggleGroupItem>
+                      <ToggleGroupItem value="compact" className="h-8 text-xs">Compacta</ToggleGroupItem>
+                    </ToggleGroup>
+                  </Field>
+                </div>
+                <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => updateTheme({ ...DEFAULT_THEME, mode: theme.mode, custom: true })}>Restablecer personalización</Button>
               </FieldGroup>
             ) : null}
           </FieldGroup>
         </CardContent>
       </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2" className="flex items-center gap-2"><LayoutGrid aria-hidden="true" className="size-4 text-primary" /> Vista previa</CardTitle>
+      <Card className="py-4 gap-3">
+        <CardHeader className="px-4">
+          <CardTitle as="h2" className="flex items-center gap-2 text-base"><LayoutGrid aria-hidden="true" className="size-4 text-primary" /> Vista previa</CardTitle>
           <CardDescription>Los cambios se aplican al instante en el espacio de trabajo.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-4">
           <div className="workspace-page-body flex flex-col rounded-lg border bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-accent p-3 text-accent-foreground">
               <p className="font-semibold">Estudio de contenido</p>
