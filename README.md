@@ -1,5 +1,7 @@
 # Marketing OS
 
+[![CI](https://github.com/Aldeanoo/mediagent/actions/workflows/ci.yml/badge.svg)](https://github.com/Aldeanoo/mediagent/actions/workflows/ci.yml)
+
 **ES ·** Marketing OS convierte las grabaciones reales de tu negocio en reels verticales revisados, fotografías, calendarios editoriales, sitios web en Astro e informes de analíticas. Cada vista previa se revisa antes del máster, tus correcciones se convierten en reglas reutilizables y tus archivos originales permanecen siempre en solo lectura. Funciona desde la **Web App**, por **MCP + CLI** con tu agente y desde un **Community Panel de Deska**.
 
 **EN ·** Marketing OS turns real business footage into reviewed vertical reels, photos, content calendars, static Astro websites, and analytics reports. Every preview is reviewed before mastering, corrections become reusable business rules, and source footage always stays read-only. Use it from the **Web App**, via **MCP + CLI** with your agent, or from a **Deska Community Panel**. *(Full usage documentation in Spanish: [docs/guia-de-uso/00-indice.md](docs/guia-de-uso/00-indice.md).)*
