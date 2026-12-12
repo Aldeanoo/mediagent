@@ -39,8 +39,13 @@ test("downloads the uploaded video into the attempt, publishes its preview and k
     const id = new URLSearchParams(search).get("id");
     return Response.json({ objectKey: `${businessId}/deliverable/${id}/${job.id}-1-${body.fileName}`, uploadUrl: "https://storage.example.test/put", expiresAt: now });
   } });
-  const network = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) =>
-    init?.method === "PUT" ? new Response(null, { status: 200 }) : new Response(bytes));
+  // A storage PUT reads the whole body before it answers, as the real one does.
+  const stored: string[] = [];
+  const network = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    if (init?.method !== "PUT") return new Response(bytes);
+    stored.push(await new Response(init.body).text());
+    return new Response(null, { status: 200 });
+  });
   try {
     const { deps } = await prepareLocalJob(client, job, { signal: new AbortController().signal, onProgress() {} });
     const { sourcePath, outDir } = await deps.getVersionSource!(job);
@@ -83,6 +88,7 @@ test("downloads the uploaded video into the attempt, publishes its preview and k
     expect(remuxed).toMatchObject({ converted: false, remuxed: true, final: { sha256: sha(remuxedBytes), location: "synced" } });
     expect(remuxed.final.id).not.toBe(sourceId);
     expect(remuxed.final.objectKey).toContain(job.id + "-1-final.mp4");
+    expect(stored.at(-1)).toBe(remuxedBytes);
 
     await expect(publishImport(client, job, {
       workspaceDir: deps.workspaceDir, outDir, imported: { ok: false, sha256: sha(bytes), sizeBytes: 1, blockers: [UPLOAD_BLOCKERS.damaged], warnings: [] },

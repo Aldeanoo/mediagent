@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { Readable } from "node:stream";
 import { open, realpath } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { INTAKE_DERIVATIVES, MAX_UPLOAD_BYTES, type Deliverable, type IntakeDerivative, type Job, type SignedUrl } from "@mos/schemas";
@@ -6,12 +8,18 @@ import type { createApiClient } from "@mos/sync";
 
 type Client = ReturnType<typeof createApiClient>;
 
-async function localBytes(directory: string, file: string, maxBytes = MAX_UPLOAD_BYTES) {
+async function scopedPath(directory: string, file: string) {
   const path = await realpath(resolve(directory, file));
   const suffix = relative(await realpath(directory), path);
   if (!suffix || isAbsolute(suffix) || suffix === ".." || suffix.startsWith(".." + sep)) {
     throw new Error("El archivo queda fuera del espacio de trabajo.");
   }
+  return path;
+}
+
+/** A small file (poster, ZIP, derivative) read whole into memory, bounded by `maxBytes`. */
+async function localBytes(directory: string, file: string, maxBytes = MAX_UPLOAD_BYTES) {
+  const path = await scopedPath(directory, file);
   const handle = await open(path, "r");
   try {
     const info = await handle.stat();
@@ -32,6 +40,64 @@ async function localBytes(directory: string, file: string, maxBytes = MAX_UPLOAD
 }
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** Reads `sizeBytes` of a file as a stream, hashing it; fails if the file ends early. */
+async function* hashedChunks(path: string, sizeBytes: number, hash: ReturnType<typeof createHash>) {
+  let read = 0;
+  for await (const chunk of createReadStream(path, { start: 0, end: sizeBytes - 1, highWaterMark: 1024 ** 2 }) as AsyncIterable<Buffer>) {
+    read += chunk.length;
+    hash.update(chunk);
+    yield new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  }
+  if (read !== sizeBytes) throw new Error("El archivo cambió durante la lectura.");
+}
+
+/** SHA-256 of a stream, read without holding it in memory. */
+async function streamSha256(chunks: AsyncIterable<Uint8Array>) {
+  const hash = createHash("sha256");
+  for await (const chunk of chunks) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+/** What `send` PUTs: its size and digest are known before the upload starts. */
+interface Payload {
+  sizeBytes: number;
+  sha256: string;
+  put(uploadUrl: string, mime: string, signal: AbortSignal): Promise<Response>;
+}
+
+const bytesPayload = (bytes: Buffer): Payload => ({
+  sizeBytes: bytes.length, sha256: sha256(bytes), put: (url, mime, signal) => putSigned(url, bytes, mime, signal),
+});
+
+/**
+ * A large local file streamed from disk: it is hashed once before (to refuse a file that does not match its
+ * metadata before asking for a ticket) and again while it is sent, so bytes changed in between fail the upload.
+ * Each `put` opens the file again, so a retry sends it whole.
+ */
+async function filePayload(directory: string, file: string, maxBytes: number): Promise<Payload | undefined> {
+  const path = await scopedPath(directory, file);
+  const handle = await open(path, "r");
+  const info = await handle.stat().finally(() => handle.close());
+  if (!info.isFile() || !info.size || info.size > maxBytes) return;
+  const sizeBytes = info.size;
+  const digest = createHash("sha256");
+  for await (const _ of hashedChunks(path, sizeBytes, digest)) { /* hashing only */ }
+  const expected = digest.digest("hex");
+  return {
+    sizeBytes, sha256: expected,
+    async put(uploadUrl, mime, signal) {
+      const hash = createHash("sha256");
+      const response = await fetch(uploadUrl, {
+        method: "PUT", headers: { "Content-Type": mime, "Content-Length": String(sizeBytes), "x-upsert": "false" },
+        body: Readable.toWeb(Readable.from(hashedChunks(path, sizeBytes, hash))), duplex: "half", signal, redirect: "error",
+      } as RequestInit);
+      await response.body?.cancel();
+      if (response.ok && hash.digest("hex") !== expected) throw new Error("El archivo cambió durante la subida.");
+      return response;
+    },
+  };
+}
 
 async function putSigned(uploadUrl: string, bytes: Buffer, mime: string, signal: AbortSignal) {
   const response = await fetch(uploadUrl, {
@@ -82,27 +148,29 @@ export async function uploadRender<D extends Omit<Deliverable, "revisionId">>(cl
   const { businessId, workspaceDir, deliverable, posterPath, job, signal, maxBytes = MAX_UPLOAD_BYTES } = input;
   if (deliverable.objectKey || !deliverable.path || deliverable.sizeBytes > maxBytes) return deliverable;
 
-  const video = await localBytes(workspaceDir, deliverable.path, maxBytes);
-  if (!video || video.length !== deliverable.sizeBytes || sha256(video) !== deliverable.sha256) {
+  // Streamed from disk: a converted upload may reach 500 MB.
+  const video = await filePayload(workspaceDir, deliverable.path, maxBytes);
+  if (!video || video.sizeBytes !== deliverable.sizeBytes || video.sha256 !== deliverable.sha256) {
     throw new Error("El vídeo local no coincide con los metadatos del render.");
   }
 
-  const send = async (fileName: string, bytes: Buffer, mime: string, existing?: () => Promise<SignedUrl>) => {
+  const send = async (fileName: string, payload: Payload, mime: string, existing?: () => Promise<SignedUrl>) => {
     const { objectKey, uploadUrl } = await client("requestUpload", {
       params: { businessId }, query: { kind: "deliverable", id: deliverable.id, jobId: job?.id },
       headers: job && { "X-Job-Attempt": String(job.attempts) },
-      body: { fileName, sizeBytes: bytes.length, mime }, signal,
+      body: { fileName, sizeBytes: payload.sizeBytes, mime }, signal,
     });
     // About 1 MB/s at least: a 500 MB file gets more than the three minutes of a render.
-    const timeout = AbortSignal.timeout(Math.max(180_000, bytes.length / 1000));
+    const timeout = AbortSignal.timeout(Math.max(180_000, payload.sizeBytes / 1000));
     const uploadSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const response = await putSigned(uploadUrl, bytes, mime, uploadSignal);
+    const response = await payload.put(uploadUrl, mime, uploadSignal);
     if (!response.ok) {
       // A prior sync may have uploaded bytes before it could commit metadata.
       const signed = await existing?.();
       if (signed?.location !== "remote") throw new Error("Error de subida al almacenamiento (" + response.status + ").");
       const stored = await fetch(signed.url, { signal: uploadSignal, redirect: "error" });
-      if (!stored.ok || sha256(new Uint8Array(await stored.arrayBuffer())) !== sha256(bytes)) {
+      if (!stored.ok || !stored.body || await streamSha256(stored.body) !== payload.sha256) {
+        await stored.body?.cancel();
         throw new Error("El objeto remoto no coincide con el archivo local.");
       }
     }
@@ -112,7 +180,7 @@ export async function uploadRender<D extends Omit<Deliverable, "revisionId">>(cl
   if (posterPath && deliverable.kind === "preview") {
     const poster = await localBytes(workspaceDir, posterPath);
     if (poster) {
-      await send("poster.jpg", poster, "image/jpeg", job ? undefined : () => client("deliverableUrl", {
+      await send("poster.jpg", bytesPayload(poster), "image/jpeg", job ? undefined : () => client("deliverableUrl", {
         params: { deliverableId: deliverable.id }, query: { staged: "poster" }, signal,
       }));
     }
