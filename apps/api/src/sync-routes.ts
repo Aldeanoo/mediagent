@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   Business, BusinessId, IsoDate, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse,
-  calendarEntryBlocker, checkedFileBlocker, type Calendar, type ContentItem, type Deliverable,
+  calendarEntryBlocker, checkedFileBlocker, reworkBlocker, type Calendar, type ContentItem, type Deliverable,
 } from "@mos/schemas";
 import type { ObjectStorage } from "@mos/storage";
 import { z } from "zod";
@@ -117,6 +117,8 @@ async function pushChanges(
   const result: PushResponse = { applied: [], conflicts: [] };
   // Checked once every change is in place: a content may arrive with the revisions it points at.
   const checks: Array<{ ref: { entity: string; id: string }; run: () => Promise<void> }> = [];
+  // Each content as the server had it before this push, to judge which versions were already in use or pending.
+  const contentsBefore = new Map<string, ContentItem | undefined>();
 
   const checkFile = async (file: Deliverable, previous?: Deliverable) => {
     if (previous?.id === file.id && (previous.sha256 !== file.sha256 || previous.sizeBytes !== file.sizeBytes
@@ -208,6 +210,7 @@ async function pushChanges(
       await ensureParent(tx, "campaign", content.campaignId, businessId);
       value = { ...content, updatedAt: now };
       const previous = current && entities.content.parse(current.data);
+      if (!contentsBefore.has(id)) contentsBefore.set(id, previous);
       check = () => assertChosenVersions(tx, content, previous);
     }
     if (entity === "calendar") {
@@ -217,14 +220,25 @@ async function pushChanges(
     if (entity === "revision") {
       const revision = entities.revision.parse(value);
       const previous = current && entities.revision.parse(current.data);
-      // The version in use, or the one waiting for its HQ file, keeps its plan and its files.
-      const chosen = content?.inUseRevisionId === id || content?.pendingUseRevisionId === id;
+      // The version in use, or the one waiting for its HQ file, keeps its plan and its files. It is protected when it
+      // was chosen before this push and still is after it: the push may carry "rework X, then use X" or "use another
+      // version, then rework X", both valid on the device, which only reworks a version that is not chosen at that moment.
+      const before = contentsBefore.has(revision.contentId) ? contentsBefore.get(revision.contentId) : content;
+      const chosenIn = (item: ContentItem | undefined) => item?.inUseRevisionId === id || item?.pendingUseRevisionId === id;
+      const chosen = chosenIn(before) && chosenIn(content);
       if (previous) {
+        if (previous.contentId !== revision.contentId || previous.number !== revision.number || previous.createdAt !== revision.createdAt) {
+          throw new ApiFailure(409, "immutable_revision", "Crea otra versión para cambiar el plan de edición de esta.");
+        }
         const replanned = !isDeepStrictEqual(previous.editPlan, revision.editPlan);
+        if (replanned && chosen) {
+          // Refused alone: the rest of the push still syncs.
+          const blocker = reworkBlocker({ ...before!, currentRevisionId: id, status: "ready" }, id)!;
+          throw new RefusedChanges(new Map([[changeKey(ref), { code: blocker.code, message: blocker.message }]]));
+        }
         // A rework replaces the plan together with a new preview and without the old HQ file.
-        const reworked = !chosen && revision.preview?.id !== previous.preview?.id && !revision.final;
-        if ((replanned && !reworked) || previous.contentId !== revision.contentId
-          || previous.number !== revision.number || previous.createdAt !== revision.createdAt) {
+        const reworked = revision.preview?.id !== previous.preview?.id && !revision.final;
+        if (replanned && !reworked) {
           throw new ApiFailure(409, "immutable_revision", "Crea otra versión para cambiar el plan de edición de esta.");
         }
       }

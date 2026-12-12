@@ -430,3 +430,72 @@ test("sync reports the conflict of a version and refuses alone the content and t
   expect((await h.repo.run((tx) => tx.get("calendar", h.businessId)))?.data.entries).toEqual([]);
   expect((await row("content", other.contentId)).data.title).toBe("Diavola");
 });
+
+test("sync judges a reworked version by the content the server had before the push", async () => {
+  const h = await harness();
+  const row = <E extends "content" | "revision">(entity: E, id: string) => h.repo.run(async (tx) => (await tx.get(entity, id))!);
+  const push = async (changes: object[]) => {
+    const response = await h.request("POST", api.syncPush.path, { businessId: h.businessId, changes });
+    expect(response.status).toBe(200);
+    return api.syncPush.res.parse(await response.json());
+  };
+  const change = async <E extends "content" | "revision">(entity: E, id: string, patch: object) => {
+    const { data, version } = await row(entity, id);
+    return { entity, id, expectedVersion: version, data: { ...data, ...patch } };
+  };
+  // The device reworked the version (new plan, new checked preview, no HQ file) and chose it afterwards.
+  const rework = async (revisionId: string) => {
+    const { preview } = (await row("revision", revisionId)).data;
+    return change("revision", revisionId, { editPlan: h.plan(2), preview: { ...preview!, id: newId("deliverable") } });
+  };
+  const setInUse = (contentId: string, revisionId: string) => h.repo.run(async (tx) => {
+    const content = (await tx.get("content", contentId))!;
+    await tx.put("content", contentId, h.businessId, { ...content.data, inUseRevisionId: revisionId }, content.version);
+  });
+
+  // Rework X, then use X: X was not chosen on the server, so the whole push applies.
+  const fresh = await h.seedContent();
+  await h.previewReady(fresh.contentId, fresh.revisionId);
+  const reworkedThenUsed = await push([
+    await change("content", fresh.contentId, { pendingUseRevisionId: fresh.revisionId }),
+    await rework(fresh.revisionId),
+  ]);
+  expect(reworkedThenUsed.conflicts).toEqual([]);
+  expect(reworkedThenUsed.applied).toHaveLength(2);
+  expect((await row("revision", fresh.revisionId)).data.editPlan).toEqual(h.plan(2));
+  expect((await row("content", fresh.contentId)).data.pendingUseRevisionId).toBe(fresh.revisionId);
+
+  // Use another version, then rework X: X is no longer chosen after the push, so it applies too.
+  const switched = await h.seedContent();
+  await h.previewReady(switched.contentId, switched.revisionId);
+  await setInUse(switched.contentId, switched.revisionId);
+  const otherId = newId("revision");
+  const { preview } = (await row("revision", switched.revisionId)).data;
+  await h.repo.run(async (tx) => tx.put("revision", otherId, h.businessId, Revision.parse({
+    id: otherId, contentId: switched.contentId, number: 2, editPlan: h.plan(5), createdAt: ts,
+    preview: { ...preview!, id: newId("deliverable"), revisionId: otherId },
+  }), null));
+  const usedOtherThenReworked = await push([
+    await change("content", switched.contentId, { inUseRevisionId: otherId }),
+    await rework(switched.revisionId),
+  ]);
+  expect(usedOtherThenReworked.conflicts).toEqual([]);
+  expect((await row("revision", switched.revisionId)).data.editPlan).toEqual(h.plan(2));
+
+  // Rework a version the server already has in use: that change alone is refused, the rest syncs.
+  const inUse = await h.seedContent();
+  await h.previewReady(inUse.contentId, inUse.revisionId);
+  await setInUse(inUse.contentId, inUse.revisionId);
+  const kept = await row("revision", inUse.revisionId);
+  const refused = await push([
+    await rework(inUse.revisionId),
+    await change("content", inUse.contentId, { title: "Margherita al forno" }),
+  ]);
+  expect(refused.conflicts).toEqual([expect.objectContaining({
+    entity: "revision", id: inUse.revisionId, current: expect.objectContaining({ version: kept.version }),
+    reason: expect.objectContaining({ code: "version_in_use" }),
+  })]);
+  expect(refused.applied).toMatchObject([{ entity: "content", id: inUse.contentId }]);
+  expect((await row("revision", inUse.revisionId)).data).toEqual(kept.data);
+  expect((await row("content", inUse.contentId)).data.title).toBe("Margherita al forno");
+});
