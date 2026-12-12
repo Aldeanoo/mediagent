@@ -51,12 +51,36 @@ const RANK: Record<LocalChange["entity"], number> = {
 };
 const UNIT_ORDER: readonly LocalChange["entity"][] = ["content", "revision", "deliverable"];
 
+interface Planned {
+  change: LocalChange;
+  /** The content, version or record this change travels with. A refusal holds back the rest of its unit. */
+  unit: string;
+}
+
 /**
  * Split pending changes into pushes the API checks on their own. A content travels in the same push as its versions and
  * their files, since the API checks the versions it points at once that push is in place, and a confirmed date travels
  * after every content. The queue order does not matter: a change edited again keeps its old place in the queue.
  */
 export function planBatches(changes: readonly LocalChange[], size = BATCH_SIZE): LocalChange[][] {
+  return plan(changes, size).map((batch) => batch.map(({ change }) => change));
+}
+
+/**
+ * A unit larger than a push starts with the content and the versions it points at, with their files: the API stores a
+ * version only under a stored content and accepts the pointer once those versions are in the same push or stored. The
+ * other versions follow, each before its files.
+ */
+function orderUnit(unit: readonly LocalChange[]): LocalChange[] {
+  const content = unit.find((change) => change.entity === "content");
+  const chosen = new Set<unknown>(content ? [content.data.inUseRevisionId, content.data.pendingUseRevisionId].filter((id) => typeof id === "string") : []);
+  const lead = (change: LocalChange) => change.entity === "content"
+    || (change.entity === "revision" && chosen.has(change.id))
+    || (change.entity === "deliverable" && chosen.has(change.data.revisionId));
+  return unit.toSorted((a, b) => Number(lead(b)) - Number(lead(a)) || UNIT_ORDER.indexOf(a.entity) - UNIT_ORDER.indexOf(b.entity));
+}
+
+function plan(changes: readonly LocalChange[], size: number): Planned[][] {
   const contentOfRevision = new Map<string, string>();
   for (const change of changes) {
     if (change.entity === "revision" && typeof change.data.contentId === "string") contentOfRevision.set(change.id, change.data.contentId);
@@ -76,16 +100,15 @@ export function planBatches(changes: readonly LocalChange[], size = BATCH_SIZE):
     const key = unitOf(change);
     units.set(key, [...units.get(key) ?? [], change]);
   }
-  const batches: LocalChange[][] = [];
-  let batch: LocalChange[] = [];
-  for (const unit of units.values()) {
+  const batches: Planned[][] = [];
+  let batch: Planned[] = [];
+  for (const [key, unit] of units) {
     if (batch.length && batch.length + unit.length > size) {
       batches.push(batch);
       batch = [];
     }
-    // A unit larger than a push is split in API order; the API then refuses the pointer alone until the rest arrives.
-    for (const change of unit.toSorted((a, b) => UNIT_ORDER.indexOf(a.entity) - UNIT_ORDER.indexOf(b.entity))) {
-      batch.push(change);
+    for (const change of orderUnit(unit)) {
+      batch.push({ change, unit: key });
       if (batch.length === size) {
         batches.push(batch);
         batch = [];
@@ -151,8 +174,13 @@ export class SyncClient {
     queue.pending = [...pending.values()];
     await this.save(queue);
     const result: PushResponse = { applied: [], conflicts: [] };
-    for (const batch of planBatches(queue.pending)) {
+    // Units with a change the API refused on its own: the rest of such a unit needs it and stays pending with it.
+    const held = new Set<string>();
+    for (const planned of plan(queue.pending, BATCH_SIZE)) {
+      const batch = planned.filter(({ unit }) => !held.has(unit)).map(({ change }) => change);
+      if (!batch.length) continue;
       const response = await this.call("syncPush", { body: { businessId: this.businessId, changes: batch } });
+      const unitOf = new Map(planned.map(({ change, unit }) => [reference(change), unit]));
       const sent = new Map(batch.map((change) => [reference(change), change]));
       const applied = response.applied.map((change) => {
         const candidate = sent.get(reference(change));
@@ -167,8 +195,14 @@ export class SyncClient {
       }
       result.applied.push(...response.applied);
       result.conflicts.push(...response.conflicts);
-      // Later batches can depend on records in this batch.
-      if (response.conflicts.length) break;
+      // A version conflict waits for the person to resolve it, and later batches can depend on that record: stop here.
+      // A refusal with a reason is isolated by the API, which applied the rest: keep sending the other units.
+      if (response.conflicts.some((conflict) => !conflict.reason)) break;
+      for (const conflict of response.conflicts) {
+        const unit = unitOf.get(reference(conflict));
+        if (!unit || !sent.has(reference(conflict))) throw new Error("La API rechazó un cambio que no se envió.");
+        held.add(unit);
+      }
     }
     return result;
   }

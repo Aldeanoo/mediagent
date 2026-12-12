@@ -122,6 +122,150 @@ test("sends a content with its new version and a confirmed date after it, beyond
   }
 });
 
+/**
+ * A stand-in for the API push rules, in its order and inside one transaction: a version needs its content stored, a file
+ * needs its version stored, a version pointer needs that version stored or in the same push and with a checked file, a
+ * confirmed date needs a content with a version in use. A refused pointer or date is reported alone with its reason.
+ */
+function fakeApi(...seed: LocalChange[]) {
+  const key = (change: { entity: string; id: string }) => change.entity + ":" + change.id;
+  const order = ["business", "brand", "preferences", "asset", "campaign", "content", "revision", "deliverable", "job", "calendar", "rule"];
+  const stored = new Map(seed.map((change) => [key(change), change]));
+  const pushes: string[][] = [];
+  const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+    if (!new URL(String(input)).pathname.endsWith("/push")) return Response.json({ cursor: "2026-12-11T00:00:00.000Z", changes: [] });
+    const { changes } = JSON.parse(String(init?.body)) as { changes: LocalChange[] };
+    expect(changes.length).toBeLessThanOrEqual(500);
+    pushes.push(changes.map(key));
+    const sent = new Map(changes.map((change) => [key(change), change]));
+    const refused = new Map<string, { code: string; message: string }>();
+    const latest = (entity: string, id: unknown) => {
+      const ref = entity + ":" + String(id);
+      return refused.has(ref) ? stored.get(ref) : sent.get(ref) ?? stored.get(ref);
+    };
+    const sorted = changes.toSorted((a, b) => order.indexOf(a.entity) - order.indexOf(b.entity));
+    for (const change of sorted) {
+      if (change.entity === "content") {
+        for (const pointer of [change.data.inUseRevisionId, change.data.pendingUseRevisionId]) {
+          if (pointer === undefined) continue;
+          const revision = latest("revision", pointer);
+          if (!revision || revision.data.blocked) refused.set(key(change), { code: "preview_required", message: "Sin vista previa" });
+        }
+      }
+      if (change.entity === "calendar") {
+        for (const entry of change.data.entries as { contentId: string }[]) {
+          if (!latest("content", entry.contentId)?.data.inUseRevisionId) refused.set(key(change), { code: "invalid_input", message: "Sin versión en uso" });
+        }
+      }
+    }
+    const written = new Map<string, LocalChange>();
+    const has = (entity: string, id: unknown) => written.has(entity + ":" + String(id)) || stored.has(entity + ":" + String(id));
+    const applied = [], conflicts = [];
+    for (const change of sorted) {
+      const reason = refused.get(key(change));
+      if (reason) {
+        conflicts.push({ entity: change.entity, id: change.id, current: null, reason });
+        continue;
+      }
+      if ((change.entity === "revision" && !has("content", change.data.contentId))
+        || (change.entity === "deliverable" && !has("revision", change.data.revisionId))) {
+        return Response.json({ error: { code: "not_found", message: "No se encontró el recurso." } }, { status: 404 });
+      }
+      written.set(key(change), change);
+      applied.push({ entity: change.entity, id: change.id, version: (change.expectedVersion ?? 0) + 1 });
+    }
+    for (const [ref, change] of written) stored.set(ref, change);
+    return Response.json({ applied, conflicts });
+  };
+  return { fetch, pushes, stored };
+}
+
+async function withClient(fetch: typeof globalThis.fetch, run: (client: SyncClient, queueFile: string) => Promise<void>) {
+  const directory = await mkdtemp(join(tmpdir(), "mos-sync-test-"));
+  try {
+    const queueFile = join(directory, "queue.json");
+    const adapter: WorkspaceAdapter = {
+      async collectChanges() { return []; },
+      async acknowledge() {},
+      async applyRemoteChanges() { return []; },
+    };
+    await run(new SyncClient({ baseUrl: "https://api.example.test", token: "fake", businessId: newId("business"), queueFile, adapter, fetch }), queueFile);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+const record = (entity: "asset" | "content" | "revision" | "deliverable" | "job" | "calendar", data: Record<string, unknown> = {}, expectedVersion: number | null = null): LocalChange => {
+  const id = newId(entity === "calendar" ? "business" : entity);
+  return { entity, id, expectedVersion, data: { id, ...data } };
+};
+const pending = async (queueFile: string) => (JSON.parse(await readFile(queueFile, "utf8")).pending as LocalChange[]).map(({ id }) => id);
+
+test("keeps sending the other batches when the API refuses a change on its own", async () => {
+  const assets = Array.from({ length: 450 }, () => record("asset"));
+  // Stored on the server and now pointing at a new version without a checked file: refused alone.
+  const refusedContent = record("content", {}, 1);
+  const blocked = record("revision", { contentId: refusedContent.id, blocked: true });
+  refusedContent.data.inUseRevisionId = blocked.id;
+  // A content with 60 new versions, which no longer fits in the first push, and a date confirmed on it.
+  const content = record("content", {}, 1);
+  const versions = Array.from({ length: 60 }, () => record("revision", { contentId: content.id }));
+  content.data.inUseRevisionId = versions.at(-1)!.id;
+  const calendar = record("calendar", { entries: [{ contentId: content.id, status: "confirmed" }] });
+  const api = fakeApi({ ...refusedContent, data: { id: refusedContent.id } }, { ...content, data: { id: content.id } });
+
+  await withClient(api.fetch, async (client, queueFile) => {
+    const result = await client.push([...assets, refusedContent, blocked, content, ...versions, calendar]);
+
+    expect(api.pushes.map((batch) => batch.length)).toEqual([452, 62]);
+    expect(result.applied).toHaveLength(513);
+    expect(result.conflicts).toEqual([{ entity: "content", id: refusedContent.id, current: null, reason: { code: "preview_required", message: "Sin vista previa" } }]);
+    expect(await pending(queueFile)).toEqual([refusedContent.id]);
+    expect(api.stored.get("calendar:" + calendar.id)).toBeDefined();
+  });
+});
+
+test("sends a new content with more versions than one push first with the versions it points at, so it converges", async () => {
+  const content = record("content");
+  const versions = Array.from({ length: 600 }, () => record("revision", { contentId: content.id }));
+  // The version in use sits in the second half: split in queue order it would miss the push of its content.
+  const chosen = versions.at(-1)!;
+  content.data.inUseRevisionId = chosen.id;
+  const files = [record("deliverable", { revisionId: versions[0]!.id }), record("deliverable", { revisionId: chosen.id })];
+  const api = fakeApi();
+
+  await withClient(api.fetch, async (client, queueFile) => {
+    const result = await client.push([content, ...versions, ...files]);
+
+    expect(result.conflicts).toEqual([]);
+    expect(result.applied).toHaveLength(603);
+    expect(api.pushes.map((batch) => batch.length)).toEqual([500, 103]);
+    expect(api.pushes[0]!.slice(0, 3)).toEqual(["content:" + content.id, "revision:" + chosen.id, "deliverable:" + files[1]!.id]);
+    expect(await pending(queueFile)).toEqual([]);
+  });
+});
+
+test("holds back the rest of a unit whose content the API refused and still sends the other units", async () => {
+  const content = record("content", {}, 1);
+  const versions = Array.from({ length: 600 }, () => record("revision", { contentId: content.id }));
+  const blocked = record("revision", { contentId: content.id, blocked: true });
+  content.data.inUseRevisionId = blocked.id;
+  const files = versions.map((version) => record("deliverable", { revisionId: version.id }));
+  // A record sent after every content, in a push of its own.
+  const job = record("job");
+  const api = fakeApi({ ...content, data: { id: content.id } });
+
+  await withClient(api.fetch, async (client, queueFile) => {
+    const result = await client.push([content, blocked, ...versions, ...files, job]);
+
+    // The first push carries the content, its chosen version and 498 others; the rest of the refused unit waits with it.
+    expect(api.pushes.map((batch) => batch.length)).toEqual([500, 1]);
+    expect(api.pushes[1]).toEqual(["job:" + job.id]);
+    expect(result.conflicts.map(({ id, reason }) => [id, reason?.code])).toEqual([[content.id, "preview_required"]]);
+    expect(await pending(queueFile)).toHaveLength(1 + 102 + 600);
+  });
+});
+
 test("keeps a content with its versions and files in one push and the calendar last", async () => {
   const change = (entity: LocalChange["entity"], id: string, data: Record<string, unknown> = {}): LocalChange => ({ entity, id, expectedVersion: null, data });
   const batches = planBatches([
