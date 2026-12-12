@@ -3,6 +3,7 @@ import {
   ANALYTICS_EXTENSION_NAME,
   Brand,
   Business,
+  BusinessStyle,
   Calendar,
   Campaign,
   ContentItem,
@@ -12,6 +13,8 @@ import {
   Notification,
   Preferences,
   Revision,
+  StyleProfile,
+  StyleReference,
   StyleRule,
   type BusinessBundle,
 } from "@mos/schemas";
@@ -26,6 +29,9 @@ export interface MockState {
   notifications: Notification[];
   calendars: Calendar[];
   devices: Device[];
+  styleReferences: StyleReference[];
+  /** ReferenceId -> local demo video URL for playable preview, or null if local-only */
+  referenceVideoUrls?: Record<string, string | null>;
   /** DeliverableId -> local demo URL for playable preview, or null if local-only */
   deliverablePlayableUrls: Record<string, string | null>;
   /** AttachmentId -> demo path or data URL for rule image previews */
@@ -73,6 +79,15 @@ export const DEMO_IDS = {
   ntfRev2Ready: "ntf_01M9HVW0HW0000000000000003",
   deviceStudio: "dev_01M9HQREN10000000000000001",
   deviceExtension: "dev_01M9HQREN10000000000000002",
+  styleAsmrKitchen: "sty_01M9J5A5MR0000000000000001",
+  refReadyAsmr: "ref_01M9J5A5MR0000000000000001",
+  refAwaitingVisual: "ref_01M9J5A5MR0000000000000002",
+  refAnalysing: "ref_01M9J5A5MR0000000000000003",
+  refDownloading: "ref_01M9J5A5MR0000000000000004",
+  refPending: "ref_01M9J5A5MR0000000000000005",
+  refFailed: "ref_01M9J5A5MR0000000000000006",
+  jobAnalyzeRef: "job_01M9J5A5MR0000000000000003",
+  jobDownloadRef: "job_01M9J5A5MR0000000000000004",
 } as const;
 
 function isoOffsetDays(daysFromNow: number, hour = 19, minute = 30): string {
@@ -224,6 +239,318 @@ export function createInitialMockState(): MockState {
     }),
   ];
 
+  const asmrProfile = StyleProfile.parse({
+    name: "Estilo ASMR cocina",
+    cutRhythm: { targetShotSec: [1.0, 1.8], cutsPerMin: 37.5 },
+    hook: {
+      seconds: 2.2,
+      technique: "Primer plano del crujido de la masa y la pala entrando al horno de leña con golpe seco de audio.",
+    },
+    structure: [
+      { name: "Gancho", startSec: 0, endSec: 2.2, guidance: "Abrir con la pala entrando al horno o corte limpio sobre la masa sin introducción verbal larga." },
+      { name: "Desarrollo", startSec: 2.2, endSec: 11.4, guidance: "Alternar planos cerrados de textura (harina, burbujas, brasas) con planos medios del pizzaiolo cada 1,2–1,8 s." },
+      { name: "Hito", startSec: 6.4, guidance: "Cambio de plano en el golpe del tempo al girar la pizza frente al fuego." },
+      { name: "Cierre", startSec: 11.4, endSec: 14.4, guidance: "Corte de la porción caliente con vapor visible y tarjeta final breve." },
+    ],
+    color: {
+      preset: "warm-natural",
+      brightness: 0.56,
+      contrast: 0.62,
+      saturation: 0.48,
+      warmth: 0.24,
+      grade: { brightness: 0.02, contrast: 0.06, saturation: 0.05, warmth: 0.04 },
+      notes: "Tonos cálidos del horno de leña sin sobrecargar rojos; blancos de harina naturales.",
+    },
+    subtitles: {
+      style: "karaoke",
+      position: "bottom",
+      case: "sentence",
+      highlightColor: "#E53935",
+      fontHint: "Nunito",
+      textColor: "#FFFFFF",
+      bold: true,
+      sizePx: 44,
+    },
+    framing: "Planos detalle cenitales y medios en vertical 9:16 con aire superior libre para rótulos.",
+    cameraMovement: "Cámara en mano suave con acercamientos cortos al retirar la pizza del horno; sin zooms bruscos.",
+    motionMix: { handheld: 0.44, static: 0.22, pan_tilt: 0.22, fast_action: 0.12 },
+    transitionMix: { cut: 0.75, whip: 0.13, dissolve: 0.12 },
+    music: {
+      mood: "Instrumental acústica italiana cálida con percusión marcada y sonido ambiente de cocina en primer plano.",
+      bpmRange: [117, 123],
+      cutOnBeat: true,
+    },
+    transitions: ["Corte seco al ritmo en golpes de percusión", "Barrido breve entre banco y horno"],
+    effects: ["Realce leve de contraste en brasas", "Congelado breve al mostrar la pizza servida"],
+    onScreenText: ["title · top", "caption · bottom", "cta · middle"],
+    textCues: [
+      { atSec: 0.4, role: "title", position: "top" },
+      { atSec: 6.5, role: "label", position: "top" },
+      { atSec: 12.2, role: "cta", position: "middle" },
+    ],
+    notes: [
+      "Mantener el sonido real del horno, la pala y el corte crujiente por encima de la música.",
+      "Mostrar las manos del pizzaiolo en al menos dos planos cortos durante los primeros 6 s.",
+      "Evitar planos largos estáticos de más de 2,5 s sin acción visible.",
+    ],
+  });
+
+  const savedStyles: BusinessStyle[] = [
+    BusinessStyle.parse({
+      id: DEMO_IDS.styleAsmrKitchen,
+      businessId: DEMO_IDS.business,
+      name: "Estilo ASMR cocina",
+      profile: asmrProfile,
+      referenceIds: [DEMO_IDS.refReadyAsmr],
+      createdAt: "2026-12-11T06:10:00.000Z",
+      updatedAt: "2026-12-11T06:12:00.000Z",
+      version: 1,
+    }),
+  ];
+
+  const styleReferences: StyleReference[] = [
+    StyleReference.parse({
+      id: DEMO_IDS.refReadyAsmr,
+      businessId: DEMO_IDS.business,
+      source: {
+        kind: "link",
+        url: "https://www.instagram.com/reel/FuocoLentoAsmr01/",
+        platform: "instagram",
+        downloadedAt: "2026-12-11T06:06:12.000Z",
+      },
+      userBrief:
+        "Quiero que el vídeo sea con este estilo ASMR de cocina: cortes ágiles al ritmo de la música, gancho inmediato en el horno y tonos cálidos naturales.",
+      status: "ready",
+      metrics: {
+        schemaVersion: 1,
+        probe: {
+          durationSec: 14.4,
+          fps: 30,
+          width: 1080,
+          height: 1920,
+          aspect: 0.5625,
+          rotation: 0,
+          hdr: false,
+        },
+        shots: [
+          { startSec: 0, endSec: 1.2, durationSec: 1.2, transition: "cut", motion: "fast_action", signals: { brightness: 0.54, contrast: 0.64, saturation: 0.5, warmth: 0.28 } },
+          { startSec: 1.2, endSec: 2.6, durationSec: 1.4, transition: "cut", motion: "handheld", signals: { brightness: 0.58, contrast: 0.6, saturation: 0.45, warmth: 0.2 } },
+          { startSec: 2.6, endSec: 4.1, durationSec: 1.5, transition: "cut", motion: "pan_tilt", signals: { brightness: 0.57, contrast: 0.61, saturation: 0.47, warmth: 0.22 } },
+          { startSec: 4.1, endSec: 5.2, durationSec: 1.1, transition: "whip", motion: "handheld", signals: { brightness: 0.55, contrast: 0.65, saturation: 0.52, warmth: 0.26 } },
+          { startSec: 5.2, endSec: 6.6, durationSec: 1.4, transition: "cut", motion: "handheld", signals: { brightness: 0.52, contrast: 0.66, saturation: 0.51, warmth: 0.3 } },
+          { startSec: 6.6, endSec: 8.7, durationSec: 2.1, transition: "cut", motion: "static", signals: { brightness: 0.59, contrast: 0.58, saturation: 0.46, warmth: 0.19 } },
+          { startSec: 8.7, endSec: 10.3, durationSec: 1.6, transition: "cut", motion: "pan_tilt", signals: { brightness: 0.56, contrast: 0.62, saturation: 0.48, warmth: 0.24 } },
+          { startSec: 10.3, endSec: 12.1, durationSec: 1.8, transition: "dissolve", motion: "handheld", signals: { brightness: 0.6, contrast: 0.59, saturation: 0.49, warmth: 0.25 } },
+          { startSec: 12.1, endSec: 14.4, durationSec: 2.3, transition: "cut", motion: "static", signals: { brightness: 0.57, contrast: 0.6, saturation: 0.46, warmth: 0.21 } },
+        ],
+        shotStats: {
+          count: 9,
+          cutsPerMin: 37.5,
+          meanShotSec: 1.6,
+          medianShotSec: 1.5,
+          p10ShotSec: 1.1,
+          p90ShotSec: 2.1,
+        },
+        color: {
+          brightness: 0.56,
+          contrast: 0.62,
+          saturation: 0.48,
+          warmth: 0.24,
+          palette: ["#2E221B", "#B84A27", "#E6B87D", "#F4E9D8", "#6B5642"],
+          description: "Cálido natural · contraste medio",
+        },
+        motion: {
+          energy: [
+            { atSec: 0.5, value: 0.84 },
+            { atSec: 2.0, value: 0.52 },
+            { atSec: 4.5, value: 0.78 },
+            { atSec: 7.5, value: 0.28 },
+            { atSec: 10.0, value: 0.61 },
+            { atSec: 13.0, value: 0.22 },
+          ],
+        },
+        hook: { firstCutSec: 1.2, firstSpeechSec: 1.8, peakSec: 0.9 },
+        audio: {
+          transcript: "Impasto 24 ore, pala nel forno a legna e taglio croccante al banco.",
+          language: "it",
+          wordsPerMinute: 128,
+          loudnessLufs: -13.8,
+          bpm: 120,
+          beatTimesSec: [
+            0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0,
+            7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0,
+          ],
+          cutOnBeatRatio: 0.78,
+        },
+        textRegions: [
+          { atSec: 0.4, band: "top", confidence: 0.92 },
+          { atSec: 3.0, band: "bottom", confidence: 0.88 },
+          { atSec: 6.5, band: "top", confidence: 0.85 },
+          { atSec: 9.2, band: "bottom", confidence: 0.91 },
+          { atSec: 12.2, band: "middle", confidence: 0.89 },
+        ],
+      },
+      keyframes: [
+        { path: "/demo/studio/v2-sb-01.webp", atSec: 0.6, shotIndex: 0, reason: "hook" },
+        { path: "/demo/studio/v2-sb-02.webp", atSec: 2.0, shotIndex: 1, reason: "shot" },
+        { path: "/demo/studio/v2-sb-03.webp", atSec: 4.6, shotIndex: 3, reason: "shot" },
+        { path: "/demo/studio/v2-sb-04.webp", atSec: 6.8, shotIndex: 5, reason: "text" },
+        { path: "/demo/studio/v2-sb-05.webp", atSec: 10.9, shotIndex: 7, reason: "shot" },
+        { path: "/demo/studio/v2-sb-06.webp", atSec: 13.2, shotIndex: 8, reason: "text" },
+      ],
+      contactSheetPath: "/demo/studio/v2-poster.webp",
+      visual: {
+        framing: "Planos detalle cenitales y medios en vertical 9:16 con aire superior libre para rótulos.",
+        cameraMovement: "Cámara en mano suave con acercamientos cortos al retirar la pizza del horno; sin zooms bruscos.",
+        subtitleStyle: {
+          style: "karaoke",
+          fontLook: "Nunito",
+          case: "sentence",
+          weight: "bold",
+          color: "#FFFFFF",
+          highlight: "#E53935",
+          position: "bottom",
+          size: "44px",
+        },
+        onScreenText: [
+          { text: "Impasto 24h", atSec: 0.4, role: "title", position: "top" },
+          { text: "Forno a legna · 450°C", atSec: 6.5, role: "label", position: "top" },
+          { text: "Prenota il tuo tavolo", atSec: 12.2, role: "cta", position: "middle" },
+        ],
+        transitions: ["Corte seco al ritmo en golpes de percusión", "Barrido breve entre banco y horno"],
+        effects: ["Realce leve de contraste en brasas", "Congelado breve al mostrar la pizza servida"],
+        structure: {
+          hook: "Pala entrando al horno en 1,2 s con golpe de sonido real de brasas y masa.",
+          development: "Secuencia rápida de estirado, cobertura y giro frente al fuego con planos de 1,1 a 2,1 s.",
+          closing: "Corte crujiente sobre el banco y llamada a la acción limpia en pantalla.",
+          beats: [
+            { atSec: 1.2, description: "Primer corte al abrir el banco de trabajo" },
+            { atSec: 6.6, description: "Giro de la pizza junto a las brasas en el compás" },
+            { atSec: 12.1, description: "Presentación final de la pizza recién cortada" },
+          ],
+        },
+        colorGrade: "Cálido natural con sombras ricas en tonos madera y terracota; blancos limpios en la masa.",
+        music: "Base acústica italiana a 120 BPM con cortes alineados en el 78 % de los cambios de plano.",
+        doList: [
+          "Mantener el sonido real del horno, la pala y el corte crujiente por encima de la música.",
+          "Mostrar las manos del pizzaiolo en al menos dos planos cortos durante los primeros 6 s.",
+        ],
+        dontList: [
+          "Planos largos estáticos de más de 2,5 s sin acción visible.",
+          "Filtros fríos o desaturados que apaguen el dorado del cornicione.",
+        ],
+        summary: "Ritmo ágil de 1,6 s por plano a 120 BPM, gancho de fuego en 1,2 s, subtítulos karaoke abajo en rojo y estética cálida artesanal.",
+      },
+      profile: asmrProfile,
+      createdAt: "2026-12-11T06:05:00.000Z",
+      updatedAt: "2026-12-11T06:09:40.000Z",
+      version: 2,
+    }),
+    StyleReference.parse({
+      id: DEMO_IDS.refAwaitingVisual,
+      businessId: DEMO_IDS.business,
+      source: {
+        kind: "upload",
+        fileName: "pizzeria-ritmo-rapido.mp4",
+        sha256: "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+        sizeBytes: 18_420_110,
+      },
+      userBrief:
+        "Me gusta cómo presenta la focaccia recién cortada con cámara cenital y subtítulos grandes en el tercio inferior.",
+      status: "awaiting_visual",
+      metrics: {
+        schemaVersion: 1,
+        probe: { durationSec: 11.2, fps: 30, width: 1080, height: 1920, aspect: 0.5625, rotation: 0, hdr: false },
+        shots: [
+          { startSec: 0, endSec: 1.9, durationSec: 1.9, transition: "cut", motion: "handheld", signals: { brightness: 0.61, contrast: 0.54, saturation: 0.44, warmth: 0.14 } },
+          { startSec: 1.9, endSec: 4.8, durationSec: 2.9, transition: "cut", motion: "static", signals: { brightness: 0.6, contrast: 0.56, saturation: 0.46, warmth: 0.16 } },
+          { startSec: 4.8, endSec: 7.9, durationSec: 3.1, transition: "dissolve", motion: "pan_tilt", signals: { brightness: 0.58, contrast: 0.55, saturation: 0.42, warmth: 0.12 } },
+          { startSec: 7.9, endSec: 11.2, durationSec: 3.3, transition: "cut", motion: "static", signals: { brightness: 0.62, contrast: 0.52, saturation: 0.45, warmth: 0.15 } },
+        ],
+        shotStats: { count: 4, cutsPerMin: 21.4, meanShotSec: 2.8, medianShotSec: 3.0, p10ShotSec: 1.9, p90ShotSec: 3.3 },
+        color: {
+          brightness: 0.6,
+          contrast: 0.54,
+          saturation: 0.44,
+          warmth: 0.14,
+          palette: ["#3A2F28", "#C96A3B", "#EFE4D4", "#8A7665"],
+          description: "Luz diurna cálida · contraste suave",
+        },
+        hook: { firstCutSec: 1.9, peakSec: 1.1 },
+        audio: { bpm: 104, beatTimesSec: [0.58, 1.15, 1.73, 2.31, 2.88, 3.46, 4.04, 4.62, 5.19, 5.77], cutOnBeatRatio: 0.5 },
+        textRegions: [{ atSec: 0.8, band: "bottom", confidence: 0.86 }],
+      },
+      keyframes: [
+        { path: "/demo/studio/asset-03.webp", atSec: 0.9, shotIndex: 0, reason: "hook" },
+        { path: "/demo/studio/asset-04.webp", atSec: 3.2, shotIndex: 1, reason: "shot" },
+        { path: "/demo/studio/asset-05.webp", atSec: 6.1, shotIndex: 2, reason: "shot" },
+        { path: "/demo/studio/asset-06.webp", atSec: 9.4, shotIndex: 3, reason: "text" },
+      ],
+      contactSheetPath: "/demo/studio/asset-04.webp",
+      createdAt: "2026-12-11T06:22:00.000Z",
+      updatedAt: "2026-12-11T06:24:10.000Z",
+      version: 1,
+    }),
+    StyleReference.parse({
+      id: DEMO_IDS.refAnalysing,
+      businessId: DEMO_IDS.business,
+      source: {
+        kind: "link",
+        url: "https://www.tiktok.com/@trattoriademo/video/741908234120001",
+        platform: "tiktok",
+        downloadedAt: "2026-12-11T06:30:10.000Z",
+      },
+      userBrief: "Ritmo rápido de presentación de la pizza del mes con texto en el tercio superior y cortes al compás.",
+      status: "analysing",
+      createdAt: "2026-12-11T06:29:40.000Z",
+      updatedAt: "2026-12-11T06:30:25.000Z",
+      version: 1,
+    }),
+    StyleReference.parse({
+      id: DEMO_IDS.refDownloading,
+      businessId: DEMO_IDS.business,
+      source: {
+        kind: "link",
+        url: "https://www.instagram.com/reel/FuocoLentoAmbiente04/",
+        platform: "instagram",
+      },
+      userBrief: "Quiero replicar la transición entre el comedor iluminado con lámparas y el servicio en mesa.",
+      status: "downloading",
+      createdAt: "2026-12-11T06:31:00.000Z",
+      updatedAt: "2026-12-11T06:31:08.000Z",
+      version: 1,
+    }),
+    StyleReference.parse({
+      id: DEMO_IDS.refPending,
+      businessId: DEMO_IDS.business,
+      source: {
+        kind: "link",
+        url: "https://youtube.com/shorts/Fuoco123456",
+        platform: "youtube",
+      },
+      userBrief: "Referencia de voz en off calmada con planos largos de fermentación de masa madre.",
+      status: "pending",
+      createdAt: "2026-12-11T06:31:30.000Z",
+      updatedAt: "2026-12-11T06:31:30.000Z",
+      version: 1,
+    }),
+    StyleReference.parse({
+      id: DEMO_IDS.refFailed,
+      businessId: DEMO_IDS.business,
+      source: {
+        kind: "link",
+        url: "https://www.instagram.com/reel/PrivateAccount99/",
+        platform: "instagram",
+      },
+      userBrief: "Estilo de apertura con letrero de neón y música nocturna para cenas de viernes.",
+      status: "failed",
+      error: "La plataforma exige iniciar sesión para descargar este enlace. Sube el archivo en MP4/MOV o analízalo en tu equipo local.",
+      createdAt: "2026-12-11T05:50:00.000Z",
+      updatedAt: "2026-12-11T05:50:42.000Z",
+      version: 1,
+    }),
+  ];
+
   const preferences = Preferences.parse({
     businessId: DEMO_IDS.business,
     editing: {
@@ -260,6 +587,7 @@ export function createInitialMockState(): MockState {
       keepNaturalColor: true,
     },
     rules,
+    styles: savedStyles,
     version: 7,
   });
 
@@ -787,6 +1115,7 @@ export function createInitialMockState(): MockState {
       status: "final_ready",
       currentRevisionId: DEMO_IDS.revOven2,
       approvedRevisionId: DEMO_IDS.revOven2,
+      styleId: DEMO_IDS.styleAsmrKitchen,
       scheduledFor: isoOffsetDays(2, 19, 30),
       createdAt: "2026-12-11T06:14:03.442Z",
       updatedAt: "2026-12-11T06:16:16.202Z",
@@ -839,6 +1168,36 @@ export function createInitialMockState(): MockState {
     { name: "audio_loudness", passed: true, severity: "warning" as const, detail: "-13.8 LUFS integrados; objetivo −14 LUFS." },
     { name: "audio_true_peak", passed: true, severity: "blocker" as const, detail: "Pico real: -1.4 dBTP." },
     { name: "subtitle_timeline", passed: true, severity: "blocker" as const, detail: "0 eventos fuera del intervalo de narración." },
+    {
+      name: "style_shot_lengths",
+      passed: false,
+      severity: "warning" as const,
+      detail: "La referencia corta cada 1,6 s (objetivo 1 a 1,8 s) y tu reel corta cada 2,8 s de media (mediana 2,6 s). 1 de 4 planos están en el rango.",
+    },
+    {
+      name: "style_beat",
+      passed: false,
+      severity: "warning" as const,
+      detail: "50 % de cortes a ±80 ms de un pulso. Objetivo 65 %.",
+    },
+    {
+      name: "style_hook",
+      passed: true,
+      severity: "warning" as const,
+      detail: "Primer corte, pico o rótulo a 2,1 s. Objetivo del gancho 2,2 s.",
+    },
+    {
+      name: "style_subtitles",
+      passed: true,
+      severity: "warning" as const,
+      detail: "Subtítulos esperados karaoke / bottom. En el plan karaoke / bottom.",
+    },
+    {
+      name: "style_color_warmth",
+      passed: true,
+      severity: "warning" as const,
+      detail: "Diferencia de calidez -0,04 (reel 0,2, objetivo 0,24).",
+    },
   ];
 
   const v2FinalQaChecks = v2PreviewQaChecks.map((check) =>
@@ -1004,7 +1363,15 @@ export function createInitialMockState(): MockState {
         },
         overlays: [],
         closingCard: { enabled: true, durationSec: 4 },
-        colorProfile: "natural",
+        colorProfile: "warm-natural",
+        styleGrade: asmrProfile.color.grade,
+        style: {
+          styleId: DEMO_IDS.styleAsmrKitchen,
+          applied: ["subtitle_style", "subtitle_position", "color"],
+          profile: asmrProfile,
+          referenceDurationSec: 14.4,
+          referenceBeatTimesSec: [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0],
+        },
         rulesApplied: [
           DEMO_IDS.ruleOnboarding1,
           DEMO_IDS.ruleOnboarding2,
@@ -1076,6 +1443,44 @@ export function createInitialMockState(): MockState {
   ];
 
   const jobs: Job[] = [
+    Job.parse({
+      id: DEMO_IDS.jobAnalyzeRef,
+      businessId: DEMO_IDS.business,
+      type: "analyze_reference",
+      status: "processing",
+      progress: 0.58,
+      progressLabel: "Midiendo ritmo de cortes, paleta de color y pulsos BPM",
+      compute: "local",
+      idempotencyKey: `style-reference:${DEMO_IDS.refAnalysing}`,
+      attempts: 1,
+      maxAttempts: 3,
+      input: {
+        referenceId: DEMO_IDS.refAnalysing,
+        source: { kind: "link", url: "https://www.tiktok.com/@trattoriademo/video/741908234120001", platform: "tiktok" },
+        userBrief: "Ritmo rápido de presentación de la pizza del mes con texto en el tercio superior y cortes al compás.",
+      },
+      createdAt: "2026-12-11T06:29:40.000Z",
+      updatedAt: "2026-12-11T06:30:25.000Z",
+    }),
+    Job.parse({
+      id: DEMO_IDS.jobDownloadRef,
+      businessId: DEMO_IDS.business,
+      type: "analyze_reference",
+      status: "processing",
+      progress: 0.12,
+      progressLabel: "Descargando vídeo de referencia desde Instagram",
+      compute: "local",
+      idempotencyKey: `style-reference:${DEMO_IDS.refDownloading}`,
+      attempts: 1,
+      maxAttempts: 3,
+      input: {
+        referenceId: DEMO_IDS.refDownloading,
+        source: { kind: "link", url: "https://www.instagram.com/reel/FuocoLentoAmbiente04/", platform: "instagram" },
+        userBrief: "Quiero replicar la transición entre el comedor iluminado con lámparas y el servicio en mesa.",
+      },
+      createdAt: "2026-12-11T06:31:00.000Z",
+      updatedAt: "2026-12-11T06:31:08.000Z",
+    }),
     Job.parse({
       id: DEMO_IDS.jobRenderFinal,
       businessId: DEMO_IDS.business,
@@ -1269,6 +1674,11 @@ export function createInitialMockState(): MockState {
     notifications,
     calendars: [calendar],
     devices,
+    styleReferences,
+    referenceVideoUrls: {
+      [DEMO_IDS.refReadyAsmr]: "/demo/studio/dal-banco-al-forno-v2.mp4",
+      [DEMO_IDS.refAwaitingVisual]: "/demo/studio/dal-banco-al-forno-v1.mp4",
+    },
     deliverablePlayableUrls: {
       [DEMO_IDS.dlvOven1Preview]: "/demo/studio/dal-banco-al-forno-v1.mp4",
       [DEMO_IDS.dlvOven2Preview]: "/demo/studio/dal-banco-al-forno-v2.mp4",

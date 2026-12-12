@@ -86,6 +86,8 @@ export const JOB_STATUS_LABELS: Record<JobStatus, string> = {
 export const JOB_TYPE_LABELS: Record<JobType, string> = {
   import_path: "Importación desde equipo",
   intake_batch: "Subida desde navegador",
+  analyze_reference: "Analizar referencia de estilo",
+  delete_reference: "Eliminar referencia de estilo",
   import: "Importar material",
   proxy: "Generar copias ligeras",
   contact_sheet: "Hojas de contacto",
@@ -97,6 +99,23 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   analytics_public_sync: "Actualizar estadísticas públicas",
   build_website: "Generar web Astro",
   report: "Informe de resultados",
+};
+
+export const STYLE_REFERENCE_STATUS_LABELS: Record<string, string> = {
+  pending: "En cola",
+  downloading: "Descargando",
+  analysing: "Analizando",
+  awaiting_visual: "Esperando análisis visual",
+  ready: "Listo",
+  failed: "Error",
+};
+
+export const STYLE_PLATFORM_LABELS: Record<string, string> = {
+  youtube: "YouTube",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  vimeo: "Vimeo",
+  facebook: "Facebook",
 };
 
 export const CAMPAIGN_STATUS_LABELS: Record<string, string> = {

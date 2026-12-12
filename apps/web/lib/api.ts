@@ -36,6 +36,7 @@ import {
   type Notification,
   type Preferences,
   type RequestRuleAttachmentUploadBody,
+  type RenderStyle,
   type Revision,
   type ReviseContentBody,
   type ReviseContentResult,
@@ -242,7 +243,90 @@ export function createApiClient(options: ApiClientOptions = {}) {
     return json as T;
   }
 
+  type StyleBody<K extends keyof typeof routes> = (typeof routes)[K] extends { body: infer S extends z.ZodType } ? z.input<S> : never;
+
   return {
+    async createStyleReferenceLink(businessId: string, body: StyleBody<"createStyleReferenceLink">) {
+      if (resolveMockMode()) return mockStore.createStyleReferenceLink(businessId, routes.createStyleReferenceLink.body.parse(body));
+      return request("createStyleReferenceLink", { params: { businessId }, body,
+        bodySchema: routes.createStyleReferenceLink.body, resSchema: routes.createStyleReferenceLink.res });
+    },
+    async requestStyleReferenceUpload(businessId: string, body: StyleBody<"requestStyleReferenceUpload">) {
+      if (resolveMockMode()) return mockStore.requestStyleReferenceUpload(businessId, routes.requestStyleReferenceUpload.body.parse(body));
+      return request("requestStyleReferenceUpload", { params: { businessId }, body,
+        bodySchema: routes.requestStyleReferenceUpload.body, resSchema: routes.requestStyleReferenceUpload.res });
+    },
+    async completeStyleReferenceUpload(businessId: string, body: StyleBody<"completeStyleReferenceUpload">) {
+      if (resolveMockMode()) return mockStore.completeStyleReferenceUpload(businessId, routes.completeStyleReferenceUpload.body.parse(body));
+      return request("completeStyleReferenceUpload", { params: { businessId }, body,
+        bodySchema: routes.completeStyleReferenceUpload.body, resSchema: routes.completeStyleReferenceUpload.res });
+    },
+    async listStyleReferences(businessId: string) {
+      if (resolveMockMode()) return mockStore.listStyleReferences(businessId);
+      return request("listStyleReferences", { params: { businessId }, resSchema: routes.listStyleReferences.res });
+    },
+    async getStyleReference(businessId: string, referenceId: string) {
+      if (resolveMockMode()) return mockStore.getStyleReference(businessId, referenceId);
+      return request("getStyleReference", { params: { businessId, referenceId }, resSchema: routes.getStyleReference.res });
+    },
+    async recordStyleAnalysis(businessId: string, referenceId: string, body: StyleBody<"recordStyleAnalysis">) {
+      if (resolveMockMode()) {
+        const current = mockStore.getStyleReference(businessId, referenceId);
+        requireVersion(body.expectedVersion, current.version);
+        return mockStore.recordStyleAnalysis(businessId, referenceId, routes.recordStyleAnalysis.body.parse(body));
+      }
+      return request("recordStyleAnalysis", { params: { businessId, referenceId }, body,
+        bodySchema: routes.recordStyleAnalysis.body, resSchema: routes.recordStyleAnalysis.res });
+    },
+    async updateStyleReference(businessId: string, referenceId: string, body: StyleBody<"updateStyleReference">) {
+      if (resolveMockMode()) {
+        const current = mockStore.getStyleReference(businessId, referenceId);
+        requireVersion(body.expectedVersion, current.version);
+        return mockStore.updateStyleReference(businessId, referenceId, routes.updateStyleReference.body.parse(body));
+      }
+      return request("updateStyleReference", { params: { businessId, referenceId }, body,
+        bodySchema: routes.updateStyleReference.body, resSchema: routes.updateStyleReference.res });
+    },
+    async deleteStyleReference(businessId: string, referenceId: string) {
+      if (resolveMockMode()) return mockStore.deleteStyleReference(businessId, referenceId);
+      return request("deleteStyleReference", { params: { businessId, referenceId }, resSchema: routes.deleteStyleReference.res });
+    },
+    async listBusinessStyles(businessId: string) {
+      if (resolveMockMode()) return mockStore.listBusinessStyles(businessId);
+      return request("listBusinessStyles", { params: { businessId }, resSchema: routes.listBusinessStyles.res });
+    },
+    async getBusinessStyle(businessId: string, styleId: string) {
+      if (resolveMockMode()) return mockStore.getBusinessStyle(businessId, styleId);
+      return request("getBusinessStyle", { params: { businessId, styleId }, resSchema: routes.getBusinessStyle.res });
+    },
+    async saveBusinessStyle(businessId: string, body: StyleBody<"saveBusinessStyle">) {
+      if (resolveMockMode()) return mockStore.saveBusinessStyle(businessId, routes.saveBusinessStyle.body.parse(body));
+      return request("saveBusinessStyle", { params: { businessId }, body,
+        bodySchema: routes.saveBusinessStyle.body, resSchema: routes.saveBusinessStyle.res });
+    },
+    async updateBusinessStyle(businessId: string, styleId: string, body: StyleBody<"updateBusinessStyle">) {
+      if (resolveMockMode()) {
+        const current = mockStore.getBusinessStyle(businessId, styleId);
+        requireVersion(body.expectedVersion, current.version);
+        return mockStore.updateBusinessStyle(businessId, styleId, routes.updateBusinessStyle.body.parse(body));
+      }
+      return request("updateBusinessStyle", { params: { businessId, styleId }, body,
+        bodySchema: routes.updateBusinessStyle.body, resSchema: routes.updateBusinessStyle.res });
+    },
+    async deleteBusinessStyle(businessId: string, styleId: string) {
+      if (resolveMockMode()) return mockStore.deleteBusinessStyle(businessId, styleId);
+      return request("deleteBusinessStyle", { params: { businessId, styleId }, resSchema: routes.deleteBusinessStyle.res });
+    },
+    async attachStyleToContent(businessId: string, contentId: string, body: StyleBody<"attachStyleToContent">) {
+      if (resolveMockMode()) return mockStore.attachStyleToContent(businessId, contentId, body);
+      return request("attachStyleToContent", { params: { businessId, contentId }, body,
+        bodySchema: routes.attachStyleToContent.body, resSchema: routes.attachStyleToContent.res });
+    },
+    async styleReferenceVideoUrl(businessId: string, referenceId: string): Promise<SignedUrlResult> {
+      if (resolveMockMode()) return mockStore.styleReferenceVideoUrl(businessId, referenceId);
+      return { location: "local" };
+    },
+
     get isMock(): boolean {
       return resolveMockMode();
     },
@@ -707,7 +791,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    async getContent(contentId: string): Promise<{ content: ContentItem; revisions: Revision[] }> {
+    async getContent(contentId: string): Promise<{ content: ContentItem; revisions: Revision[]; style?: RenderStyle }> {
       if (resolveMockMode()) return mockStore.getContent(contentId);
       return request("getContent", {
         params: { contentId },

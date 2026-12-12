@@ -36,6 +36,7 @@ import {
   cn,
   CONTENT_STATUS_LABELS,
   JOB_STATUS_LABELS,
+  STYLE_REFERENCE_STATUS_LABELS,
 } from "@/lib/utils";
 
 /** Consistent Spanish labels for every ContentItem["kind"] */
@@ -67,6 +68,20 @@ export const QA_CHECK_LABELS: Record<string, string> = {
   audio_loudness: "Sonoridad integrada (LUFS)",
   audio_true_peak: "Pico real de audio (dBTP)",
   subtitle_timeline: "Sincronía de subtítulos",
+  style_shot_lengths: "Ritmo y duración de planos",
+  style_hook: "Gancho inicial",
+  style_subtitles: "Estilo y posición de subtítulos",
+  style_tempo: "Tempo musical (BPM)",
+  style_beat: "Cortes al ritmo del pulso",
+  style_color_brightness: "Brillo del color",
+  style_color_contrast: "Contraste del color",
+  style_color_saturation: "Saturación del color",
+  style_color_warmth: "Calidez del color",
+  style_duration: "Duración frente a referencia",
+  style_motion: "Movimiento de cámara",
+  style_transitions: "Transiciones entre planos",
+  style_text_cues: "Rótulos en pantalla",
+  style_structure: "Estructura e hitos",
 };
 
 export function formatQaCheckName(name: string): string {
@@ -172,7 +187,8 @@ type UnifiedStatusKind =
   | { domain: "content"; status: ContentStatus }
   | { domain: "job"; status: JobStatus }
   | { domain: "campaign"; status: string }
-  | { domain: "calendar"; status: string };
+  | { domain: "calendar"; status: string }
+  | { domain: "style_reference"; status: string };
 
 const CONTENT_STATUS_TONES: Record<ContentStatus, SemanticTone> = {
   draft: "neutral",
@@ -213,6 +229,15 @@ const CALENDAR_STATUS_TONES: Record<string, SemanticTone> = {
   published: "success",
 };
 
+const STYLE_REFERENCE_STATUS_TONES: Record<string, SemanticTone> = {
+  pending: "neutral",
+  downloading: "warning",
+  analysing: "warning",
+  awaiting_visual: "primary",
+  ready: "success",
+  failed: "destructive",
+};
+
 /**
  * Single coherent status badge across all internal views (content, job, campaign, calendar).
  */
@@ -233,6 +258,9 @@ export function EntityStatusBadge({
   } else if (domain === "campaign") {
     label = CAMPAIGN_STATUS_LABELS[status] ?? status;
     tone = CAMPAIGN_STATUS_TONES[status] ?? "neutral";
+  } else if (domain === "style_reference") {
+    label = STYLE_REFERENCE_STATUS_LABELS[status] ?? status;
+    tone = STYLE_REFERENCE_STATUS_TONES[status] ?? "neutral";
   } else {
     label = CALENDAR_STATUS_LABELS[status] ?? status;
     tone = CALENDAR_STATUS_TONES[status] ?? "warning";
