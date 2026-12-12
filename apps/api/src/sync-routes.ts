@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   Business, BusinessId, IsoDate, Preferences, StyleRule, SyncChange, SyncPullResponse, SyncPushBody, SyncPushResponse,
-  calendarEntryBlocker, checkedFileBlocker, reworkBlocker, type Calendar, type ContentItem, type Deliverable,
+  calendarEntryBlocker, checkedFileBlocker, isUploadedVersion, reworkBlocker, type Calendar, type ContentItem, type Deliverable,
 } from "@mos/schemas";
 import type { ObjectStorage } from "@mos/storage";
 import { z } from "zod";
@@ -226,14 +226,19 @@ async function pushChanges(
       const before = contentsBefore.has(revision.contentId) ? contentsBefore.get(revision.contentId) : content;
       const chosenIn = (item: ContentItem | undefined) => item?.inUseRevisionId === id || item?.pendingUseRevisionId === id;
       const chosen = chosenIn(before) && chosenIn(content);
+      // A version made from an uploaded video has its upload record and no plan, as the device created it.
+      if (isUploadedVersion(revision) !== Boolean(revision.upload) || (isUploadedVersion(revision) && (revision.editPlan || revision.renderInputs))) {
+        throw invalid("Una versión subida conserva los datos de su vídeo y no tiene plan de edición.");
+      }
       if (previous) {
-        if (previous.contentId !== revision.contentId || previous.number !== revision.number || previous.createdAt !== revision.createdAt) {
+        if (previous.contentId !== revision.contentId || previous.number !== revision.number || previous.createdAt !== revision.createdAt
+          || previous.origin !== revision.origin || !isDeepStrictEqual(previous.upload, revision.upload)) {
           throw new ApiFailure(409, "immutable_revision", "Crea otra versión para cambiar el plan de edición de esta.");
         }
         const replanned = !isDeepStrictEqual(previous.editPlan, revision.editPlan);
         if (replanned && chosen) {
           // Refused alone: the rest of the push still syncs.
-          const blocker = reworkBlocker({ ...before!, currentRevisionId: id, status: "ready" }, id)!;
+          const blocker = reworkBlocker({ ...before!, currentRevisionId: id, status: "ready" }, previous)!;
           throw new RefusedChanges(new Map([[changeKey(ref), { code: blocker.code, message: blocker.message }]]));
         }
         // A rework replaces the plan together with a new preview and without the old HQ file.

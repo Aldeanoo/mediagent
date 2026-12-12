@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import {
-  EditPlan, Revision, newId, newVersionBlocker, reworkBlocker, type Job, type MediaAsset, type ReviseContentBody, type ReviseContentResult,
+  EditPlan, Revision, newId, newVersionBlocker, planBase, reworkBlocker, type Job, type MediaAsset, type ReviseContentBody, type ReviseContentResult,
 } from "@mos/schemas";
 import type { Actor } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
@@ -25,12 +25,13 @@ async function correctionContext(tx: Transaction, actor: Actor, contentId: strin
   const base = await tx.get("revision", input.revisionId, lock);
   if (!base || base.businessId !== content.businessId || base.data.contentId !== contentId) throw missing();
   const currentId = content.data.currentRevisionId;
-  const { editPlan, feedback } = base.data;
+  const { feedback } = base.data;
+  let { editPlan } = base.data;
   const request = reworkRequest(input, feedback);
   if (input.mode === "replace") {
     const running = await activeRework(tx, content.businessId, contentId, base.id);
     if (running?.input.request === request) return { existing: { revision: base.data, job: handle(running) } };
-    assertAllowed(reworkBlocker(content.data, base.id));
+    assertAllowed(reworkBlocker(content.data, base.data));
   } else if (currentId !== base.id) {
     const jobs = await tx.list("job", [content.businessId]);
     const job = jobs.find(({ data }) => data.idempotencyKey === previewKey(base.id) && data.input.revisionId === currentId);
@@ -39,6 +40,11 @@ async function correctionContext(tx: Transaction, actor: Actor, contentId: strin
     throw new ApiFailure(409, "stale_revision", "La versión seleccionada ya no es la actual.");
   } else {
     assertAllowed(newVersionBlocker(content.data));
+    // After an uploaded version the plan comes from the latest generated one; with none, only uploads remain.
+    const revisions = (await tx.list("revision", [content.businessId])).map(({ data }) => data).filter((item) => item.contentId === contentId);
+    const source = planBase(revisions, currentId);
+    assertAllowed(source.blocker);
+    editPlan = source.base?.editPlan;
   }
   if (!editPlan || (!input.editPlan && !feedback?.trim())) {
     throw new ApiFailure(409, "correction_missing", "Describe los cambios de esta versión antes de preparar otra.");
