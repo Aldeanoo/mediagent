@@ -10,7 +10,7 @@ import { invalid, missing, ApiFailure } from "./errors.ts";
 import { compareAndPut, requireScope } from "./operations.ts";
 import { assertRenderObject } from "./render-result.ts";
 import { sharedAsset } from "./asset-upload.ts";
-import { entities, type Entity, type Transaction } from "./repo.ts";
+import { entities, type Entity, type Repo, type Transaction } from "./repo.ts";
 
 type Push = z.output<typeof SyncPushBody>;
 type Change = z.output<typeof SyncChange>;
@@ -78,8 +78,37 @@ async function assertCalendar(tx: Transaction, businessId: string, calendar: Cal
   }
 }
 
-export async function pushChanges(
-  tx: Transaction, actor: Actor, input: Push, storage?: Pick<ObjectStorage, "objectSize" | "readObject">,
+type Refusal = NonNullable<PushResponse["conflicts"][number]["reason"]>;
+type Storage = Pick<ObjectStorage, "objectSize" | "readObject">;
+const changeKey = (ref: { entity: string; id: string }) => ref.entity + ":" + ref.id;
+
+/** Some applied changes failed the checks that run once the whole push is in place. The transaction must roll back. */
+class RefusedChanges extends Error {
+  constructor(readonly refusals: ReadonlyMap<string, Refusal>) {
+    super("Some changes of the push were refused.");
+  }
+}
+
+/**
+ * Applies a push. A change that fails its own check (a content pointing at a version that is not valid,
+ * a confirmed date without a version in use) is refused alone: the push runs again without it and reports
+ * it as a conflict with its reason, so the rest of the queue keeps syncing and no invalid pointer is stored.
+ */
+export async function applyPush(repo: Repo, actor: Actor, input: Push, storage?: Storage): Promise<PushResponse> {
+  const refused = new Map<string, Refusal>();
+  for (;;) {
+    try {
+      return await repo.run((tx) => pushChanges(tx, actor, input, storage, refused));
+    } catch (error) {
+      if (!(error instanceof RefusedChanges)) throw error;
+      // Each round refuses at least one more change, so this ends.
+      for (const [key, reason] of error.refusals) refused.set(key, reason);
+    }
+  }
+}
+
+async function pushChanges(
+  tx: Transaction, actor: Actor, input: Push, storage: Storage | undefined, refused: ReadonlyMap<string, Refusal>,
 ): Promise<PushResponse> {
   const { businessId } = input;
   await requireScope(tx, actor, businessId);
@@ -87,7 +116,7 @@ export async function pushChanges(
   items.sort((a, b) => order.indexOf(a.change.entity) - order.indexOf(b.change.entity));
   const result: PushResponse = { applied: [], conflicts: [] };
   // Checked once every change is in place: a content may arrive with the revisions it points at.
-  const checks: Array<() => Promise<void>> = [];
+  const checks: Array<{ ref: { entity: string; id: string }; run: () => Promise<void> }> = [];
 
   const checkFile = async (file: Deliverable, previous?: Deliverable) => {
     if (previous?.id === file.id && (previous.sha256 !== file.sha256 || previous.sizeBytes !== file.sizeBytes
@@ -102,6 +131,13 @@ export async function pushChanges(
   for (const { change, data } of items) {
     const { entity, id, expectedVersion } = change;
     const ref = { entity, id };
+    const reason = refused.get(changeKey(ref));
+    if (reason) {
+      const latest = entity === "rule" ? undefined : await tx.get(entity, id);
+      const current = latest?.businessId === businessId ? conflictData(latest.data, latest.version) : null;
+      result.conflicts.push({ ...ref, current, reason });
+      continue;
+    }
     if (entity === "rule") {
       const row = await tx.get("preferences", businessId, true);
       if (!row) throw missing();
@@ -223,14 +259,23 @@ export async function pushChanges(
     const saved = await tx.put(entity, id, businessId, value, expectedVersion);
     if (saved) {
       await updateRevision?.();
-      if (check) checks.push(check);
+      if (check) checks.push({ ref, run: check });
       result.applied.push({ ...ref, version: saved.version });
     } else {
       const latest = await tx.get(entity, id);
       result.conflicts.push({ ...ref, current: latest?.businessId === businessId ? conflictData(latest.data, latest.version) : null });
     }
   }
-  for (const check of checks) await check();
+  const refusals = new Map<string, Refusal>();
+  for (const check of checks) {
+    try {
+      await check.run();
+    } catch (error) {
+      if (!(error instanceof ApiFailure)) throw error;
+      refusals.set(changeKey(check.ref), { code: error.code, message: error.message });
+    }
+  }
+  if (refusals.size) throw new RefusedChanges(refusals);
   return result;
 }
 

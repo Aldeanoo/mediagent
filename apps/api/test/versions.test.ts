@@ -348,25 +348,32 @@ test("accepts a re-sent revision whose only change is the empty feedback history
   expect(again).toEqual({ applied: [{ entity: "revision", id: revisionId, version: stored!.version + 1 }], conflicts: [] });
 });
 
-test("sync refuses a content pointing at a foreign or unchecked version and a confirmed date without a version in use", async () => {
+test("sync refuses alone a content pointing at a foreign or unchecked version and a confirmed date without a version in use", async () => {
   const h = await harness();
   const ready = await h.seedContent();
   await h.previewReady(ready.contentId, ready.revisionId);
   const draft = await h.seedContent();
   const row = (contentId: string) => h.repo.run(async (tx) => (await tx.get("content", contentId))!);
-  const push = (changes: object[]) => h.request("POST", api.syncPush.path, { businessId: h.businessId, changes });
-  const pushContent = async (contentId: string, patch: Partial<ContentItem>) => {
+  const push = async (changes: object[]) => {
+    const response = await h.request("POST", api.syncPush.path, { businessId: h.businessId, changes });
+    expect(response.status).toBe(200);
+    return api.syncPush.res.parse(await response.json());
+  };
+  const contentChange = async (contentId: string, patch: Partial<ContentItem>) => {
     const { data, version } = await row(contentId);
-    return push([{ entity: "content", id: contentId, expectedVersion: version, data: { ...data, ...patch } }]);
+    return { entity: "content", id: contentId, expectedVersion: version, data: { ...data, ...patch } };
   };
-  const refused = async (response: Response, status: number, code: string) => {
-    expect(response.status).toBe(status);
-    expect(await h.errorCode(response)).toBe(code);
-  };
+  const refusal = (entity: string, id: string, code: string) => [expect.objectContaining({ entity, id, reason: expect.objectContaining({ code }) })];
 
   // The version of another content, and a version without a checked file, cannot be in use or pending.
-  await refused(await pushContent(draft.contentId, { inUseRevisionId: ready.revisionId }), 400, "validation_error");
-  await refused(await pushContent(draft.contentId, { pendingUseRevisionId: draft.revisionId }), 409, "preview_required");
+  // Each is refused with its reason, and the other changes of the push are applied.
+  const titled = await contentChange(ready.contentId, { title: "Margherita al forno" });
+  const foreign = await push([await contentChange(draft.contentId, { inUseRevisionId: ready.revisionId }), titled]);
+  expect(foreign.conflicts).toEqual(refusal("content", draft.contentId, "validation_error"));
+  expect(foreign.applied).toMatchObject([{ entity: "content", id: ready.contentId }]);
+  expect((await row(ready.contentId)).data.title).toBe("Margherita al forno");
+  expect((await push([await contentChange(draft.contentId, { pendingUseRevisionId: draft.revisionId })])).conflicts)
+    .toEqual(refusal("content", draft.contentId, "preview_required"));
   expect((await row(draft.contentId)).data.inUseRevisionId).toBeUndefined();
   expect((await row(draft.contentId)).data.pendingUseRevisionId).toBeUndefined();
 
@@ -374,11 +381,52 @@ test("sync refuses a content pointing at a foreign or unchecked version and a co
     entity: "calendar", id: h.businessId, expectedVersion: 1,
     data: { businessId: h.businessId, entries: [{ date: "2026-12-10T12:00:00+01:00", contentId, platform: "instagram", format: "9:16", status: "confirmed" }] },
   }]);
-  await refused(await calendar(ready.contentId), 400, "validation_error");
+  const early = await calendar(ready.contentId);
+  expect(early.conflicts).toEqual(refusal("calendar", h.businessId, "validation_error"));
+  expect(early.conflicts[0]!.reason!.message).toMatch(/versión en uso/);
   expect((await h.repo.run((tx) => tx.get("calendar", h.businessId)))?.version).toBe(1);
 
   // Its own version with a checked preview can wait for its HQ file, and once in use its date can be confirmed.
-  const applied = api.syncPush.res.parse(await (await pushContent(ready.contentId, { inUseRevisionId: ready.revisionId })).json());
+  const applied = await push([await contentChange(ready.contentId, { inUseRevisionId: ready.revisionId })]);
   expect(applied.conflicts).toEqual([]);
-  expect(api.syncPush.res.parse(await (await calendar(ready.contentId)).json()).applied).toMatchObject([{ entity: "calendar", version: 2 }]);
+  expect((await calendar(ready.contentId)).applied).toMatchObject([{ entity: "calendar", version: 2 }]);
+});
+
+test("sync reports the conflict of a version and refuses alone the content and the date that depend on it", async () => {
+  const h = await harness();
+  const { contentId, revisionId } = await h.seedContent();
+  const other = await h.seedContent();
+  const row = <E extends "content" | "revision">(entity: E, id: string) => h.repo.run(async (tx) => (await tx.get(entity, id))!);
+  const local = await row("revision", revisionId);
+  // Someone else changed the version on the server since this device read it.
+  await h.repo.run(async (tx) => tx.put("revision", revisionId, h.businessId, { ...local.data, feedback: "Otro dispositivo" }, local.version));
+  const preview = Deliverable.parse({
+    id: newId("deliverable"), revisionId, kind: "preview", path: "renders/preview.mp4", width: 720, height: 1280,
+    sizeBytes: 120, sha256: "c".repeat(64), createdAt: ts, qa: { passed: true, checks: [], at: ts },
+  });
+  const content = await row("content", contentId);
+  const titled = await row("content", other.contentId);
+  const response = await h.request("POST", api.syncPush.path, { businessId: h.businessId, changes: [
+    // The device rendered and chose its version, and confirmed its date, all on the stale base of that version.
+    { entity: "revision", id: revisionId, expectedVersion: local.version, data: { ...local.data, preview } },
+    { entity: "content", id: contentId, expectedVersion: content.version, data: { ...content.data, status: "ready", inUseRevisionId: revisionId } },
+    { entity: "content", id: other.contentId, expectedVersion: titled.version, data: { ...titled.data, title: "Diavola" } },
+    { entity: "calendar", id: h.businessId, expectedVersion: 1, data: { businessId: h.businessId, entries: [
+      { date: "2026-12-10T12:00:00+01:00", contentId, platform: "instagram", format: "9:16", status: "confirmed" },
+    ] } },
+  ] });
+  expect(response.status).toBe(200);
+  const result = api.syncPush.res.parse(await response.json());
+  expect(result.applied).toMatchObject([{ entity: "content", id: other.contentId }]);
+  expect(result.conflicts).toEqual(expect.arrayContaining([
+    expect.objectContaining({ entity: "revision", id: revisionId, current: expect.objectContaining({ feedback: "Otro dispositivo" }) }),
+    expect.objectContaining({ entity: "content", id: contentId, reason: expect.objectContaining({ code: "preview_required" }) }),
+    expect.objectContaining({ entity: "calendar", id: h.businessId, reason: expect.objectContaining({ code: "validation_error" }) }),
+  ]));
+  expect(result.conflicts).toHaveLength(3);
+  expect(result.conflicts.find(({ entity }) => entity === "revision")!.reason).toBeUndefined();
+  // No invalid pointer and no date without a version in use were stored.
+  expect((await row("content", contentId)).data.inUseRevisionId).toBeUndefined();
+  expect((await h.repo.run((tx) => tx.get("calendar", h.businessId)))?.data.entries).toEqual([]);
+  expect((await row("content", other.contentId)).data.title).toBe("Diavola");
 });

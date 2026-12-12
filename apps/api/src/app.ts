@@ -21,7 +21,7 @@ import { BrandPatch, CreateBusinessInput, RuleBody, addRule, attachRuleImageToPr
 import { activeRework, assertAllowed, isActivePreview, recordFeedback, releaseEndedPreviews, releaseFailedPreview, useRevision } from "./versions.ts";
 import { assertLease, enqueue, enqueueRender, finishJob, guardDevice } from "./queue.ts";
 import { assertRenderObject, publishRender, renderAttemptFile } from "./render-result.ts";
-import { pullChanges, pushChanges } from "./sync-routes.ts";
+import { applyPush, pullChanges } from "./sync-routes.ts";
 import type { Repo, Transaction } from "./repo.ts";
 import { buildWebsite } from "./website.ts";
 import { digest } from "./digest.ts";
@@ -908,7 +908,7 @@ export function createApp(options: AppOptions) {
   });
   route("syncPush", async (c) => {
     const body = await readBody(c, r.syncPush.body);
-    return repo.run((tx) => pushChanges(tx, actor(c), body, options.storage));
+    return applyPush(repo, actor(c), body, options.storage);
   });
   const chatOptions = { ...options, analyticsService };
   app.get(chatPaths.status, (c) => options.chat?.status(c)

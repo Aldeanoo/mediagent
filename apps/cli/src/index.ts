@@ -107,8 +107,10 @@ program.command("sync").description("Envía cambios pendientes y descarga cambio
     console.log(`Enviados ${sent}. Recibidos ${received}. Conflictos ${conflicts.length}.`);
     if (conflicts.length) {
       const unique = new Map(conflicts.map((item) => [item.entity + ":" + item.id, item]));
-      console.table([...unique.values()].map(({ entity, id, current }) => ({
-        entidad: entity, id, versionRemota: z.object({ version: z.number() }).safeParse(current).data?.version,
+      console.table([...unique.values()].map((item) => ({
+        entidad: item.entity, id: item.id, versionRemota: z.object({ version: z.number() }).safeParse(item.current).data?.version,
+        // A refused change stays pending: the reason says what to fix before the next sync.
+        motivo: item.reason?.message,
       })));
       process.exitCode = 2;
     }

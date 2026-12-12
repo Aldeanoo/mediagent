@@ -158,7 +158,11 @@ export const SyncChange = z.object({
 export const SyncPushBody = z.object({ businessId: BusinessId, changes: z.array(SyncChange).max(500) });
 export const SyncPushResponse = z.object({
   applied: z.array(z.object({ entity: z.string(), id: z.string(), version: z.number().int() })),
-  conflicts: z.array(z.object({ entity: z.string(), id: z.string(), current: z.unknown() })),
+  conflicts: z.array(z.object({
+    entity: z.string(), id: z.string(), current: z.unknown(),
+    /** Set when the server refused this change on its own and applied the rest: the change stays pending. */
+    reason: z.object({ code: z.string(), message: z.string() }).optional(),
+  })),
 });
 export const SyncPullResponse = z.object({
   cursor: IsoDate,

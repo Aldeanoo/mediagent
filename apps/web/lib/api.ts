@@ -724,6 +724,9 @@ export function createApiClient(options: ApiClientOptions = {}) {
       // The GET endpoint also returns an empty version-one calendar for older workspaces without a row.
       if (version === 1 && result.conflicts[0]?.current === null) result = await save(null);
       const applied = result.applied.find((entry) => entry.id === businessId && entry.entity === "calendar");
+      // The API refuses a calendar it cannot accept (a confirmed date without a version in use) with its reason.
+      const refused = result.conflicts.find((entry) => entry.id === businessId && entry.entity === "calendar")?.reason;
+      if (!applied && refused) throw new ApiClientError(400, refused.code, refused.message);
       if (!applied) throw new ApiClientError(409, "version_conflict", "El calendario cambió. Actualiza la vista y vuelve a intentarlo.");
       return { ...calendar, version: applied.version };
     },

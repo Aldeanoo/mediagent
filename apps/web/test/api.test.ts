@@ -63,6 +63,18 @@ describe("API client (real mode)", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
+  it("shows why the API refused the calendar instead of a version conflict", async () => {
+    const calendar = createInitialMockState().calendars[0]!;
+    const reason = { code: "validation_error", message: "Elige una versión en uso de «Reel» antes de confirmar su fecha." };
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
+      applied: [], conflicts: [{ entity: "calendar", id: calendar.businessId, current: { version: 1 }, reason }],
+    }));
+    const client = createApiClient({ mockMode: false, getAccessToken: () => "test-token", fetchImpl });
+    const error = await client.saveCalendar(calendar).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ status: 400, ...reason });
+    expect(error).toHaveProperty("isVersionConflict", false);
+  });
+
   it("surfaces HTTP 409 version_conflict as ApiClientError", async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(
