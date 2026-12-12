@@ -44,3 +44,28 @@ revealButton?.addEventListener("click", () => {
     // The real color frame remains visible if playback fails.
   });
 });
+
+function setLocaleCookie(locale) {
+  if (locale !== "es" && locale !== "en") return;
+  document.cookie = `mos_locale=${locale}; path=/; max-age=31536000; samesite=lax`;
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+
+  const switcher = target.closest("[data-locale-switch]");
+  if (switcher instanceof HTMLElement) {
+    setLocaleCookie(switcher.dataset.localeSwitch);
+    return;
+  }
+
+  const dismiss = target.closest("[data-dismiss-locale-banner]");
+  if (dismiss instanceof HTMLElement) {
+    setLocaleCookie(dismiss.dataset.dismissLocaleBanner);
+    const banner = dismiss.closest("[data-locale-banner]");
+    if (banner instanceof HTMLElement) {
+      banner.hidden = true;
+    }
+  }
+});
