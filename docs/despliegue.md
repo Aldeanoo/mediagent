@@ -55,11 +55,13 @@ Despliega primero la API para obtener su URL pública (`https://<tu-api>.vercel.
 | **Root Directory** | `apps/api` |
 | **Framework Preset** | `Other` *(ya fijado con `"framework": null` en [`apps/api/vercel.json`](../apps/api/vercel.json))* |
 | **Install Command** | `cd ../.. && pnpm install --frozen-lockfile` *(tomado de `apps/api/vercel.json`)* |
-| **Build Command** | *(vacío — dejar por defecto; Vercel compila `api/index.ts` directamente)* |
-| **Output Directory** | *(vacío — dejar por defecto)* |
+| **Build Command** | `node scripts/bundle-vercel.mjs` *(tomado de `apps/api/vercel.json`)* |
+| **Output Directory** | `dist/public` *(tomado de `apps/api/vercel.json`; solo contiene `robots.txt`)* |
 | **Node.js Version** | `24.x` *(en **Settings → Build and Deployment**)* |
 
 [`apps/api/vercel.json`](../apps/api/vercel.json) reescribe todas las rutas `/(.*)` hacia `/api` ([`apps/api/api/index.ts`](../apps/api/api/index.ts)) y establece `maxDuration: 60` segundos en el runtime Node.js para que el streaming del chat (`/v1/chat`) y del asistente de onboarding (`/v1/onboarding/research`) funcione sin cortes.
+
+Los paquetes `@mos/*` del monorepo publican código TypeScript (`src/index.ts`) que Vercel no compila dentro de `node_modules`. Por eso el build ejecuta [`apps/api/scripts/bundle-vercel.mjs`](../apps/api/scripts/bundle-vercel.mjs): empaqueta `src/vercel.ts` con esbuild en `dist/vercel.mjs`, y la función `api/index.ts` importa ese bundle. Sin este paso la función falla con `ERR_MODULE_NOT_FOUND`.
 
 ### Variables de entorno del proyecto API (`apps/api`)
 
@@ -167,7 +169,7 @@ En Supabase → **Authentication → Passkeys** (o mediante Management API `PATC
 
 - Activa **Passkey authentication** (`passkey_enabled: true`).
 - **`webauthn_rp_id`:** `<tu-web>.vercel.app` *(solo el hostname, sin `https://` ni puerto; si usas dominio propio, pon ese dominio)*.
-- **`webauthn_rp_origins`:** `https://<tu-web>.vercel.app` *(puedes añadir también `http://localhost:3000` si mantienes pruebas locales)*.
+- **`webauthn_rp_origins`:** `https://<tu-web>.vercel.app` *(Supabase rechaza `http://localhost:3000` en esta lista mientras el RP ID sea el dominio de Vercel; para probar passkeys en local vuelve a poner `localhost` como RP ID y origen)*.
 - **`webauthn_rp_display_name`:** `Marketing OS`.
 
 > **Aviso:** cambiar `webauthn_rp_id` después de crear passkeys invalida las credenciales emitidas para el RP ID anterior. Fíjalo al dominio final de la demo antes de registrar passkeys.
