@@ -11,7 +11,7 @@ Si buscas aprender a instalar y usar bien Marketing OS en el día a día, empiez
 | 02 | [Instalación y puesta en marcha](guia-de-uso/02-instalacion.md) | Requisitos, `.env`, migraciones `001`–`012`, bucket privado y modo demo vs. real. |
 | 03 | [Tu primer negocio](guia-de-uso/03-primer-negocio.md) | Asistente de alta con **Rellenar con IA**, marca, idiomas y acceso con passkey, enlace mágico e invitado. |
 | 04 | [Material y carpetas fuente](guia-de-uso/04-material.md) | Subir desde navegador (PUT/TUS) frente a carpeta del equipo vinculado (`marketing-os link`). |
-| 05 | [Reels, revisiones y QA](guia-de-uso/05-reels.md) | Plan → preview 720p → correcciones → aprobación → máster, QA y zonas seguras 9:16. |
+| 05 | [Reels, revisiones y QA](guia-de-uso/05-reels.md) | Plan → preview 720p → correcciones y versiones → versión en uso en alta calidad, vídeos subidos, QA y zonas seguras 9:16. |
 | 06 | [Reglas del negocio](guia-de-uso/06-reglas-de-negocio.md) | Reglas manuales/aprendidas, imágenes de referencia y activación. |
 | 07 | [Calendario editorial](guia-de-uso/07-calendario.md) | Vistas de mes/semana, reprogramación y confirmación de publicaciones. |
 | 08 | [Estudio web (Astro y Umami)](guia-de-uso/08-estudio-web.md) | Generación de sitios Astro, Umami Cloud/autoalojado y ZIP privado. |

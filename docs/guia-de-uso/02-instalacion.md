@@ -79,7 +79,7 @@ La Web App (`apps/web/next.config.ts`) lee automáticamente el `.env` de la raí
 | `SUPABASE_SERVICE_ROLE_KEY` | Vacío | **Solo servidor** | Clave `service_role` para PostgREST, RPCs y Storage privado. Nunca la compartas ni uses `NEXT_PUBLIC_`. |
 | `SUPABASE_DB_URL` | Vacío | **Solo servidor** | URI de Postgres (conexión directa o pooler en modo sesión). Solo necesaria si ejecutas `pnpm --filter @mos/api db:migrate`. |
 | `STORAGE_PROVIDER` | `supabase` | Servidor | Proveedor de objetos privados (actualmente solo se acepta `supabase`). |
-| `SUPABASE_STORAGE_BUCKET` | `marketing-os` | Servidor | Nombre del bucket privado en Supabase Storage (límite de 50 MiB por archivo). |
+| `SUPABASE_STORAGE_BUCKET` | `marketing-os` | Servidor | Nombre del bucket privado en Supabase Storage (límite de 500 MiB por archivo, el máximo de un vídeo subido como versión). |
 | `PORT` | `8787` | Servidor | Puerto HTTP de la API Hono. |
 | `MOS_API_HOST` | `127.0.0.1` | Servidor | Interfaz de red donde escucha la API. |
 | `MOS_WEB_ORIGIN` | `http://localhost:3000` | Servidor | Origen adicional permitido por CORS para la Web App. |
@@ -172,7 +172,7 @@ Tienes dos opciones para aplicarlas:
 1. En el panel de Supabase, abre **Storage → New bucket**.
 2. Nombre exacto: **`marketing-os`** (o el valor que hayas puesto en `SUPABASE_STORAGE_BUCKET`).
 3. Deja **Public bucket** **desactivado** (debe ser privado).
-4. Fija el límite de tamaño de archivo en **50 MiB** (`52428800` bytes).
+4. Fija el límite de tamaño de archivo en **500 MiB** (`524288000` bytes), el máximo de un vídeo subido como versión. La API mantiene en 50 MiB el resto de subidas. El límite global de subida del proyecto también debe admitir 500 MiB; en el plan gratuito es de 50 MB.
 
 ### Paso 3. (Opcional) Cargar datos de ejemplo con `seed.sql`
 

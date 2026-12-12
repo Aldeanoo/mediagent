@@ -1,6 +1,6 @@
 # 05. Reels, revisiones y QA
 
-El corazón de Marketing OS es el ciclo editorial verificable: cada reel pasa por un **plan de edición**, una **vista previa ligera en 720p**, tus **correcciones** (que pueden convertirse en reglas permanentes), una **aprobación explícita** y, solo entonces, el **render del máster final**.
+El corazón de Marketing OS es el ciclo editorial verificable: cada reel pasa por un **plan de edición**, una **vista previa ligera en 720p** y tus **correcciones** (que pueden convertirse en reglas permanentes), que crean versiones nuevas (`v1`, `v2`…). Tú eliges qué versión está **En uso** y solo esa se prepara en **alta calidad** desde los originales. También puedes subir un vídeo ya editado como versión nueva.
 
 ![Estudio de contenido y revisión de piezas](../../apps/web/public/landing/studio-1440.webp)
 
@@ -24,34 +24,41 @@ El corazón de Marketing OS es el ciclo editorial verificable: cada reel pasa po
 
 ![Comparativa visual de revisión 2](../../apps/web/public/landing/revision-2.webp)
 
-3. Si necesitas cambios, escribe tus indicaciones en **Pedir cambios sobre la revisión vN** (por ejemplo: *«El gancho es lento, empieza con la pizza entrando al horno»*).
+3. Si necesitas cambios, pulsa **Crear otra versión** y escribe tus indicaciones en **Qué quieres cambiar de vN** (por ejemplo: *«El gancho es lento, empieza con la pizza entrando al horno»*).
 4. Revisa la casilla **Guardar como regla del negocio** (viene marcada por defecto):
    - Déjala marcada si quieres que el criterio se aplique en **todas las ediciones futuras** y aparezca en `/app/rules`. Puedes acortar el enunciado en **Texto resumido de la regla (opcional)**.
    - Desmárcala si es un ajuste puntual solo para esta pieza.
-5. Pulsa **Pedir cambios**.
+5. Junto al botón de envío elige dónde aplicar los cambios: **Crear nueva versión** (por defecto) o **Trabajar en la actual**. La segunda opción no está disponible si la versión está en uso o preparando su alta calidad (**Esta versión está en uso**).
+6. Pulsa **Enviar cambios**.
 
-**Qué deberías ver:** en modo conectado, si la revisión tiene plan de edición, la API prepara automáticamente la siguiente revisión (`reviseContent`) y encola una nueva vista previa 720p. Si prefieres ajustar el montaje a mano (o si MiniMax no está configurado), la ficha muestra el bloque **Generar nueva revisión** con la opción plegable **Usar un plan de edición manual** para pegar un `EditPlan` en JSON y pulsar **Generar con este plan**.
+**Qué deberías ver:** en modo conectado, si la versión tiene plan de edición, la API prepara el plan nuevo (`reviseContent`) y encola una vista previa 720p. Con **Crear nueva versión** aparece la versión siguiente; la versión en uso no cambia. Con **Trabajar en la actual**, la versión conserva su número y su vista previa anterior hasta que el render nuevo termina bien. Si prefieres ajustar el montaje a mano (o si MiniMax no está configurado), la ficha muestra la opción plegable **Usar un plan de edición manual** para pegar un `EditPlan` en JSON.
 
-### Paso 3. Aprobar explícitamente una revisión
+### Paso 3. Usar una versión
 
-1. Cuando una revisión te convenza, revisa el distintivo **QA X/Y** dentro de la tarjeta **Decisión · Revisión vN**.
-2. Para que el botón **Aprobar esta versión** esté disponible deben cumplirse todas estas condiciones:
-   - La revisión tiene un entregable de vista previa generado.
+1. Elige en el selector de **Versiones** la que quieras publicar. Puede ser cualquier versión, no solo la última.
+2. **Usar esta versión** está disponible cuando:
+   - La versión tiene un entregable de vista previa generado.
    - Existe un informe QA cuyo hash coincide con el archivo de vídeo.
    - Hay **0 controles bloqueantes fallidos**. (Los avisos `warning` no bloquean, pero conviene revisarlos.)
-3. Pulsa **Aprobar esta versión**.
+3. Pulsa **Usar esta versión**.
 
-**Qué deberías ver:** el botón cambia a **Versión vN aprobada** y el identificador de esa revisión queda fijado como `approvedRevisionId` en la pieza.
+**Qué deberías ver:** si la versión ya tiene su archivo en alta calidad verificado, pasa a **En uso** al momento. Si no, la ficha muestra **Preparando alta calidad** y la versión en uso anterior no cambia hasta que termine. Como mucho una versión de cada pieza está **En uso** (`inUseRevisionId`).
 
-### Paso 4. Renderizar el máster final
+### Paso 4. Alta calidad desde los originales
 
-1. Con la revisión aprobada, pulsa **Renderizar versión final** (requiere modo real y un equipo vinculado con `marketing-os worker` en ejecución).
-2. El trabajador vuelve a procesar el montaje **desde los archivos originales** en **`1080 × 1920`** (o `2160 × 3840` únicamente si `preferences.editing.finalResolution` está en `"2160p"` y todas las tomas recortadas tienen resolución UHD suficiente) y vuelve a ejecutar la batería completa de QA.
-3. Cuando termine:
+1. Al usar una versión sin alta calidad, el trabajador (requiere modo real y un equipo vinculado con `marketing-os worker` en ejecución) vuelve a procesar el montaje **desde los archivos originales** en **`1080 × 1920`** (o `2160 × 3840` únicamente si `preferences.editing.finalResolution` está en `"2160p"` y todas las tomas recortadas tienen resolución UHD suficiente) y vuelve a ejecutar la batería completa de QA.
+2. Cuando termina bien, la versión pasa a **En uso**:
    - Si el archivo final ocupa **50 MiB o menos**, se sube al bucket privado y aparece el botón **Descargar máster** (con URL firmada válida 2 minutos).
    - Si supera **50 MiB**, se conserva íntegro en tu equipo vinculado y la ficha muestra el distintivo **Solo en local**.
 
-*(Si un render falla de forma transitoria, usa **Reintentar vista previa** o vuelve a pulsar **Renderizar versión final** para abrir un intento nuevo sin perder el historial del fallo.)*
+*(Si la alta calidad falla, la versión en uso no cambia y aparece **Reintentar alta calidad**. Si falla una vista previa, usa **Reintentar vista previa**; el historial del fallo se conserva.)*
+
+### Paso 5. Subir un vídeo ya editado
+
+1. Si ya tienes el vídeo terminado (montado en otra app), pulsa **Subir vídeo** en la ficha de la pieza y elige un MP4 o MOV vertical 9:16 de hasta 500 MiB.
+2. Un vídeo que no se puede usar (no vertical, dañado, menor de `720 × 1280`) se rechaza al momento sin crear nada. Si se acepta, la ficha muestra **Procesando vídeo** y la versión en uso no cambia.
+3. Al terminar aparece la versión siguiente marcada como subida, con sus avisos (sin audio, duración, cadencia…). Si era HEVC, HDR u otro formato, se convierte una vez a H.264 SDR.
+4. Una versión subida no tiene plan: pasa a **En uso** al momento con **Usar esta versión** y no se puede rehacer. Para cambiarla, crea otra versión (parte del plan de la última versión generada) o sube otro vídeo.
 
 ## Controles de calidad (QA) automáticos y visuales
 
