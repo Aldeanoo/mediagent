@@ -13,7 +13,7 @@ Hardware informado para esta auditoría: RTX 5060 8 GB, 15,8 GB RAM, Windows 11.
 
 El plan `EXPLAIN (ANALYZE, BUFFERS)` usó `Index Scan` en `jobs_website_build_latest`, con una fila y 3 bloques compartidos en caché. Los bytes son `JSON.stringify(rows)` en el harness y no incluyen el protocolo de red. Es un volumen sintético de jobs; no mide assets, endpoints HTTP en Supabase ni latencia de red.
 
-## Supabase real, solo lectura (antes de aplicar 012)
+## Supabase real, solo lectura (medición antes de 012)
 
 `node tools/bench/supabase-read.mjs` consulta un negocio visible, sin imprimir sus IDs ni contenidos. Diez peticiones por forma de consulta, tabla pequeña: consulta completa de jobs (el patrón anterior) y filtro/orden/`LIMIT 1` (patrón nuevo, todavía sin el índice 012). Región desconocida.
 
@@ -23,6 +23,17 @@ El plan `EXPLAIN (ANALYZE, BUFFERS)` usó `Index Scan` en `jobs_website_build_la
 | Solo última build de website, índice aún no aplicado | 121,76 ms | 141,83 ms | 1 | 1.213 |
 
 Con solo 7 filas el ahorro de transferencia es visible, pero el p50 de red no mejora. Esta captura es una referencia del patrón de consulta y no una medición del endpoint HTTP ni del beneficio del índice; se necesita repetir después de aplicar 012 para concluir sobre Supabase real.
+
+## Supabase real, solo lectura (después de aplicar 012)
+
+La migración 012 ya estaba aplicada en producción y se confirmó que existen los índices `jobs_website_build_latest`, `assets_business_updated_id` y `jobs_business_updated_id`. Se ejecutaron siete pares de consultas `GET` con el mismo negocio visible y las mismas formas de consulta. La región sigue sin verificarse; no se imprimieron IDs ni contenido.
+
+| Consulta | p50 antes → después | p95 antes → después | Filas antes → después | Bytes antes → después |
+| --- | ---: | ---: | ---: | ---: |
+| Tabla de jobs del negocio | 116,11 → 109,62 ms | 175,50 → 280,33 ms | 7 → 7 | 24.239 → 24.239 |
+| Última build de website | 121,76 → 132,06 ms | 141,83 → 191,54 ms | 1 → 1 | 1.213 → 1.213 |
+
+La consulta nueva conserva su ahorro de transferencia frente a cargar la tabla completa, pero estas muestras no muestran una mejora de latencia: la red domina una tabla pequeña. El índice ya aplicado no cambia la forma ni el tamaño de la respuesta REST. Siete pares son una muestra corta y no permiten atribuir variaciones de latencia al índice; el harness mide PostgREST, no el endpoint HTTP de la aplicación.
 
 ## Cambios mantenidos
 

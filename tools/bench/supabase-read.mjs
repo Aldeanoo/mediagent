@@ -1,5 +1,6 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
+import path from "node:path";
 
 const lock = "C:/Users/Aldea/AppData/Local/Temp/mos-bench.lock";
 for (;;) {
@@ -10,7 +11,7 @@ for (;;) {
   }
 }
 try {
-  const env = await readFile("C:/Users/Aldea/Desktop/Deskathon/.env", "utf8");
+  const env = await readFile(path.join(process.cwd(), ".env"), "utf8");
   const values = Object.fromEntries(env.split(/\r?\n/).flatMap((line) => {
     const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
     if (!match) return [];
@@ -35,7 +36,7 @@ try {
     const targetedPath = `jobs?${new URLSearchParams({ select: "id,business_id,data", business_id: `eq.${businessId}`,
       "data->>type": "eq.build_website", order: "data->>createdAt.desc,id.desc", limit: "1" })}`;
     const old = [], targeted = [];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 7; i++) {
       const before = await request(fullPath);
       old.push({ ms: before.ms, bytes: before.bytes, rows: before.rows.length });
       const after = await request(targetedPath);
@@ -43,9 +44,9 @@ try {
     }
     const summary = (items) => {
       const sorted = items.map((item) => item.ms).sort((a, b) => a - b);
-      return { p50Ms: sorted[4], p95Ms: sorted[9], rows: items[0].rows, bytes: items[0].bytes };
+      return { p50Ms: sorted[Math.floor(sorted.length / 2)], p95Ms: sorted[sorted.length - 1], rows: items[0].rows, bytes: items[0].bytes };
     };
-    console.log(JSON.stringify({ label: "real Supabase, read-only; endpoint query shapes, 10 requests", region: "unknown",
-      fullTableFetch: summary(old), targetedLatestBuild: summary(targeted), indexApplied: false }, null, 2));
+    console.log(JSON.stringify({ label: "real Supabase, read-only; endpoint query shapes, 7 paired runs", region: "unknown",
+      fullTableFetch: summary(old), targetedLatestBuild: summary(targeted), indexApplied: true }, null, 2));
   }
 } finally { await rm(lock, { recursive: true, force: true }); }
