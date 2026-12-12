@@ -8,27 +8,6 @@
 
 ---
 
-## Demo en 60 segundos
-
-Prueba el espacio completo de **Pizzeria Fuoco Lento** sin crear cuenta ni configurar Supabase (requiere Node.js 24 y pnpm 12.8.1):
-
-**PowerShell (Windows):**
-
-```powershell
-pnpm install --frozen-lockfile
-$env:NEXT_PUBLIC_API_MOCK = '1'
-pnpm --filter @mos/web dev
-```
-
-**Bash (macOS / Linux):**
-
-```bash
-pnpm install --frozen-lockfile
-NEXT_PUBLIC_API_MOCK=1 pnpm --filter @mos/web dev
-```
-
-Abre `http://localhost:3000` y pulsa en entrar al estudio demo (`/app`). Verás la barra **«Modo demostración · Datos locales de Fuoco Lento guardados en este navegador.»** con el estudio de reels, reglas, calendario, estudio web y analíticas precargados. Para volver al modo real, reinicia Next con `NEXT_PUBLIC_API_MOCK=0`.
-
 ## Guía de uso completa
 
 Empieza por el **[Índice de la guía de uso](docs/guia-de-uso/00-indice.md)** o salta directamente al tema que necesites:
@@ -102,19 +81,7 @@ flowchart LR
    3. Pulsa **Cargar descomprimida** y elige `<repo>/extension/marketing-os`.
 
    Para actualizarla tras cambios, vuelve a ejecutar `pnpm extension:release` y pulsa **Recargar** en la ficha de la extensión. [Guía de la extensión](docs/browser-extension.md).
-6. Para **Deska**, abre **Marketplace → Yours → My panels → Create a panel → Load a folder** y elige `apps/deska-panel`. [Protocolo del panel](apps/deska-panel/README.md).
-   Para actualizarla tras cambios, vuelve a ejecutar `pnpm extension:release` y pulsa **Recargar** en la ficha de la extensión. [Guía completa de la extensión](docs/browser-extension.md).
-5. Para **Deska** en desarrollo, carga directamente `apps/deska-panel` (**Marketplace → Yours → My panels → Create a panel → Load a folder**). Para compartir un paquete, ejecuta `pnpm panel:release` y carga `extension/deska-panel`. Añádelo al canvas y permite su MCP. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
-
-## Demo de Pizzeria Fuoco Lento
-
-El negocio es ficticio, la interfaz está en español y las tomas de cocina y los subtítulos están en italiano. El E2E real requiere el lote 0112 autorizado en `MOS_DEMO_FOOTAGE`:
-
-```bash
-pnpm exec tsx scripts/e2e-demo.ts final
-```
-
-En un espacio nuevo, `pnpm exec tsx scripts/seed-demo.ts "<ruta-absoluta-al-lote-0112>" --approve-preview` prepara el negocio y llega hasta la aprobación de la segunda vista previa. Consulta el [guion de cinco minutos](docs/demo-runbook.md).
+6. Para **Deska** en desarrollo, carga directamente `apps/deska-panel` (**Marketplace → Yours → My panels → Create a panel → Load a folder**), añádelo al canvas y permite su MCP. Así cada reel nuevo aparece sin copiar nada. Para compartir un paquete cerrado, ejecuta `pnpm panel:release` y carga `extension/deska-panel`. Usa un agente con acceso a las Panel Actions para cargar el snapshot y tramitar decisiones. [Protocolo del panel](apps/deska-panel/README.md).
 
 ## Paquetes
 
@@ -139,6 +106,6 @@ En un espacio nuevo, `pnpm exec tsx scripts/seed-demo.ts "<ruta-absoluta-al-lote
 
 Las instrucciones cubren API y Web App en localhost, el panel de Deska cargado como carpeta local y sitios Astro exportables en ZIP para alojarlos por separado. Colab carece de ejecutor y Modal requiere un proveedor compatible desplegado antes de declararse disponible. El acceso a Epidemic Sound está pendiente tras un HTTP 401 (el recorrido admite pistas locales o sin música). El chat conectado requiere MiniMax y las publicaciones se confirman fuera del producto. [Auditoría](docs/audit-hardening.md) · [Solución de problemas](docs/guia-de-uso/13-solucion-de-problemas.md).
 
-El repositorio carece de un archivo de licencia general. Consulta con sus responsables antes de reutilizar o redistribuir el código o los medios.
+**Propietario — Todos los derechos reservados.** Este código, su documentación y sus medios no son de código abierto. Se concede únicamente un permiso limitado de evaluación para el jurado y la organización del Deskathon 2026; cualquier otro uso, copia, modificación o redistribución requiere autorización previa por escrito. Consulta [LICENSE](LICENSE).
 
 [Guía de uso](docs/guia-de-uso/00-indice.md) · [Índice de documentación](docs/README.md) · [Contribuir](docs/contributing.md)

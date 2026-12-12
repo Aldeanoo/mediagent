@@ -6,7 +6,7 @@ Las funciones que aún no existen en esta rama aparecen marcadas explícitamente
 
 ## Rutas rápidas según lo que necesites
 
-- **Probar la demo en 60 segundos (sin cuenta ni Supabase):** salta a [Modo demo vs. modo real](02-instalacion.md#modo-demo-vs-modo-real) o consulta la [guía rápida del README](../../README.md#demo-en-60-segundos).
+- **Probar sin cuenta ni Supabase:** consulta [Modo demo vs. modo real](02-instalacion.md#modo-demo-vs-modo-real).
 - **Usar la Web App con tu negocio real:** sigue en orden [02. Instalación](02-instalacion.md) → [03. Tu primer negocio](03-primer-negocio.md) → [04. Subir e indexar material](04-material.md) → [05. Crear y aprobar reels](05-reels.md).
 - **Trabajar con un agente (MCP) y Deska:** empieza por [02. Instalación](02-instalacion.md#requisitos-previos) y ve a [11. Deska, MCP y skills](11-deska.md).
 - **Recoger métricas de redes y tráfico web:** consulta [08. Estudio web (Astro y Umami)](08-estudio-web.md) y [09. Analíticas](09-analiticas.md).
@@ -25,7 +25,7 @@ Las funciones que aún no existen en esta rama aparecen marcadas explícitamente
 | 08 | [Estudio web (Astro y Umami)](08-estudio-web.md) | Generación de sitios estáticos Astro con medios aprobados, configuración de Umami Cloud/autoalojado y despliegue del ZIP. |
 | 09 | [Analíticas de redes y web](09-analiticas.md) | Importación CSV/XLSX con guía por red, extensión Chrome/Edge, respaldo público (`yt-dlp`/Instaloader) y competencia. |
 | 10 | [Asistente lateral y chat](10-asistente.md) | Atajo `Ctrl+J`, búsqueda global `Ctrl+K`, configuración de MiniMax, cuotas y propuestas con confirmación obligatoria. |
-| 11 | [Deska, MCP y skills](11-deska.md) | Carga de desarrollo desde `apps/deska-panel`, paquete `pnpm panel:release`, sus 15 acciones y `.mcp.json`, herramientas MCP y catálogo `.agents/skills`. |
+| 11 | [Deska, MCP y skills](11-deska.md) | Carga de desarrollo desde `apps/deska-panel`, paquete `pnpm panel:release`, sus 15 acciones y `.mcp.json`, herramientas MCP y catálogo `skills/`. |
 | 12 | [Configuración y temas](12-configuracion-y-temas.md) | Estado en vivo de dispositivos, extensión y trabajadores, plan Hackathon, 9 secciones de Configuración y temas. |
 | 13 | [Solución de problemas](13-solucion-de-problemas.md) | Errores frecuentes con diagnóstico y comandos exactos: puertos, extensión, MiniMax, `PGRST202`, Storage 50 MB y OAuth. |
 | 14 | [Seguridad y privacidad](14-seguridad-y-privacidad.md) | Claves solo en servidor, originales de solo lectura, privacidad de la extensión sin cookies y control de acceso RLS. |
