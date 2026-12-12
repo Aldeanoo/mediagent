@@ -188,7 +188,7 @@ describe("API client (real mode)", () => {
             id: DEMO_IDS.ntfRev2Ready,
             businessId: DEMO_IDS.business,
             title: "Preview lista",
-            body: "Lista para aprobar",
+            body: "Lista para usar",
             read: true,
             createdAt: "2026-12-10T18:00:00.000Z",
           }),

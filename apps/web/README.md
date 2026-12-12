@@ -32,6 +32,8 @@ NEXT_PUBLIC_API_MOCK=1 pnpm --filter @mos/web dev
 
 Abre `http://localhost:3000`. Verás el aviso permanente **«Datos de demostración»** y el negocio de ejemplo **Pizzeria Fuoco Lento** con la etiqueta **«Ejemplo»**.
 
+En este modo no hay equipo vinculado: las vistas previas de una versión nueva y la alta calidad se simulan en unos segundos reutilizando el vídeo de ejemplo, y sus trabajos lo indican («Simulación de la demostración»). Las reglas y los errores de las versiones son los mismos que en la API.
+
 ### 2. Modo real (con `apps/api` en puerto 8787 y Supabase Auth)
 
 1. Configura `.env` en la raíz del repositorio con `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` y (si procede) `NEXT_PUBLIC_API_URL=http://localhost:8787`.
@@ -56,7 +58,7 @@ El comando de lint ejecuta ESLint con los presets de Next y TypeScript. La prime
 ### Integración con AUD-01
 
 - El inventario confirma la subida después de recibir el `MediaAsset` de `POST /v1/businesses/:businessId/uploads/complete`. El servidor necesita verificar el objeto y registrar el asset. El cliente puede repetir el registro con la misma clave.
-- Para aprobar, la vista previa debe tener QA superado. El reintento de máster muestra el estado que devuelve `renderFinal`. Reencolar un trabajo fallido depende de la cola de AUD-01 y sus migraciones.
+- Para usar una versión, su vista previa debe tener QA superado (`POST /v1/contents/:contentId/use`). Sin archivo de alta calidad, la versión queda pendiente mientras se prepara y la versión en uso no cambia; si falla, la ficha ofrece «Reintentar alta calidad». Reencolar un trabajo fallido depende de la cola de AUD-01 y sus migraciones.
 - Con AUD-01, la descarga del ZIP solicita un enlace mediante `GET /v1/businesses/:businessId/website/builds/:jobId/zip-url`. El cliente acepta también el enlace que la API anterior incluía en el resumen de la última compilación.
 
 ## Pantallas incluidas
@@ -65,7 +67,7 @@ El comando de lint ejecuta ESLint con los presets de Next y TypeScript. La prime
 2. `/auth/login` y `/auth/register` — Acceso y registro con Supabase Auth
 3. `/onboarding` — Asistente de alta (`POST /v1/businesses`) con «Lo dejo pendiente» → `business.pending`
 4. `/app` — Panel con selector de negocio, campañas, trabajos en vivo (Supabase Realtime con fallback a polling) y campana de notificaciones
-5. `/app/studio` y `/app/studio/[contentId]` — Inventario, campañas, historial, reproducción y descarga por URL firmada, disponibilidad local, QA, aprobación, correcciones y render final
+5. `/app/studio` y `/app/studio/[contentId]` — Inventario, campañas, historial, reproducción y descarga por URL firmada, disponibilidad local, QA, versiones (crear otra versión, trabajar en la actual, usar esta versión) y alta calidad
 6. `/app/rules` — Reglas del negocio con origen, activación y alta manual
 7. `/app/chat` — Chat en streaming (`useChat`) contra `POST /v1/chat` con tarjetas enlazadas a piezas y trabajos
 8. `/app/calendar` — Calendario mensual y vista de lista

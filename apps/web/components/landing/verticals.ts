@@ -46,7 +46,7 @@ export const verticals = [
     problems: ["El antes y el después se graban con encuadres que cuesta comparar.", "En el espejo pueden verse personas que no autorizaron aparecer."],
     reels: ["Degradado en tres planos", "Así cambia el perfil"],
     shots: ["Perfil inicial", "Detalle del corte", "Acabado"],
-    rules: ["Usa un ángulo comparable para el antes y el después.", "Revisa las autorizaciones y comprueba los reflejos antes de aprobar."],
+    rules: ["Usa un ángulo comparable para el antes y el después.", "Revisa las autorizaciones y comprueba los reflejos antes de usar una versión."],
     chat: "Pon juntos los dos planos del perfil izquierdo.",
   },
   {

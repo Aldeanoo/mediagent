@@ -706,7 +706,7 @@ function WebsiteBuilds({
             Generar sitio
           </CardTitle>
           <CardDescription>
-            El equipo vinculado compila el sitio en Astro con el perfil, la marca y el material aprobado del negocio.
+            El equipo vinculado compila el sitio en Astro con el perfil, la marca y las versiones en uso del negocio.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -923,7 +923,7 @@ export default function WebsiteStudioPage() {
       <PageHeader
         icon={Globe}
         title="Estudio web"
-        description="Compila una web estática en Astro con la marca, el perfil, las piezas aprobadas y analítica Umami sin cookies."
+        description="Compila una web estática en Astro con la marca, el perfil, las versiones en uso y analítica Umami sin cookies."
       />
       {activeBusinessId ? (
         <WebsiteBuilds
