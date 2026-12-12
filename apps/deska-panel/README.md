@@ -38,6 +38,9 @@ Los ejemplos usan datos abreviados del banco local. El manifiesto declara los ca
 | `ack_decisions` | `{ "businessId": "biz_fuoco", "decisions": [{ "contentId": "cnt_fuoco_01", "revision": 2, "decisionId": 5, "outcome": "applied" }] }` | Confirma resultados definitivos de la cola. |
 | `get_website_request` | `{}` | Devuelve `{ request: { businessId, requestedAt } }` si hay solicitud. |
 | `set_website` | `setWebsite` de `get_panel_snapshot`, o `website` de [dev/fixtures.js](dev/fixtures.js) | Actualiza el trabajo web y muestra su resultado o su error. |
+| `set_intake_preview` | `{ "businessId": "biz_fuoco", "requestId": "req_1", "manifest": "…", "total": 4, "files": [] }` | Devuelve la vista previa de una carpeta local solicitada desde **Subir contenido**. |
+| `set_intake_batch` | `{ "businessId": "biz_fuoco", "requestId": "req_1", "status": "completed", "total": 4 }` | Actualiza el estado y los IDs importados tras confirmar la carpeta. |
+| `set_intake_catalog` | `setIntakeCatalog` de `get_panel_snapshot` | Actualiza campañas y equipos disponibles en el diálogo **Subir contenido**. |
 
 Una escritura responde `{ ok: true, revision }` o `{ ok: false, error }`. Su `revision` es la revisión del almacenamiento del panel. La revisión de una ficha es un número distinto. Las lecturas mantienen su forma de respuesta cuando devuelven un error. El panel muestra los errores de acción en español.
 
@@ -75,7 +78,7 @@ Desde la raíz, con Node 24, pnpm y FFmpeg. Pasa el `final.mp4` autorizado como 
 
 ```powershell
 pnpm install --frozen-lockfile
-node apps/deska-panel/dev/generate-media.mjs 'C:/Users/Aldea/Desktop/Deskathon/workspaces/fuoco-lento/campaigns/cmp_01M9HVSFDE64YKHKN7J2MGEPYS/contents/cnt_01M9HVSFDJ713KNY193AW061VN/revisions/2/final.mp4'
+node apps/deska-panel/dev/generate-media.mjs '<ruta-absoluta-al-final.mp4>'
 node apps/deska-panel/dev/serve.mjs
 ```
 
@@ -107,7 +110,7 @@ Para regenerar el manifiesto después de un cambio de contrato, ejecuta `pnpm ex
 ## Límites
 
 - El panel usa los permisos `agent` y `notify` y los recursos de su propia carpeta. Los vídeos proceden de `media/` y usan los controles nativos. Las fuentes Fraunces, Plus Jakarta Sans y JetBrains Mono se sirven localmente y sus licencias OFL están en `fonts/`.
-- Deska admite hasta 16 acciones, 30 s por acción y 64 KiB de respuesta. El panel declara 12 y prepara una respuesta de fallo a los 27 s si el almacenamiento tarda. El manifiesto respeta la profundidad máxima de cuatro niveles y la paginación limita las respuestas de decisiones.
+- Deska admite hasta 16 acciones, 30 s por acción y 64 KiB de respuesta. El panel declara 15 (3 de lectura y 12 de escritura) y prepara una respuesta de fallo a los 27 s si el almacenamiento tarda. El manifiesto respeta la profundidad máxima de cuatro niveles y la paginación limita las respuestas de decisiones.
 - Marketing OS reserva hasta 18 MB de medios dentro de su presupuesto de paquete de 20 MB. Prioriza la ficha enfocada y conserva hasta tres juegos de vídeo, póster y fotogramas en la configuración predeterminada. El núcleo puede copiar una entrega reducida para el panel sin modificar el máster. Los archivos generados en `media/` quedan fuera de Git.
 - El núcleo envía los recuentos del inventario y sus reglas activas. La proyección del panel admite hasta seis `inventory.thumbnailFiles` locales y reglas con `active: false` cuando el agente dispone de esos datos.
 - Se guardan hasta 100 decisiones por negocio. Las escrituras se serializan dentro de un marco. Si dos marcos escriben simultáneamente, el SDK conserva la última escritura. Inicio muestra los trabajos terminales durante cinco minutos. [Manifiesto y límites](https://www.deska.dev/docs/panel-manifest) · [Almacenamiento del SDK](https://www.deska.dev/docs/panel-sdk#deskastorage)

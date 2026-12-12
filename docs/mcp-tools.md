@@ -11,7 +11,7 @@ La notación `?` indica un campo opcional. Salvo `list_businesses`, `create_busi
 | `list_businesses` | Vacía | `businesses` con ID, slug, nombre e indicador de ejemplo. |
 | `get_business` | Selector de negocio | Negocio, marca, preferencias, reglas activas (con `attachments[]`, `localPath` y `absolutePath` para inspección visual), estrategia, resumen de inventario y contexto Markdown. |
 | `create_business` | `business`, `brand?`, `preferences?`, `rules?`, `strategy?` | Negocio, marca y preferencias iniciales. |
-| `update_business` | `business_patch?`, `brand_patch?`, `editing_patch?`, `strategy?` | Negocio, marca y preferencias actualizados. |
+| `update_business` | `business_patch?`, `brand_patch?`, `editing_patch?`, `social_links?`, `strategy?` | Negocio, marca y preferencias actualizados. |
 | `add_rule` | `text`, `scope?`, `source?` (`manual` u `onboarding`), `attachments?` (`[{ sourcePath, kind?, caption? }]`) | Regla persistida con copias locales en `rules/attachments/` cuando se incluyen imágenes. |
 | `set_rule_active` | `ruleId`, `active` | Regla actualizada. |
 | `preview_source_folder` | `path`, `recursive?`, `limit?` | Nombres, tamaños, duraciones, total y huella de la selección. No registra la carpeta. |
@@ -53,7 +53,7 @@ El MCP y el worker usan la misma comprobación local. Aceptan rutas absolutas ex
 | `set_calendar` | `entries`, `expectedVersion` | Calendario guardado. |
 | `write_report` | `name`, `markdown`, `kind?`, `periodStart?`, `periodEnd?`, `metrics?`, `recommendations?` | Informe con ID y ruta. |
 | `list_reports` | Selector de negocio | `reports` con el historial. |
-| `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |
+| `generate_website` | `outDir?`, `siteUrl?`, `themeVariant?`, `locale?`, `umami?`, `waitSeconds?` (0–50, por defecto 0) | Trabajo y, si el build termina dentro de la espera, detalles de salida. |
 | `preview_website` | `port?` | `url`, `port`, `distDir` de la vista local. |
 | `get_panel_snapshot` | `focusContentId?` | `setSnapshot`, `upsertContents`, `setIntakeCatalog`, `setRules` y `setWebsite` cuando proceda. También prepara medios para empaquetar localmente. |
 
