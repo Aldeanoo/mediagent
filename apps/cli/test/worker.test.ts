@@ -8,7 +8,8 @@ import { createApiClient } from "@mos/sync";
 import { workerLoop } from "../src/worker.ts";
 import { prepareLocalJob } from "../src/worker-context.ts";
 
-const modules = vi.hoisted(() => ({ workspaceModule: vi.fn(), detectDeviceCapabilities: vi.fn(async () => undefined) }));
+const modules = vi.hoisted(() => ({ workspaceModule: vi.fn(), detectDeviceCapabilities: vi.fn(async () => undefined),
+  detectDeviceMetadata: vi.fn(async () => ({})) }));
 vi.mock("../src/modules.ts", () => modules);
 
 function stubJob() {
