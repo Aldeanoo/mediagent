@@ -3,6 +3,7 @@ import { UmamiWebsiteConfig } from "./analytics.ts";
 import { SubtitleSafeZone } from "./edit-plan.ts";
 import { AttachmentId, BusinessId, IsoDate, OrganizationId, RevisionId, ContentId, RuleId, Slug } from "./ids.ts";
 import { SocialLinks } from "./social.ts";
+import { BusinessStyle } from "./style-reference.ts";
 
 export const MenuItem = z.object({
   name: z.string().min(1),
@@ -141,6 +142,7 @@ export const EditingPreferences = z.object({
       position: z.enum(["bottom", "middle", "top"]).default("bottom"),
       style: z.enum(["karaoke", "static", "none"]).default("karaoke"),
       activeWordColor: z.string().default("#E53935"),
+      textCase: z.enum(["upper", "lower", "sentence"]).optional(),
       font: z.string().optional(),
       sizePx: z.number().int().positive().optional(),
       safeZone: SubtitleSafeZone.optional(),
@@ -167,6 +169,7 @@ export const Preferences = z.object({
   editing: EditingPreferences.default(EditingPreferences.parse({})),
   photo: z.object({ aspect: z.enum(["4:5", "1:1", "9:16", "original"]).default("4:5"), keepNaturalColor: z.boolean().default(true) }).default({ aspect: "4:5", keepNaturalColor: true }),
   rules: z.array(StyleRule).default([]),
+  styles: z.array(BusinessStyle).max(100).optional(),
   version: z.number().int().nonnegative().default(1),
 });
 export type Preferences = z.infer<typeof Preferences>;

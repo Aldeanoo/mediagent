@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { ChevronDown, Clapperboard, FolderOpen, Upload } from "lucide-react";
-import { PathBatch, type ContentItem, type Job } from "@mos/schemas";
+import { PathBatch, type Campaign, type ContentItem, type Job } from "@mos/schemas";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -45,10 +45,10 @@ function BatchCard({ batch, onCreate }: { batch: PathBatch; onCreate(): void }) 
   );
 }
 
-export function IntakeActions({ businessId, jobs, display, renderTrigger, onChange, onCreated }: {
+export function IntakeActions({ businessId, jobs, display, renderTrigger, onChange, onCreated, onCampaignCreated }: {
   businessId: string; jobs: Job[]; display?: "trigger" | "dashboard";
   renderTrigger?(trigger: React.ReactNode): React.ReactNode;
-  onChange(): void; onCreated?(content: ContentItem): void;
+  onChange(): void; onCreated?(content: ContentItem): void; onCampaignCreated?(campaign: Campaign): void;
 }) {
   const [view, setView] = React.useState<View>();
   const [tab, setTab] = React.useState<Tab>("browser");
@@ -138,7 +138,7 @@ export function IntakeActions({ businessId, jobs, display, renderTrigger, onChan
             </Tabs>
           )}
           {view === "batch" && batch && <BatchCard batch={batch} onCreate={() => show("piece", undefined, batch.assetIds)} />}
-          {view === "piece" && <CreatePiece businessId={businessId} assetIds={selected} onCreated={created} />}
+          {view === "piece" && <CreatePiece businessId={businessId} assetIds={selected} onCreated={created} onCampaignCreated={onCampaignCreated} />}
           {view === "created" && content && (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <strong className="min-w-0 break-all">{content.title}</strong>

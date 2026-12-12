@@ -20,12 +20,14 @@ function ContentDetailPageInner() {
   const nav = usePageTabs(PIECE_TABS);
 
   const contentId = params.contentId;
-  // In the sub-view bar the label shows only on wide screens; the link keeps it as its name.
+  // In the sub-view bar keep the label short so all 6 piece tabs fit at 1440px; the link keeps the full accessible name.
   const backToStudio = (compact: boolean) => (
     <Button variant="ghost" size="sm" asChild className="-ml-2 text-muted-foreground hover:text-foreground">
       <Link href="/app/studio" aria-label={compact ? BACK_LABEL : undefined}>
         <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-        <span className={compact ? "max-lg:hidden" : undefined}>{BACK_LABEL}</span>
+        <span className={compact ? "max-lg:hidden" : undefined}>
+          {compact ? "Estudio" : BACK_LABEL}
+        </span>
       </Link>
     </Button>
   );

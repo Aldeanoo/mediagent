@@ -15,6 +15,8 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 3. Define **una sola idea y su arco** antes de escribir clips: qué pregunta o acción abre el reel (gancho), qué pasos mínimos sostienen el relato (cuerpo) y qué plano en acción cierra la promesa (remate). Si hay dos historias distintas, haz dos reels.
 4. Crea la campaña y el contenido (`create_campaign`, `create_content`) con concepto, copy fiel al metraje y plataformas.
 
+Si la pieza tiene `styleId` o `styleReferenceId`, lee `get_content.style` y la skill [Referencias de estilo](../style-reference/SKILL.md). Ajusta el plan a las reglas activas primero, al perfil de la pieza después y a los valores predeterminados del negocio en último lugar. Traduce ritmo, gancho, encuadre, movimientos, transiciones y efectos a decisiones concretas con metraje autorizado. Selecciona música autorizada y marca sus beats al alinear cortes. En `style.applied` anota las decisiones editoriales que aplicaste. El render registra el perfil junto al plan para comparar el resultado.
+
 ## Criterios del plan (por defecto; las reglas del negocio prevalecen)
 
 - **Gancho desde el fotograma 0 (acción + texto para visionado en silencio)**:

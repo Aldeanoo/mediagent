@@ -21,16 +21,25 @@ const migrations = [
   "011_device_extension_metadata.sql",
   "012_data_read_indexes.sql",
   "013_version_uploads.sql",
+  "014_style_references.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {
   const scripts = await Promise.all(migrations.map((file) =>
     readFile(new URL("../../../supabase/migrations/" + file, import.meta.url), "utf8")));
+  const styles = scripts.pop()!;
   const batches = bundleUpgrade
     ? [...scripts.slice(0, 3), scripts.slice(3).join("\n\n")]
     : scripts;
+  const dispatcher = () => db.query<{ definition: string }>(
+    "select pg_get_functiondef('public.mos_commit_ops(jsonb)'::regprocedure) as definition");
   for (let pass = 0; pass < 2; pass++) {
     for (const sql of batches) await db.exec(sql);
+    const before = (await dispatcher()).rows;
+    expect(before[0]?.definition).toContain("'version_upload'");
+    await db.exec(styles);
+    await db.exec(styles);
+    expect((await dispatcher()).rows).toEqual(before);
   }
 }
 
@@ -104,6 +113,7 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
 
     await db.exec("set role authenticated; set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002'");
     expect((await db.query("select id from public.jobs")).rows).toHaveLength(0);
+    expect((await db.query("select id from public.style_references")).rows).toHaveLength(0);
     await db.exec("set request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001'");
     expect((await db.query("select id from public.jobs")).rows).toEqual([{ id }]);
     await expect(db.query("select token_hash from public.devices")).rejects.toThrow("permission denied");
@@ -330,9 +340,13 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     expect((await db.query("select data from public.asset_uploads where id = $1", [assetId])).rows).toEqual([{ data: reservation }]);
     const uploadId = newId("deliverable");
     const ticket = { id: uploadId, contentId: newId("content"), fileName: "reel.mp4", sizeBytes: 120, mime: "video/mp4", expiresAt: now };
-    await db.query("select public.mos_commit_ops($1::jsonb)", [JSON.stringify([{
-      op: "put", entity: "version_upload", id: uploadId, businessId: cloudBusiness.id, data: ticket, expected: null,
-    }])]);
+    const referenceId = newId("styleReference");
+    await db.query("select public.mos_commit_style_ops($1::jsonb)", [JSON.stringify([
+      { op: "put", entity: "style_reference", id: referenceId, businessId: cloudBusiness.id, data: { id: referenceId }, expected: null },
+      { op: "put", entity: "version_upload", id: uploadId, businessId: cloudBusiness.id, data: ticket, expected: null },
+    ])]);
+    expect((await db.query("select id from public.style_references where id = $1", [referenceId])).rows)
+      .toEqual([{ id: referenceId }]);
     expect((await db.query("select data, content_id from public.version_uploads where id = $1", [uploadId])).rows)
       .toEqual([{ data: ticket, content_id: ticket.contentId }]);
 
@@ -402,6 +416,14 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     const snpDayId = newId("snapshot");
     const snpPostId = newId("snapshot");
     const attachmentId = newId("attachment");
+    const referenceId = newId("styleReference");
+    const reservation = newId("styleReference");
+    await db.query("select public.mos_commit_style_ops($1::jsonb)", [JSON.stringify([
+      { op: "put", entity: "style_reference", id: referenceId, businessId, expected: null,
+        data: { id: referenceId, reference: { id: referenceId, businessId } } },
+      { op: "put", entity: "style_reference", id: reservation, businessId, expected: null, data: { id: reservation } },
+    ])]);
+    await expect(db.query("select public.mos_commit_style_ops($1::jsonb)", [JSON.stringify([{ op: "check", entity: "style_reference", id: referenceId, expected: 0 }])])).rejects.toThrow(/version conflict/i);
     const { rows: [piece] } = await db.query<{ id: string }>(`
       select c.id from public.contents c
       where c.business_id = $1 and not exists (
@@ -486,6 +508,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     expect((await db.query("select id from public.revisions")).rows).toHaveLength(1);
     expect((await db.query("select id from public.calendar")).rows).toHaveLength(1);
     expect((await db.query("select id from public.jobs")).rows).toHaveLength(1);
+    expect((await db.query("select id from public.style_references")).rows).toEqual([{ id: referenceId }]);
     expect((await db.query("select id from public.notifications")).rows).toHaveLength(1);
     expect((await db.query("select id, name, kind, paired_at, last_seen_at, capabilities, metadata from public.devices")).rows).toHaveLength(1);
     expect((await db.query("select business_id, expires_at from public.link_codes")).rows).toHaveLength(1);

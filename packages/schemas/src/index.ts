@@ -14,3 +14,5 @@ export * from "./panel.ts";
 export * from "./api.ts";
 export * from "./analytics-search.ts";
 export * from "./analytics-ingest.ts";
+export * from "./style-reference.ts";
+export * from "./style-preferences.ts";

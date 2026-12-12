@@ -2,7 +2,7 @@
 
 El corazón de Marketing OS es el ciclo editorial verificable: cada reel pasa por un **plan de edición**, una **vista previa ligera en 720p** y tus **correcciones** (que pueden convertirse en reglas permanentes), que crean versiones nuevas (`v1`, `v2`…). Al elegir **Usar esta versión**, se prepara su archivo en **alta calidad** desde los originales si hace falta. También puedes subir un vídeo ya editado como versión nueva.
 
-![Estudio de contenido y revisión de piezas](../../apps/web/public/landing/studio-1440.webp)
+![Una versión preparando su alta calidad y, al terminar, en uso (modo demostración)](../images/mvp/04-usar-version.webp)
 
 ## El flujo paso a paso en Estudio de contenido
 
@@ -85,9 +85,7 @@ La vista **Control QA** de la ficha muestra el resultado real de las verificacio
 
 Revisa manualmente los **fotogramas negros o congelados**, el **ritmo visual**, el **gancho en el fotograma 0** y el **solapamiento visual con la interfaz de Reels/TikTok** en la vista **Fotogramas**. Si trabajas con un agente, usa la skill [`quality-control`](../../skills/quality-control/SKILL.md).
 
-![Storyboard de prueba de reel v2](../../docs/skill-trials/assets/storyboard-v2.webp)
-
-![Storyboard de prueba de reel v3](../../docs/skill-trials/assets/storyboard-v3.webp)
+![Storyboard e informe de control de calidad de una versión (modo demostración)](../images/mvp/02-storyboard-qa.webp)
 
 ## Zonas seguras en vertical 9:16
 

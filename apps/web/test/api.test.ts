@@ -320,6 +320,16 @@ describe("API client (mock mode fixtures)", () => {
     const link = await client.linkStart(DEMO_IDS.business);
     expect(link.code).toHaveLength(8);
   });
+
+  it("creates a campaign in demo mode with the API input rules, scoped to the business", async () => {
+    const client = createApiClient({ mockMode: true });
+    const created = await client.createCampaign(DEMO_IDS.business, { title: "  Verano  ", objective: " Abrir la terraza " });
+    expect(created).toMatchObject({ businessId: DEMO_IDS.business, title: "Verano", objective: "Abrir la terraza", status: "planning", contentIds: [] });
+    expect((await client.listCampaigns(DEMO_IDS.business)).map(({ id }) => id)).toContain(created.id);
+    await expect(client.createCampaign(DEMO_IDS.business, { title: "   ", objective: "x" })).rejects.toThrow();
+    await expect(client.createCampaign(DEMO_IDS.business, { title: "x".repeat(121), objective: "x" })).rejects.toThrow();
+    await expect(client.createCampaign("business_unknown", { title: "Verano", objective: "x" })).rejects.toMatchObject({ status: 404 });
+  });
 });
 
 it("keeps web media requests unpaginated unless the caller asks for a limit", async () => {

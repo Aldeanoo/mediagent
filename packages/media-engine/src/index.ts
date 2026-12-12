@@ -26,4 +26,5 @@ export { MediaTimeout, mediaTimeouts } from "./process.ts";
 export { assertRenderFile, bindRenderInputs, digestRenderData } from "./render-inputs.ts";
 export { resolveSubtitleSafeZone, subtitleSafeMargins, verifyAssSafeZone } from "./subtitles.ts";
 export { buildBlurMaskFilters, validateBlurMasks } from "./blur-masks.ts";
+export * from "./style-reference.ts";
 export { WhisperWorkerClient, getWhisperWorkerStats, shutdownMediaWorkers } from "./whisper-client.ts";

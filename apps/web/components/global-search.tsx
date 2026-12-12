@@ -16,6 +16,7 @@ import {
   Laptop,
   LayoutDashboard,
   MessageSquareText,
+  Palette,
   Plus,
   RotateCcw,
   Search,
@@ -30,6 +31,7 @@ import type {
   MediaAsset,
   Revision,
   SearchResultItem,
+  StyleReference,
 } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
@@ -59,7 +61,9 @@ import {
   CONTENT_STATUS_LABELS,
   formatDateShort,
   RULE_SCOPE_LABELS,
+  STYLE_REFERENCE_STATUS_LABELS,
 } from "@/lib/utils";
+import { referenceDisplayTitle, summarizeStyleProfile } from "@/lib/style-reference-helpers";
 
 type PaletteGroup =
   | "recent"
@@ -67,6 +71,7 @@ type PaletteGroup =
   | "pages"
   | "content"
   | "revision"
+  | "style"
   | "rule"
   | "asset"
   | "campaign"
@@ -94,6 +99,7 @@ const GROUP_LABELS: Record<PaletteGroup, string> = {
   pages: "Páginas",
   content: "Piezas de contenido",
   revision: "Revisiones",
+  style: "Estilos y referencias",
   rule: "Reglas del negocio",
   asset: "Medios del inventario",
   campaign: "Campañas",
@@ -104,6 +110,7 @@ const GROUP_LABELS: Record<PaletteGroup, string> = {
 const GROUP_ORDER: PaletteGroup[] = [
   "content",
   "revision",
+  "style",
   "rule",
   "asset",
   "campaign",
@@ -119,6 +126,8 @@ function iconForKind(kind: string): React.ComponentType<{ className?: string }> 
       return Clapperboard;
     case "revision":
       return History;
+    case "style":
+      return Palette;
     case "rule":
       return BookMarked;
     case "asset":
@@ -150,6 +159,9 @@ function statusBadgeForResult(kind: string, status?: string): string | undefined
   }
   if (kind === "rule") {
     return status === "active" ? "Activa" : "Pausada";
+  }
+  if (kind === "style") {
+    return STYLE_REFERENCE_STATUS_LABELS[status] ?? status;
   }
   if (kind === "asset") {
     if (status === "usable") return "Usable";
@@ -194,6 +206,7 @@ interface LoadedWorkspaceData {
   revisions: Revision[];
   assets: MediaAsset[];
   calendar: Calendar | null;
+  styleReferences: StyleReference[];
 }
 
 function isEditableElement(target: EventTarget | null): boolean {
@@ -262,10 +275,12 @@ export function GlobalSearch() {
 
     void (async () => {
       try {
-        const [campaigns, assets, calendar] = await Promise.all([
+        const [campaigns, assets, calendar, styleReferences] = await Promise.all([
           api.listCampaigns(activeBusinessId).catch(() => [] as Campaign[]),
           api.listAssets(activeBusinessId).catch(() => [] as MediaAsset[]),
           api.getCalendar(activeBusinessId).catch(() => null),
+          api.listStyleReferences?.(activeBusinessId)?.catch(() => [] as StyleReference[]) ??
+            Promise.resolve([] as StyleReference[]),
         ]);
         const campaignDetails = await Promise.all(
           campaigns.map((c) => api.getCampaign(c.id).catch(() => null))
@@ -283,6 +298,7 @@ export function GlobalSearch() {
             revisions,
             assets,
             calendar,
+            styleReferences,
           });
         }
       } catch {
@@ -338,6 +354,7 @@ export function GlobalSearch() {
   );
 
   const activeRules = activeBundle?.preferences.rules;
+  const activeStyles = activeBundle?.preferences.styles;
 
   // Build full client index
   const clientItems = React.useMemo<PaletteItem[]>(() => {
@@ -370,6 +387,14 @@ export function GlobalSearch() {
         shortcut: "G S",
         icon: Clapperboard,
         keywords: ["estudio", "reels", "videos", "inventario", "piezas"],
+      },
+      {
+        id: "page-studio-styles",
+        title: "Estudio · Estilos",
+        subtitle: "Estilos del negocio y referencias de vídeo",
+        href: "/app/studio?tab=styles",
+        icon: Palette,
+        keywords: ["estilos", "referencias", "ritmo", "bpm", "color", "asmr"],
       },
       {
         id: "page-rules",
@@ -485,6 +510,23 @@ export function GlobalSearch() {
           }),
       },
       {
+        id: "action-add-style-ref",
+        group: "actions",
+        title: "Nueva referencia de estilo",
+        subtitle: "Analizar un vídeo o enlace de referencia en Estudio › Estilos",
+        href: "/app/studio?tab=styles&new=1",
+        keywords: ["nueva referencia", "estilo", "analizar video", "tiktok", "instagram", "youtube"],
+        icon: Palette,
+        onSelect: () =>
+          navigateAndRemember({
+            id: "action-add-style-ref",
+            kind: "actions",
+            title: "Nueva referencia de estilo",
+            subtitle: "Estudio · Estilos",
+            href: "/app/studio?tab=styles&new=1",
+          }),
+      },
+      {
         id: "action-add-rule",
         group: "actions",
         title: "Añadir regla",
@@ -590,6 +632,38 @@ export function GlobalSearch() {
           setQuery("");
           toast.success("Datos de demostración restaurados");
         },
+      });
+    }
+
+    // Saved business styles (always in memory from WorkspaceContext)
+    for (const style of activeStyles ?? []) {
+      const href = "/app/studio?tab=styles";
+      const summary = summarizeStyleProfile(style.profile);
+      items.push({
+        id: style.id,
+        group: "style",
+        title: style.name,
+        subtitle: summary,
+        badge: "Estilo del negocio",
+        href,
+        keywords: [
+          "estilo",
+          style.name,
+          summary,
+          style.profile.hook.technique,
+          style.profile.music.mood ?? "",
+          style.profile.color.preset,
+          style.profile.subtitles.style,
+        ],
+        icon: Palette,
+        onSelect: () =>
+          navigateAndRemember({
+            id: style.id,
+            kind: "style",
+            title: style.name,
+            subtitle: summary,
+            href,
+          }),
       });
     }
 
@@ -745,6 +819,39 @@ export function GlobalSearch() {
         });
       }
 
+      for (const ref of loadedData.styleReferences) {
+        const title = referenceDisplayTitle(ref);
+        const href = `/app/studio/styles/${ref.id}`;
+        const statusLabel = STYLE_REFERENCE_STATUS_LABELS[ref.status] ?? ref.status;
+        items.push({
+          id: ref.id,
+          group: "style",
+          title,
+          subtitle: ref.userBrief,
+          badge: statusLabel,
+          href,
+          keywords: [
+            "referencia",
+            "estilo",
+            title,
+            ref.userBrief,
+            ref.status,
+            statusLabel,
+            ref.source.kind === "link" ? ref.source.platform : ref.source.fileName,
+            ref.visual?.summary ?? "",
+          ],
+          icon: Palette,
+          onSelect: () =>
+            navigateAndRemember({
+              id: ref.id,
+              kind: "style",
+              title,
+              subtitle: statusLabel,
+              href,
+            }),
+        });
+      }
+
       for (const entry of loadedData.calendar?.entries ?? []) {
         const parent = contentsById.get(entry.contentId);
         const title = `${parent?.title ?? entry.contentId} · ${entry.platform}`;
@@ -780,6 +887,7 @@ export function GlobalSearch() {
   }, [
     activeBusinessId,
     activeRules,
+    activeStyles,
     businesses,
     isMock,
     loadedData,

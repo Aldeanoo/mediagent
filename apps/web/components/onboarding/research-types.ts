@@ -640,18 +640,27 @@ export async function streamOnboardingResearch(
     }
   };
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let separatorIndex = buffer.indexOf("\n\n");
-    while (separatorIndex !== -1) {
-      const block = buffer.slice(0, separatorIndex).trim();
-      buffer = buffer.slice(separatorIndex + 2);
-      if (block) processBlock(block);
-      separatorIndex = buffer.indexOf("\n\n");
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let separator = /\r?\n\r?\n/.exec(buffer);
+      while (separator) {
+        processBlock(buffer.slice(0, separator.index));
+        buffer = buffer.slice(separator.index + separator[0].length);
+        separator = /\r?\n\r?\n/.exec(buffer);
+      }
     }
+  } catch (error) {
+    if (callbacks.signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    if (!finalResult && !streamError) {
+      throw new OnboardingResearchError(502, "incomplete_stream", "La conexión se interrumpió antes de recibir la ficha. Inténtalo de nuevo.");
+    }
+  } finally {
+    reader.releaseLock();
   }
+  buffer += decoder.decode();
   if (buffer.trim()) processBlock(buffer.trim());
 
   if (streamError) {
@@ -659,7 +668,7 @@ export async function streamOnboardingResearch(
     throw new OnboardingResearchError(503, err.code || "research_failed", err.message || "No se pudo completar la investigación.");
   }
   if (!finalResult) {
-    throw new OnboardingResearchError(502, "incomplete_stream", "La investigación terminó sin resultados. Inténtalo de nuevo.");
+    throw new OnboardingResearchError(502, "incomplete_stream", "Se cerró la conexión antes de recibir la ficha. Inténtalo de nuevo.");
   }
   return finalResult;
 }

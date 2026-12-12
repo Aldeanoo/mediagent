@@ -298,7 +298,10 @@ export class SupabaseRepo implements Repo {
       const tx = new SupabaseTransaction(this.client, options?.pull ?? false);
       try {
         const value = await operation(tx);
-        if (tx.operations.length) unwrap(await this.client.rpc("mos_commit_ops", { p_ops: tx.operations }));
+        if (tx.operations.length) {
+          const styles = tx.operations.some((record) => "entity" in record && record.entity === "style_reference");
+          unwrap(await this.client.rpc(styles ? "mos_commit_style_ops" : "mos_commit_ops", { p_ops: tx.operations }));
+        }
         return value;
       } catch (error) {
         const code = (error as { code?: string }).code;

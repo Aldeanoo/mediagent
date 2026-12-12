@@ -36,6 +36,8 @@ import {
 export { onboardingResearchPath };
 
 const DEFAULT_MODEL = "MiniMax-M4";
+// Leave time for the terminal SSE event before Vercel's 120-second limit.
+const RESEARCH_TIMEOUT_MS = 110_000;
 const DEFAULT_BASE_URL = "https://api.minimax.io/v1";
 
 const IntentExtractionSchema = z.object({
@@ -496,13 +498,20 @@ export function minimaxOnboardingResearch(config: OnboardingResearchConfig = {})
     c.header("X-Accel-Buffering", "no");
 
     return streamSSE(c, async (stream) => {
-      const sendProgress = (event: OnboardingProgressEvent) =>
-        stream.writeSSE({ event: "progress", data: JSON.stringify(event) });
-      const sendSource = (source: ResearchSource) =>
-        stream.writeSSE({ event: "source", data: JSON.stringify(source) });
+      const deadline = AbortSignal.timeout(RESEARCH_TIMEOUT_MS);
+      const disconnected = new AbortController();
+      stream.onAbort(() => disconnected.abort());
+      const signal = AbortSignal.any([deadline, disconnected.signal, c.req.raw.signal]);
+      const sendProgress = (event: OnboardingProgressEvent) => {
+        signal.throwIfAborted();
+        return stream.writeSSE({ event: "progress", data: JSON.stringify(event) });
+      };
+      const sendSource = (source: ResearchSource) => {
+        signal.throwIfAborted();
+        return stream.writeSSE({ event: "source", data: JSON.stringify(source) });
+      };
 
-      try {
-        const signal = c.req.raw.signal;
+      const investigate = async () => {
         const warnings: string[] = [];
         const sources: ResearchSource[] = [];
         const fetchedPages: ExtractedPageData[] = [];
@@ -693,6 +702,7 @@ export function minimaxOnboardingResearch(config: OnboardingResearchConfig = {})
             fetchImpl,
             signal,
           });
+          signal.throwIfAborted();
 
           if (nativeSearch && nativeSearch.hits.length > 0) {
             searchMethod = "minimax_web_search";
@@ -904,7 +914,7 @@ export function minimaxOnboardingResearch(config: OnboardingResearchConfig = {})
           }
         }
 
-        const result = OnboardingResearchResult.parse({
+        return OnboardingResearchResult.parse({
           status: finalStatus,
           isExample: false,
           model,
@@ -916,18 +926,33 @@ export function minimaxOnboardingResearch(config: OnboardingResearchConfig = {})
           sources: sources.slice(0, 16),
           warnings: mergedWarnings,
         });
+      };
 
+      let onAbort: (() => void) | undefined;
+      try {
+        signal.throwIfAborted();
+        const cancellation = new Promise<never>((_, reject) => {
+          onAbort = () => reject(signal.reason);
+          signal.addEventListener("abort", onAbort, { once: true });
+        });
+        const result = await Promise.race([investigate(), cancellation]);
         const safeJson = redactSecret(JSON.stringify(result), secret);
         await stream.writeSSE({ event: "result", data: safeJson });
       } catch (err) {
-        const message = err instanceof ApiFailure
-          ? err.message
+        if (disconnected.signal.aborted || c.req.raw.signal.aborted) return;
+        const failure = deadline.aborted || (err instanceof Error && err.name === "TimeoutError")
+          ? new ApiFailure(503, "research_timeout", "La investigación tardó demasiado. Inténtalo otra vez o rellena el formulario manualmente.")
+          : err;
+        const message = failure instanceof ApiFailure
+          ? failure.message
           : "No se pudo completar la investigación con IA. Puedes intentarlo otra vez o rellenar el formulario manualmente.";
-        const code = err instanceof ApiFailure ? err.code : "research_failed";
+        const code = failure instanceof ApiFailure ? failure.code : "research_failed";
         await stream.writeSSE({
           event: "error",
           data: redactSecret(JSON.stringify({ code, message }), secret),
         });
+      } finally {
+        if (onAbort) signal.removeEventListener("abort", onAbort);
       }
     });
   };

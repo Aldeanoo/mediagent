@@ -13,6 +13,8 @@ Marketing OS te ofrece **dos formas reales** de incorporar vídeos, fotos y audi
 
 ## Vía 1: Subir archivos desde el navegador
 
+> En las capturas de esta página se han difuminado algunas zonas de las miniaturas por privacidad.
+
 ![Subida de archivos desde el navegador](../../apps/web/.screenshots/intake/navegador-1440.png)
 
 1. En **Panel** (`/app`) o **Estudio de contenido** (`/app/studio`), pulsa el botón **Subir contenido** y elige **Subir archivos**.

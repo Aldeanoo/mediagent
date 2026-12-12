@@ -331,6 +331,33 @@ describe("a finished video uploaded from the browser as a version", () => {
     expect((await h.view(contentId)).revisions.find(({ id }) => id === v1)?.editPlan).toEqual(h.plan(0));
   }, 30_000);
 
+  test("attaches a nonblocking style QA notice to a planless upload", async () => {
+    const h = await harness();
+    const { path, contentId } = await h.seedContent();
+    const profile = {
+      name: "Cocina", cutRhythm: { targetShotSec: [0.8, 1.1] },
+      hook: { seconds: 1, technique: "Abrir en acción" },
+      color: { preset: "natural" }, subtitles: { style: "none", position: "top" },
+    };
+    const businessPath = "/v1/businesses/" + h.businessId;
+    const style = api.saveBusinessStyle.res.parse(await (await h.request("POST", businessPath + "/styles", { name: profile.name, profile })).json());
+    expect((await h.request("POST", businessPath + "/contents/" + contentId + "/style", { styleId: style.id })).status).toBe(200);
+    expect((await h.upload(path, clips.valid)).response.status).toBe(202);
+    expect((await h.finish((await h.claim())!)).status).toBe(200);
+
+    const { revisions } = await h.view(contentId);
+    const uploaded = revisions.find(({ origin }) => origin === "upload")!;
+    expect(uploaded.editPlan).toBeUndefined();
+    for (const deliverable of [uploaded.preview, uploaded.final]) {
+      expect(deliverable?.qa).toMatchObject({ passed: true });
+      expect(deliverable?.qa?.checks).toContainEqual(expect.objectContaining({
+        name: "style_upload_unchecked", passed: false, severity: "warning",
+      }));
+    }
+    const used = api.useRevision.res.parse(await (await h.request("POST", path + "/use", { revisionId: uploaded.id })).json());
+    expect(used.content.inUseRevisionId).toBe(uploaded.id);
+  }, 30_000);
+
   test("a confirmation repeated while the first one reads the object shares that read", async () => {
     const h = await harness();
     const { path } = await h.seedContent();
