@@ -34,11 +34,12 @@ function fresh(): BusinessBundle {
 }
 
 function setup(bundle = fresh()) {
+  const onSaved = vi.fn();
   const onBusinessChange = vi.fn();
   const onBrandChange = vi.fn();
   const onPreferencesChange = vi.fn();
-  render(<CompleteProfile bundle={bundle} onBusinessChange={onBusinessChange} onBrandChange={onBrandChange} onPreferencesChange={onPreferencesChange} />);
-  return { bundle, onBusinessChange, onBrandChange, onPreferencesChange };
+  render(<CompleteProfile bundle={bundle} onBusinessChange={onBusinessChange} onBrandChange={onBrandChange} onPreferencesChange={onPreferencesChange} onSaved={onSaved} />);
+  return { bundle, onSaved, onBusinessChange, onBrandChange, onPreferencesChange };
 }
 
 const group = (id: string) => within(screen.getByTestId(`profile-group-${id}`));
@@ -181,8 +182,9 @@ it("sends the current value of every field the patch schemas default, so a save 
   fireEvent.click(group("protagonists").getByRole("button", { name: "Guardar" }));
 
   await waitFor(() => expect(api.updateBusiness).toHaveBeenCalledTimes(1));
+  // `tone` and `logoPath` have no default, so leaving them out keeps the stored value.
   expect(vi.mocked(api.updateBrand).mock.calls[0]![1]).toMatchObject({
-    tone: "Cercano", colors: ["#9E3321"], fonts: { heading: "Fraunces" }, protagonists: [], expectedVersion: 7,
+    colors: ["#9E3321"], fonts: { heading: "Fraunces" }, protagonists: [], expectedVersion: 7,
   });
   expect(vi.mocked(api.updateBusiness).mock.calls[0]![1]).toMatchObject({
     goals: ["Conseguir más clientes"],
@@ -192,4 +194,40 @@ it("sends the current value of every field the patch schemas default, so a save 
     contact: { phone: "+34 600 000 000" },
     location: { city: "Valencia", address: "Calle Mayor 1" },
   });
+});
+
+it("tells the page a group was saved so shared state refreshes, and does not when nothing was stored", async () => {
+  const { bundle, onSaved } = setup();
+  vi.mocked(api.updateBusiness)
+    .mockRejectedValueOnce(new Error("Sin conexión"))
+    .mockImplementation(async (_id, body) => ({ ...bundle.business, ...body, version: 5 }) as never);
+
+  fireEvent.click(group("contact").getByRole("button", { name: "Guardar" }));
+  expect(await screen.findByText(/sin conexión/i)).toBeVisible();
+  expect(onSaved).not.toHaveBeenCalled();
+
+  fireEvent.click(group("contact").getByRole("button", { name: "Guardar" }));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+});
+
+it("says what a half-saved group stored and what to do when the business write fails", async () => {
+  const { bundle, onSaved } = setup();
+  vi.mocked(api.updateBrand).mockImplementation(async (_id, body) => ({ ...bundle.brand, ...body, version: 8 }) as never);
+  vi.mocked(api.updateBusiness).mockRejectedValueOnce(new ApiClientError(409, "version_conflict", "Conflicto"));
+
+  fireEvent.click(group("brand-visual").getByRole("button", { name: "Guardar" }));
+
+  const message = await screen.findByText(/ya se guardaron la marca/i);
+  expect(message).toHaveTextContent(/faltan los datos del negocio/i);
+  expect(message).toHaveTextContent(/carga la versión actual y vuelve a guardar/i);
+  expect(screen.getByRole("button", { name: "Cargar versión actual" })).toBeVisible();
+  // The brand did change on the server, so the shared state must refresh even though the group failed.
+  expect(onSaved).toHaveBeenCalledTimes(1);
+});
+
+it("says nothing was saved when the first write fails", async () => {
+  setup();
+  vi.mocked(api.updateBusiness).mockRejectedValueOnce(new ApiClientError(409, "version_conflict", "Conflicto"));
+  fireEvent.click(group("contact").getByRole("button", { name: "Guardar" }));
+  expect(await screen.findByText(/no se guardó nada/i)).toBeVisible();
 });

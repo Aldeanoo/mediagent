@@ -124,23 +124,3 @@ export const CALENDAR_STATUS_LABELS: Record<string, string> = {
   published: "Publicado",
 };
 
-export const PENDING_FIELD_LABELS: Record<string, string> = {
-  sector: "Sector del negocio",
-  offering: "Qué vendes y productos estrella",
-  audience: "Público objetivo",
-  "location.address": "Dirección del local",
-  "brand.tone": "Tono de marca",
-  "brand.colors": "Paleta de colores",
-  "brand.logoPath": "Logotipo de marca",
-  "brand.protagonists": "Protagonistas en cámara",
-  "brand.fonts": "Tipografías de marca",
-  "preferences.subtitles": "Subtítulos de los vídeos",
-  "preferences.music": "Música de fondo",
-  "preferences.closingCard": "Cierre de marca",
-  "preferences.colorProfile": "Perfil de color del vídeo",
-  socialLinks: "Redes sociales y web",
-  "contact.phone": "Teléfono de contacto",
-  "contact.email": "Correo de contacto",
-  "contact.website": "Sitio web actual",
-  "contact.hours": "Horarios de apertura",
-};

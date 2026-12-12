@@ -21,6 +21,7 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
+import { businessPatch } from "@/lib/business-patch";
 
 
 export function EditSocialLinksDialog({
@@ -71,7 +72,7 @@ export function EditSocialLinksDialog({
 
     setSaving(true);
     try {
-      const updated = await api.updateBusiness(business.id, {
+      const updated = await api.updateBusiness(business.id, businessPatch(business, {
         socialLinks: parsed.data,
         contact: {
           ...business.contact,
@@ -86,8 +87,7 @@ export function EditSocialLinksDialog({
             ...(parsed.data.linkedin ? { linkedin: parsed.data.linkedin } : {}),
           },
         },
-        expectedVersion: business.version,
-      });
+      }));
       toast.success("Enlaces de redes actualizados");
       onSaved(updated);
       onOpenChange(false);

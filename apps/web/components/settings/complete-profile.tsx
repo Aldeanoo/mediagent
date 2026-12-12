@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Progress } from "@/components/ui/progress";
 import { ToneBadge } from "@/components/studio/ui-primitives";
 import { api, ApiClientError } from "@/lib/api";
+import { brandPatch, businessPatch } from "@/lib/business-patch";
 import {
   pendingAfterGroupSave,
   PROFILE_GROUP_IDS,
@@ -23,6 +24,8 @@ export interface CompleteProfileProps {
   onBusinessChange: (business: Business) => void;
   onBrandChange: (brand: Brand) => void;
   onPreferencesChange: (preferences: Preferences) => void;
+  /** Called after a group's data reached the server (even partly), so shared state such as the pre-action notices refreshes. */
+  onSaved?: () => void;
 }
 
 /**
@@ -30,7 +33,7 @@ export interface CompleteProfileProps {
  * group writes only that group (merged into what the bundle already holds, with the
  * version it was read at) and takes its keys out of `business.pending`.
  */
-export function CompleteProfile({ bundle, onBusinessChange, onBrandChange, onPreferencesChange }: CompleteProfileProps) {
+export function CompleteProfile({ bundle, onBusinessChange, onBrandChange, onPreferencesChange, onSaved }: CompleteProfileProps) {
   const [current, setCurrent] = React.useState(bundle);
   const [generation, setGeneration] = React.useState(0);
   const [savingId, setSavingId] = React.useState<ProfileGroupId | null>(null);
@@ -54,56 +57,54 @@ export function CompleteProfile({ bundle, onBusinessChange, onBrandChange, onPre
     setSavingId(id);
     setError(id, null);
     let next = current;
+    // What the three writes (brand, preferences, business) already stored when one of them fails.
+    const saved: string[] = [];
     try {
       if (change.brand) {
-        // The patch schemas fill their defaults for what is missing (colors: [], goals: []…), so a
-        // patch always carries the current values of every defaulted field or it would wipe them.
-        const brand = await api.updateBrand(businessId, {
-          tone: next.brand.tone,
-          colors: next.brand.colors,
-          fonts: next.brand.fonts,
-          logoPath: next.brand.logoPath,
-          protagonists: next.brand.protagonists,
-          ...change.brand,
-          expectedVersion: next.brand.version,
-        });
+        const brand = await api.updateBrand(businessId, brandPatch(next.brand, change.brand));
         if (brand.businessId !== businessId) throw new Error("La API devolvió datos de otro negocio.");
         next = { ...next, brand };
         setCurrent(next);
         onBrandChange(brand);
+        saved.push("la marca");
       }
       if (change.preferences) {
         const preferences = await api.updatePreferences(businessId, change.preferences, next.preferences.version);
         next = { ...next, preferences };
         setCurrent(next);
         onPreferencesChange(preferences);
+        saved.push("las preferencias");
       }
       // The business is always written last: it carries the group's `pending` keys.
       const draft: BusinessBundle = { ...next, business: { ...next.business, ...change.business } };
-      const business = await api.updateBusiness(businessId, {
-        isExample: next.business.isExample,
-        languages: next.business.languages,
-        goals: next.business.goals,
-        channels: next.business.channels,
-        location: next.business.location,
-        contact: next.business.contact,
-        ...change.business,
-        pending: pendingAfterGroupSave(next.business.pending, id, draft),
-        expectedVersion: next.business.version,
-      });
+      const business = await api.updateBusiness(
+        businessId,
+        businessPatch(next.business, {
+          ...change.business,
+          pending: pendingAfterGroupSave(next.business.pending, id, draft),
+        }),
+      );
       if (business.id !== businessId) throw new Error("La API devolvió datos de otro negocio.");
       next = { ...next, business };
       setCurrent(next);
       onBusinessChange(business);
+      onSaved?.();
       toast.success(`${GROUP_FORMS[id].title} guardado`);
     } catch (err) {
       const conflict = err instanceof ApiClientError && err.isVersionConflict;
-      setError(id, {
-        conflict,
-        message: conflict
-          ? "Esto cambió mientras lo editabas. Carga la versión actual para no pisar esos cambios."
-          : err instanceof Error ? err.message : "No se pudieron guardar los cambios.",
-      });
+      // The group is stored in up to three requests: say which part made it and what to do.
+      const partial = saved.length > 0;
+      if (partial) onSaved?.();
+      const base = conflict
+        ? "Esto cambió mientras lo editabas."
+        : err instanceof Error ? err.message : "No se pudieron guardar los cambios.";
+      const what = partial
+        ? ` Ya se guardaron ${saved.join(" y ")}, pero faltan los datos del negocio y el bloque sigue pendiente.`
+        : " No se guardó nada.";
+      const todo = conflict
+        ? " Carga la versión actual y vuelve a guardar el bloque."
+        : " Revisa el error y vuelve a guardar el bloque.";
+      setError(id, { conflict, message: `${base}${what}${todo}` });
     } finally {
       busy.current = false;
       setSavingId(null);

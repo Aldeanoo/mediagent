@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Users } from "lucide-react";
 import { AnalyticsPlatform, Competitor, type Business, type SocialAnalyticsResponse } from "@mos/schemas";
 import { api } from "@/lib/api";
+import { businessPatch } from "@/lib/business-patch";
 import { Button } from "@/components/ui/button";
 import { PAGE_SUBNAV_SCROLL_MARGIN } from "@/components/workspace/page-subnav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,7 +36,7 @@ export function Competitors({ business, comparison, onSaved }: {
     setError("");
     setBusy(true);
     try {
-      const updated = await api.updateBusiness(business.id, { competitors: next, expectedVersion: business.version });
+      const updated = await api.updateBusiness(business.id, businessPatch(business, { competitors: next }));
       onSaved(updated);
       setEditing(undefined);
     } catch (reason) {

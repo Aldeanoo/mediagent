@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { newId, type BusinessBundle, type Job } from "@mos/schemas";
 import SettingsPage from "../app/app/settings/page.tsx";
 import { WorkspaceProvider, useWorkspace } from "../components/providers/workspace-provider.tsx";
+import { useProfileGate } from "../components/workspace/missing-profile-notice.tsx";
 import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState } from "../lib/mock-data.ts";
 
@@ -182,3 +183,33 @@ it("opens Completa tu perfil from ?tab=, counts the groups still open and saves 
 function prefsVersion(bundle: BusinessBundle) {
   return bundle.preferences.version;
 }
+
+function GateProbe() {
+  const { activeBusinessId } = useWorkspace();
+  const { missing } = useProfileGate("create-piece", activeBusinessId ?? "");
+  return <p data-testid="gate">{missing.length === 0 ? "Perfil listo" : `Faltan: ${missing.map((group) => group.label).join(", ")}`}</p>;
+}
+
+it("refreshes the workspace after a Completa tu perfil save, so the notices before actions stop warning", async () => {
+  const stored = fixture("Fuoco");
+  stored.business.pending = ["preferences.subtitles", "preferences.closingCard", "preferences.colorProfile"];
+  const savedBusiness = { ...stored.business, version: stored.business.version + 1, pending: ["preferences.closingCard", "preferences.colorProfile"] };
+  const savedPreferences = { ...stored.preferences, version: stored.preferences.version + 1 };
+  vi.mocked(api.listBusinesses).mockResolvedValue([stored.business]);
+  vi.mocked(api.getBusiness)
+    .mockResolvedValueOnce(stored)
+    .mockResolvedValue({ ...stored, business: savedBusiness, preferences: savedPreferences });
+  vi.mocked(api.updatePreferences).mockResolvedValue(savedPreferences);
+  vi.mocked(api.updateBusiness).mockResolvedValue(savedBusiness);
+
+  const user = userEvent.setup();
+  render(<WorkspaceProvider><GateProbe /><Harness /></WorkspaceProvider>);
+  expect(await screen.findByTestId("gate")).toHaveTextContent("Faltan: Subtítulos, Tarjeta de cierre, Perfil de color");
+
+  await user.click(await screen.findByRole("link", { name: /completa tu perfil/i }));
+  const subtitles = within(await screen.findByTestId("profile-group-subtitles"));
+  await user.click(subtitles.getByRole("button", { name: "Guardar" }));
+
+  await waitFor(() => expect(screen.getByTestId("gate")).toHaveTextContent("Faltan: Tarjeta de cierre, Perfil de color"));
+  expect(api.getBusiness).toHaveBeenCalledTimes(2);
+});

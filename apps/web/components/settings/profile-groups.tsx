@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { CheckboxField, SelectField } from "@/components/ui/controls";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { deriveChannels } from "@/lib/channels";
+import { deriveChannels, SOCIAL_NETWORKS } from "@/lib/channels";
 import type { ProfileGroupId } from "@/lib/profile-requirements";
 
 /** What one group changes; the shell sends it with the versions it read and clears the group's pending keys. */
@@ -396,20 +396,9 @@ export function ColorProfileForm({ preferences, save, saving }: GroupFormProps) 
   );
 }
 
-const SOCIAL_FIELDS = [
-  ["instagram", "Instagram"],
-  ["tiktok", "TikTok"],
-  ["youtube", "YouTube"],
-  ["facebook", "Facebook"],
-  ["website", "Web"],
-  ["x", "X"],
-  ["linkedin", "LinkedIn"],
-  ["googleBusiness", "Google Business"],
-] as const;
-
 export function SocialsForm({ business, save, saving }: GroupFormProps) {
   const [values, setValues] = React.useState<Record<string, string>>(() =>
-    Object.fromEntries(SOCIAL_FIELDS.map(([key]) => [key, business.socialLinks?.[key] ?? ""])),
+    Object.fromEntries(SOCIAL_NETWORKS.map(({ key }) => [key, business.socialLinks?.[key] ?? ""])),
   );
   const [error, setError] = React.useState<string | null>(null);
   const onSubmit = useSubmit(async () => {
@@ -430,7 +419,7 @@ export function SocialsForm({ business, save, saving }: GroupFormProps) {
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-2">
-        {SOCIAL_FIELDS.map(([key, label]) => (
+        {SOCIAL_NETWORKS.map(({ key, label }) => (
           <TextField key={key} id={`cp-social-${key}`} label={label} value={values[key] ?? ""} onChange={(next) => setValues({ ...values, [key]: next })} />
         ))}
       </div>

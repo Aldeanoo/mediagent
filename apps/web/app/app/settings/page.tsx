@@ -73,7 +73,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, ApiClientError } from "@/lib/api";
 import { queryExtensionStatus, type ExtensionBridgeStatus } from "@/lib/extension-bridge";
 import { clearedPending, profileProgress } from "@/lib/profile-requirements";
-import { cn, JOB_TYPE_LABELS, PENDING_FIELD_LABELS } from "@/lib/utils";
+import { brandPatch, businessPatch } from "@/lib/business-patch";
+import { PENDING_FIELD_LABELS } from "@/lib/profile-requirements";
+import { cn, JOB_TYPE_LABELS } from "@/lib/utils";
 
 const SETTINGS_TABS = [
   { id: "profile", label: "Negocio", icon: Building2 },
@@ -473,11 +475,7 @@ function BusinessSettings({
 
     setSavingProfile(true);
     try {
-      const updated = await api.updateBusiness(businessId, {
-        // The patch schema fills defaults for what is missing, so what this form does not edit is sent as it is.
-        isExample: business.isExample,
-        goals: business.goals,
-        channels: business.channels,
+      const updated = await api.updateBusiness(businessId, businessPatch(business, {
         name: name.trim(),
         sector: sector.trim(),
         offering: offering.trim(),
@@ -509,8 +507,7 @@ function BusinessSettings({
         },
         socialLinks: parsedSocial.data,
         pending: nextPending,
-        expectedVersion: business.version,
-      });
+      }));
       if (updated.id !== businessId) {
         throw new Error("La API devolvió datos de otro negocio.");
       }
@@ -546,15 +543,7 @@ function BusinessSettings({
     setBrandErr(null);
     setSavingBrand(true);
     try {
-      const updated = await api.updateBrand(businessId, {
-        // Same reason: colors, fonts and protagonists would come back as their defaults.
-        colors: brand.colors,
-        fonts: brand.fonts,
-        logoPath: brand.logoPath,
-        protagonists: brand.protagonists,
-        tone: brandTone.trim(),
-        expectedVersion: brand.version,
-      });
+      const updated = await api.updateBrand(businessId, brandPatch(brand, { tone: brandTone.trim() }));
       if (updated.businessId !== businessId) {
         throw new Error("La API devolvió datos de otro negocio.");
       }
@@ -980,6 +969,7 @@ function BusinessSettings({
             onBusinessChange={syncProfileForm}
             onBrandChange={setBrand}
             onPreferencesChange={setPreferences}
+            onSaved={() => void refreshAll()}
           />
         </PageSubview>
 

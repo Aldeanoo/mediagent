@@ -57,12 +57,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import {
-  formatDateShort,
-  JOB_TYPE_LABELS,
-  PENDING_FIELD_LABELS,
-} from "@/lib/utils";
-import { COMPLETE_PROFILE_HREF } from "@/lib/profile-requirements";
+import { formatDateShort, JOB_TYPE_LABELS } from "@/lib/utils";
+import { COMPLETE_PROFILE_HREF, PENDING_FIELD_LABELS } from "@/lib/profile-requirements";
 
 const PANEL_TABS = [
   { id: "campaigns", label: "Campañas", icon: Megaphone },

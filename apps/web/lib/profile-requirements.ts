@@ -49,15 +49,65 @@ function hasAnySocial(bundle: BusinessBundle): boolean {
   return Boolean(links && Object.values(links).some((value) => present(value)));
 }
 
-const CONTACT_KEYS = ["contact.phone", "contact.email", "contact.hours"] as const;
-const LOCATION_KEYS = ["location.address"] as const;
-const BRAND_KEYS = ["brand.colors", "brand.fonts", "brand.logoPath"] as const;
-const PROTAGONIST_KEYS = ["brand.protagonists"] as const;
-const SUBTITLE_KEYS = ["preferences.subtitles"] as const;
-const CLOSING_KEYS = ["preferences.closingCard"] as const;
-const MUSIC_KEYS = ["preferences.music"] as const;
-const COLOR_KEYS = ["preferences.colorProfile"] as const;
-const SOCIAL_KEYS = ["socialLinks"] as const;
+/**
+ * Every `business.pending` key the web knows: its label for the owner and how to tell that its
+ * value now exists. The groups below, the onboarding and Settings all derive from this table, so
+ * a new key is added in one place.
+ */
+interface PendingFieldDef {
+  readonly label: string;
+  readonly hasValue?: (bundle: BusinessBundle) => boolean;
+}
+
+const PENDING_FIELDS = {
+  sector: { label: "Sector del negocio", hasValue: ({ business }) => present(business.sector) },
+  offering: { label: "Qué vendes y productos estrella", hasValue: ({ business }) => present(business.offering) },
+  audience: { label: "Público objetivo", hasValue: ({ business }) => present(business.audience) },
+  "location.address": { label: "Dirección del local", hasValue: ({ business }) => present(business.location.address) },
+  "contact.phone": { label: "Teléfono de contacto", hasValue: ({ business }) => present(business.contact.phone) },
+  "contact.email": { label: "Correo de contacto", hasValue: ({ business }) => present(business.contact.email) },
+  "contact.hours": { label: "Horarios de apertura", hasValue: ({ business }) => present(business.contact.hours) },
+  "contact.website": {
+    label: "Sitio web actual",
+    hasValue: ({ business }) => present(business.socialLinks?.website) || present(business.contact.website),
+  },
+  socialLinks: { label: "Redes sociales y web", hasValue: (bundle) => hasAnySocial(bundle) },
+  "brand.tone": { label: "Tono de marca", hasValue: ({ brand }) => present(brand.tone) },
+  "brand.colors": { label: "Paleta de colores", hasValue: ({ brand }) => brand.colors.length > 0 },
+  "brand.fonts": {
+    label: "Tipografías de marca",
+    hasValue: ({ brand }) => Boolean(brand.fonts.heading || brand.fonts.body || brand.fonts.subtitles),
+  },
+  "brand.logoPath": { label: "Logotipo de marca", hasValue: ({ brand }) => present(brand.logoPath) },
+  "brand.protagonists": { label: "Protagonistas en cámara", hasValue: ({ brand }) => brand.protagonists.length > 0 },
+  // Groups that only have a default: nothing but the key itself says the owner has seen them.
+  "preferences.subtitles": { label: "Subtítulos de los vídeos" },
+  "preferences.music": { label: "Música de fondo" },
+  "preferences.closingCard": { label: "Cierre de marca" },
+  "preferences.colorProfile": { label: "Perfil de color del vídeo" },
+} as const satisfies Record<string, PendingFieldDef>;
+
+const PENDING_FIELD_TABLE: Readonly<Record<string, PendingFieldDef>> = PENDING_FIELDS;
+
+export type PendingKey = keyof typeof PENDING_FIELDS;
+
+/** Pending key → label for the owner. */
+export const PENDING_FIELD_LABELS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(PENDING_FIELD_TABLE).map(([key, field]) => [key, field.label]),
+);
+
+/** Keys of the onboarding questions that can stay blank; the other keys belong to the groups below. */
+export const QUESTION_PENDING_KEYS = ["sector", "offering", "audience", "brand.tone"] as const satisfies readonly PendingKey[];
+
+const CONTACT_KEYS = ["contact.phone", "contact.email", "contact.hours"] as const satisfies readonly PendingKey[];
+const LOCATION_KEYS = ["location.address"] as const satisfies readonly PendingKey[];
+const BRAND_KEYS = ["brand.colors", "brand.fonts", "brand.logoPath"] as const satisfies readonly PendingKey[];
+const PROTAGONIST_KEYS = ["brand.protagonists"] as const satisfies readonly PendingKey[];
+const SUBTITLE_KEYS = ["preferences.subtitles"] as const satisfies readonly PendingKey[];
+const CLOSING_KEYS = ["preferences.closingCard"] as const satisfies readonly PendingKey[];
+const MUSIC_KEYS = ["preferences.music"] as const satisfies readonly PendingKey[];
+const COLOR_KEYS = ["preferences.colorProfile"] as const satisfies readonly PendingKey[];
+const SOCIAL_KEYS = ["socialLinks"] as const satisfies readonly PendingKey[];
 
 export const PROFILE_GROUPS: Record<ProfileGroupId, ProfileGroup> = {
   contact: {
@@ -167,27 +217,14 @@ export function profileProgress(bundle: BusinessBundle): ProfileProgress {
   return { done: PROFILE_GROUP_IDS.length - pendingGroups.length, total: PROFILE_GROUP_IDS.length, pendingGroups };
 }
 
-/** Pending key → true when its value now exists. Only keys whose value is a fact appear here. */
-const KEY_HAS_VALUE: Record<string, (bundle: BusinessBundle) => boolean> = {
-  sector: ({ business }) => present(business.sector),
-  offering: ({ business }) => present(business.offering),
-  audience: ({ business }) => present(business.audience),
-  "location.address": ({ business }) => present(business.location.address),
-  "contact.phone": ({ business }) => present(business.contact.phone),
-  "contact.email": ({ business }) => present(business.contact.email),
-  "contact.hours": ({ business }) => present(business.contact.hours),
-  socialLinks: (bundle) => hasAnySocial(bundle),
-  "contact.website": ({ business }) => present(business.socialLinks?.website) || present(business.contact.website),
-  "brand.tone": ({ brand }) => present(brand.tone),
-  "brand.colors": ({ brand }) => brand.colors.length > 0,
-  "brand.fonts": ({ brand }) => Boolean(brand.fonts.heading || brand.fonts.body || brand.fonts.subtitles),
-  "brand.logoPath": ({ brand }) => present(brand.logoPath),
-  "brand.protagonists": ({ brand }) => brand.protagonists.length > 0,
-};
+/** Pending key → true when its value now exists. Only keys whose value is a fact have one. */
+function hasValue(key: string, bundle: BusinessBundle): boolean {
+  return PENDING_FIELD_TABLE[key]?.hasValue?.(bundle) ?? false;
+}
 
 /** Drops each pending key whose value `bundle` now has; keeps the rest and unknown keys as they are. */
 export function clearedPending(pending: readonly string[], bundle: BusinessBundle): string[] {
-  return pending.filter((key) => !KEY_HAS_VALUE[key]?.(bundle));
+  return pending.filter((key) => !hasValue(key, bundle));
 }
 
 /**

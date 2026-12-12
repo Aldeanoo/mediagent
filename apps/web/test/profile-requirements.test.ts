@@ -6,13 +6,13 @@ import {
   clearedPending,
   COMPLETE_PROFILE_HREF,
   missingForAction,
+  PENDING_FIELD_LABELS,
   pendingAfterGroupSave,
   PROFILE_DEFERRED_KEYS,
   PROFILE_GROUP_IDS,
   PROFILE_GROUPS,
   profileProgress,
 } from "../lib/profile-requirements.ts";
-import { PENDING_FIELD_LABELS } from "../lib/utils.ts";
 
 function bundle(change: (b: BusinessBundle) => void = () => {}): BusinessBundle {
   const base = structuredClone(createInitialMockState().businesses[0]!);
