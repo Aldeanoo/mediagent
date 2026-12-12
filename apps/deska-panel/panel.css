@@ -547,3 +547,7 @@ textarea.field:not(:focus-visible) { outline: 1px solid var(--control-outline); 
 .intake-files { max-height: 10rem; overflow: auto; overflow-wrap: anywhere; }
 .intake-dialog ul { margin-block: 0; padding-inline-start: 1.25rem; }
 .intake-dialog select { min-width: 0; width: 100%; }
+
+.style-card { gap: 0.75rem; padding-block: 1rem; }
+.style-card .card-header, .style-card .card-content { padding-inline: 1.25rem; }
+.style-list .row { padding: 0.5rem 0; font-size: 0.8125rem; }

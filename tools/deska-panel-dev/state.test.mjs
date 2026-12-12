@@ -334,3 +334,21 @@ test("set_rules validates local attachment paths and resets attachments on busin
   assert.equal(switched.result.ok, true);
   assert.deepEqual(switched.state.ruleAttachments, []);
 });
+
+test("style count and per-piece style metadata validate and reset on business switch", async () => {
+  const { call } = fixture();
+  const res = await call("set_snapshot", { ...snapshot, stylesCount: 2 });
+  assert.equal(res.result.ok, true);
+  assert.equal(res.state.stylesCount, 2);
+  assert.equal(res.state.contents[0].styleName, card.styleName);
+  const bad = await call("set_snapshot", { ...snapshot, stylesCount: -1 });
+  assert.equal(bad.result.ok, false);
+  assert.equal(bad.result.error, "invalid");
+  const { stylesCount: _omit, ...plainSnapshot } = snapshot;
+  const switched = await call("set_snapshot", {
+    ...plainSnapshot,
+    business: { id: "biz_other", name: "Otro", isExample: false },
+  });
+  assert.equal(switched.result.ok, true);
+  assert.equal(switched.state.stylesCount, 0);
+});

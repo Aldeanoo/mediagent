@@ -36,6 +36,7 @@ const labels = new Map(Object.entries({
   render_preview: "Generar previsualización", render_final: "Renderizar versión final",
   analyze: "Analizar material", build_website: "Generar sitio web",
   import: "Importar material", import_path: "Importar desde equipo", intake_batch: "Subir desde navegador",
+  analyze_reference: "Analizar referencia de estilo", delete_reference: "Eliminar referencia de estilo",
   proxy: "Preparar copias de revisión", contact_sheet: "Preparar fotogramas",
   transcribe: "Transcribir vídeo", photo_enhance: "Preparar fotos", qa: "Control de calidad", report: "Generar informe",
   reel: "Reel", photo: "Foto", carousel: "Carrusel", story: "Historia", post: "Publicación",
@@ -147,6 +148,27 @@ export function homeView(state, resolveAsset = resolveLocalAsset, pending, openC
   } else {
     view.append(empty("El inventario aparecerá cuando tu agente envíe el estado del negocio."));
   }
+  const styledContents = state.contents.filter(card => card.styleName?.trim());
+  const stylesCount = state.stylesCount ?? 0;
+  if (stylesCount > 0 || styledContents.length > 0) {
+    const countLabel = stylesCount === 1 ? "1 estilo guardado" : `${stylesCount} estilos guardados`;
+    const styleCard = el("section", { class: "card style-card" },
+      el("header", { class: "card-header" },
+        el("div", { class: "line" },
+          el("h2", {}, "Estilos"),
+          badge(countLabel, stylesCount > 0 ? "review" : "neutral"))));
+    const body = el("div", { class: "card-content stack" });
+    if (styledContents.length) {
+      body.append(el("ul", { class: "rows style-list" }, ...styledContents.slice(0, 4).map(card =>
+        el("li", { class: "row line" },
+          el("span", { translate: "no" }, titles(card)),
+          badge(card.styleName.trim(), "neutral")))));
+    } else {
+      body.append(muted("Ninguna pieza reciente tiene un estilo aplicado todavía."));
+    }
+    styleCard.append(body);
+    view.append(styleCard);
+  }
   view.append(el("section", { class: "stack" }, el("h2", {}, "Trabajos recientes"), jobRows(state)));
   return view;
 }
@@ -184,7 +206,8 @@ export function contentList(state, select) {
     const control = button("", () => select(card.contentId), "item-button");
     control.append(el("span", { class: "line" }, el("strong", { translate: "no" }, titles(card)), chevron("right")),
       el("span", { class: "card-meta" }, statusBadge(reviewStatus(card, reviewState(state, card))),
-        el("span", { class: "version" }, "Versión " + card.revision)));
+        el("span", { class: "version" }, "Versión " + card.revision),
+        ...(card.styleName?.trim() ? [badge(card.styleName.trim(), "review")] : [])));
     return el("li", {}, control);
   }));
   return el("section", { class: "stack" }, title, listCard(list));
@@ -276,6 +299,7 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
       el("h2", { class: "piece-title", tabindex: "-1", translate: "no" }, titles(card)),
       el("div", { class: "card-meta" }, badge(label, tone),
         el("span", { class: "version" }, "Versión " + card.revision),
+        ...(card.styleName?.trim() ? [badge(card.styleName.trim(), "review")] : []),
         el("span", { class: "duration", hidden: "" }))));
   const notes = el("div", { class: "stack review-notes" });
   const decision = el("section", { class: "card decision", "aria-labelledby": "decision-title" },
@@ -331,6 +355,17 @@ export function contentDetail(state, card, back, submit, resolveAsset) {
   if (decisionBody.children.length) {
     decision.append(decisionBody);
     notes.append(decision);
+  }
+  if (card.styleName?.trim() || card.styleSummary?.trim()) {
+    const styleSection = el("section", { class: "card style-card" },
+      el("header", { class: "card-header" },
+        el("div", { class: "line" },
+          el("h3", {}, "Estilo aplicado"),
+          ...(card.styleName?.trim() ? [badge(card.styleName.trim(), "review")] : []))),
+      ...(card.styleSummary?.trim()
+        ? [el("div", { class: "card-content" }, el("p", { class: "muted" }, card.styleSummary.trim()))]
+        : []));
+    notes.append(styleSection);
   }
   if (card.caption) notes.append(el("section", { class: "stack" },
     el("h3", {}, "Texto de la publicación"), el("p", { class: "copy", translate: "no" }, card.caption)));

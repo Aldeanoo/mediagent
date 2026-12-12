@@ -164,7 +164,7 @@ export function start(deska, shell, resolveAsset) {
     const visibleJobs = activeJobs(state);
     const pending = pendingForBusiness(state).length;
     const data = {
-      home: [state.inventory, visibleJobs, pending],
+      home: [state.inventory, state.stylesCount, state.contents.map(({ contentId, title, styleName }) => [contentId, title, styleName]), visibleJobs, pending],
       content: card ? [card, reviewState(state, card)] : state.contents.map(item => [item, reviewState(state, item)]),
       calendar: [state.calendar, state.contents],
       rules: [state.rules, state.ruleAttachments],

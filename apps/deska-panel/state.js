@@ -9,6 +9,7 @@ const decisionCapacity = 100;
 const decisionList = actions.get("get_pending_decisions").output.properties.decisions;
 const newState = () => ({
   serial: 0, business: null, inventory: null, contents: [], jobs: [], rules: [], ruleAttachments: [], calendar: [],
+  stylesCount: 0,
   updatedAt: null, tab: "home", focusedId: null, pendingDecisions: [], decisionOutcomes: [],
   unassignedDecisions: [],
   website: null, websiteRequest: null,
@@ -212,6 +213,7 @@ export function execute(state, action, input, now = Date.now()) {
       const contents = input.contents.map(card => snapshotCard(card, previousCards.get(card.contentId)));
       return { next: withContents({
         ...state, ...input, jobs,
+        stylesCount: input.stylesCount ?? (sameBusiness ? state.stylesCount : 0),
         ruleAttachments: sameBusiness ? state.ruleAttachments : [],
         tab: sameBusiness ? state.tab : "home",
         focusedId: sameBusiness ? state.focusedId : null,
