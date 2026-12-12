@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { CONVERTED_NOTICE, UPLOAD_BLOCKERS, newId, type ContentItem, type Job, type Revision } from "@mos/schemas";
+import { CONVERTED_NOTICE, REMUXED_NOTICE, UPLOAD_BLOCKERS, newId, Job, type ContentItem, type Revision } from "@mos/schemas";
 import { ContentDetail } from "../components/studio/content-detail.tsx";
 import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
@@ -53,6 +53,7 @@ function stubPut() {
     status = 200;
     open = open;
     setRequestHeader() {}
+    abort() {}
     onload?: () => void;
     onloadend?: () => void;
     send() {
@@ -196,4 +197,66 @@ it("puts an uploaded version in use at once, without preparing high quality", as
   expect(await screen.findByText("v3 está en uso.")).toBeVisible();
   expect(screen.getByRole("radio", { name: /^v3/ })).toHaveTextContent("En uso");
   expect(screen.queryByText(/Preparando alta calidad/)).not.toBeInTheDocument();
+});
+
+it("shows how the file was published as information and the problems of the video as warnings", async () => {
+  const v3 = uploadedV3({ remuxed: true, warnings: [
+    { code: "audio_converted", message: "El audio está en pcm_s16le; se publica convertido a AAC." },
+    { code: "unusual_fps", message: "Tiene 29.97 fps; lo habitual es 24, 25, 30, 50 o 60 fps." },
+  ] });
+  renderDetail(content({ currentRevisionId: v3.id }), [...generated(), v3]);
+  const notice = async (text: string) => (await screen.findByText(text)).closest("li");
+  expect(await notice(REMUXED_NOTICE)).toHaveAttribute("data-notice", "info");
+  expect(await notice("El audio está en pcm_s16le; se publica convertido a AAC.")).toHaveAttribute("data-notice", "info");
+  expect(await notice("Tiene 29.97 fps; lo habitual es 24, 25, 30, 50 o 60 fps.")).toHaveAttribute("data-notice", "warning");
+});
+
+it("keeps the finished upload after a probe that ran out of time and confirms it again without sending it twice", async () => {
+  const { sent } = stubPut();
+  vi.mocked(api.requestVersionUpload).mockResolvedValue({ objectKey: "biz/deliverable/dlv/reel.mp4", uploadUrl: "https://storage.example.test/put", expiresAt: future() });
+  vi.mocked(api.completeVersionUpload)
+    .mockRejectedValueOnce(new ApiClientError(503, "probe_timeout", "No se pudo analizar el vídeo a tiempo. Inténtalo de nuevo."))
+    .mockResolvedValueOnce({ job: { jobId: newId("job"), status: "queued" }, warnings: [] });
+  renderDetail(content());
+  await screen.findByRole("button", { name: "Subir vídeo" });
+  const file = mp4();
+  pick(file);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await act(async () => sent[0]!.finish());
+  expect(await screen.findByRole("alert")).toHaveTextContent("No se pudo analizar el vídeo a tiempo. Inténtalo de nuevo.");
+  pick(file);
+  await waitFor(() => expect(api.completeVersionUpload).toHaveBeenCalledTimes(2));
+  expect(api.requestVersionUpload).toHaveBeenCalledOnce();
+  expect(sent).toHaveLength(1);
+});
+
+it("starts a new upload after the API says the reservation expired", async () => {
+  const { sent } = stubPut();
+  vi.mocked(api.requestVersionUpload).mockResolvedValue({ objectKey: "biz/deliverable/dlv/reel.mp4", uploadUrl: "https://storage.example.test/put", expiresAt: future() });
+  vi.mocked(api.completeVersionUpload).mockRejectedValueOnce(
+    new ApiClientError(410, "upload_expired", "La reserva de subida caducó antes de terminar. Vuelve a subir el vídeo."),
+  );
+  renderDetail(content());
+  await screen.findByRole("button", { name: "Subir vídeo" });
+  const file = mp4();
+  pick(file);
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await act(async () => sent[0]!.finish());
+  expect(await screen.findByRole("alert")).toHaveTextContent("La reserva de subida caducó antes de terminar. Vuelve a subir el vídeo.");
+  pick(file);
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(api.requestVersionUpload).toHaveBeenCalledTimes(2);
+});
+
+it("shows why the processing of an upload failed when the linked computer ran out of time", async () => {
+  const now = new Date().toISOString();
+  const item = content();
+  const message = "El equipo enlazado no terminó de analizar el vídeo en 1200 s. Amplía MOS_DECODE_TIMEOUT_MS en ese equipo y vuelve a intentarlo.";
+  const failed = Job.parse({
+    id: newId("job"), businessId: item.businessId, type: "import_version", status: "failed", attempts: 1, progress: 0.2,
+    idempotencyKey: "import", createdAt: now, updatedAt: now,
+    input: { contentId: item.id }, error: { code: "media_timeout", message, retryable: false },
+  });
+  renderDetail(item, generated(), [failed]);
+  expect(await screen.findByText(message, { exact: false })).toBeVisible();
 });

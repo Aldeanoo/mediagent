@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { AlertTriangle, Info } from "lucide-react";
-import { uploadNotices, type RevisionUpload, type UploadIssue, type UploadVersionResult } from "@mos/schemas";
+import { isInformativeNotice, uploadNotices, type RevisionUpload, type UploadIssue, type UploadVersionResult } from "@mos/schemas";
 import { Progress } from "@/components/ui/progress";
 import type { UploadSession } from "@/lib/intake-upload";
 import { cn, formatBytes } from "@/lib/utils";
@@ -96,18 +96,21 @@ export function VersionUploadProgress({ fileName, sizeBytes, progress }: { fileN
   );
 }
 
-/** Warnings of an uploaded video and, when it was converted, the conversion notice. */
+/** Warnings of an uploaded video and how it was published (conversion, repackaging), the latter as information. */
 export function UploadNoticeList({ notices, className }: { notices: readonly UploadIssue[]; className?: string }) {
   if (!notices.length) return null;
   return (
     <ul className={cn("flex flex-col gap-1.5", className)}>
       {notices.map((notice) => {
-        // `uploadNotices` adds the conversion notice with this code; the rest are warnings.
-        const converted = notice.code === "converted";
-        const Icon = converted ? Info : AlertTriangle;
+        const informative = isInformativeNotice(notice);
+        const Icon = informative ? Info : AlertTriangle;
         return (
-          <li key={notice.code + notice.message} className="flex items-start gap-2 text-xs leading-relaxed text-foreground">
-            <Icon aria-hidden="true" className={cn("mt-0.5 size-3.5 shrink-0", converted ? "text-primary" : "text-warning-foreground")} />
+          <li
+            key={notice.code + notice.message}
+            data-notice={informative ? "info" : "warning"}
+            className="flex items-start gap-2 text-xs leading-relaxed text-foreground"
+          >
+            <Icon aria-hidden="true" className={cn("mt-0.5 size-3.5 shrink-0", informative ? "text-primary" : "text-warning-foreground")} />
             <span>{notice.message}</span>
           </li>
         );

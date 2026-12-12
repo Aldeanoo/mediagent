@@ -139,6 +139,14 @@ export function uploadNotices(upload: Pick<RevisionUpload, "converted" | "warnin
   return upload.warnings;
 }
 
+/**
+ * Notices that only say how the file was published (converted, repackaged, sound turned into AAC): shown as
+ * information. The rest are warnings about the video itself.
+ */
+export function isInformativeNotice(notice: Pick<UploadIssue, "code">): boolean {
+  return notice.code === "converted" || notice.code === "remuxed" || notice.code === "audio_converted";
+}
+
 /** The message of a refused upload, one sentence per blocker. */
 export function uploadRefusal(blockers: readonly UploadIssue[]): string {
   return blockers.map(({ message }) => message).join(" ");
