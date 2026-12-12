@@ -421,8 +421,10 @@ describe("Umami Cloud and Self-Hosted client", () => {
       });
       expect(created).toEqual({ websiteId: siteId, name: "Fuoco Lento", domain: "fuocolento.example" });
     } finally {
+      const closed = once(server, "close");
       server.close();
-      await once(server, "close");
+      server.closeAllConnections();
+      await closed;
     }
   });
 });
