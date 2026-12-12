@@ -16,7 +16,7 @@ Las funciones que aún no existen en esta rama aparecen marcadas explícitamente
 | # | Guía | Qué aprenderás |
 | --- | --- | --- |
 | 01 | [Qué es Marketing OS](01-que-es.md) | Concepto, flujo completo de las grabaciones al reel final, aprendizaje de reglas e interfaces disponibles. |
-| 02 | [Instalación y puesta en marcha](02-instalacion.md) | Requisitos, todas las variables de `.env`, migraciones `001`–`011` y bucket en Supabase, arranque y modo demo vs. real. |
+| 02 | [Instalación y puesta en marcha](02-instalacion.md) | Requisitos, todas las variables de `.env`, migraciones `001`–`013` y bucket en Supabase, arranque y modo demo vs. real. |
 | 03 | [Tu primer negocio](03-primer-negocio.md) | Asistente de alta en 5 pasos y **Rellenar con IA**; acceso con passkey, enlace mágico e invitado, más alta desde MCP. |
 | 04 | [Material y carpetas fuente](04-material.md) | Subida desde el navegador (PUT/TUS) frente a ruta del equipo vinculado sin doble subida, `marketing-os link` y carpetas de solo lectura. |
 | 05 | [Reels, revisiones y QA](05-reels.md) | Plan → vista previa 720p → correcciones y versiones → reglas → versión en uso en alta calidad, vídeos subidos, controles QA y zonas seguras 9:16. |

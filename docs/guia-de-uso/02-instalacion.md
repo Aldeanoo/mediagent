@@ -141,7 +141,7 @@ La Web App (`apps/web/next.config.ts`) lee automáticamente el `.env` de la raí
 
 ### Paso 1. Aplicar las 13 migraciones (`001` → `013`)
 
-El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **12 archivos SQL** que deben aplicarse en orden lexicográfico exacto:
+El directorio [`supabase/migrations/`](../../supabase/migrations/) contiene **13 migraciones numeradas** que deben aplicarse en orden lexicográfico exacto:
 
 1. `001_schema.sql` — tablas base, RLS y publicaciones Realtime (`jobs`, `contents`, `revisions`, `notifications`).
 2. `002_queue.sql` — cola de trabajos, índices de reclamación y `claim_job`.

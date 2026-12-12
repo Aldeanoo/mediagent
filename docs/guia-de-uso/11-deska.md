@@ -2,8 +2,6 @@
 
 Marketing OS se ha diseñado desde el principio para que puedas trabajar **directamente con tu agente de IA** por **MCP** (sin necesidad de abrir la Web App ni crear cuenta en Supabase) y revisar los entregables visualmente en el **Community Panel de Deska**.
 
-![Panel de Deska en revisión de contenido](../../tools/deska-panel-dev/screenshots/contenido-1200.png)
-
 ## 1. Cargar y usar el Community Panel de Deska
 
 ### Paso 1. Cargar el panel desde `apps/deska-panel`
@@ -15,8 +13,6 @@ Marketing OS se ha diseñado desde el principio para que puedas trabajar **direc
 4. Este es el flujo recomendado de desarrollo: las nuevas entregas copiadas en `apps/deska-panel/media/` aparecen al recargar la misma carpeta, sin copiar el panel a otra ruta.
 
 Para compartir una copia empaquetada, ejecuta `pnpm panel:release` y carga `extension/deska-panel`. También puedes configurar `MOS_PANEL_DIR` para que el núcleo copie las entregas a esa carpeta.
-
-![Panel de Deska mostrando la ficha de una pieza](../../tools/deska-panel-dev/screenshots/aprobado-1200.png)
 
 ### Paso 2. Conectar tu agente con las 15 acciones del panel
 

@@ -13,7 +13,7 @@ La barra superior de **Configuración** (`/app/settings`) reúne **9 secciones**
 | **Dispositivos** | `/app/settings?tab=devices` | Ver cada equipo vinculado, su estado (**Worker conectado**, **Sin conexión** o **Revocado**), su última conexión, sus **capacidades de hardware** y revocar el acceso. |
 | **Extensión** | `/app/settings?tab=extension` | Comprobar si la extensión Chrome/Edge está detectada, generar códigos de emparejamiento, lanzar **Sincronizar ahora** y revocar navegadores emparejados. |
 | **Integraciones** | `/app/settings?tab=repo` | Generar códigos de 8 caracteres para vincular un equipo local (`marketing-os link --code`) con comando copiable. |
-| **Cómputo** | `/app/settings?tab=compute` | Consultar el estado de **Equipo local · Predeterminado** y los destinos remotos opcionales (**Modal** y **Colab**, este último sin ejecutor disponible en esta rama). |
+| **Cómputo** | `/app/settings?tab=compute` | Consultar el estado de **Equipo local · Predeterminado** y los destinos remotos opcionales (**Modal** y **Colab**, este último sin ejecutor como destino de cómputo). El [cuaderno de Colab](../../deploy/colab/marketing-os-worker.ipynb) es aparte: ejecuta el worker de la CLI como respaldo. |
 | **Cuenta** | `/app/settings?tab=account` | Ver tu correo de sesión y **Cerrar sesión** (en modo demo muestra el botón **Iniciar sesión**). |
 
 ## Personalizar el tema y la apariencia

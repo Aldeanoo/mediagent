@@ -2,8 +2,6 @@
 
 Marketing OS incluye un asistente conversacional con **MiniMax** accesible desde cualquier pantalla de la aplicación mediante **`Ctrl+J`** (o a pantalla completa en `/app/chat`), junto con un buscador global instantáneo con **`Ctrl+K`**. El asistente puede consultar tu negocio, tus contenidos, tus reglas y tus trabajos, pero **nunca aplica cambios sin tu confirmación explícita**.
 
-![Asistente de Marketing OS en modo chat](../../apps/web/public/landing/chat-1440.webp)
-
 ## Abrir el asistente y el buscador global
 
 - **Abrir / cerrar el asistente lateral:** pulsa **`Ctrl+J`** en Windows/Linux o **`Cmd+J`** en macOS (o el botón del asistente en la cabecera).
