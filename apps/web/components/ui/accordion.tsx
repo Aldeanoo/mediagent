@@ -66,7 +66,7 @@ function AccordionContent({
   return (
     <AccordionPrimitive.Content
       data-slot="accordion-content"
-      className="overflow-hidden text-sm data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
+      className="overflow-hidden text-sm"
       {...props}
     >
       <div className={cn("border-t border-border px-5 pb-5 pt-4", className)}>

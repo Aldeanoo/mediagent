@@ -824,8 +824,8 @@ function WebsiteBuilds({
               {build ? <EntityStatusBadge domain="job" status={build.status} /> : null}
             </span>
           </AccordionTrigger>
-          <AccordionContent className="flex flex-col gap-6">
-            <form onSubmit={requestGeneration} className="flex flex-col gap-4">
+          <AccordionContent className="flex flex-col gap-4">
+            <form onSubmit={requestGeneration} className="flex flex-col gap-3.5">
               <fieldset
                 disabled={submitting || running}
                 className="grid gap-4 sm:grid-cols-2 disabled:opacity-65"

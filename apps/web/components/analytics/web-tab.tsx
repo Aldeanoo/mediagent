@@ -281,7 +281,7 @@ function WebFilterToolbar({
   onResetFilters: () => void;
 }) {
   const activeCount = countActiveDimensionFilters(filters);
-  const [panelOpen, setPanelOpen] = useState(activeCount > 0);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [draft, setDraft] = useState<Record<FilterFieldKey, string>>(() => ({
     path: filters.path ?? "",
     referrer: filters.referrer ?? "",

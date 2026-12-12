@@ -672,7 +672,7 @@ function BusinessCalendar({ businessId }: { businessId: string }) {
                                 {day.getDate()}
                               </span>
                               {isToday ? (
-                                <span className="hidden rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary @2xl:inline">
+                                <span className="hidden rounded-full border border-primary/35 bg-card px-1.5 py-0.5 text-[10px] font-semibold text-primary @2xl:inline">
                                   Hoy
                                 </span>
                               ) : null}
@@ -893,8 +893,8 @@ function EventButton({
         item.status === "proposed" && "border-dashed",
         dragging && "opacity-45 scale-[0.98]",
       )}
-      aria-label={`Editar ${item.title} ${detail} ${statusLabel}`}
     >
+      <span className="sr-only">Editar </span>
       <div className="flex items-start justify-between gap-1.5">
         <span
           className={cn(
@@ -912,12 +912,14 @@ function EventButton({
         ) : null}
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-muted-foreground">
+      <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
         <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", style.dot)} />
         <Clock3 aria-hidden="true" className="size-3 shrink-0" />
-        <span className="font-mono tabular-nums">{timeKey(date)}</span>
-        <span className="truncate">{variant === "month" ? style.short : platformName}</span>
-        <StatusGlyph status={item.status} className="ml-auto" />
+        {showDay ? <span className="shrink-0">{shortDay.format(date)} ·</span> : null}
+        <span className="shrink-0 font-mono tabular-nums">{timeKey(date)}</span>
+        <span className="min-w-0 flex-1 truncate">{platformName}</span>
+        <StatusGlyph status={item.status} className="shrink-0" />
+        {variant === "month" ? <span className="sr-only"> · {statusLabel}</span> : null}
       </div>
 
       {variant !== "month" ? (

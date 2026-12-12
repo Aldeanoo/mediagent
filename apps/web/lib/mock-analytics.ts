@@ -20,7 +20,6 @@ import {
   type WebMetricItem,
   type WebTimeseriesPoint,
 } from "@mos/schemas";
-import { resolveUmamiDateRange } from "@mos/analytics";
 import { DEMO_IDS } from "./mock-data.ts";
 
 export interface MockAnalyticsBucket {
@@ -756,6 +755,69 @@ function summarizeDemoSessions(sessions: DemoWebSession[], factor = 1) {
   return { visitors, visits, pageviews, bounces, bounceRate, totaltime, avgDurationSec };
 }
 
+function parseDateBound(raw: string | undefined, endOfDay: boolean): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (/^\d{10,14}$/.test(trimmed)) {
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ms = Date.parse(`${trimmed}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`);
+    return Number.isNaN(ms) ? undefined : ms;
+  }
+  const ms = Date.parse(trimmed);
+  return Number.isNaN(ms) ? undefined : ms;
+}
+
+function resolveMockWebDateRange(
+  input: { days?: number; query?: WebAnalyticsFilters },
+  now: Date,
+): { startMs: number; endMs: number; unit: "hour" | "day" | "month"; period: { start: string; end: string; days: number } } {
+  const q = input.query;
+  const nowMs = now.getTime();
+  let startMs: number;
+  let endMs = nowMs;
+
+  if (q?.range === "custom" || (q?.startAt && q?.endAt)) {
+    const parsedStart = parseDateBound(q?.startAt, false);
+    const parsedEnd = parseDateBound(q?.endAt, true);
+    if (parsedStart !== undefined && parsedEnd !== undefined && parsedEnd > parsedStart) {
+      const maxSpanMs = 366 * 86_400_000;
+      endMs = parsedEnd;
+      startMs = parsedEnd - parsedStart > maxSpanMs ? parsedEnd - maxSpanMs : parsedStart;
+    } else {
+      startMs = nowMs - 30 * 86_400_000;
+    }
+  } else {
+    const preset = q?.range;
+    const presetDays =
+      preset === "24h"
+        ? 1
+        : preset === "7d"
+          ? 7
+          : preset === "30d"
+            ? 30
+            : preset === "90d"
+              ? 90
+              : q?.days
+                ? Number(q.days)
+                : input.days ?? 30;
+    const safeDays = Math.max(1, Math.min(366, Math.round(presetDays)));
+    startMs = endMs - safeDays * 86_400_000;
+  }
+
+  const spanHours = (endMs - startMs) / 3_600_000;
+  const days = Math.max(1, Math.round((endMs - startMs) / 86_400_000));
+  const unit: "hour" | "day" | "month" = spanHours <= 48 ? "hour" : days <= 180 ? "day" : "month";
+  return {
+    startMs,
+    endMs,
+    unit,
+    period: { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), days },
+  };
+}
+
 export function buildMockWebAnalytics(
   business: Business,
   bucket: MockAnalyticsBucket,
@@ -764,7 +826,7 @@ export function buildMockWebAnalytics(
   const now = new Date();
   const query = typeof daysOrQuery === "number" ? undefined : daysOrQuery;
   const daysInput = typeof daysOrQuery === "number" ? daysOrQuery : undefined;
-  const { startMs, endMs, unit, period } = resolveUmamiDateRange({ days: daysInput, query }, now);
+  const { startMs, endMs, unit, period } = resolveMockWebDateRange({ days: daysInput, query }, now);
   const compareEnabled = query?.compare !== "none";
 
   if (!bucket.umami.enabled || !bucket.umami.websiteId) {

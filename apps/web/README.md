@@ -70,5 +70,5 @@ El comando de lint ejecuta ESLint con los presets de Next y TypeScript. La prime
 7. `/app/chat` — Chat en streaming (`useChat`) contra `POST /v1/chat` con tarjetas enlazadas a piezas y trabajos
 8. `/app/calendar` — Calendario mensual y vista de lista
 9. `/app/website` — Generación de sitios Astro en el equipo vinculado, configuración de **Analítica web (Umami Cloud / autoalojado)** con inyección controlada de `<script defer>` y exportación del proyecto.
-10. `/app/analytics` — Panel en tres pestañas (**Resumen · Redes · Web**): gestión de `socialLinks`, conexiones gratuitas (YouTube API pública, OAuth Meta/TikTok e importación CSV nativa), gráficas con shadcn/Recharts, publicaciones enlazadas a Content Studio, tráfico web de Umami e informes editoriales.
+10. `/app/analytics` — Panel en tres pestañas (**Resumen · Redes sociales · Web**): gestión de `socialLinks`, conexiones gratuitas (YouTube API pública, OAuth Meta/TikTok e importación CSV nativa), gráficas con shadcn/Recharts, publicaciones enlazadas a Content Studio, tráfico web de Umami e informes editoriales.
 11. `/app/settings` — Perfil del negocio (incluidos enlaces de redes sociales), código de vinculación de repositorio (`marketing-os link --code XXXXXXXX`), dispositivos y modo de IA

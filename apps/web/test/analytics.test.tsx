@@ -188,7 +188,7 @@ beforeEach(() => {
   webAnalytics.mockResolvedValue(fixtureWebReady);
 });
 
-it("queries the active business, displays Resumen/Redes/Web tabs and exports the visible figures", async () => {
+it("queries the active business, displays Resumen/Redes sociales/Web tabs and exports the visible figures", async () => {
   const user = userEvent.setup();
   analyticsReport.mockResolvedValue(fixture);
   render(<AnalyticsPage />);
