@@ -12,6 +12,7 @@ import {
   EditPlan,
   CreateJobBody,
   FeedbackBody,
+  ImportVersionJobInput,
   Job,
   JobHandle,
   LinkStartResponse,
@@ -30,20 +31,28 @@ import {
   UploadRequestBody,
   UploadTicket,
   analyticsSearchEntries,
+  checkUploadedVideo,
   chooseVersion,
   feedbackBlocker,
   isJobActive,
+  isUploadedVersion,
   newId,
   newVersionBlocker,
+  planBase,
+  RequestVersionUploadBody,
   renderTargetBlocker,
   reworkBlocker,
   settleFinalRender,
   settledContentStatus,
+  uploadRefusal,
+  uploadSizeBlocker,
   useBlocker,
   verifiedRender,
   withFeedback,
   type ReviseContentResult,
   type UseRevisionResult,
+  UploadIssue,
+  type UploadVersionResult,
   type VersionBlocker,
   type AnalyticsProviderId,
   type AnalyticsReport,
@@ -60,7 +69,7 @@ import {
   type SocialAnalyticsResponse,
   type WebAnalyticsResponse,
 } from "@mos/schemas";
-import type { z } from "zod";
+import { z } from "zod";
 import {
   buildMockAnalyticsReport,
   buildMockSocialAnalytics,
@@ -210,8 +219,10 @@ function planKey(value: unknown): string {
  */
 const SIMULATED_RENDER_MS = 4_000;
 const SIMULATED_LABEL = "Simulación de la demostración";
+/** The formats the API takes for a version upload, by extension. */
+const DEMO_VERSION_FORMATS: Record<string, string[]> = { ".mp4": ["video/mp4"], ".mov": ["video/quicktime"] };
 
-function queueSimulatedRender(state: MockState, businessId: string, type: "render_preview" | "render_final", idempotencyKey: string, input: Job["input"]): Job {
+function queueSimulatedRender(state: MockState, businessId: string, type: "render_preview" | "render_final" | "import_version", idempotencyKey: string, input: Job["input"]): Job {
   const existing = state.jobs.find((job) => job.idempotencyKey === idempotencyKey);
   if (existing) return Job.parse(existing);
   const now = nowIso();
@@ -258,14 +269,64 @@ function failSimulatedRender(state: MockState, job: Job, error: { code: string; 
   const content = stored && ContentItem.parse(stored);
   const othersActive = state.jobs.some((other) => other.id !== job.id && other.type === "render_preview"
     && other.input.contentId === job.input.contentId && other.input.revisionId === content?.currentRevisionId && isJobActive(Job.parse(other)));
-  if (job.type === "render_preview" && content?.status === "rendering" && content.currentRevisionId === job.input.revisionId && !othersActive) {
+  // An upload creates its version only when it succeeds, so it held the content whatever its current version is.
+  const held = job.type === "import_version" || (job.type === "render_preview" && content?.currentRevisionId === job.input.revisionId);
+  if (held && content?.status === "rendering" && !othersActive) {
     const current = state.revisions.find((item) => item.id === content.currentRevisionId);
     updateContent(state, { ...content, status: settledContentStatus(current && Revision.parse(current)), updatedAt: now });
   }
   return failed;
 }
 
+/** Input of a simulated `import_version` job: the demo video it reuses and what the simulated probe found. */
+const DemoImportInput = ImportVersionJobInput.extend({
+  sourceRevisionId: z.string(), warnings: z.array(UploadIssue), convert: z.boolean(),
+});
+
+/**
+ * A simulated `import_version` job: the demo keeps no uploaded file, so the new version plays the demo video of the
+ * version it was uploaded over, with its published file and its light copy, as the API creates it when the job succeeds.
+ */
+function finishSimulatedImport(state: MockState, job: Job): Job {
+  const now = nowIso();
+  const parsed = DemoImportInput.safeParse(job.input);
+  if (!parsed.success) {
+    return failSimulatedRender(state, job, { code: "handler_failed", message: "La tarea no identifica un vídeo subido válido." });
+  }
+  const input = parsed.data;
+  const contentRow = state.contents.find((item) => item.id === input.contentId);
+  const sourceRow = state.revisions.find((item) => item.id === input.sourceRevisionId);
+  const source = sourceRow && Revision.parse(sourceRow);
+  const sourceFile = source && (verifiedRender(source, "final") ?? verifiedRender(source, "preview"));
+  if (!contentRow || !sourceFile) {
+    return failSimulatedRender(state, job, { code: "demo_source_missing", message: "La demostración no tiene un vídeo del que partir." });
+  }
+  const content = ContentItem.parse(contentRow);
+  // The job held the content since it was queued: anything else means its result no longer applies.
+  if (content.status !== "rendering") {
+    return failSimulatedRender(state, job, { code: "stale_revision", message: "La tarea corresponde a una versión que ya cambió." });
+  }
+  const numbers = state.revisions.filter((item) => item.contentId === content.id).map((item) => item.number);
+  const shell = Revision.parse({ id: newId("revision"), contentId: content.id, number: Math.max(0, ...numbers) + 1, createdAt: now });
+  const final = simulatedFile(state, sourceFile, shell, "final");
+  const preview = simulatedFile(state, { ...sourceFile, width: 720, height: 1280 }, shell, "preview");
+  const revision = Revision.parse({
+    ...shell, origin: "upload", final, preview, posterPath: source.posterPath, storyboardPaths: source.storyboardPaths,
+    upload: {
+      fileName: input.fileName, sizeBytes: input.sizeBytes, sha256: input.sha256, converted: input.convert,
+      warnings: input.warnings, jobId: job.id,
+    },
+  });
+  state.revisions = [...state.revisions, revision];
+  updateContent(state, { ...content, currentRevisionId: revision.id, status: settledContentStatus(revision), updatedAt: now });
+  return Job.parse({
+    ...job, status: "completed", progress: 1, progressLabel: SIMULATED_LABEL + " · terminado",
+    result: { revisionId: revision.id, number: revision.number, finalId: final.id, previewId: preview.id }, updatedAt: now, finishedAt: now,
+  });
+}
+
 function finishSimulatedRender(state: MockState, job: Job): Job {
+  if (job.type === "import_version") return finishSimulatedImport(state, job);
   const now = nowIso();
   const stored = state.revisions.find((item) => item.id === job.input.revisionId);
   const revision = stored && Revision.parse(stored);
@@ -321,7 +382,8 @@ function settleSimulatedRenders(state: MockState): void {
     if (job.status === "queued" && elapsed >= SIMULATED_RENDER_MS / 4) {
       changed = true;
       return Job.parse({
-        ...job, status: "processing", attempts: 1, progress: 0.5, progressLabel: SIMULATED_LABEL + " · generando",
+        ...job, status: "processing", attempts: 1, progress: 0.5,
+        progressLabel: SIMULATED_LABEL + (job.type === "import_version" ? " · procesando vídeo" : " · generando"),
         updatedAt: new Date(now).toISOString(),
       });
     }
@@ -667,6 +729,49 @@ export const mockStore = {
     });
   },
 
+  /**
+   * A finished video uploaded as the next version, as `POST /v1/contents/:contentId/version-upload` and its
+   * confirmation. The demo keeps no file and cannot probe it: the simulated probe reads the demo video the new version
+   * will play (an H.264 render at 30 fps), and the content is `rendering` until the simulated processing ends.
+   */
+  uploadVersion(contentId: string, rawBody: unknown): UploadVersionResult {
+    const body = RequestVersionUploadBody.parse(rawBody);
+    const extension = body.fileName.slice(body.fileName.lastIndexOf(".")).toLowerCase();
+    const mimes = DEMO_VERSION_FORMATS[extension];
+    if (!mimes) throw new ApiClientError(415, "unsupported_media", "Sube un vídeo MP4 o MOV.");
+    if (!mimes.includes(body.mime) && body.mime !== "application/octet-stream") {
+      throw new ApiClientError(415, "unsupported_media", "El formato o tipo de material no está admitido.");
+    }
+    const tooLarge = uploadSizeBlocker(body.sizeBytes);
+    if (tooLarge) throw new ApiClientError(422, "upload_rejected", tooLarge.message, { blockers: [tooLarge] });
+    const state = readState();
+    settleSimulatedRenders(state);
+    const stored = state.contents.find((item) => item.id === contentId);
+    if (!stored) throw notFound();
+    const content = ContentItem.parse(stored);
+    assertAllowed(newVersionBlocker(content));
+    const source = state.revisions.filter((item) => item.contentId === contentId).map((item) => Revision.parse(item))
+      .toSorted((a, b) => b.number - a.number)
+      .find((item) => verifiedRender(item, "final") ?? verifiedRender(item, "preview"));
+    const file = source && (verifiedRender(source, "final") ?? verifiedRender(source, "preview"));
+    if (!source || !file) throw new ApiClientError(409, "demo_source_missing", "La demostración no tiene un vídeo del que partir.");
+    const check = checkUploadedVideo({
+      container: "mov,mp4,m4a,3gp,3g2,mj2", width: file.width, height: file.height, durationSec: file.durationSec,
+      fps: 30, videoCodec: "h264", audioCodec: "aac", hasAudio: true, hdr: null,
+    });
+    if (check.blockers.length) {
+      throw new ApiClientError(422, "upload_rejected", uploadRefusal(check.blockers), { blockers: check.blockers });
+    }
+    const objectKey = `${content.businessId}/deliverable/${newId("deliverable")}/${body.fileName}`;
+    const job = queueSimulatedRender(state, content.businessId, "import_version", `import_version:${contentId}:${objectKey}`, {
+      contentId, source: { location: "remote", objectKey }, fileName: body.fileName, sizeBytes: body.sizeBytes, sha256: "0".repeat(64),
+      sourceRevisionId: source.id, warnings: check.warnings, convert: check.convert,
+    });
+    updateContent(state, { ...content, status: "rendering", updatedAt: nowIso() });
+    persistState(state);
+    return { job: handle(job), warnings: check.warnings };
+  },
+
   listCampaigns(businessId: string): Campaign[] {
     return readState()
       .campaigns.filter((c) => c.businessId === businessId)
@@ -735,19 +840,26 @@ export const mockStore = {
     if (input.mode === "replace") {
       const running = previews.find((job) => job.input.revisionId === base.id && job.input.mode === "replace" && isJobActive(job));
       if (running?.input.request === request) return { revision: base, job: handle(running) };
-      assertAllowed(reworkBlocker(content, base.id));
+      assertAllowed(reworkBlocker(content, base));
     } else if (content.currentRevisionId !== base.id) {
       const job = previews.find((item) => item.idempotencyKey === previewKey(base.id) && item.input.revisionId === content.currentRevisionId);
       const current = job && state.revisions.find((item) => item.id === content.currentRevisionId);
       if (job && current) return { revision: Revision.parse(current), job: handle(job) };
       throw new ApiClientError(409, "stale_revision", "La versión seleccionada ya no es la actual.");
-    } else {
-      assertAllowed(newVersionBlocker(content));
     }
-    if (!base.editPlan || (!input.editPlan && !base.feedback?.trim())) {
+    let planSource = base;
+    if (input.mode !== "replace") {
+      assertAllowed(newVersionBlocker(content));
+      // After an uploaded version the plan comes from the latest generated one; with none, only uploads remain.
+      const revisions = state.revisions.filter((item) => item.contentId === contentId).map((item) => Revision.parse(item));
+      const source = planBase(revisions, content.currentRevisionId);
+      assertAllowed(source.blocker);
+      planSource = source.base ?? base;
+    }
+    if (!planSource.editPlan || (!input.editPlan && !base.feedback?.trim())) {
       throw new ApiClientError(409, "correction_missing", "Describe los cambios de esta versión antes de preparar otra.");
     }
-    const plan = input.editPlan ?? base.editPlan;
+    const plan = input.editPlan ?? planSource.editPlan;
     const now = nowIso();
     if (input.mode === "replace") {
       updateContent(state, { ...content, status: "rendering", updatedAt: now });
@@ -761,7 +873,7 @@ export const mockStore = {
     state.revisions = [...state.revisions, revision];
     updateContent(state, { ...content, currentRevisionId: revision.id, status: "rendering", updatedAt: now });
     const job = queueSimulatedRender(state, content.businessId, "render_preview", previewKey(base.id), {
-      contentId, revisionId: revision.id, basedOnRevisionId: base.id, plan, mode: "new",
+      contentId, revisionId: revision.id, basedOnRevisionId: planSource.id, plan, mode: "new",
     });
     persistState(state);
     return { revision, job: handle(job) };
@@ -775,6 +887,10 @@ export const mockStore = {
     const state = readState();
     const { content, revision } = contentVersion(state, contentId, revisionId);
     const hasFinal = Boolean(verifiedRender(revision, "final"));
+    // An uploaded version is used with its own file: it has no plan to render one from.
+    if (!hasFinal && isUploadedVersion(revision)) {
+      throw new ApiClientError(409, "upload_missing", "El vídeo subido de esta versión no superó sus controles. Súbelo otra vez.");
+    }
     if (!hasFinal && !revision.editPlan) {
       throw new ApiClientError(409, "render_inputs_missing",
         "Esta versión es antigua y no conserva los datos con los que se generó. Crea otra versión para poder usarla en alta calidad.");

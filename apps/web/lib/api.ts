@@ -45,6 +45,8 @@ import {
   type SaveUmamiConfigResponse,
   type SocialAnalyticsResponse,
   type UseRevisionResult,
+  type UploadVersionResult,
+  type RequestVersionUploadBody,
   type StyleRule,
   type UpdateBusinessBody,
   type UpdateRuleAttachmentBody,
@@ -681,6 +683,31 @@ export function createApiClient(options: ApiClientOptions = {}) {
         bodySchema: API_ROUTES.reviseContent.body,
         resSchema: API_ROUTES.reviseContent.res,
       });
+    },
+
+    /** Ticket to PUT a finished video (MP4 or MOV, up to 500 MB) that becomes the next version of this content. */
+    async requestVersionUpload(contentId: string, body: RequestVersionUploadBody): Promise<UploadTicketResult> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API real para subir un vídeo.");
+      return request("requestVersionUpload", {
+        params: { contentId }, body,
+        bodySchema: routes.requestVersionUpload.body,
+        resSchema: UploadTicket.extend({ uploadUrl: HttpUrl }),
+      });
+    },
+
+    /** Confirms the uploaded video: the API refuses it on a blocker or queues the `import_version` job that makes the version. */
+    async completeVersionUpload(contentId: string, objectKey: string): Promise<UploadVersionResult> {
+      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API real para subir un vídeo.");
+      return request("completeVersionUpload", {
+        params: { contentId }, body: { objectKey },
+        bodySchema: routes.completeVersionUpload.body,
+        resSchema: routes.completeVersionUpload.res,
+      });
+    },
+
+    /** The demo keeps no file: it simulates the processing of the video with the same rules. */
+    demoVersionUpload(contentId: string, file: File): UploadVersionResult {
+      return mockStore.uploadVersion(contentId, { fileName: file.name, sizeBytes: file.size, mime: file.type || "application/octet-stream" });
     },
 
     async deliverableUrl(deliverableId: string): Promise<SignedUrlResult> {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { verifiedRender } from "@mos/schemas";
 import { ApiClientError } from "../lib/api-error.ts";
 import { DEMO_IDS } from "../lib/mock-data.ts";
 import { mockStore, resetMockState } from "../lib/mock-store.ts";
@@ -7,16 +8,24 @@ const contentId = DEMO_IDS.contentOvenReel;
 const feedback = (revisionId: string, text = "Empieza con la pizza entrando al horno") =>
   mockStore.sendFeedback(contentId, { revisionId, feedback: text, learnRule: false });
 
-function conflictCode(run: () => unknown): string | undefined {
+function refusal(run: () => unknown): ApiClientError {
   try {
     run();
   } catch (error) {
     expect(error).toBeInstanceOf(ApiClientError);
-    expect((error as ApiClientError).status).toBe(409);
-    return (error as ApiClientError).code;
+    return error as ApiClientError;
   }
-  throw new Error("expected a conflict");
+  throw new Error("expected a refusal");
 }
+
+function conflictCode(run: () => unknown): string | undefined {
+  const error = refusal(run);
+  expect(error.status).toBe(409);
+  return error.code;
+}
+
+const upload = (fileName = "reel-final.mp4", sizeBytes = 48_000_000, mime = "video/mp4") =>
+  mockStore.uploadVersion(contentId, { fileName, sizeBytes, mime });
 
 const STORAGE_KEY = "mos_web_mock_state_v4";
 /** Changes the stored demo state behind the store's back, as another tab or a late render would. */
@@ -151,5 +160,71 @@ describe("mock store versions (same rules as the API)", () => {
   it("asks for changes before creating a version and rejects a version from the history", () => {
     expect(conflictCode(() => mockStore.reviseContent(contentId, { revisionId: DEMO_IDS.revOven2 }))).toBe("correction_missing");
     expect(conflictCode(() => mockStore.reviseContent(contentId, { revisionId: DEMO_IDS.revOven1 }))).toBe("stale_revision");
+  });
+  it("processes an uploaded video into the next version, which is used at once", () => {
+    const { job, warnings } = upload();
+    expect(job.status).toBe("queued");
+    expect(warnings).toEqual([]);
+    let { content, revisions } = mockStore.getContent(contentId);
+    expect(content).toMatchObject({ status: "rendering", currentRevisionId: DEMO_IDS.revOven2, inUseRevisionId: DEMO_IDS.revOven2 });
+    expect(revisions).toHaveLength(2);
+    // While it is processed: no other upload and no other version.
+    expect(conflictCode(() => upload())).toBe("content_rendering");
+    expect(conflictCode(() => feedback(DEMO_IDS.revOven2))).toBe("content_rendering");
+    expect(conflictCode(() => mockStore.reviseContent(contentId, { revisionId: DEMO_IDS.revOven2 }))).toBe("content_rendering");
+
+    ({ content, revisions } = finishRenders());
+    const v3 = revisions.at(-1)!;
+    expect(v3.editPlan).toBeUndefined();
+    expect(v3).toMatchObject({ number: 3, origin: "upload", upload: { fileName: "reel-final.mp4", sizeBytes: 48_000_000, converted: false, jobId: job.jobId } });
+    expect(verifiedRender(v3, "final")).toBeDefined();
+    expect(verifiedRender(v3, "preview")).toMatchObject({ width: 720, height: 1280 });
+    expect(content).toMatchObject({ status: "ready", currentRevisionId: v3.id, inUseRevisionId: DEMO_IDS.revOven2 });
+    expect(mockStore.getJob(job.jobId)).toMatchObject({ type: "import_version", status: "completed" });
+
+    const used = mockStore.useRevision(contentId, v3.id);
+    expect(used.job).toBeUndefined();
+    expect(used.content).toMatchObject({ inUseRevisionId: v3.id, pendingUseRevisionId: undefined });
+  });
+
+  it.each([
+    ["larger than 500 MB", () => upload("largo.mp4", 500 * 1024 ** 2 + 1), 422, "upload_rejected", "El vídeo supera 500 MB."],
+    ["not MP4 or MOV", () => upload("reel.avi", 1000, "video/x-msvideo"), 415, "unsupported_media", "Sube un vídeo MP4 o MOV."],
+    ["of another type than its name", () => upload("reel.mp4", 1000, "image/png"), 415, "unsupported_media", "El formato o tipo de material no está admitido."],
+  ])("refuses a video %s like the API", (_case, run, status, code, message) => {
+    expect(refusal(run)).toMatchObject({ status, code, message });
+    expect(mockStore.getContent(contentId).content.status).toBe("ready");
+  });
+
+  it("refuses working on an uploaded version and creates the next version from the latest generated one", () => {
+    upload();
+    const { revisions } = finishRenders();
+    const v3 = revisions.at(-1)!;
+    feedback(v3.id, "Más corto");
+    expect(conflictCode(() => mockStore.reviseContent(contentId, { revisionId: v3.id, mode: "replace" }))).toBe("uploaded_version");
+    const { revision: v4 } = mockStore.reviseContent(contentId, { revisionId: v3.id });
+    const v2 = revisions.find((rev) => rev.id === DEMO_IDS.revOven2)!;
+    expect(v4).toMatchObject({ number: 4, origin: "generated", editPlan: v2.editPlan });
+    const { content } = finishRenders();
+    expect(content).toMatchObject({ status: "ready", currentRevisionId: v4.id });
+  });
+
+  it("refuses another generated version when the content only has uploaded videos, and an upload without its file", () => {
+    tamper((state) => {
+      state.revisions = state.revisions.map((rev) => rev.contentId === contentId ? { ...rev, origin: "upload", editPlan: undefined } : rev);
+    });
+    feedback(DEMO_IDS.revOven2);
+    expect(conflictCode(() => mockStore.reviseContent(contentId, { revisionId: DEMO_IDS.revOven2 }))).toBe("no_generated_version");
+    // v1 has a preview but no HQ file: as an upload it has nothing to render one from.
+    expect(conflictCode(() => mockStore.useRevision(contentId, DEMO_IDS.revOven1))).toBe("upload_missing");
+  });
+
+  it("keeps no version when the processing of an upload no longer applies, and releases the content", () => {
+    const { job } = upload();
+    tamper((state) => { state.contents = state.contents.map((item) => item.id === contentId ? { ...item, status: "ready" } : item); });
+    const { content, revisions } = finishRenders();
+    expect(mockStore.getJob(job.jobId)).toMatchObject({ status: "failed", error: { code: "stale_revision" } });
+    expect(revisions).toHaveLength(2);
+    expect(content).toMatchObject({ status: "ready", currentRevisionId: DEMO_IDS.revOven2 });
   });
 });
