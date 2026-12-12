@@ -4,7 +4,7 @@ import { EditPlan, RenderKind, RevisionMode } from "./edit-plan.ts";
 import { FileLocation, Transcript } from "./media.ts";
 import { EditingPreferences } from "./business.ts";
 import { normalizeCampaignStatus, normalizeContent, normalizeContentStatus } from "./legacy.ts";
-import { MAX_VERSION_UPLOAD_BYTES, RevisionUpload } from "./version-upload.ts";
+import { MAX_VERSION_UPLOAD_BYTES, RevisionUpload, UploadIssue } from "./version-upload.ts";
 
 export const Platform = z.enum(["instagram", "facebook", "tiktok", "youtube", "website", "google_business"]);
 
@@ -135,6 +135,22 @@ export const ImportVersionJobInput = z.object({
   sha256: Sha256,
 });
 export type ImportVersionJobInput = z.infer<typeof ImportVersionJobInput>;
+
+/**
+ * What a worker reports when an `import_version` job of a browser upload succeeds. The deliverables carry no
+ * `revisionId`: the API creates the version with both of them in one step. The final file is the uploaded object
+ * itself unless `converted`.
+ */
+export const ImportVersionJobResult = z.object({
+  converted: z.boolean(),
+  sourceCodec: z.string().max(40).optional(),
+  warnings: z.array(UploadIssue).max(10),
+  final: Deliverable.omit({ revisionId: true }),
+  preview: Deliverable.omit({ revisionId: true }),
+  posterPath: z.string().optional(),
+  storyboardPaths: z.array(z.string()).max(10).optional(),
+});
+export type ImportVersionJobResult = z.infer<typeof ImportVersionJobResult>;
 
 /** How a version was made: rendered here from an edit plan, or uploaded as a finished video. */
 export const RevisionOrigin = z.enum(["generated", "upload"]);

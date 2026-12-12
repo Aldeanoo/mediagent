@@ -314,6 +314,10 @@ export const API_ROUTES = {
   reviseContent: { method: "POST", path: "/v1/contents/:contentId/revise", body: ReviseContentBody, res: ReviseContentResult },
   sendFeedback: { method: "POST", path: "/v1/contents/:contentId/feedback", body: FeedbackBody, res: z.object({ job: JobHandle.optional(), rule: StyleRule.optional() }) },
   useRevision: { method: "POST", path: "/v1/contents/:contentId/use", body: UseRevisionBody, res: UseRevisionResult },
+  /** ticket to PUT a finished video (up to `MAX_VERSION_UPLOAD_BYTES`) that becomes the next version */
+  requestVersionUpload: { method: "POST", path: "/v1/contents/:contentId/version-upload", body: RequestVersionUploadBody, res: UploadTicket },
+  /** probes the uploaded video, refuses it on a blocker, and queues the `import_version` job that creates the version */
+  completeVersionUpload: { method: "POST", path: "/v1/contents/:contentId/version-upload/complete", body: CompleteVersionUploadBody, res: UploadVersionResult },
   deliverableUrl: { method: "GET", path: "/v1/deliverables/:deliverableId/url", res: SignedUrl },
   /** poster / storyboard / contact sheet of an asset or revision; `?file=poster|storyboard-01..10` */
   assetPosterUrl: { method: "GET", path: "/v1/assets/:assetId/poster-url", res: SignedUrl },
@@ -329,6 +333,8 @@ export const API_ROUTES = {
   createJob: { method: "POST", path: "/v1/jobs", body: CreateJobBody, res: JobHandle },
   workerClaim: { method: "POST", path: "/v1/worker/claim", body: WorkerClaimBody, res: z.object({ job: Job.nullable() }) },
   workerAssetSource: { method: "GET", path: "/v1/jobs/:jobId/assets/:assetId/source", res: z.object({ asset: MediaAsset, source: SignedUrl }) },
+  /** the uploaded video an `import_version` job processes */
+  workerVersionSource: { method: "GET", path: "/v1/jobs/:jobId/version-source", res: z.object({ source: SignedUrl }) },
   jobProgress: { method: "POST", path: "/v1/jobs/:jobId/progress", body: JobProgressBody, res: Job },
   jobComplete: { method: "POST", path: "/v1/jobs/:jobId/complete", res: Job },
   jobFail: { method: "POST", path: "/v1/jobs/:jobId/fail", res: Job },
