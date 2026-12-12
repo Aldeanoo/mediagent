@@ -8,7 +8,7 @@ import { JobSetupError, normalizeRenderResult, prepareLocalJob, type WorkerDeps 
 
 type Client = ReturnType<typeof createApiClient>;
 
-type Outcome = { status?: "review" | "completed"; result?: Record<string, unknown> };
+type Outcome = { status?: "completed"; result?: Record<string, unknown> };
 type RunJob = (job: Job, deps: WorkerDeps & { engine?: MediaEngine }) => Promise<Outcome | Record<string, unknown> | void>;
 const leaseSeconds = 120;
 
@@ -109,8 +109,8 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
     return;
   }
   const output = outcome as Outcome;
-  const structured = output.status === "review" || output.status === "completed";
-  const status = structured ? output.status : job.type === "render_preview" ? "review" : "completed";
+  const structured = output.status === "completed";
+  const status = "completed";
   const result = structured ? output.result : outcome;
   try {
     for (let attempt = 1; ; attempt++) {

@@ -5,8 +5,8 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ApiClientError } from "@mos/sync";
-import { ContentId, Deliverable, EditPlan, Job, RevisionId, newId,
-  MAX_UPLOAD_BYTES, type IntakeDerivative, type MediaAsset, type RenderContext, type SourceFolder, type Transcript,
+import { Deliverable, EditPlan, Job, RenderJobInput, RevisionId, newId,
+  MAX_UPLOAD_BYTES, type ContentItem, type IntakeDerivative, type MediaAsset, type RenderContext, type Revision, type SourceFolder, type Transcript,
 } from "@mos/schemas";
 import type { createApiClient } from "@mos/sync";
 import { z } from "zod";
@@ -167,31 +167,43 @@ export async function prepareLocalJob(client: Client, job: Job, options: {
   await assertOutputLocation(workspaceDir, join(workspaceDir, "inventory"));
   if (job.type !== "render_preview" && job.type !== "render_final") return { job, deps };
 
-  const { contentId, revisionId } = z.object({ contentId: ContentId, revisionId: RevisionId }).parse(job.input);
+  const input = RenderJobInput.safeParse(job.input);
+  if (!input.success) throw new JobSetupError("invalid_job_input", "La tarea de render no identifica una versión válida.");
   const [{ content, revisions }, { preferences }] = await Promise.all([
-    client("getContent", { params: { contentId }, signal: options.signal }),
+    client("getContent", { params: { contentId: input.data.contentId }, signal: options.signal }),
     client("getBusiness", { params: { businessId: job.businessId }, signal: options.signal }),
   ]);
-  const revision = revisions.find(({ id }) => id === revisionId);
-  if (content.businessId !== job.businessId || !revision || content.currentRevisionId !== revision.id
-    || (job.type === "render_final" && content.approvedRevisionId !== revision.id)) {
-    throw new JobSetupError("stale_revision", "El trabajo corresponde a una revisión que ya cambió.");
-  }
-  const plan = EditPlan.safeParse(revision.editPlan ?? job.input.plan);
-  if (!plan.success) throw new JobSetupError("plan_missing", "La revisión no tiene un plan de edición válido.");
+  const plan = renderPlan(job, input.data, content, revisions.find(({ id }) => id === input.data.revisionId));
   // Keep the staging path short for FFmpeg libraries that still use MAX_PATH on Windows.
   await assertOutputLocation(workspaceDir, outDir);
-  const closingCardPath = plan.data.closingCard.enabled
+  const closingCardPath = plan.closingCard.enabled
     ? await optionalLocalFile(workspaceDir, preferences.editing.closingCard.assetPath)
     : undefined;
-  const musicPath = plan.data.music?.source === "local"
-    ? await optionalLocalFile(workspaceDir, plan.data.music.trackRef)
+  const musicPath = plan.music?.source === "local"
+    ? await optionalLocalFile(workspaceDir, plan.music.trackRef)
     : undefined;
   deps.getRenderContext = async () => ({
     workspaceDir, outDir, getAsset, getTranscript: (id) => workspace.transcript(id), editing: preferences.editing,
     closingCardPath, musicPath, onProgress: options.onProgress, signal: options.signal,
   });
-  return { job: { ...job, input: { ...job.input, plan: plan.data } }, deps };
+  return { job: { ...job, input: { ...job.input, plan } }, deps };
+}
+
+/**
+ * The plan to render, once the version is still the one the job was asked for. A preview renders the current
+ * version, never one in use or waiting to be; a rework renders the plan it carries. An HQ render may belong to any
+ * version: the API checks at completion that its plan did not change.
+ */
+export function renderPlan(job: Job, input: RenderJobInput, content: ContentItem, revision: Revision | undefined): EditPlan {
+  const stale = () => new JobSetupError("stale_revision", "El trabajo corresponde a una versión que ya cambió.");
+  if (content.businessId !== job.businessId || !revision || revision.contentId !== content.id) throw stale();
+  if (job.type === "render_preview" && (content.currentRevisionId !== revision.id || content.inUseRevisionId === revision.id
+    || content.pendingUseRevisionId === revision.id || (input.mode === "replace" && revision.preview?.id !== input.replacesPreviewId))) {
+    throw stale();
+  }
+  const plan = EditPlan.safeParse(input.mode === "replace" ? input.plan : revision.editPlan ?? input.plan);
+  if (!plan.success) throw new JobSetupError("plan_missing", "La versión no tiene un plan de edición válido.");
+  return plan.data;
 }
 
 export function normalizeRenderResult(job: Job, deps: WorkerDeps, result: unknown) {
