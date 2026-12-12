@@ -1,15 +1,15 @@
 ---
 name: quality-control
-description: Revisa una preview o un final de Marketing OS antes de enseñarlo o entregarlo, contra los controles técnicos y las reglas del negocio. Úsala siempre tras render_preview o render_final.
+description: Revisa una preview o un archivo en alta calidad de Marketing OS antes de enseñarlo o entregarlo, contra los controles técnicos y las reglas del negocio. Úsala siempre tras render_preview y cuando termine el render en alta calidad que encola use_revision.
 ---
 
 # Control de calidad
 
-Revisa siempre el entregable con datos objetivos del motor y con inspección visual del storyboard antes de enseñarlo al usuario o aprobar el máster.
+Revisa siempre el entregable con datos objetivos del motor y con inspección visual del storyboard antes de enseñarlo al usuario o entregarlo.
 
 ## 1. Controles automáticos del motor
 
-1. Llama a `get_content` y lee `preview.qa` o `final.qa` en la revisión actual.
+1. Llama a `get_content` y lee `preview.qa` o `final.qa` (el archivo en alta calidad) en la versión que revisas.
 2. Verifica duración, resolución, FPS, códecs, `sdr_bt709`, decodificación completa (`full_decode`) y trazabilidad (`render_provenance`, que contrasta el SHA-256 del MP4 con el comprobante del render y los insumos esperados).
 3. Si hay subtítulos, comprueba `subtitle_content` y `subtitle_timeline` (sin solapamientos y terminados antes del cierre).
 4. Si `requireNarrationContinuity` está activo, revisa `narration_source_cuts`, `narration_words`, `audio_encoded_words`, `audio_loudness`, `audio_true_peak` y el aviso `narration_pauses` (umbral ≤ 1,6 s entre palabras).

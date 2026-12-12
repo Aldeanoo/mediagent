@@ -1,6 +1,6 @@
 ---
 name: ugc-video-editing
-description: Diseña y revisa reels verticales a partir del inventario de un negocio con Marketing OS (plan de edición → preview 720p → correcciones → aprobación → final). Úsala para "saca reels", "haz un vídeo de…", "cambia esto del vídeo" o cuando el usuario corrige una preview.
+description: Diseña y revisa reels verticales a partir del inventario de un negocio con Marketing OS (plan de edición → preview 720p → correcciones → versión en uso → alta calidad). Úsala para "saca reels", "haz un vídeo de…", "cambia esto del vídeo" o cuando el usuario corrige una preview.
 ---
 
 # Edición de reels
@@ -42,14 +42,14 @@ Escribes un **EditPlan** (JSON) y el motor lo renderiza. Tú no ejecutas FFmpeg.
 
 ## Ciclo
 
-1. `render_preview` (crea la revisión n+1 y devuelve un `jobId`), `wait_for_jobs` y después `get_content`. Revisa el QA y el storyboard antes de enseñarlo.
+1. `render_preview` (crea la versión n+1 y devuelve un `jobId`), `wait_for_jobs` y después `get_content`. Revisa el QA y el storyboard antes de enseñarlo.
 2. Usa `get_panel_snapshot` con `focusContentId`. Envía `setSnapshot` a `marketing_os__set_snapshot`, cada ficha de `upsertContents` a `marketing_os__upsert_content` y luego llama a `marketing_os__focus_content` con `autoplay: true`. El panel puede conservar una copia de reproducción más ligera. El original de cada entrega queda en su carpeta de revisión.
-3. Si el usuario corrige, llama a `request_changes` con el ID de la revisión actual y copia el feedback. Usa `learnRule: true` y una formulación reutilizable en `ruleText` para preferencias persistentes. Para un cambio puntual usa `learnRule: false`. Relee las reglas con `get_business`, aplica el cambio al montaje y añade el ID de la regla devuelta a `rulesApplied` en la nueva revisión.
-4. Lee las decisiones del panel con `marketing_os__get_pending_decisions`. Resuelve su número de versión al ID devuelto por `get_content`, transmite el valor de `learnRule` y confirma las decisiones aplicadas con `marketing_os__ack_decisions`.
-5. Tras la aprobación explícita, usa `approve_revision` para la revisión actual con QA superado y después `render_final` desde los originales. Comprueba el QA del final y actualiza el panel con la entrega verificada.
+3. Si el usuario corrige, llama a `request_changes` con el ID de la versión actual y copia el feedback. Guardar la corrección no cambia el estado de la pieza ni la versión en uso. Usa `learnRule: true` y una formulación reutilizable en `ruleText` para preferencias persistentes. Para un cambio puntual usa `learnRule: false`. Relee las reglas con `get_business`, aplica el cambio al montaje y añade el ID de la regla devuelta a `rulesApplied` en el plan nuevo. Por defecto, `render_preview` crea otra versión (`mode: "new"`). Usa `mode: "replace"` solo si el usuario pide trabajar en la actual: conserva su plan y su preview hasta que el render nuevo termina bien. Una versión en uso o pendiente de uso no se rehace (`version_in_use`); crea otra.
+4. Lee las decisiones del panel con `marketing_os__get_pending_decisions`. Resuelve su número de versión al ID devuelto por `get_content`. Tramita `use_revision` con la herramienta `use_revision`. En `request_changes`, transmite el valor de `learnRule` y genera la versión con el `mode` indicado (`new` si falta). Confirma las decisiones aplicadas con `marketing_os__ack_decisions`.
+5. Cuando el usuario elija explícitamente una versión («Usar esta versión»), llama a `use_revision` con su ID. Sirve cualquier versión cuya preview superó el QA, no solo la actual. Si ya tiene su archivo en alta calidad verificado, queda en uso al momento. Si no, `use_revision` devuelve el `job` que la renderiza en alta calidad (1080p/4K) desde los originales. Mientras tanto la versión espera en `pendingUseRevisionId` («Preparando alta calidad») y la versión en uso no cambia. Sigue el trabajo con `wait_for_jobs`, comprueba el QA del archivo en alta calidad (`final.qa`) y actualiza el panel con la entrega verificada. Si el trabajo falla, vuelve a llamar a `use_revision` («Reintentar alta calidad»).
 
-La revisión fija los ajustes, las transcripciones, los hashes de los originales y los archivos de música y cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para una tarea fallida recuperable, `retry_job` conserva su ID. Si una aprobación antigua carece de insumos fijados y de final verificado, confirma con el propietario que desea volver a revisar, usa `reopen_legacy_revision` y genera una nueva preview para su aprobación.
+La versión fija los ajustes, las transcripciones, los hashes de los originales y los archivos de música y cierre. Si usaste un modelo de transcripción distinto de `large-v3`, pasa `transcriptModel` a `render_preview`. Para una tarea fallida recuperable, `retry_job` conserva su ID. Una versión antigua sin insumos fijados ni archivo en alta calidad verificado no se puede usar. Explícaselo al propietario y crea otra versión con `render_preview`.
 
 ## Honestidad
 
-Si el material no permite cumplir una regla (por ejemplo, el protagonista no habla en ningún clip), dilo antes de renderizar y propone qué grabar. No presentes como aprobado nada que el usuario no haya aprobado.
+Si el material no permite cumplir una regla (por ejemplo, el protagonista no habla en ningún clip), dilo antes de renderizar y propone qué grabar. No presentes como en uso ninguna versión que el usuario no haya elegido.
