@@ -3,32 +3,94 @@ import { ChevronDown, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { OAuthOption } from "./providers";
 
-export function OAuthOptions({ options, busy, onSelect }: {
+export function OAuthOptions({
+  options,
+  upcoming = [],
+  busy,
+  onSelect,
+}: {
   options: OAuthOption[];
+  upcoming?: OAuthOption[];
   busy: boolean;
   onSelect: (provider: OAuthOption) => void;
 }) {
-  if (options.length === 0) return null;
-  const featured = options.filter((option) => option.featured);
-  const more = options.filter((option) => !option.featured);
+  if (options.length === 0 && upcoming.length === 0) return null;
 
-  function button(option: OAuthOption) {
+  const featured = options.filter((option) => option.featured);
+  const nonFeatured = options.filter((option) => !option.featured);
+  const primaryActive = featured.length > 0 ? featured : nonFeatured;
+  const secondaryActive = featured.length > 0 ? nonFeatured : [];
+  const hasMore = secondaryActive.length > 0 || upcoming.length > 0;
+
+  function activeButton(option: OAuthOption) {
     return (
-      <Button key={option.id} className="auth-provider" type="button" variant="outline" aria-label={`Continuar con ${option.name}`} disabled={busy} onClick={() => onSelect(option)}>
-        {option.id.startsWith("custom:") ? <KeyRound size={17} aria-hidden="true" /> : (
+      <Button
+        key={option.id}
+        className="auth-provider"
+        type="button"
+        variant="outline"
+        aria-label={`Continuar con ${option.name}`}
+        disabled={busy}
+        onClick={() => onSelect(option)}
+      >
+        {option.id.startsWith("custom:") ? (
+          <KeyRound size={17} aria-hidden="true" />
+        ) : (
           <img alt="" width={18} height={18} src={`/auth/providers/${option.icon ?? option.id}.svg`} />
         )}
-        {option.name}
+        <span>{option.name}</span>
       </Button>
     );
   }
+
+  function upcomingItem(option: OAuthOption) {
+    const hasNote = Boolean(option.note);
+    return (
+      <button
+        key={option.id}
+        type="button"
+        disabled
+        aria-disabled="true"
+        className={`auth-provider auth-provider-upcoming${hasNote ? " auth-provider-wide" : ""}`}
+      >
+        <span className="auth-provider-main">
+          <img alt="" width={18} height={18} src={`/auth/providers/${option.icon ?? option.id}.svg`} />
+          <span className="auth-provider-name">{option.name}</span>
+        </span>
+        <span className="auth-provider-meta">
+          <span className="auth-upcoming-badge">Próximamente</span>
+          {option.note ? <span className="auth-provider-note">{option.note}</span> : null}
+        </span>
+      </button>
+    );
+  }
+
   return (
-    <div className="auth-social">
-      {featured.length > 0 && <div className="auth-provider-grid">{featured.map(button)}</div>}
-      {more.length > 0 && (
+    <div className="auth-social" data-testid="auth-oauth-section">
+      {primaryActive.length > 0 && (
+        <div
+          className={`auth-provider-grid${primaryActive.length === 1 ? " auth-provider-grid-single" : ""}`}
+        >
+          {primaryActive.map(activeButton)}
+        </div>
+      )}
+      {hasMore && (
         <details className="auth-more">
-          <summary>Más opciones <ChevronDown size={16} aria-hidden="true" /></summary>
-          <div className="auth-provider-grid">{more.map(button)}</div>
+          <summary>
+            <span>Más opciones</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </summary>
+          {secondaryActive.length > 0 && (
+            <div className="auth-provider-grid">{secondaryActive.map(activeButton)}</div>
+          )}
+          {upcoming.length > 0 && (
+            <div className="auth-upcoming-group">
+              <p className="auth-upcoming-heading">
+                Requieren configuración externa · Próximamente
+              </p>
+              <div className="auth-provider-grid">{upcoming.map(upcomingItem)}</div>
+            </div>
+          )}
         </details>
       )}
     </div>
