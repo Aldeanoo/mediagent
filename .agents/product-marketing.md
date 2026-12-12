@@ -28,7 +28,7 @@
 **Target companies:** Pequeños negocios con oficio visible que ya graban material real en su jornada: hostelería artesanal (pizzerías, panaderías, obradores, cafeterías de especialidad, trattorias), talleres (cerámica, carpintería, sastrería, floristería), comercio local de producto propio y estudios de servicios presenciales. Equipos de 1 a 15 personas sin departamento de marketing interno.
 
 **Decision-makers:**
-- **Dueño/a u operador principal** (por ejemplo, el pizzaiolo o la fundadora del taller): graba el material, aprueba o corrige las piezas y paga la solución.
+- **Dueño/a u operador principal** (por ejemplo, el pizzaiolo o la fundadora del taller): graba el material, revisa las versiones, elige cuál está en uso y paga la solución.
 - **Socio técnico, familiar o consultor/agencia pequeña**: instala el repositorio, vincula el equipo local con el worker o configura el agente en Deska/MCP para el negocio.
 
 **Primary use case:** Convertir una carpeta semanal de tomas grabadas con el móvil durante el servicio en reels verticales listos para publicar, fotos editadas, calendario por canal y una web estática actualizada, sin repetir cada semana las mismas correcciones de estilo ni perder horas montando vídeo a mano.
@@ -50,7 +50,7 @@
 
 | Persona | Cares about | Challenge | Value we promise |
 |---|---|---|---|
-| **Dueño de negocio con oficio** (Decision Maker / Reviewer) | Llenar mesas entre semana, recibir encargos, sonar auténtico y no dedicar la noche a editar vídeo | Graba en el móvil durante el servicio, pero los clips mueren en la galería; las agencias son caras y genéricas, y editar a mano le quita horas de oficio | Revisa previews de 720p en minutos desde la Web App o el panel de Deska, corrige en su idioma y solo aprueba lo que representa su casa |
+| **Dueño de negocio con oficio** (Decision Maker / Reviewer) | Llenar mesas entre semana, recibir encargos, sonar auténtico y no dedicar la noche a editar vídeo | Graba en el móvil durante el servicio, pero los clips mueren en la galería; las agencias son caras y genéricas, y editar a mano le quita horas de oficio | Revisa previews de 720p en minutos desde la Web App o el panel de Deska, corrige en su idioma y solo pone en uso la versión que representa su casa |
 | **Operador técnico / Creador con agente** (Technical Influencer / Implementer) | Control local de archivos, reproducibilidad, contratos estrictos y cero caja negra | Conectar FFmpeg, transcripciones, versiones y webs a mano para un cliente o negocio familiar es frágil y se rompe entre herramientas | Un núcleo con esquemas Zod, 33 herramientas MCP, worker local con leases e idempotencia y proyecto Astro reproducible en ZIP |
 | **Micro-agencia / Freelance de redes** (Champion) | Escalar cuentas locales sin rehacer el briefing cada lunes | Cada cliente repite las mismas correcciones de tono, encuadre y subtítulos por WhatsApp | Memoria editorial por negocio (`preferences.json` con `StyleRule` versionadas) y trazabilidad por ID desde la toma original hasta el informe |
 
@@ -107,7 +107,7 @@
 |---|---|
 | «La IA hace vídeos falsos o genéricos que no parecen de mi negocio» | Marketing OS no genera vídeos sintéticos: edita exclusivamente las tomas reales que tú grabas en tu local, conserva tu voz y tu color natural (`colorProfile: "natural"` con conversión HLG→SDR BT.709) y obliga a mantener al protagonista real cuando así lo define tu marca (`mustAppear: true`). |
 | «No quiero que una herramienta publique cosas sin mi permiso ni que invente precios u horarios» | Ninguna versión pasa a alta calidad ni se confirma en el calendario sin que la elijas tú (`use_revision`). Una versión nueva no sustituye a la que está en uso hasta que la eliges. Los campos que no rellenas van a `pending` y la web los muestra como «pendiente de confirmar», nunca inventados. |
-| «No tengo tiempo ni perfil técnico para aprender otro editor ni usar la terminal» | Si llevas el local, apruebas o pides cambios en español natural desde la Web App (móvil o escritorio) o desde el panel de Deska. La CLI y el servidor MCP quedan para quien prefiera trabajar con su propio agente en local. |
+| «No tengo tiempo ni perfil técnico para aprender otro editor ni usar la terminal» | Si llevas el local, revisas cada versión, pides otra en español natural y eliges «Usar esta versión» desde la Web App (móvil o escritorio) o desde el panel de Deska. La CLI y el servidor MCP quedan para quien prefiera trabajar con su propio agente en local. |
 | «Me da miedo que borre o estropee mis vídeos originales de 4K» | Las carpetas de origen autorizadas son estrictamente de solo lectura (`add_source_folder`). Todo lo derivado (proxies, previews, storyboards, exportaciones y web) se escribe en `workspaces/<slug>/` sin tocar los originales. |
 
 **Anti-persona (quién NO encaja):**

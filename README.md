@@ -16,9 +16,9 @@ El recorrido usa el negocio de ejemplo **Pizzeria Fuoco Lento**: la pizzería es
   <img src="docs/images/mvp/reel-demo.gif" width="300" alt="Fragmentos del reel de ejemplo: la pizza entra al horno, el estirado de la masa, la pizza horneada y la tarjeta de cierre">
 </p>
 
-*Fragmentos del reel de ejemplo con solo horno, masa y pizza (un plano está recortado). No es el montaje completo.*
+*Fragmentos del reel de ejemplo: horno, masa y pizza, sin caras ni tatuajes, aunque se ven manos y parte del cuerpo de quien trabaja (un plano está recortado). No es el montaje completo.*
 
-Las capturas son de la Web App en **modo demostración** (`NEXT_PUBLIC_API_MOCK=1`): los datos son de ejemplo, los trabajos se simulan y no se renderiza nada. Por privacidad, algunas miniaturas y el vídeo se sustituyeron por tomas sin personas al capturarlas.
+Las capturas son de la Web App en **modo demostración** (`NEXT_PUBLIC_API_MOCK=1`): los datos son de ejemplo, los trabajos se simulan y no se renderiza nada. Por privacidad, algunas miniaturas y el vídeo se sustituyeron por tomas sin caras ni tatuajes al capturarlas.
 
 ### 1. Inventario con los originales en solo lectura
 
@@ -38,7 +38,9 @@ Un `EditPlan` describe cortes, audio, subtítulos y cierre. El motor renderiza u
 - **Web App:** **Crear pieza** genera un primer plan y el worker enlazado lo renderiza.
 - **Panel de Deska:** muestra la vista previa y el storyboard que el agente le envía.
 
-![Storyboard de la versión v2 y su informe de control de calidad](docs/images/mvp/02-storyboard-qa.webp)
+![Storyboard de la versión v2, en uso, y el informe de control de calidad de su archivo en alta calidad](docs/images/mvp/02-storyboard-qa.webp)
+
+*La v2 de la captura ya está en uso: su informe QA corresponde al archivo en alta calidad (`1080 × 1920`), no a la vista previa de `720 × 1280`.*
 
 ### 3. Una corrección se convierte en regla del negocio
 
