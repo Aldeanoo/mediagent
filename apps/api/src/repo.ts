@@ -67,6 +67,9 @@ export interface Claim {
 export interface ListPage {
   after?: string;
   limit: number;
+  afterStamp?: string;
+  order?: "updatedAt";
+  descending?: boolean;
 }
 
 export interface Transaction {

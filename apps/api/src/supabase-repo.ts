@@ -100,20 +100,31 @@ class SupabaseTransaction implements Transaction {
     const { scope, stamp, component, version } = columns(entity);
     const rows = new Map<string, Row<E>>();
     let after = window?.after;
+    let afterStamp = window?.afterStamp;
     for (;;) {
       let query = this.client.from(tables[entity]).select("*").in(scope, businessIds);
       if (since) query = query.gt(stamp, since);
       if (until) query = query.lte(stamp, until);
-      if (after) query = query.gt("id", after);
+      if (after && window?.order === "updatedAt" && afterStamp) {
+        const operator = window.descending ? "lt" : "gt";
+        query = query.or(`${stamp}.${operator}.${afterStamp},and(${stamp}.eq.${afterStamp},id.${operator}.${after})`);
+      } else if (after) query = query.gt("id", after);
       if (component) query = query.gt(version, 0);
       const limit = window ? Math.min(500, window.limit - rows.size) : 500;
-      const page = unwrap(await query.order("id").limit(limit)) as DbValue[] | null;
+      query = window?.order === "updatedAt"
+        ? query.order(stamp, { ascending: !window.descending }).order("id", { ascending: !window.descending })
+        : query.order("id");
+      const page = unwrap(await query.limit(limit)) as DbValue[] | null;
       for (const raw of page ?? []) {
         const row = readRow(entity, raw);
         if (row) rows.set(row.id, row);
       }
       if (!page?.length || (window && rows.size >= window.limit)) break;
       after = page.at(-1)?.id;
+      if (window?.order === "updatedAt") {
+        const last = page.at(-1);
+        afterStamp = last?.[stamp] as string | undefined;
+      }
     }
     if (window) return [...rows.values()];
     for (const [identity, row] of this.staged) {

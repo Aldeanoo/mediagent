@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
-import { API_ROUTES, Job, newId } from "@mos/schemas";
+import { API_ROUTES, Job, MediaAsset, newId } from "@mos/schemas";
 import { createClient } from "@supabase/supabase-js";
 import { expect, test, vi } from "vitest";
 import { createApp } from "../src/app.ts";
@@ -67,8 +67,13 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     `);
     await applyMigrationsTwice(db);
     expect((await db.query<{ indexname: string }>(
-      "select indexname from pg_indexes where schemaname='public' and indexname='jobs_website_build_latest'")).rows)
-      .toEqual([{ indexname: "jobs_website_build_latest" }]);
+      "select indexname from pg_indexes where schemaname='public' and indexname = any($1::text[]) order by indexname",
+      [["assets_business_updated_id", "jobs_business_updated_id", "jobs_website_build_latest"]])).rows)
+      .toEqual([
+        { indexname: "assets_business_updated_id" },
+        { indexname: "jobs_business_updated_id" },
+        { indexname: "jobs_website_build_latest" },
+      ]);
     await db.exec("set mos.seed_user_id = '00000000-0000-4000-8000-000000000001'");
     await db.exec(await readFile(new URL("../../../supabase/seed.sql", import.meta.url), "utf8"));
     const publication = await db.query<{ tablename: string }>(
@@ -114,6 +119,19 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     });
     const headers = { Authorization: "Bearer user", "Content-Type": "application/json" };
     const profileUrl = "/v1/businesses/" + businessId;
+    const pageAssets = [0, 1].map((n) => MediaAsset.parse({
+      id: newId("asset"), businessId, sha256: String(n + 1).repeat(64), kind: "video", fileName: `page-${n}.mov`,
+      sizeBytes: 1200, probe: {}, importedAt: now,
+    }));
+    for (const asset of pageAssets) await db.query("insert into public.assets(id,business_id,data) values ($1,$2,$3)", [asset.id, businessId, asset]);
+    const assetPage = await app.request(profileUrl + "/assets?limit=1", { headers });
+    const firstAssetPage = await assetPage.json() as Array<{ id: string }>;
+    const nextAssetCursor = assetPage.headers.get("X-Next-Cursor");
+    expect(firstAssetPage).toHaveLength(1);
+    expect(nextAssetCursor).toBeTruthy();
+    const nextAssetPage = await app.request(profileUrl + "/assets?limit=1&cursor=" + encodeURIComponent(nextAssetCursor!), { headers });
+    expect((await nextAssetPage.json() as Array<{ id: string }>)).toHaveLength(1);
+    expect(nextAssetPage.headers.get("X-Next-Cursor")).toBeNull();
     const build = await app.request(profileUrl + "/website/build", {
       method: "POST", headers, body: JSON.stringify({}),
     });
@@ -130,7 +148,7 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     const base = await app.request("/v1/sync/pull?businessId=" + businessId, { headers });
     const initial = await base.json() as { cursor: string; changes: { entity: string; id: string }[] };
     expect(initial.changes.map(({ entity }) => entity)).toEqual([
-      "business", "brand", "preferences", "campaign", "content", "content", "revision", "job", "job", "calendar",
+      "business", "brand", "preferences", "asset", "asset", "campaign", "content", "content", "revision", "job", "job", "calendar",
     ]);
     const pageUrl = "/v1/sync/pull?businessId=" + businessId + "&limit=2";
     const paged: typeof initial.changes = [];
