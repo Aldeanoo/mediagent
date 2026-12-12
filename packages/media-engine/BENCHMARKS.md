@@ -27,7 +27,8 @@ NVENC y libx264 superaron sus codificaciones de prueba. QSV y AMF estaban listad
 pnpm -r typecheck
 pnpm -r test
 $env:MOS_REAL_FOOTAGE = '1'
+$env:MOS_REAL_FOOTAGE_DIR = 'ruta-absoluta-al-lote-autorizado'
 pnpm --filter @mos/media-engine exec vitest run test/real-footage.test.ts
 ```
 
-La prueba con originales usa `C:/Users/Aldea/Desktop/0112` o el directorio autorizado indicado por `MOS_REAL_FOOTAGE_DIR`. Los argumentos exactos de las llamadas a FFmpeg del render se registran en `real-footage/render.json`.
+La prueba con originales usa el directorio autorizado indicado por `MOS_REAL_FOOTAGE_DIR`. Los argumentos exactos de las llamadas a FFmpeg del render se registran en `real-footage/render.json`.
