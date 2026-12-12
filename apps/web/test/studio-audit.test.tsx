@@ -319,6 +319,51 @@ it("creates another version from the feedback saved on the current version, keep
   expect(await screen.findByRole("radio", { name: /^v2/ })).toHaveTextContent("En uso");
 });
 
+it("drops the notice of a new version once its preview is ready", async () => {
+  const content = demoContent();
+  const revision = demoRevisions().find((item) => item.id === content.currentRevisionId)!;
+  const next = { ...revision, id: newId("revision"), number: revision.number + 1, preview: undefined, final: undefined };
+  const rendering = { ...content, currentRevisionId: next.id, status: "rendering" as const };
+  vi.mocked(api.sendFeedback).mockResolvedValue({});
+  vi.mocked(api.reviseContent).mockImplementation(async () => {
+    vi.mocked(api.getContent).mockResolvedValue({ content: rendering, revisions: [...demoRevisions(), next] });
+    return { revision: next, job: { jobId: newId("job"), status: "queued" } };
+  });
+  renderDetail(content);
+  await openChangeForm("Acorta el inicio");
+  fireEvent.click(screen.getByRole("button", { name: "Enviar cambios" }));
+  const notice = `Versión v${next.number} creada. Se está generando su vista previa.`;
+  expect(await screen.findByText(notice)).toBeVisible();
+
+  const ready = { ...next, preview: revision.preview && { ...revision.preview, revisionId: next.id } };
+  vi.mocked(api.getContent).mockResolvedValue({ content: { ...rendering, status: "ready" }, revisions: [...demoRevisions(), ready] });
+  fireEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+  expect(await screen.findByText("Lista")).toBeVisible();
+  expect(screen.queryByText(notice)).not.toBeInTheDocument();
+
+  // A later render of the same version does not bring the old notice back.
+  vi.mocked(api.getContent).mockResolvedValue({ content: rendering, revisions: [...demoRevisions(), ready] });
+  fireEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+  expect(await screen.findByText("Generando")).toBeVisible();
+  expect(screen.queryByText(notice)).not.toBeInTheDocument();
+});
+
+it("offers to retry a failed preview only when the render will not retry by itself", async () => {
+  const content = demoContent({ status: "rendering", inUseRevisionId: DEMO_IDS.revOven1 });
+  const preview = (patch: Partial<Job>): Job => ({
+    ...fixtures.jobs[0]!, id: newId("job"), type: "render_preview", status: "failed",
+    input: { contentId: content.id, revisionId: content.currentRevisionId }, ...patch,
+  });
+  const waiting = preview({ attempts: 1, maxAttempts: 3, error: { code: "lease", message: "Reintento automático", retryable: true } });
+  const { rerender } = renderDetail(content, [waiting]);
+  expect(await screen.findByText("Generando")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Reintentar vista previa" })).not.toBeInTheDocument();
+
+  const stopped = preview({ attempts: 3, maxAttempts: 3, error: { code: "render_failed", message: "Falló", retryable: false } });
+  rerender(<ContentDetail contentId={content.id} businessId={content.businessId} jobs={[stopped]} rules={[]} />);
+  expect(await screen.findByRole("button", { name: "Reintentar vista previa" })).toBeEnabled();
+});
+
 it("works on the current version in place when it is not in use", async () => {
   const content = demoContent({ inUseRevisionId: DEMO_IDS.revOven1 });
   const current = demoRevisions().find((item) => item.id === content.currentRevisionId)!;

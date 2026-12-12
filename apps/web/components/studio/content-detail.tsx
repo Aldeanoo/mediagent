@@ -28,7 +28,7 @@ import type {
   RevisionMode,
   StyleRule,
 } from "@mos/schemas";
-import { newVersionBlocker, reworkBlocker, useBlocker, verifiedRender } from "@mos/schemas";
+import { isJobActive, newVersionBlocker, pendingUseState, reworkBlocker, useBlocker, verifiedRender } from "@mos/schemas";
 import { api, ApiClientError } from "@/lib/api";
 import { useSignedMedia } from "@/hooks/use-signed-media";
 import { isExpired } from "@/lib/signed-media";
@@ -70,7 +70,6 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { pendingUseState } from "@/lib/versions";
 import { FeedbackForm, type FeedbackFormPayload } from "./feedback-form.tsx";
 import { RevisionRecovery } from "./revision-recovery.tsx";
 import {
@@ -201,6 +200,8 @@ export function ContentDetail({
   const [error, setError] = React.useState<string | null>(null);
   const [actionBusy, setActionBusy] = React.useState(false);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
+  /** The version whose preview the person just asked for. Its notice only holds while that preview renders. */
+  const [renderNotice, setRenderNotice] = React.useState<{ revisionId: string; number: number; mode: RevisionMode } | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
   /** Last rework that failed, so the person can try again or give a manual plan. */
   const [recovery, setRecovery] = React.useState<{ revisionId: string; mode: RevisionMode } | null>(null);
@@ -340,11 +341,7 @@ export function ContentDetail({
       setRecovery(null);
       await loadContent(true);
       setSelectedRevId(null);
-      setActionMessage(
-        mode === "replace"
-          ? `Generando de nuevo v${revision.number}. Su vista previa anterior se conserva hasta que termine.`
-          : `Versión v${revision.number} creada. Se está generando su vista previa.`
-      );
+      setRenderNotice({ revisionId: revision.id, number: revision.number, mode });
       toast.success(mode === "replace" ? `Generando de nuevo v${revision.number}` : `Versión v${revision.number} creada`);
       onDataChanged?.();
       return job;
@@ -410,6 +407,14 @@ export function ContentDetail({
       setActionBusy(false);
     }
   };
+
+  const noticeRendering = Boolean(
+    renderNotice && content?.status === "rendering" && content.currentRevisionId === renderNotice.revisionId
+  );
+  // Once that preview is no longer rendering the notice is over; a later render of the same version must not bring it back.
+  React.useEffect(() => {
+    if (renderNotice && content && !noticeRendering) setRenderNotice(null);
+  }, [renderNotice, content, noticeRendering]);
 
   // The demo has no live updates: while a simulated render runs, read the piece again.
   const waitingForRender = Boolean(
@@ -787,6 +792,16 @@ export function ContentDetail({
                     {actionMessage}
                   </div>
                 ) : null}
+                {renderNotice && noticeRendering ? (
+                  <div
+                    role="status"
+                    className="rounded-lg border border-success/25 bg-success-soft px-3.5 py-2.5 text-xs text-foreground"
+                  >
+                    {renderNotice.mode === "replace"
+                      ? `Generando de nuevo v${renderNotice.number}. Su vista previa anterior se conserva hasta que termine.`
+                      : `Versión v${renderNotice.number} creada. Se está generando su vista previa.`}
+                  </div>
+                ) : null}
 
                 {pendingRevision && highQuality === "preparing" ? (
                   <p role="status" className="text-xs text-muted-foreground">
@@ -916,7 +931,9 @@ export function ContentDetail({
                 {!api.isMock &&
                 content.currentRevisionId === activeRevision.id &&
                 content.status === "rendering" &&
-                previewJob?.status === "failed" ? (
+                previewJob?.status === "failed" &&
+                // A failed render waiting for its automatic retry still holds the version; the API refuses another.
+                !isJobActive(previewJob) ? (
                   <div>
                     <Button
                       type="button"

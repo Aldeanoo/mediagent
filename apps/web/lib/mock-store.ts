@@ -32,8 +32,10 @@ import {
   analyticsSearchEntries,
   chooseVersion,
   feedbackBlocker,
+  isJobActive,
   newId,
   newVersionBlocker,
+  renderTargetBlocker,
   reworkBlocker,
   settleFinalRender,
   settledContentStatus,
@@ -71,7 +73,7 @@ import {
 import { createInitialMockState, DEMO_IDS, type MockState } from "./mock-data.ts";
 import { scoreTextMatch } from "./search-index.ts";
 import { ApiClientError } from "./api-error.ts";
-import { isJobActive, revisionSearchStatus } from "./versions.ts";
+import { revisionSearchStatus } from "./versions.ts";
 
 const DEMO_TRANSCRIPTS: Record<string, string> = {
   ast_01M9HS07T9EV996WYQGZECBK35:
@@ -245,6 +247,24 @@ function simulatedFile(state: MockState, source: Deliverable, revision: Revision
   });
 }
 
+/**
+ * A simulated render that ends without a file. A preview of the current version releases the content from
+ * `rendering`, as the API does when a preview job fails.
+ */
+function failSimulatedRender(state: MockState, job: Job, error: { code: string; message: string }): Job {
+  const now = nowIso();
+  const failed = Job.parse({ ...job, status: "failed", progress: 0, updatedAt: now, finishedAt: now, error: { ...error, retryable: false } });
+  const stored = state.contents.find((item) => item.id === job.input.contentId);
+  const content = stored && ContentItem.parse(stored);
+  const othersActive = state.jobs.some((other) => other.id !== job.id && other.type === "render_preview"
+    && other.input.contentId === job.input.contentId && other.input.revisionId === content?.currentRevisionId && isJobActive(Job.parse(other)));
+  if (job.type === "render_preview" && content?.status === "rendering" && content.currentRevisionId === job.input.revisionId && !othersActive) {
+    const current = state.revisions.find((item) => item.id === content.currentRevisionId);
+    updateContent(state, { ...content, status: settledContentStatus(current && Revision.parse(current)), updatedAt: now });
+  }
+  return failed;
+}
+
 function finishSimulatedRender(state: MockState, job: Job): Job {
   const now = nowIso();
   const stored = state.revisions.find((item) => item.id === job.input.revisionId);
@@ -255,19 +275,14 @@ function finishSimulatedRender(state: MockState, job: Job): Job {
   const source = sourceRow && Revision.parse(sourceRow);
   const sourceFile = source && (verifiedRender(source, "preview") ?? verifiedRender(source, "final"));
   if (!revision || !contentRow || !source || !sourceFile) {
-    return Job.parse({
-      ...job, status: "failed", progress: 0, updatedAt: now, finishedAt: now,
-      error: { code: "demo_source_missing", message: "La demostración no tiene un vídeo del que partir.", retryable: false },
-    });
+    return failSimulatedRender(state, job, { code: "demo_source_missing", message: "La demostración no tiene un vídeo del que partir." });
   }
   let content = ContentItem.parse(contentRow);
   let file: Deliverable;
-  if (job.type === "render_final" && planKey(revision.editPlan) !== planKey(job.input.plan)) {
-    return Job.parse({
-      ...job, status: "failed", progress: 0, updatedAt: now, finishedAt: now,
-      error: { code: "stale_revision", message: "La versión cambió desde que se pidió su alta calidad.", retryable: false },
-    });
-  }
+  // The same rules as the API: a render only lands on the version as it was asked for, and never over an HQ file.
+  const kind = job.type === "render_final" ? "final" : "preview";
+  const blocker = renderTargetBlocker(kind, job.input, content, revision, planKey(revision.editPlan) === planKey(job.input.plan));
+  if (blocker) return failSimulatedRender(state, job, blocker);
   if (job.type === "render_final") {
     file = simulatedFile(state, sourceFile, revision, "final");
     replaceRevision(state, { ...revision, final: file });
