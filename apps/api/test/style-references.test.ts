@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "vitest";
 import { API_ROUTES, BusinessBundle, Job, newId } from "@mos/schemas";
-import { ObjectStorage } from "@mos/storage";
+import { objectKey, ObjectStorage } from "@mos/storage";
 import { createApp } from "../src/app.ts";
 import { MemoryRepo } from "../src/memory-repo.ts";
 
@@ -34,7 +34,7 @@ async function fixture() {
   const { code } = API_ROUTES.linkStart.res.parse(await start.json());
   const linked = await request("POST", "/v1/link/complete", { code, deviceName: "Trabajador" });
   const device = API_ROUTES.linkComplete.res.parse(await linked.json());
-  return { repo, storage, objects, business, device, businessPath, request };
+  return { repo, storage, objects, business, device, businessPath, request, app };
 }
 
 test("reference upload validates format, isolation, limit, hash and idempotent confirmation", async () => {
@@ -132,4 +132,76 @@ test("queues public references, accepts isolated worker results and saves versio
   expect(reusable.referenceIds).toEqual([]);
   expect((await request("DELETE", base + "/" + style.id)).status).toBe(200);
   expect(API_ROUTES.getContent.res.parse(await (await request("GET", "/v1/contents/" + contentId)).json()).content.styleId).toBeUndefined();
+});
+
+test("reference media route enforces auth and business scope and returns signed URLs with local fallbacks", async () => {
+  const { app, business, businessPath, request, objects, device } = await fixture();
+  const path = businessPath + "/style-references";
+  const bytes = Buffer.from("00000018667479706d70343200000000", "hex");
+
+  // 1. Upload reference video + complete
+  const upload = { fileName: "ref.mp4", mime: "video/mp4", sizeBytes: bytes.length, userBrief: "Ritmo rápido." };
+  const ticket = API_ROUTES.requestStyleReferenceUpload.res.parse(await (await request("POST", path + "/upload", upload)).json());
+  objects.set(ticket.objectKey, bytes);
+  const { reference } = API_ROUTES.completeStyleReferenceUpload.res.parse(
+    await (await request("POST", path + "/complete", { uploadId: ticket.uploadId, sha256: digest(bytes) })).json(),
+  );
+
+  // Worker completes analysis with 2 keyframes + contact sheet
+  const claim = await request("POST", "/v1/worker/claim", { types: ["analyze_reference"] }, device.deviceToken);
+  const running = Job.parse((await claim.json()).job);
+  const prefix = "references/" + reference.id + "/" + "a".repeat(64) + "/";
+  const result = {
+    metrics: { schemaVersion: 1, shots: [{ startSec: 0, endSec: 2, durationSec: 2, transition: "cut" }] },
+    keyframes: [
+      { path: prefix + "frame-001.jpg", atSec: 0.5, shotIndex: 0, reason: "hook" },
+      { path: prefix + "frame-002.jpg", atSec: 1.5, shotIndex: 0, reason: "shot" },
+    ],
+    contactSheetPath: prefix + "contact.jpg",
+  };
+  expect((await request("POST", "/v1/jobs/" + running.id + "/complete", { result }, device.deviceToken, running.attempts)).status).toBe(200);
+
+  // Stage frame-001.jpg and contact.jpg in remote storage; leave frame-002.jpg local-only
+  objects.set(objectKey(business.id, "style-reference", reference.id, "frame-001.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
+  objects.set(objectKey(business.id, "style-reference", reference.id, "contact.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
+
+  const mediaPath = path + "/" + reference.id + "/media";
+
+  // Auth required (no token -> 401)
+  expect((await app.request(mediaPath)).status).toBe(401);
+
+  // Outsider forbidden/unscoped (-> 404)
+  expect((await request("GET", mediaPath, undefined, "outsider")).status).toBe(404);
+
+  // Another business owned by the same user cannot read this reference
+  const otherCreated = await request("POST", "/v1/businesses", { business: { slug: "other-style-biz", name: "Otro negocio" } });
+  const { business: otherBusiness } = BusinessBundle.parse(await otherCreated.json());
+  expect((await request("GET", "/v1/businesses/" + otherBusiness.id + "/style-references/" + reference.id + "/media")).status).toBe(404);
+
+  // Authorized owner receives short-lived signed URLs for uploaded video, contact sheet and uploaded keyframe,
+  // plus honest local fallback for the un-uploaded keyframe.
+  const mediaRes = await request("GET", mediaPath);
+  expect(mediaRes.status).toBe(200);
+  expect(mediaRes.headers.get("cache-control")).toBe("no-store");
+  const media = API_ROUTES.styleReferenceMedia.res.parse(await mediaRes.json());
+  expect(media.video.location).toBe("remote");
+  if (media.video.location === "remote") {
+    expect(media.video.url).toContain(encodeURIComponent(ticket.objectKey));
+    expect(Date.parse(media.video.expiresAt)).toBeGreaterThan(Date.now());
+  }
+  expect(media.contactSheet?.location).toBe("remote");
+  expect(media.keyframes).toHaveLength(2);
+  expect(media.keyframes[0]?.path).toBe(prefix + "frame-001.jpg");
+  expect(media.keyframes[0]?.media.location).toBe("remote");
+  expect(media.keyframes[1]?.path).toBe(prefix + "frame-002.jpg");
+  expect(media.keyframes[1]?.media).toEqual({ location: "local" });
+
+  // Link reference with nothing uploaded returns honest local fallback
+  const linkCreated = API_ROUTES.createStyleReferenceLink.res.parse(
+    await (await request("POST", path, { url: "https://www.youtube.com/watch?v=abcdefghijk", userBrief: "Solo enlace." })).json(),
+  );
+  const linkMediaRes = await request("GET", path + "/" + linkCreated.reference.id + "/media");
+  expect(linkMediaRes.status).toBe(200);
+  const linkMedia = API_ROUTES.styleReferenceMedia.res.parse(await linkMediaRes.json());
+  expect(linkMedia).toEqual({ video: { location: "local" }, keyframes: [] });
 });

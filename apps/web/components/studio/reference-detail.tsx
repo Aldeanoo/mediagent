@@ -24,7 +24,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { Job, StyleProfile, StyleReference } from "@mos/schemas";
+import type { Job, StyleProfile, StyleReference, StyleReferenceMedia } from "@mos/schemas";
 import { AttachStyleDialog } from "@/components/studio/attach-style-dialog";
 import { ReferenceTimeline } from "@/components/studio/reference-timeline";
 import { StyleProfileForm } from "@/components/studio/style-profile-form";
@@ -58,8 +58,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { useSignedMedia } from "@/hooks/use-signed-media";
 import { api, ApiClientError } from "@/lib/api";
+import { isExpired } from "@/lib/signed-media";
 import {
   agentVisualInstruction,
   formatDecimal,
@@ -225,15 +225,65 @@ export function ReferenceDetailView({
     return () => window.clearInterval(timer);
   }, [isInProgress, loadReference]);
 
-  const loadVideoUrl = React.useCallback(
-    () => api.styleReferenceVideoUrl(businessId, referenceId),
-    [businessId, referenceId]
-  );
-  const {
-    state: videoMedia,
-    retry: retryVideo,
-    reportMediaError,
-  } = useSignedMedia(reference ? loadVideoUrl : null);
+  const [mediaAttempt, retryMedia] = React.useReducer((count: number) => count + 1, 0);
+  const [mediaState, setMediaState] = React.useState<
+    | { status: "loading"; key: string }
+    | { status: "ready"; key: string; media: StyleReferenceMedia }
+    | { status: "error"; key: string; message: string }
+  >({ status: "loading", key: "" });
+  const [videoPlaybackFailedKey, setVideoPlaybackFailedKey] = React.useState<string | null>(null);
+  const mediaRequestKey = reference ? `${businessId}:${reference.id}:v${reference.version}:${mediaAttempt}` : "";
+
+  React.useEffect(() => {
+    if (!mediaRequestKey) return;
+    let active = true;
+    void api
+      .styleReferenceMedia(businessId, referenceId)
+      .then((media) => {
+        if (!active) return;
+        if (media.video.location === "remote" && isExpired(media.video.expiresAt)) {
+          setMediaState({
+            status: "error",
+            key: mediaRequestKey,
+            message: "El enlace del vídeo ha caducado. Solicita uno nuevo.",
+          });
+          return;
+        }
+        setMediaState({ status: "ready", key: mediaRequestKey, media });
+      })
+      .catch(() => {
+        if (active) {
+          setMediaState({
+            status: "error",
+            key: mediaRequestKey,
+            message: "No se pudo obtener el enlace firmado de los medios de referencia.",
+          });
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [businessId, referenceId, mediaRequestKey]);
+
+  const currentMediaState =
+    mediaState.key === mediaRequestKey ? mediaState : { status: "loading" as const, key: mediaRequestKey };
+  const resolvedMedia = currentMediaState.status === "ready" ? currentMediaState.media : null;
+  const videoPlaybackFailed = videoPlaybackFailedKey === mediaRequestKey;
+  const videoMedia =
+    videoPlaybackFailed
+      ? { status: "error" as const, message: "No se pudo abrir el vídeo de referencia. Solicita un enlace nuevo." }
+      : currentMediaState.status === "error"
+        ? { status: "error" as const, message: currentMediaState.message }
+        : currentMediaState.status === "ready"
+          ? { status: "ready" as const, media: currentMediaState.media.video }
+          : { status: "loading" as const };
+  const retryVideo = () => {
+    setVideoPlaybackFailedKey(null);
+    retryMedia();
+  };
+  const reportMediaError = () => {
+    setVideoPlaybackFailedKey(mediaRequestKey);
+  };
 
   const seekTo = React.useCallback((sec: number) => {
     setCurrentTimeSec(sec);
@@ -361,7 +411,25 @@ export function ReferenceDetailView({
   const keyframes = reference.keyframes ?? [];
   const activeLightbox = lightboxIndex !== null ? keyframes[lightboxIndex] ?? null : null;
   const signedVideo = videoMedia.status === "ready" ? videoMedia.media : null;
-  const posterUrl = resolveKeyframeImageUrl(keyframes[0]?.path ?? reference.contactSheetPath) ?? undefined;
+  const keyframeUrlByPath = new Map<string, string>();
+  for (const item of resolvedMedia?.keyframes ?? []) {
+    if (item.media.location === "remote" && !isExpired(item.media.expiresAt)) {
+      keyframeUrlByPath.set(item.path, item.media.url);
+    }
+  }
+  const signedContactSheetUrl =
+    resolvedMedia?.contactSheet?.location === "remote" && !isExpired(resolvedMedia.contactSheet.expiresAt)
+      ? resolvedMedia.contactSheet.url
+      : null;
+  const resolveFrameSrc = (path?: string): string | null => {
+    if (!path) return null;
+    return keyframeUrlByPath.get(path) ?? resolveKeyframeImageUrl(path);
+  };
+  const posterUrl =
+    resolveFrameSrc(keyframes[0]?.path) ??
+    signedContactSheetUrl ??
+    resolveKeyframeImageUrl(reference.contactSheetPath) ??
+    undefined;
 
   return (
     <div className="workspace-view-enter flex flex-col gap-6">
@@ -737,7 +805,7 @@ export function ReferenceDetailView({
           <SectionHeading title="Fotogramas clave" count={keyframes.length} />
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
             {keyframes.map((frame, index) => {
-              const src = resolveKeyframeImageUrl(frame.path);
+              const src = resolveFrameSrc(frame.path);
               const reasonLabel = KEYFRAME_REASON_LABELS[frame.reason] ?? frame.reason;
               return (
                 <button
@@ -757,6 +825,7 @@ export function ReferenceDetailView({
                         width={180}
                         height={320}
                         loading="lazy"
+                        referrerPolicy="no-referrer"
                         className="size-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
                       />
                     ) : (
@@ -1021,12 +1090,13 @@ export function ReferenceDetailView({
               </DialogHeader>
 
               <div className="relative flex min-h-56 items-center justify-center overflow-hidden rounded-lg border border-border bg-code">
-                {resolveKeyframeImageUrl(activeLightbox.path) ? (
+                {resolveFrameSrc(activeLightbox.path) ? (
                   <img
-                    src={resolveKeyframeImageUrl(activeLightbox.path)!}
+                    src={resolveFrameSrc(activeLightbox.path)!}
                     alt={`Fotograma ampliado ${lightboxIndex + 1}`}
                     width={540}
                     height={960}
+                    referrerPolicy="no-referrer"
                     className="max-h-[58dvh] w-auto max-w-full object-contain"
                   />
                 ) : (

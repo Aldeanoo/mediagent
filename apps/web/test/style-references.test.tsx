@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_UPLOAD_BYTES } from "@mos/schemas";
 import { NewReferenceDialog } from "../components/studio/new-reference-dialog.tsx";
 import { PieceStylePanel } from "../components/studio/piece-style-panel.tsx";
+import { ReferenceDetailView } from "../components/studio/reference-detail.tsx";
 import { ReferenceTimeline } from "../components/studio/reference-timeline.tsx";
 import { StyleProfileForm } from "../components/studio/style-profile-form.tsx";
 import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
@@ -12,16 +13,23 @@ import {
   validateStyleVideoFile,
 } from "../lib/style-reference-helpers.ts";
 
-const { mockApi } = vi.hoisted(() => ({
+const { mockApi, mockPush } = vi.hoisted(() => ({
+  mockPush: vi.fn(),
   mockApi: {
     isMock: true,
     createStyleReferenceLink: vi.fn(),
     requestStyleReferenceUpload: vi.fn(),
     completeStyleReferenceUpload: vi.fn(),
+    getStyleReference: vi.fn(),
+    styleReferenceMedia: vi.fn(),
     listBusinessStyles: vi.fn(),
     listStyleReferences: vi.fn(),
     attachStyleToContent: vi.fn(),
   },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush }),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -252,5 +260,69 @@ describe("PieceStylePanel", () => {
       expect(mockApi.attachStyleToContent).toHaveBeenCalledWith(businessId, ovenContent.id, {})
     );
     expect(onUpdated).toHaveBeenCalled();
+  });
+});
+
+describe("ReferenceDetailView media", () => {
+  const futureExpiry = new Date(Date.now() + 120_000).toISOString();
+
+  it("wires the player and keyframes to signed URLs from styleReferenceMedia", async () => {
+    const localKeyframesRef = {
+      ...readyRef,
+      keyframes: [
+        { path: "references/" + readyRef.id + "/aaaa/frame-001.jpg", atSec: 0.5, shotIndex: 0, reason: "hook" as const },
+        { path: "references/" + readyRef.id + "/aaaa/frame-002.jpg", atSec: 2.1, shotIndex: 1, reason: "shot" as const },
+      ],
+      contactSheetPath: "references/" + readyRef.id + "/aaaa/contact.jpg",
+    };
+    mockApi.getStyleReference.mockResolvedValue(localKeyframesRef);
+    mockApi.styleReferenceMedia.mockResolvedValue({
+      video: { location: "remote", url: "https://storage.example/signed/video.mp4", expiresAt: futureExpiry },
+      contactSheet: { location: "remote", url: "https://storage.example/signed/contact.jpg", expiresAt: futureExpiry },
+      keyframes: [
+        {
+          path: localKeyframesRef.keyframes[0]!.path,
+          media: { location: "remote", url: "https://storage.example/signed/frame-001.jpg", expiresAt: futureExpiry },
+        },
+        {
+          path: localKeyframesRef.keyframes[1]!.path,
+          media: { location: "local" },
+        },
+      ],
+    });
+
+    const { container } = render(
+      <ReferenceDetailView businessId={businessId} referenceId={readyRef.id} jobs={[]} />
+    );
+
+    await waitFor(() => {
+      const video = container.querySelector("video");
+      expect(video).not.toBeNull();
+      expect(video?.getAttribute("src")).toBe("https://storage.example/signed/video.mp4");
+      expect(video?.getAttribute("poster")).toBe("https://storage.example/signed/frame-001.jpg");
+    });
+
+    const signedImg = screen.getByAltText(/Fotograma 1 en/i);
+    expect(signedImg).toHaveAttribute("src", "https://storage.example/signed/frame-001.jpg");
+    expect(screen.getByText("Solo local")).toBeVisible();
+  });
+
+  it("keeps the honest local fallback when nothing is uploaded remotely", async () => {
+    const localRef = {
+      ...readyRef,
+      keyframes: [
+        { path: "references/" + readyRef.id + "/aaaa/frame-001.jpg", atSec: 0.5, shotIndex: 0, reason: "hook" as const },
+      ],
+    };
+    mockApi.getStyleReference.mockResolvedValue(localRef);
+    mockApi.styleReferenceMedia.mockResolvedValue({
+      video: { location: "local" },
+      keyframes: [{ path: localRef.keyframes[0]!.path, media: { location: "local" } }],
+    });
+
+    render(<ReferenceDetailView businessId={businessId} referenceId={readyRef.id} jobs={[]} />);
+
+    expect(await screen.findByText("Solo en el equipo local")).toBeVisible();
+    expect(screen.getByText("Solo local")).toBeVisible();
   });
 });

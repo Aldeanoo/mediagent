@@ -31,6 +31,7 @@ import {
   SignedUrl,
   StyleProfile,
   StyleReference,
+  StyleReferenceMedia,
   StyleRule,
   StyleSelection,
   StyleVisualAnalysis,
@@ -1948,24 +1949,35 @@ export const mockStore = {
   },
 
   styleReferenceVideoUrl(businessId: string, referenceId: string): z.infer<typeof SignedUrl> {
+    return this.styleReferenceMedia(businessId, referenceId).video;
+  },
+
+  styleReferenceMedia(businessId: string, referenceId: string): StyleReferenceMedia {
     const state = readState();
     const ref = (state.styleReferences ?? []).find(
       (item) => item.businessId === businessId && item.id === referenceId
     );
-    const url = ref ? state.referenceVideoUrls?.[ref.id] : undefined;
-    if (!url) {
-      return SignedUrl.parse({ location: "local", deviceId: state.devices[0]?.id });
-    }
-    const absoluteUrl =
-      url.startsWith("http://") || url.startsWith("https://")
-        ? url
-        : typeof window !== "undefined"
-          ? `${window.location.origin}${url}`
-          : `http://localhost:3000${url}`;
-    return SignedUrl.parse({
-      location: "remote",
-      url: absoluteUrl,
-      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+    const toSigned = (url?: string): z.infer<typeof SignedUrl> => {
+      if (!url || (!url.startsWith("/demo/") && !url.startsWith("http://") && !url.startsWith("https://"))) {
+        return SignedUrl.parse({ location: "local", deviceId: state.devices[0]?.id });
+      }
+      const absoluteUrl =
+        url.startsWith("http://") || url.startsWith("https://")
+          ? url
+          : typeof window !== "undefined"
+            ? `${window.location.origin}${url}`
+            : `http://localhost:3000${url}`;
+      return SignedUrl.parse({ location: "remote", url: absoluteUrl, expiresAt });
+    };
+    const videoUrl = ref ? state.referenceVideoUrls?.[ref.id] : undefined;
+    return StyleReferenceMedia.parse({
+      video: toSigned(videoUrl),
+      ...(ref?.contactSheetPath ? { contactSheet: toSigned(ref.contactSheetPath) } : {}),
+      keyframes: (ref?.keyframes ?? []).map((frame) => ({
+        path: frame.path,
+        media: toSigned(frame.path),
+      })),
     });
   },
 };

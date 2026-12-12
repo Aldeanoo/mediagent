@@ -49,6 +49,7 @@ import {
   type UseRevisionResult,
   type UploadVersionResult,
   type RequestVersionUploadBody,
+  type StyleReferenceMedia,
   type StyleRule,
   type SystemStatusResponse,
   type UpdateBusinessBody,
@@ -74,6 +75,14 @@ const routes = API_ROUTES;
 const remoteMediaSchema = SignedUrl.refine(
   (media) => media.location === "local" || HttpUrl.safeParse(media.url).success
 );
+const remoteReferenceMediaSchema = z.object({
+  video: remoteMediaSchema,
+  contactSheet: remoteMediaSchema.optional(),
+  keyframes: z.array(z.object({
+    path: z.string().min(1).max(300),
+    media: remoteMediaSchema,
+  })).max(330).default([]),
+});
 
 function requireVersion(expected: number | undefined, current: number) {
   if (expected !== undefined && expected !== current) {
@@ -306,9 +315,16 @@ export function createApiClient(options: ApiClientOptions = {}) {
       return request("attachStyleToContent", { params: { businessId, contentId }, body,
         bodySchema: routes.attachStyleToContent.body, resSchema: routes.attachStyleToContent.res });
     },
+    async styleReferenceMedia(businessId: string, referenceId: string): Promise<StyleReferenceMedia> {
+      if (resolveMockMode()) return mockStore.styleReferenceMedia(businessId, referenceId);
+      return request("styleReferenceMedia", {
+        params: { businessId, referenceId },
+        resSchema: remoteReferenceMediaSchema,
+      });
+    },
     async styleReferenceVideoUrl(businessId: string, referenceId: string): Promise<SignedUrlResult> {
-      if (resolveMockMode()) return mockStore.styleReferenceVideoUrl(businessId, referenceId);
-      return { location: "local" };
+      const media = await this.styleReferenceMedia(businessId, referenceId);
+      return media.video;
     },
 
     get isMock(): boolean {

@@ -978,6 +978,12 @@ export function createApp(options: AppOptions) {
   const styleId = (c: AppContext) => BusinessStyleId.parse(c.req.param("styleId"));
   route("listStyleReferences", (c) => repo.run((tx) => styles.listReferences(tx, actor(c), id(c, "businessId"))));
   route("getStyleReference", (c) => repo.run((tx) => styles.getReference(tx, actor(c), id(c, "businessId"), referenceId(c))));
+  route("styleReferenceMedia", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const businessId = id(c, "businessId");
+    const reference = await repo.run((tx) => styles.getReference(tx, actor(c), businessId, referenceId(c)));
+    return styles.resolveReferenceMedia(options.storage, businessId, reference);
+  });
   route("updateStyleReference", async (c) => {
     const body = await readBody(c, r.updateStyleReference.body);
     return repo.run((tx) => styles.editReference(tx, actor(c), id(c, "businessId"), referenceId(c), body));

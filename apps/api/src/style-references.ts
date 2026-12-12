@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import { z } from "zod";
 import {
-  AnalyzeReferenceInput, BusinessStyle, MAX_UPLOAD_BYTES, ReferenceAnalysisResult, StyleReference,
+  AnalyzeReferenceInput, BusinessStyle, MAX_UPLOAD_BYTES, ReferenceAnalysisResult, StyleReference, StyleReferenceMedia,
   deriveStyleProfile, newId, publicReferenceLink, referenceRenderStyle, type API_ROUTES, type Job,
   type RenderStyle, type StyleSelection,
 } from "@mos/schemas";
@@ -53,6 +53,43 @@ export async function listReferences(tx: Transaction, actor: Actor, businessId: 
 
 export async function getReference(tx: Transaction, actor: Actor, businessId: string, id: string) {
   return view(tx, await scopedReference(tx, actor, businessId, id));
+}
+
+const localMedia = { location: "local" as const };
+const keyframeFileName = /^frame-\d{3}\.jpg$/;
+
+export async function resolveReferenceMedia(
+  storage: Storage | undefined,
+  businessId: string,
+  reference: StyleReference,
+): Promise<StyleReferenceMedia> {
+  if (!storage) {
+    return StyleReferenceMedia.parse({
+      video: localMedia,
+      ...(reference.contactSheetPath ? { contactSheet: localMedia } : {}),
+      keyframes: reference.keyframes.map(({ path }) => ({ path, media: localMedia })),
+    });
+  }
+  const [video, contactSheet, keyframes] = await Promise.all([
+    reference.source.kind === "upload"
+      ? storage.signedUrl(businessId, kind, reference.id, reference.source.fileName)
+      : Promise.resolve(localMedia),
+    reference.contactSheetPath
+      ? storage.signedUrl(businessId, kind, reference.id, "contact.jpg")
+      : Promise.resolve(undefined),
+    Promise.all(reference.keyframes.map(async ({ path }) => {
+      const file = path.split("/").at(-1) ?? "";
+      const media = keyframeFileName.test(file)
+        ? await storage.signedUrl(businessId, kind, reference.id, file)
+        : localMedia;
+      return { path, media };
+    })),
+  ]);
+  return StyleReferenceMedia.parse({
+    video,
+    ...(contactSheet ? { contactSheet } : {}),
+    keyframes,
+  });
 }
 
 async function queueAnalysis(tx: Transaction, reference: StyleReference) {

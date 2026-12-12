@@ -86,6 +86,16 @@ export const SignedUrl = z.discriminatedUnion("location", [
   z.object({ location: z.literal("local"), deviceId: DeviceId.optional() }),
 ]);
 
+export const StyleReferenceMedia = z.object({
+  video: SignedUrl,
+  contactSheet: SignedUrl.optional(),
+  keyframes: z.array(z.object({
+    path: z.string().min(1).max(300),
+    media: SignedUrl,
+  })).max(330).default([]),
+});
+export type StyleReferenceMedia = z.infer<typeof StyleReferenceMedia>;
+
 export const MAX_UPLOAD_BYTES = 50 * 1024 ** 2;
 export const BuildWebsiteBody = WebsiteSettings.pick({ siteUrl: true, themeVariant: true, locale: true, umami: true }).strict();
 export type BuildWebsiteBody = z.infer<typeof BuildWebsiteBody>;
@@ -303,6 +313,7 @@ export const API_ROUTES = {
   completeStyleReferenceUpload: { method: "POST", path: "/v1/businesses/:businessId/style-references/complete", body: z.object({ uploadId: StyleReferenceId, sha256: Sha256 }), res: z.object({ reference: StyleReference, job: JobHandle }) },
   listStyleReferences: { method: "GET", path: "/v1/businesses/:businessId/style-references", res: z.array(StyleReference) },
   getStyleReference: { method: "GET", path: "/v1/businesses/:businessId/style-references/:referenceId", res: StyleReference },
+  styleReferenceMedia: { method: "GET", path: "/v1/businesses/:businessId/style-references/:referenceId/media", res: StyleReferenceMedia },
   updateStyleReference: { method: "PATCH", path: "/v1/businesses/:businessId/style-references/:referenceId", body: z.object({ profile: StyleProfile, expectedVersion: z.number().int().positive() }), res: StyleReference },
   recordStyleAnalysis: { method: "POST", path: "/v1/businesses/:businessId/style-references/:referenceId/visual", body: z.object({ visual: StyleVisualAnalysis, name: z.string().trim().min(1).max(120).optional(), expectedVersion: z.number().int().positive() }), res: StyleReference },
   workerReferenceSource: { method: "GET", path: "/v1/jobs/:jobId/reference/source", res: SignedUrl },
