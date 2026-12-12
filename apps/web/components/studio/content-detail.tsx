@@ -397,9 +397,7 @@ export function ContentDetail({
         setActionMessage(`v${revision.number} está en uso.`);
         toast.success(`v${revision.number} en uso`);
       } else {
-        setActionMessage(
-          `Has elegido v${revision.number}. Estará en uso cuando su alta calidad esté lista.`
-        );
+        // The status line under the version follows the preparation; a message here would go stale.
         toast.success(`Preparando alta calidad de v${revision.number}`);
       }
       if (mounted.current) await loadContent(true);

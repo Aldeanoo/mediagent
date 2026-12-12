@@ -140,7 +140,6 @@ it("uses an older version and shows it preparing its high quality while the vers
   vi.mocked(api.getContent).mockResolvedValue({ content: pending, revisions: demoRevisions() });
   fireEvent.click(screen.getByRole("button", { name: "Usar esta versión" }));
   await waitFor(() => expect(api.useRevision).toHaveBeenCalledExactlyOnceWith(content.id, DEMO_IDS.revOven1));
-  expect(await screen.findByText("Has elegido v1. Estará en uso cuando su alta calidad esté lista.")).toBeVisible();
   expect(await screen.findByText(/^Preparando alta calidad de v1\. La versión en uso no cambia/)).toBeVisible();
   await waitFor(() => expect(screen.getByRole("radio", { name: /^v1/ })).toHaveTextContent("Preparando alta calidad"));
   expect(screen.getByRole("radio", { name: /^v2/ })).toHaveTextContent("En uso");
