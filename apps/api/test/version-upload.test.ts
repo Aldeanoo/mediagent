@@ -208,8 +208,10 @@ describe("a finished video uploaded from the browser as a version", () => {
       expect(response.status).toBe(422);
       expect(await h.errorOf(response)).toMatchObject({ code: "upload_rejected", message: blocker.message, details: { blockers: [blocker] } });
     }
+    // A ticket whose PUT never arrived.
+    const unsent = await h.ticket(path, { fileName: "reel.mp4", sizeBytes: clips.valid.length, mime: "video/mp4" });
     const missing = await h.request("POST", path + "/version-upload/complete", {
-      objectKey: h.businessId + "/deliverable/" + newId("deliverable") + "/reel.mp4",
+      objectKey: api.requestVersionUpload.res.parse(await unsent.json()).objectKey,
     });
     expect(missing.status).toBe(409);
     expect((await h.errorOf(missing)).code).toBe("upload_incomplete");
@@ -363,6 +365,33 @@ describe("a finished video uploaded from the browser as a version", () => {
     const refused = await h.request("POST", path + "/revise", { revisionId: v1.id, editPlan: h.plan(2) });
     expect(refused.status).toBe(409);
     expect((await h.errorOf(refused)).code).toBe("no_generated_version");
+  }, 30_000);
+
+  test("a ticket is good only for its own content, its own file and until it expires", async () => {
+    const h = await harness();
+    const first = await h.seedContent();
+    const second = await h.seedContent();
+    const response = await h.ticket(first.path, { fileName: "reel.mp4", sizeBytes: clips.valid.length, mime: "video/mp4" });
+    const { objectKey } = api.requestVersionUpload.res.parse(await response.json());
+    h.objects.set(objectKey, clips.valid);
+    const complete = (path: string, key: string) => h.request("POST", path + "/version-upload/complete", { objectKey: key });
+    // Another content of the same business cannot take it.
+    expect((await complete(second.path, objectKey)).status).toBe(404);
+    // A deliverable key with an object behind it but never issued as a ticket is not an upload.
+    const forged = h.businessId + "/deliverable/" + newId("deliverable") + "/reel.mp4";
+    h.objects.set(forged, clips.valid);
+    expect((await complete(first.path, forged)).status).toBe(404);
+    // Same id, another file name.
+    const renamed = objectKey.replace(/reel\.mp4$/, "other.mp4");
+    h.objects.set(renamed, clips.valid);
+    expect((await complete(first.path, renamed)).status).toBe(404);
+    expect((await h.view(second.contentId)).content.status).toBe("draft");
+    expect(await h.claim()).toBeNull();
+
+    h.jump(7_200_001);
+    const expired = await complete(first.path, objectKey);
+    expect(expired.status).toBe(410);
+    expect((await h.errorOf(expired)).code).toBe("upload_expired");
   }, 30_000);
 
   test("another business sees neither the content nor the upload", async () => {

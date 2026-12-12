@@ -7,7 +7,7 @@ import { objectKey, type ObjectStorage } from "@mos/storage";
 import { z } from "zod";
 import { probeVideo, uploadFormat, withObjectCopy } from "./asset-upload.ts";
 import type { Actor } from "./auth.ts";
-import { ApiFailure, invalid, missing } from "./errors.ts";
+import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
 import { compareAndPut, getRow } from "./operations.ts";
 import { enqueue } from "./queue.ts";
 import { assertRenderObject, renderAttemptFile } from "./render-result.ts";
@@ -68,7 +68,15 @@ export async function requestVersionUpload(
     return row;
   });
   if (!storage) throw storageMissing();
-  return storage.upload(content.businessId, "deliverable", newId("deliverable"), body, { maxBytes: MAX_VERSION_UPLOAD_BYTES });
+  const id = newId("deliverable");
+  const ticket = await storage.upload(content.businessId, "deliverable", id, body, { maxBytes: MAX_VERSION_UPLOAD_BYTES });
+  // The key is only good for this content: `completeVersionUpload` requires this record.
+  await repo.run(async (tx) => {
+    if (!await tx.put("version_upload", id, content.businessId, { ...body, id, contentId, expiresAt: ticket.expiresAt }, null)) {
+      throw conflict(null);
+    }
+  });
+  return ticket;
 }
 
 /**
@@ -83,13 +91,18 @@ export async function completeVersionUpload(
   const lookup = async (tx: Transaction, lock = false) => {
     const content = await getRow(tx, actor, "content", contentId, lock);
     const { id, file } = versionUploadKeyParts(content.businessId, key);
+    // Only a key issued by `requestVersionUpload` for this very content: not another content's, nor a published file's.
+    const ticket = await tx.get("version_upload", id);
+    if (!ticket || ticket.businessId !== content.businessId || ticket.data.contentId !== contentId || ticket.data.fileName !== file) {
+      throw missing();
+    }
     const job = (await tx.list("job", [content.businessId])).find(({ data }) => data.idempotencyKey === importKey(contentId, id))?.data;
-    // The key of a file that is already published is not an upload.
     if (!job && await tx.get("deliverable", id)) throw missing();
-    return { content, id, file, job };
+    return { content, id, file, job, expiresAt: ticket.data.expiresAt, now: await tx.now() };
   };
-  const { content, id, file, job } = await repo.run((tx) => lookup(tx));
+  const { content, id, file, job, expiresAt, now } = await repo.run((tx) => lookup(tx));
   if (job) return answer(job);
+  if (Date.parse(expiresAt) <= Date.parse(now)) throw new ApiFailure(410, "upload_expired", "La reserva de subida ha caducado.");
   // A retry while the first confirmation still reads the object waits for it instead of reading it again.
   const confirmation = importKey(contentId, id);
   const running = confirming.get(confirmation);

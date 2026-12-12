@@ -1,5 +1,5 @@
 import {
-  AssetId, AttachmentId, Brand, Business, Calendar, Campaign, ContentItem, Deliverable, type Device, type HardwareReport, IsoDate, Job, MediaAsset,
+  AssetId, AttachmentId, Brand, Business, Calendar, Campaign, ContentId, ContentItem, Deliverable, DeliverableId, type Device, type HardwareReport, IsoDate, Job, MediaAsset,
   Notification, Preferences, Revision, RuleAttachmentKind, RuleId, RULE_ATTACHMENT_MIMES, UploadRequestBody, type JobType,
 } from "@mos/schemas";
 import { z } from "zod";
@@ -26,6 +26,8 @@ export const entities = {
   campaign: Campaign, content: ContentItem, revision: Revision, deliverable: Deliverable,
   job: Job, calendar: Calendar, notification: Notification,
   asset_upload: UploadRequestBody.extend({ id: AssetId, expiresAt: IsoDate }),
+  /** Ticket of a video PUT under `deliverable/<id>/<fileName>` that may become the next version of `contentId` only. */
+  version_upload: UploadRequestBody.extend({ id: DeliverableId, contentId: ContentId, expiresAt: IsoDate }),
   rule_attachment: RuleAttachmentRecord,
 } as const;
 
