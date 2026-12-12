@@ -3,10 +3,29 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ClipboardList, AlertCircle, ArrowUpRight, BookMarked, ImagePlus, Plus, Repeat, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  BookMarked,
+  ClipboardCheck,
+  ClipboardList,
+  ImagePlus,
+  ListChecks,
+  Plus,
+  Repeat,
+  Type,
+  Video,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import type { RuleAttachmentKind, StyleRule } from "@mos/schemas";
 import { PageBody } from "@/components/workspace/page-layout";
+import {
+  PageSubnav,
+  PageSubview,
+  usePageTabs,
+  type PageTabList,
+} from "@/components/workspace/page-subnav";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import {
   ATTACHMENT_KIND_META,
@@ -24,13 +43,16 @@ import {
 } from "@/components/studio/ui-primitives";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -50,7 +72,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, ApiClientError } from "@/lib/api";
 import { cn, formatDateShort, RULE_SCOPE_LABELS } from "@/lib/utils";
 
@@ -62,12 +83,40 @@ const SCOPE_OPTIONS: Array<{ value: StyleRule["scope"]; label: string }> = [
   { value: "web", label: "Sitio web" },
 ];
 
+const RULE_TABS = [
+  { id: "all", label: "Todas", icon: ListChecks },
+  { id: "onboarding", label: "Configuración inicial", icon: ClipboardCheck },
+  { id: "learned", label: "Aprendidas", icon: Repeat },
+  { id: "video", label: "Vídeo", icon: Video },
+  { id: "copy", label: "Textos", icon: Type },
+] as const satisfies PageTabList<string>;
+
+type RuleTab = (typeof RULE_TABS)[number]["id"];
+
+function isInRuleTab(rule: StyleRule, tab: RuleTab) {
+  switch (tab) {
+    case "all":
+      return true;
+    case "onboarding":
+      return rule.source.kind === "onboarding";
+    case "learned":
+      return rule.source.kind === "correction";
+    case "video":
+    case "copy":
+      return rule.scope === tab;
+  }
+}
+
+/** `/app/rules?new=1` opens the "Nueva regla" form (used by the global search). */
+const NEW_RULE_PARAM = "new";
+
 function RulesPageInner() {
   const { activeBusinessId, activeBundle, loading, isMock, refreshAll } = useWorkspace();
   const searchParams = useSearchParams();
   const highlightedRuleId = searchParams.get("rule");
+  const nav = usePageTabs(RULE_TABS);
 
-  const [scopeFilter, setScopeFilter] = React.useState<string>("all_filter");
+  const [formOpen, setFormOpen] = React.useState(false);
   const [newText, setNewText] = React.useState("");
   const [newScope, setNewScope] = React.useState<StyleRule["scope"]>("video");
   const [showNewAttachments, setShowNewAttachments] = React.useState(false);
@@ -78,7 +127,18 @@ function RulesPageInner() {
 
   const [saving, setSaving] = React.useState(false);
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const [formError, setFormError] = React.useState<string | null>(null);
+  const [listError, setListError] = React.useState<string | null>(null);
+
+  // A `?new=1` link opens the form once and leaves the plain page URL behind.
+  const openFormRequested = searchParams.has(NEW_RULE_PARAM);
+  React.useEffect(() => {
+    if (!openFormRequested) return;
+    setFormOpen(true);
+    const url = new URL(window.location.href);
+    url.searchParams.delete(NEW_RULE_PARAM);
+    window.history.replaceState(null, "", url);
+  }, [openFormRequested]);
 
   React.useEffect(() => {
     if (!highlightedRuleId) return;
@@ -100,19 +160,10 @@ function RulesPageInner() {
 
   const rules = activeBundle.preferences.rules;
   const activeCount = rules.filter((r) => r.active).length;
-  const learnedCount = rules.filter((r) => r.source.kind === "correction").length;
-  const onboardingCount = rules.filter((r) => r.source.kind === "onboarding").length;
-  const videoCount = rules.filter((r) => r.scope === "video").length;
-  const copyCount = rules.filter((r) => r.scope === "copy").length;
-
-  const filteredRules =
-    scopeFilter === "all_filter"
-      ? rules
-      : scopeFilter === "learned"
-        ? rules.filter((r) => r.source.kind === "correction")
-        : scopeFilter === "onboarding"
-          ? rules.filter((r) => r.source.kind === "onboarding")
-          : rules.filter((r) => r.scope === scopeFilter);
+  const tabCounts = Object.fromEntries(
+    RULE_TABS.map(({ id }) => [id, rules.filter((r) => isInRuleTab(r, id)).length]),
+  ) as Record<RuleTab, number>;
+  const filteredRules = rules.filter((r) => isInRuleTab(r, nav.active));
 
   const handleStageFiles = async (files: File[]) => {
     setStageError(null);
@@ -136,10 +187,10 @@ function RulesPageInner() {
 
   const handleAddRule = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setFormError(null);
     const trimmed = newText.trim();
     if (trimmed.length < 3) {
-      setError("Escribe una regla clara de al menos 3 caracteres.");
+      setFormError("Escribe una regla clara de al menos 3 caracteres.");
       return;
     }
 
@@ -163,6 +214,7 @@ function RulesPageInner() {
       setNewText("");
       setStagedAttachments([]);
       setShowNewAttachments(false);
+      setFormOpen(false);
       toast.success(
         stagedAttachments.length > 0
           ? `Regla añadida con ${stagedAttachments.length} ${stagedAttachments.length === 1 ? "imagen" : "imágenes"}`
@@ -170,7 +222,7 @@ function RulesPageInner() {
       );
       await refreshAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "No se pudo guardar la regla.");
+      setFormError(err instanceof Error ? err.message : "No se pudo guardar la regla.");
       if (err instanceof ApiClientError && err.isVersionConflict) await refreshAll();
     } finally {
       setSaving(false);
@@ -178,7 +230,7 @@ function RulesPageInner() {
   };
 
   const handleToggleRule = async (rule: StyleRule, nextActive: boolean) => {
-    setError(null);
+    setListError(null);
     setTogglingId(rule.id);
     try {
       await api.setRuleActive(
@@ -190,7 +242,7 @@ function RulesPageInner() {
       toast.success(nextActive ? "Regla activada" : "Regla pausada");
       await refreshAll();
     } catch (err) {
-      setError(
+      setListError(
         err instanceof Error
           ? err.message
           : "No se pudo actualizar el estado de la regla."
@@ -203,6 +255,8 @@ function RulesPageInner() {
 
   return (
     <PageBody className="workspace-view-enter">
+      <PageSubnav nav={nav} label="Secciones de reglas" counts={tabCounts} />
+
       <PageHeader
         icon={ClipboardList}
         title="Reglas del negocio"
@@ -212,307 +266,294 @@ function RulesPageInner() {
             {activeCount}/{rules.length} activas
           </ToneBadge>
         }
+        actions={
+          <Button type="button" size="sm" onClick={() => setFormOpen(true)}>
+            <Plus aria-hidden="true" data-icon="inline-start" />
+            Nueva regla
+          </Button>
+        }
       />
 
       {/* Add manual rule */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div className="flex flex-col gap-1">
-              <CardTitle as="h2" className="font-sans text-sm font-semibold">
-                Añadir regla manual
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Anota cualquier criterio editorial, de ritmo o de marca y adjunta referencias visuales («así sí» / «así no»).
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setShowNewAttachments((prev) => !prev)}
-              aria-expanded={showNewAttachments}
-              className="h-8 text-xs shrink-0"
-            >
-              <ImagePlus aria-hidden="true" data-icon="inline-start" />
-              {stagedAttachments.length > 0
-                ? `Imágenes (${stagedAttachments.length})`
-                : showNewAttachments
-                  ? "Ocultar imágenes"
-                  : "Adjuntar referencia"}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          {error ? (
+      <Dialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          if (!open && saving) return;
+          setFormOpen(open);
+        }}
+      >
+        <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Añadir regla manual</DialogTitle>
+            <DialogDescription>
+              Anota cualquier criterio editorial, de ritmo o de marca y adjunta referencias visuales («así sí» / «así no»).
+            </DialogDescription>
+          </DialogHeader>
+
+          {formError ? (
             <Alert variant="destructive" className="border-destructive/30 bg-destructive-soft py-2.5">
               <AlertCircle aria-hidden="true" />
               <AlertDescription className="text-xs text-destructive">
-                {error}
+                {formError}
               </AlertDescription>
             </Alert>
           ) : null}
 
-          <form onSubmit={handleAddRule} className="flex flex-col gap-3">
-            <div className="grid gap-3 lg:grid-cols-12 items-end">
-              <div className="lg:col-span-7 flex flex-col gap-1.5">
-                <Label htmlFor="new-rule-text">Indicación</Label>
-                <Input
-                  id="new-rule-text"
-                  name="ruleText"
-                  autoComplete="off"
-                  placeholder="Ej. Abrir los reels de horno con el plano de la pala entrando al fuego…"
-                  value={newText}
-                  onChange={(e) => setNewText(e.target.value)}
-                  disabled={saving}
-                  className="h-9"
-                />
-              </div>
-              <div className="lg:col-span-3 flex flex-col gap-1.5">
-                <Label htmlFor="new-rule-scope">Aplica a</Label>
-                <Select
-                  value={newScope}
-                  onValueChange={(v) => setNewScope(v as StyleRule["scope"])}
-                  disabled={saving}
-                >
-                  <SelectTrigger id="new-rule-scope" className="h-9 w-full">
-                    <SelectValue placeholder="Selecciona ámbito" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {SCOPE_OPTIONS.map((opt) => (
-                        <SelectItem key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="lg:col-span-2">
-                <Button type="submit" className="w-full h-9" disabled={saving}>
-                  <Plus aria-hidden="true" data-icon="inline-start" />
-                  {saving ? "Guardando…" : "Añadir"}
-                </Button>
-              </div>
+          <form onSubmit={handleAddRule} className="flex min-w-0 flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="new-rule-text">Indicación</Label>
+              <Input
+                id="new-rule-text"
+                name="ruleText"
+                autoComplete="off"
+                placeholder="Ej. Abrir los reels de horno con el plano de la pala entrando al fuego…"
+                value={newText}
+                onChange={(e) => setNewText(e.target.value)}
+                disabled={saving}
+                className="h-9"
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="new-rule-scope">Aplica a</Label>
+              <Select
+                value={newScope}
+                onValueChange={(v) => setNewScope(v as StyleRule["scope"])}
+                disabled={saving}
+              >
+                <SelectTrigger id="new-rule-scope" className="h-9 w-full">
+                  <SelectValue placeholder="Selecciona ámbito" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {SCOPE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
             </div>
 
-            {showNewAttachments ? (
-              <div className="flex flex-col gap-2.5">
-                <RuleAttachmentDropzone
-                  inputId="new-rule-attachments"
-                  kind={stagedKind}
-                  onKindChange={setStagedKind}
-                  caption={stagedCaption}
-                  onCaptionChange={setStagedCaption}
-                  onFilesSelected={(files) => void handleStageFiles(files)}
-                  busy={saving}
-                  error={stageError}
-                  compact
-                />
-                {stagedAttachments.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {stagedAttachments.map((item) => (
-                      <div
-                        key={item.tempId}
-                        className="relative flex w-32 flex-col overflow-hidden rounded-lg border border-border bg-card"
-                      >
-                        <div className="relative aspect-[4/3] w-full bg-muted">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={item.validated.previewDataUrl}
-                            alt={item.caption || item.validated.file.name}
-                            width={item.validated.width ?? 128}
-                            height={item.validated.height ?? 96}
-                            className="size-full object-cover"
-                          />
-                          <span className="absolute left-1.5 top-1.5">
-                            <ToneBadge
-                              tone={ATTACHMENT_KIND_META[item.kind].tone}
-                              className="px-1.5 py-0 text-[10px]"
-                            >
-                              {ATTACHMENT_KIND_META[item.kind].label}
-                            </ToneBadge>
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Quitar imagen ${item.validated.file.name}`}
-                            onClick={() =>
-                              setStagedAttachments((prev) =>
-                                prev.filter((s) => s.tempId !== item.tempId)
-                              )
-                            }
-                            className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-foreground/80 text-background hover:bg-foreground cursor-pointer"
-                          >
-                            <X aria-hidden="true" className="size-3.5" />
-                          </button>
-                        </div>
-                        <span className="truncate px-2 py-1 text-[11px] text-muted-foreground">
-                          {item.caption || item.validated.file.name}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </form>
-        </CardContent>
-      </Card>
+            <div className="flex flex-col items-start gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowNewAttachments((prev) => !prev)}
+                aria-expanded={showNewAttachments}
+                className="h-8 text-xs"
+              >
+                <ImagePlus aria-hidden="true" data-icon="inline-start" />
+                {stagedAttachments.length > 0
+                  ? `Imágenes (${stagedAttachments.length})`
+                  : showNewAttachments
+                    ? "Ocultar imágenes"
+                    : "Adjuntar referencia"}
+              </Button>
 
-      {/* Filter tabs */}
-      <Tabs value={scopeFilter} onValueChange={setScopeFilter} className="flex flex-col gap-4">
-        <TabsList className="group-data-[orientation=horizontal]/tabs:h-auto w-full sm:w-fit flex-wrap justify-start gap-1">
-          <TabsTrigger value="all_filter" className="flex-none h-8 gap-1.5">
-            <span>Todas</span>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {rules.length}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="onboarding" className="flex-none h-8 gap-1.5">
-            <span>Configuración inicial</span>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {onboardingCount}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="learned" className="flex-none h-8 gap-1.5">
-            <span>Aprendidas</span>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {learnedCount}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="video" className="flex-none h-8 gap-1.5">
-            <span>Vídeo</span>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {videoCount}
-            </span>
-          </TabsTrigger>
-          <TabsTrigger value="copy" className="flex-none h-8 gap-1.5">
-            <span>Textos</span>
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {copyCount}
-            </span>
-          </TabsTrigger>
-        </TabsList>
-
-        {/* Rules Table */}
-        <TabsContent value={scopeFilter} className="mt-0">
-          {filteredRules.length === 0 ? (
-            <EmptyStateCard
-              icon={BookMarked}
-              title="Sin reglas en esta vista"
-              description="Añade una regla manual arriba o guarda una automáticamente al pedir cambios sobre una vista previa."
-            />
-          ) : (
-            <Card className="overflow-hidden py-0 gap-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="pl-4">Regla, origen y referencias</TableHead>
-                    <TableHead className="hidden lg:table-cell">Ámbito</TableHead>
-                    <TableHead className="hidden xl:table-cell">Fecha</TableHead>
-                    <TableHead className="pr-4 text-right">Estado</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredRules.map((rule) => {
-                    const isLearned = rule.source.kind === "correction";
-                    const isHighlighted = highlightedRuleId === rule.id;
-                    return (
-                      <TableRow
-                        key={rule.id}
-                        id={`rule-row-${rule.id}`}
-                        className={cn(
-                          !rule.active && "opacity-65 bg-muted/40",
-                          rule.active && isLearned && "bg-primary-soft/35",
-                          isHighlighted && "ring-2 ring-inset ring-primary/50"
-                        )}
-                      >
-                        <TableCell className="pl-4 py-3.5 whitespace-normal">
-                          <div className="flex flex-col gap-2 min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {isLearned ? (
-                                <ToneBadge tone="primary">
-                                  <Repeat aria-hidden="true" className="size-3" />
-                                  Aprendida de corrección
-                                </ToneBadge>
-                              ) : rule.source.kind === "onboarding" ? (
-                                <ToneBadge tone="neutral">Configuración inicial</ToneBadge>
-                              ) : (
-                                <ToneBadge tone="neutral">Manual</ToneBadge>
-                              )}
-                              <span className="lg:hidden">
-                                <ToneBadge tone="neutral">
-                                  {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
-                                </ToneBadge>
-                              </span>
-                              {(rule.attachments?.length ?? 0) > 0 ? (
-                                <ToneBadge tone="neutral" className="font-mono text-[11px] tabular-nums">
-                                  {rule.attachments.length}{" "}
-                                  {rule.attachments.length === 1 ? "imagen" : "imágenes"}
-                                </ToneBadge>
-                              ) : null}
-                            </div>
-
-                            <p className="text-sm font-medium text-foreground leading-relaxed text-pretty">
-                              {rule.text}
-                            </p>
-
-                            {rule.source.kind === "correction" ? (
-                              <div className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                                <p className="leading-relaxed">
-                                  <span className="font-medium text-foreground">Corrección:</span> «
-                                  {rule.source.feedback}»
-                                </p>
-                                <Link
-                                  href={`/app/studio/${rule.source.contentId}?rev=${rule.source.revisionId}`}
-                                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline underline-offset-4 shrink-0"
-                                >
-                                  Ver revisión de origen
-                                  <ArrowUpRight aria-hidden="true" className="size-3.5" />
-                                </Link>
-                              </div>
-                            ) : null}
-
-                            <RuleAttachmentsPanel
-                              businessId={activeBusinessId}
-                              rule={rule}
-                              preferencesVersion={activeBundle.preferences.version}
-                              isMock={isMock}
-                              onMutated={refreshAll}
+              {showNewAttachments ? (
+                <div className="flex w-full min-w-0 flex-col gap-2.5">
+                  <RuleAttachmentDropzone
+                    inputId="new-rule-attachments"
+                    kind={stagedKind}
+                    onKindChange={setStagedKind}
+                    caption={stagedCaption}
+                    onCaptionChange={setStagedCaption}
+                    onFilesSelected={(files) => void handleStageFiles(files)}
+                    busy={saving}
+                    error={stageError}
+                    compact
+                  />
+                  {stagedAttachments.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {stagedAttachments.map((item) => (
+                        <div
+                          key={item.tempId}
+                          className="relative flex w-32 flex-col overflow-hidden rounded-lg border border-border bg-card"
+                        >
+                          <div className="relative aspect-[4/3] w-full bg-muted">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={item.validated.previewDataUrl}
+                              alt={item.caption || item.validated.file.name}
+                              width={item.validated.width ?? 128}
+                              height={item.validated.height ?? 96}
+                              className="size-full object-cover"
                             />
-                          </div>
-                        </TableCell>
-                        <TableCell className="hidden lg:table-cell align-top pt-4">
-                          <ToneBadge tone="neutral">
-                            {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
-                          </ToneBadge>
-                        </TableCell>
-                        <TableCell className="hidden xl:table-cell align-top pt-4 font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {formatDateShort(rule.createdAt)}
-                        </TableCell>
-                        <TableCell className="pr-4 align-top pt-4 text-right">
-                          <div className="inline-flex items-center justify-end gap-2.5">
-                            <span className="hidden lg:inline text-xs font-medium text-muted-foreground">
-                              {rule.active ? "Activa" : "Pausada"}
+                            <span className="absolute left-1.5 top-1.5">
+                              <ToneBadge
+                                tone={ATTACHMENT_KIND_META[item.kind].tone}
+                                className="px-1.5 py-0 text-[10px]"
+                              >
+                                {ATTACHMENT_KIND_META[item.kind].label}
+                              </ToneBadge>
                             </span>
-                            <Switch
-                              checked={rule.active}
-                              disabled={togglingId === rule.id}
-                              aria-label={`Activar o desactivar regla: ${rule.text}`}
-                              onCheckedChange={(checked) => void handleToggleRule(rule, checked)}
-                            />
+                            <button
+                              type="button"
+                              aria-label={`Quitar imagen ${item.validated.file.name}`}
+                              onClick={() =>
+                                setStagedAttachments((prev) =>
+                                  prev.filter((s) => s.tempId !== item.tempId)
+                                )
+                              }
+                              className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-foreground/80 text-background hover:bg-foreground cursor-pointer"
+                            >
+                              <X aria-hidden="true" className="size-3.5" />
+                            </button>
                           </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </Card>
-          )}
-        </TabsContent>
-      </Tabs>
+                          <span className="truncate px-2 py-1 text-[11px] text-muted-foreground">
+                            {item.caption || item.validated.file.name}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="outline" disabled={saving}>
+                  Cancelar
+                </Button>
+              </DialogClose>
+              <Button type="submit" disabled={saving}>
+                <Plus aria-hidden="true" data-icon="inline-start" />
+                {saving ? "Guardando…" : "Añadir"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rules Table */}
+      <PageSubview key={nav.active} nav={nav} id={nav.active} className="workspace-view-enter flex flex-col gap-4">
+        {listError ? (
+          <Alert variant="destructive" className="border-destructive/30 bg-destructive-soft py-2.5">
+            <AlertCircle aria-hidden="true" />
+            <AlertDescription className="text-xs text-destructive">
+              {listError}
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        {filteredRules.length === 0 ? (
+          <EmptyStateCard
+            icon={BookMarked}
+            title="Sin reglas en esta vista"
+            description="Añade una regla con «Nueva regla» o guarda una automáticamente al pedir cambios sobre una vista previa."
+          />
+        ) : (
+          <Card className="overflow-hidden py-0 gap-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="pl-4">Regla, origen y referencias</TableHead>
+                  <TableHead className="hidden lg:table-cell">Ámbito</TableHead>
+                  <TableHead className="hidden xl:table-cell">Fecha</TableHead>
+                  <TableHead className="pr-4 text-right">Estado</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredRules.map((rule) => {
+                  const isLearned = rule.source.kind === "correction";
+                  const isHighlighted = highlightedRuleId === rule.id;
+                  return (
+                    <TableRow
+                      key={rule.id}
+                      id={`rule-row-${rule.id}`}
+                      className={cn(
+                        !rule.active && "opacity-65 bg-muted/40",
+                        rule.active && isLearned && "bg-primary-soft/35",
+                        isHighlighted && "ring-2 ring-inset ring-primary/50"
+                      )}
+                    >
+                      <TableCell className="pl-4 py-3.5 whitespace-normal">
+                        <div className="flex flex-col gap-2 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isLearned ? (
+                              <ToneBadge tone="primary">
+                                <Repeat aria-hidden="true" className="size-3" />
+                                Aprendida de corrección
+                              </ToneBadge>
+                            ) : rule.source.kind === "onboarding" ? (
+                              <ToneBadge tone="neutral">Configuración inicial</ToneBadge>
+                            ) : (
+                              <ToneBadge tone="neutral">Manual</ToneBadge>
+                            )}
+                            <span className="lg:hidden">
+                              <ToneBadge tone="neutral">
+                                {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
+                              </ToneBadge>
+                            </span>
+                            {(rule.attachments?.length ?? 0) > 0 ? (
+                              <ToneBadge tone="neutral" className="font-mono text-[11px] tabular-nums">
+                                {rule.attachments.length}{" "}
+                                {rule.attachments.length === 1 ? "imagen" : "imágenes"}
+                              </ToneBadge>
+                            ) : null}
+                          </div>
+
+                          <p className="text-sm font-medium text-foreground leading-relaxed text-pretty">
+                            {rule.text}
+                          </p>
+
+                          {rule.source.kind === "correction" ? (
+                            <div className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                              <p className="leading-relaxed">
+                                <span className="font-medium text-foreground">Corrección:</span> «
+                                {rule.source.feedback}»
+                              </p>
+                              <Link
+                                href={`/app/studio/${rule.source.contentId}?rev=${rule.source.revisionId}`}
+                                className="inline-flex items-center gap-1 font-medium text-primary hover:underline underline-offset-4 shrink-0"
+                              >
+                                Ver revisión de origen
+                                <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                              </Link>
+                            </div>
+                          ) : null}
+
+                          <RuleAttachmentsPanel
+                            businessId={activeBusinessId}
+                            rule={rule}
+                            preferencesVersion={activeBundle.preferences.version}
+                            isMock={isMock}
+                            onMutated={refreshAll}
+                          />
+                        </div>
+                      </TableCell>
+                      <TableCell className="hidden lg:table-cell align-top pt-4">
+                        <ToneBadge tone="neutral">
+                          {RULE_SCOPE_LABELS[rule.scope] ?? rule.scope}
+                        </ToneBadge>
+                      </TableCell>
+                      <TableCell className="hidden xl:table-cell align-top pt-4 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {formatDateShort(rule.createdAt)}
+                      </TableCell>
+                      <TableCell className="pr-4 align-top pt-4 text-right">
+                        <div className="inline-flex items-center justify-end gap-2.5">
+                          <span className="hidden lg:inline text-xs font-medium text-muted-foreground">
+                            {rule.active ? "Activa" : "Pausada"}
+                          </span>
+                          <Switch
+                            checked={rule.active}
+                            disabled={togglingId === rule.id}
+                            aria-label={`Activar o desactivar regla: ${rule.text}`}
+                            onCheckedChange={(checked) => void handleToggleRule(rule, checked)}
+                          />
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </Card>
+        )}
+      </PageSubview>
     </PageBody>
   );
 }

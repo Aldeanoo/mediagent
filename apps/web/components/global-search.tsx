@@ -486,7 +486,7 @@ export function GlobalSearch() {
         title: "Añadir regla",
         subtitle: "Crear una nueva regla editorial en Reglas del negocio",
         shortcut: "R",
-        href: "/app/rules#new-rule-text",
+        href: "/app/rules?new=1",
         keywords: ["nueva regla", "anadir regla", "criterio", "preferencia"],
         icon: Plus,
         onSelect: () =>
@@ -495,7 +495,7 @@ export function GlobalSearch() {
             kind: "actions",
             title: "Añadir regla",
             subtitle: "Ir al formulario de reglas",
-            href: "/app/rules#new-rule-text",
+            href: "/app/rules?new=1",
           }),
       },
       {
@@ -980,7 +980,7 @@ export function GlobalSearch() {
                   onClick={() => {
                     setOpen(false);
                     setQuery("");
-                    router.push("/app/rules#new-rule-text");
+                    router.push("/app/rules?new=1");
                   }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent cursor-pointer"
                 >

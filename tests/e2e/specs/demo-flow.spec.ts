@@ -107,7 +107,7 @@ test.describe("Marketing OS demo E2E flow", () => {
     ).toBeVisible();
   });
 
-  test("toggling a business rule switches between Activa and Pausada and filter tabs work via keyboard", async ({
+  test("toggling a business rule switches between Activa and Pausada and the filter bar works via keyboard", async ({
     page,
   }) => {
     await page.goto("/app/rules");
@@ -116,13 +116,15 @@ test.describe("Marketing OS demo E2E flow", () => {
       page.getByRole("heading", { level: 1, name: "Reglas del negocio" }),
     ).toBeVisible();
 
-    const allTab = page.getByRole("tab", { name: /Todas/i });
-    await allTab.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(page.getByRole("tab", { name: /Configuración inicial/i })).toBeFocused();
-    await page.keyboard.press("ArrowLeft");
-    await expect(allTab).toBeFocused();
-    await expect(page.getByRole("tabpanel")).toBeVisible();
+    const bar = page.getByRole("navigation", { name: "Secciones de reglas" });
+    const onboardingTab = bar.getByRole("link", { name: /Configuración inicial/i });
+    await onboardingTab.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/app\/rules\?tab=onboarding$/);
+    await expect(onboardingTab).toHaveAttribute("aria-current", "page");
+    await bar.getByRole("link", { name: /Todas/i }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("region", { name: "Todas" })).toBeVisible();
 
     const firstRuleSwitch = page
       .getByRole("switch", { name: /Activar o desactivar regla:/i })
