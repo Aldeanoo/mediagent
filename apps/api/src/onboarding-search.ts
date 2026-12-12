@@ -51,7 +51,7 @@ export async function searchWithMinimaxWebSearch(
 ): Promise<{ hits: WebSearchHit[]; summaryText?: string } | null> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const endpoint = resolveAnthropicEndpoint(config.baseURL);
-  const timeout = AbortSignal.timeout(22_000);
+  const timeout = AbortSignal.timeout(30_000);
   const signal = config.signal ? AbortSignal.any([config.signal, timeout]) : timeout;
 
   try {
@@ -67,11 +67,14 @@ export async function searchWithMinimaxWebSearch(
         max_tokens: 1500,
         tools: [{ type: "web_search_20250305", name: "web_search" }],
         system: [
-          "Usa la herramienta web_search para localizar la web oficial, ficha de Google Business/Maps, dirección, teléfono, horarios, carta/servicios y redes sociales del negocio indicado.",
+          "Eres un investigador web. DEBES ejecutar siempre la herramienta web_search antes de responder para obtener resultados actuales y verificables.",
+          "Busca la web oficial, ficha de Google Business/Maps, dirección, teléfono, horarios, carta/servicios y redes sociales del negocio indicado.",
           "Nunca inventes datos ni URLs. Si hay varios negocios con el mismo nombre en distintas ciudades o sectores, menciónalos claramente.",
-          "Responde brevemente en español citando solo los hechos verificados en los resultados.",
         ].join(" "),
-        messages: [{ role: "user", content: query }],
+        messages: [{
+          role: "user",
+          content: `Busca en la web con web_search la web oficial, dirección, teléfono, horarios, carta o servicios y redes sociales de: ${query}`,
+        }],
       }),
       signal,
     });

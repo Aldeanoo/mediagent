@@ -44,7 +44,7 @@ const IntentExtractionSchema = z.object({
   city: z.string().trim().max(120).nullable().optional(),
   country: z.string().trim().max(120).nullable().optional(),
   searchQuery: z.string().trim().max(220).nullable().optional(),
-  userFacts: z.record(z.string(), z.string().max(400)).optional(),
+  userFacts: z.unknown().optional(),
 });
 
 const RawFieldSuggestion = z.object({
@@ -81,15 +81,15 @@ export interface OnboardingResearchConfig {
 }
 
 function stripJsonFences(raw: string): string {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const fenced = withoutThink.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   if (fenced?.[1]) return fenced[1].trim();
-  const firstBrace = trimmed.indexOf("{");
-  const lastBrace = trimmed.lastIndexOf("}");
+  const firstBrace = withoutThink.indexOf("{");
+  const lastBrace = withoutThink.lastIndexOf("}");
   if (firstBrace >= 0 && lastBrace > firstBrace) {
-    return trimmed.slice(firstBrace, lastBrace + 1);
+    return withoutThink.slice(firstBrace, lastBrace + 1);
   }
-  return trimmed;
+  return withoutThink;
 }
 
 function redactSecret(text: string, secret?: string): string {
@@ -118,9 +118,10 @@ async function callMinimaxJson<T>(params: {
     },
     body: JSON.stringify({
       model: params.model,
-      max_completion_tokens: params.maxTokens,
+      max_completion_tokens: Math.max(params.maxTokens, 1024),
       temperature: 0.1,
       reasoning_effort: "low",
+      reasoning_split: true,
       messages: [
         { role: "system", content: params.system },
         { role: "user", content: params.userPrompt },
@@ -296,7 +297,17 @@ function mergeDeterministicFallbacks(
       };
     }
 
-    if (!next.brandColors.value && page.colors.length > 0) {
+    const isOwnPage = page.isGoogleBusiness
+      || Object.values(userUrls).some((u) => {
+        const a = URL.parse(u ?? "");
+        const b = URL.parse(page.finalUrl);
+        return Boolean(a && b && a.hostname.replace(/^www\./, "") === b.hostname.replace(/^www\./, ""));
+      })
+      || (next.website.value
+        ? URL.parse(next.website.value)?.hostname.replace(/^www\./, "") === host
+        : pages.length === 1);
+
+    if (isOwnPage && !next.brandColors.value && page.colors.length > 0) {
       next.brandColors = {
         value: page.colors.slice(0, 5),
         confidence: "medium",
@@ -317,11 +328,13 @@ function mergeDeterministicFallbacks(
       }
     }
 
-    const socialKeys: SocialLinkKey[] = ["googleBusiness", "instagram", "tiktok", "facebook", "youtube", "x", "linkedin"];
-    for (const sk of socialKeys) {
-      const found = page.socialLinks[sk];
-      if (!next[sk].value && found) {
-        next[sk] = { value: found, confidence: conf, sourceUrl: page.finalUrl, sourceLabel: label };
+    if (isOwnPage) {
+      const socialKeys: SocialLinkKey[] = ["googleBusiness", "instagram", "tiktok", "facebook", "youtube", "x", "linkedin"];
+      for (const sk of socialKeys) {
+        const found = page.socialLinks[sk];
+        if (!next[sk].value && found) {
+          next[sk] = { value: found, confidence: conf, sourceUrl: page.finalUrl, sourceLabel: label };
+        }
       }
     }
   }
@@ -681,7 +694,7 @@ export function minimaxOnboardingResearch(config: OnboardingResearchConfig = {})
             signal,
           });
 
-          if (nativeSearch && (nativeSearch.hits.length > 0 || nativeSearch.summaryText)) {
+          if (nativeSearch && nativeSearch.hits.length > 0) {
             searchMethod = "minimax_web_search";
             searchHits = nativeSearch.hits;
             minimaxSearchSummary = nativeSearch.summaryText;
@@ -690,6 +703,9 @@ export function minimaxOnboardingResearch(config: OnboardingResearchConfig = {})
             if (ddgHits.length > 0) {
               searchMethod = "duckduckgo_html";
               searchHits = ddgHits;
+            } else if (nativeSearch?.summaryText) {
+              searchMethod = "minimax_web_search";
+              minimaxSearchSummary = nativeSearch.summaryText;
             }
           }
 
@@ -871,9 +887,13 @@ export function minimaxOnboardingResearch(config: OnboardingResearchConfig = {})
           || searchQuery.slice(0, 160)
           || "Investigación de negocio";
 
-        // Add search hit URLs as sources if not already listed
+        // Add search hit URLs as sources if not already listed (dedup ignoring trailing slash)
+        const normalizeSourceKey = (u: string) => u.replace(/\/+$/, "").toLowerCase();
+        const seenSourceKeys = new Set(sources.map((s) => normalizeSourceKey(s.url)));
         for (const hit of searchHits.slice(0, 6)) {
-          if (!sources.some((s) => s.url === hit.url)) {
+          const key = normalizeSourceKey(hit.url);
+          if (!seenSourceKeys.has(key)) {
+            seenSourceKeys.add(key);
             sources.push({
               url: hit.url,
               kind: "search",
