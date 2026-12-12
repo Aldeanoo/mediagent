@@ -130,15 +130,16 @@ function RulesPageInner() {
   const [formError, setFormError] = React.useState<string | null>(null);
   const [listError, setListError] = React.useState<string | null>(null);
 
-  // A `?new=1` link opens the form once and leaves the plain page URL behind.
-  const openFormRequested = searchParams.has(NEW_RULE_PARAM);
-  React.useEffect(() => {
-    if (!openFormRequested) return;
-    setFormOpen(true);
+  // A `?new=1` link keeps the form open until it closes, which leaves the plain page URL behind.
+  const formShown = formOpen || searchParams.has(NEW_RULE_PARAM);
+  const setFormShown = (next: boolean) => {
+    setFormOpen(next);
+    if (next) return;
     const url = new URL(window.location.href);
+    if (!url.searchParams.has(NEW_RULE_PARAM)) return;
     url.searchParams.delete(NEW_RULE_PARAM);
     window.history.replaceState(null, "", url);
-  }, [openFormRequested]);
+  };
 
   React.useEffect(() => {
     if (!highlightedRuleId) return;
@@ -214,7 +215,7 @@ function RulesPageInner() {
       setNewText("");
       setStagedAttachments([]);
       setShowNewAttachments(false);
-      setFormOpen(false);
+      setFormShown(false);
       toast.success(
         stagedAttachments.length > 0
           ? `Regla añadida con ${stagedAttachments.length} ${stagedAttachments.length === 1 ? "imagen" : "imágenes"}`
@@ -267,7 +268,7 @@ function RulesPageInner() {
           </ToneBadge>
         }
         actions={
-          <Button type="button" size="sm" onClick={() => setFormOpen(true)}>
+          <Button type="button" size="sm" onClick={() => setFormShown(true)}>
             <Plus aria-hidden="true" data-icon="inline-start" />
             Nueva regla
           </Button>
@@ -276,10 +277,10 @@ function RulesPageInner() {
 
       {/* Add manual rule */}
       <Dialog
-        open={formOpen}
+        open={formShown}
         onOpenChange={(open) => {
           if (!open && saving) return;
-          setFormOpen(open);
+          setFormShown(open);
         }}
       >
         <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-xl">

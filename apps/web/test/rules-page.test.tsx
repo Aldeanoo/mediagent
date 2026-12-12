@@ -78,10 +78,26 @@ it("opens the rule form from Nueva regla, keeps its validation and closes it onc
   expect(workspace.refreshAll).toHaveBeenCalled();
 });
 
-it("opens the rule form from a ?new=1 link and drops the parameter", async () => {
+it("opens the rule form from a ?new=1 link and drops the parameter when it closes", async () => {
+  const user = userEvent.setup();
   window.history.replaceState(null, "", "/app/rules?new=1");
   render(<RulesPage />);
 
   expect(await screen.findByRole("dialog", { name: "Añadir regla manual" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(window.location.search).toBe("");
+});
+
+it("drops the ?new=1 parameter once a rule from that link is saved", async () => {
+  const user = userEvent.setup();
+  addRule.mockResolvedValue({ ...onboardingRule, id: "rule_new" });
+  window.history.replaceState(null, "", "/app/rules?new=1");
+  render(<RulesPage />);
+
+  const dialog = await screen.findByRole("dialog", { name: "Añadir regla manual" });
+  await user.type(within(dialog).getByLabelText("Indicación"), "nombrar siempre el horno");
+  await user.click(within(dialog).getByRole("button", { name: "Añadir" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(window.location.search).toBe("");
 });
