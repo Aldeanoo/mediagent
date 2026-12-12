@@ -7,7 +7,7 @@ import { sampleTimes } from "./contact-sheet.ts";
 import { containerFacts, hashFile, mediaFacts, readMedia, readMediaOrNothing, requireAbsolute } from "./probe.ts";
 import { ffmpeg, ffmpegBase, progressReader, run } from "./process.ts";
 import {
-  MIN_CAPPED_BITRATE, aac, bitrateCap, checkOutputs, encodeH264, fileInput, frameArgs, mp4, videoFilters, videoThreads, writeOutput,
+  MIN_CAPPED_BITRATE, aac, cappedBitrate, checkOutputs, encodeH264, fileInput, frameArgs, mp4, videoFilters, videoThreads, writeOutput, type BitrateLimit,
 } from "./video.ts";
 import { verifyFile, type FileRules } from "./verify.ts";
 
@@ -62,13 +62,13 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   const audio: FileRules["audio"] = facts.hasAudio ? "aac" : "none";
   const audioArgs = facts.hasAudio ? ["-map", "0:a:0", ...aac] : ["-an"];
   const encode = (
-    source: string, output: string, filters: string[], preview: boolean, from: number, to: number, maxBitrate?: number, encoder?: string,
+    source: string, output: string, filters: string[], preview: boolean, from: number, to: number, bitrate?: BitrateLimit, encoder?: string,
   ) =>
     writeOutput(output, (draft) => encodeH264(() => [
       ...ffmpegBase, "-progress", "pipe:1", ...videoThreads,
       ...fileInput, "-i", source, "-map", "0:V:0", "-vf", filters.join(","),
     ], [...audioArgs, ...mp4, draft], {
-      preview, signal, commands, maxBitrate, encoder,
+      preview, signal, commands, bitrate, encoder,
       onLine: progressReader(duration, (value) => onProgress?.(from + value * (to - from), preview ? "Creando la vista previa" : "Convirtiendo a H.264")),
     }));
   // The picture is copied as is: only the container changes, and the sound when it is not AAC.
@@ -81,6 +81,12 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
     commands.push(argv);
     await run(ffmpeg, argv, { signal });
   });
+  /** A published file above the limit of a version upload is removed at once, before any check or preview. */
+  const tooLarge = async (path: string) => {
+    if ((await stat(path)).size <= maxFinalBytes) return false;
+    await rm(path, { force: true });
+    return true;
+  };
 
   onProgress?.(0, "Comprobando el vídeo");
   // The full decode tells a damaged file apart; converting it first would hide that.
@@ -89,24 +95,26 @@ export const importVersion: MediaEngine["importVersion"] = async (input, outDir,
   let final: UploadedFile;
   if (check.convert) {
     // Native size, but a peak bitrate that keeps the converted file under the limit of a version upload.
-    const maxBitrate = duration > 0 ? bitrateCap(duration, maxFinalBytes, facts.hasAudio ? AAC_BITS_PER_SECOND : 0) : undefined;
-    if (maxBitrate !== undefined && maxBitrate < MIN_CAPPED_BITRATE) return refused([UPLOAD_BLOCKERS.too_large_converted]);
+    const width = even(facts.width!), height = even(facts.height!);
+    const bitrate = duration > 0
+      ? cappedBitrate({ durationSec: duration, width, height, fps: facts.fps }, maxFinalBytes, facts.hasAudio ? AAC_BITS_PER_SECOND : 0)
+      : undefined;
+    if (bitrate !== undefined && bitrate.peak < MIN_CAPPED_BITRATE) return refused([UPLOAD_BLOCKERS.too_large_converted]);
     onProgress?.(0.2, "Convirtiendo a H.264");
-    const filters = videoFilters(facts.hdr, even(facts.width!), even(facts.height!));
-    let encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, maxBitrate);
+    const filters = videoFilters(facts.hdr, width, height);
+    let encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, bitrate);
     // Hardware rate control may overshoot its peak; libx264 keeps it (VBV).
-    if ((await stat(finalPath)).size > maxFinalBytes && encoder !== "libx264" && maxBitrate !== undefined) {
+    if ((await stat(finalPath)).size > maxFinalBytes && encoder !== "libx264" && bitrate !== undefined) {
       onProgress?.(0.2, "Convirtiendo a H.264");
-      encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, maxBitrate, "libx264");
+      encoder = await encode(input, finalPath, filters, false, 0.2, 0.6, bitrate, "libx264");
     }
-    if ((await stat(finalPath)).size > maxFinalBytes) {
-      await rm(finalPath, { force: true });
-      return refused([UPLOAD_BLOCKERS.too_large_converted]);
-    }
+    if (await tooLarge(finalPath)) return refused([UPLOAD_BLOCKERS.too_large_converted]);
     final = await deliverable(finalPath, "final", await verifyFile(finalPath, { audio, color: "bt709" }, { signal }), encoder);
   } else if (remux) {
     onProgress?.(0.2, "Reempaquetando en MP4");
     await repackage(finalPath);
+    // Sound converted to AAC can make the repackaged file larger than the upload.
+    if (await tooLarge(finalPath)) return refused([UPLOAD_BLOCKERS.too_large_converted]);
     final = await deliverable(finalPath, "final", await verifyFile(finalPath, { audio, color: "sdr" }, { signal }), undefined);
   } else {
     final = await deliverable(input, "final", kept, undefined);

@@ -53,7 +53,7 @@ const warning = (code: UploadWarningCode, message: string): UploadIssue => ({ co
 export const UPLOAD_BLOCKERS = {
   too_large: blocker("too_large", "El vídeo supera 500 MB."),
   too_large_converted: blocker("too_large_converted",
-    "Convertido a H.264, el vídeo superaría 500 MB. Súbelo ya en H.264 o más corto."),
+    "Preparado para publicarlo, el vídeo superaría 500 MB. Súbelo en MP4 con H.264 y audio AAC, o más corto."),
   damaged: blocker("damaged", "El archivo está dañado o no se puede leer."),
   no_video: blocker("no_video", "El archivo no tiene pista de vídeo."),
   not_vertical: blocker("not_vertical", "El vídeo debe ser vertical (9:16)."),

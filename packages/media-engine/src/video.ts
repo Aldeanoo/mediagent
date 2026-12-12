@@ -51,16 +51,60 @@ export function bitrateCap(durationSec: number, maxBytes: number, audioBitsPerSe
 /** Below this peak no H.264 picture of a vertical video at 720×1280 or more is worth publishing. */
 export const MIN_CAPPED_BITRATE = 1_000_000;
 
-/** `maxBitrate` keeps the quality target but bounds the peak (VBV); encoders without a capped quality mode use VBR. */
-export function encodeFlags(encoder: string, preview: boolean, maxBitrate?: number): string[] {
-  const cap = maxBitrate ? ["-maxrate", String(maxBitrate), "-bufsize", String(maxBitrate)] : [];
+/**
+ * H.264 levels a published vertical video lands on (ITU-T H.264 Table A-1): macroblocks per second, macroblocks per
+ * frame and MaxBR in kbit/s. 4.1 holds 1080×1920 at 30 fps, 4.2 at 60 fps, 5.1 and 5.2 hold 4K.
+ */
+const H264_LEVELS = [
+  { macroblocksPerSecond: 245_760, frameMacroblocks: 8_192, maxKbps: 50_000 },
+  { macroblocksPerSecond: 522_240, frameMacroblocks: 8_704, maxKbps: 50_000 },
+  { macroblocksPerSecond: 983_040, frameMacroblocks: 36_864, maxKbps: 240_000 },
+  { macroblocksPerSecond: 2_073_600, frameMacroblocks: 36_864, maxKbps: 240_000 },
+] as const;
+
+/** Highest bitrate (bits/s) the High profile allows (1.25 × MaxBR) at the lowest level above that holds this picture. */
+export function levelPeakBitrate(width: number, height: number, fps: number): number {
+  const frame = Math.ceil(width / 16) * Math.ceil(height / 16);
+  const level = H264_LEVELS.find((item) => frame <= item.frameMacroblocks && frame * fps <= item.macroblocksPerSecond) ?? H264_LEVELS.at(-1)!;
+  return level.maxKbps * 1250;
+}
+
+/**
+ * Average a capped VBR encode aims at, in bits per pixel and frame: about 15.5 Mbit/s at 1080×1920 and 30 fps, above
+ * what the networks recommend for an upload of that size.
+ */
+const TARGET_BITS_PER_PIXEL = 0.25;
+
+/** Rates of an encode bounded by a file size: `peak` is the VBV of every encoder, `target` the average of QSV and AMF. */
+export interface BitrateLimit {
+  peak: number;
+  target: number;
+}
+
+/**
+ * Rates of a conversion that must stay under `maxBytes`. The peak is the lower of the size cap (`bitrateCap`) and the
+ * H.264 level of the picture, so a short clip does not get a size-driven peak no decoder level allows; the average of
+ * the encoders without a capped quality mode follows the picture, not the size.
+ */
+export function cappedBitrate(
+  video: { durationSec: number; width: number; height: number; fps?: number }, maxBytes: number, audioBitsPerSecond: number,
+): BitrateLimit {
+  // An unknown or odd rate is read as 30 fps: the level and the average then stay at what most uploads need.
+  const fps = video.fps !== undefined && video.fps > 0 && video.fps <= 120 ? video.fps : 30;
+  const peak = Math.min(bitrateCap(video.durationSec, maxBytes, audioBitsPerSecond), levelPeakBitrate(video.width, video.height, fps));
+  return { peak, target: Math.min(Math.floor(peak * 0.8), Math.floor(video.width * video.height * fps * TARGET_BITS_PER_PIXEL)) };
+}
+
+/** `limit` keeps the quality target but bounds the peak (VBV); encoders without a capped quality mode aim at its average. */
+export function encodeFlags(encoder: string, preview: boolean, limit?: BitrateLimit): string[] {
+  const cap = limit ? ["-maxrate", String(limit.peak), "-bufsize", String(limit.peak)] : [];
   const options: Record<string, string[]> = {
     h264_nvenc: ["-preset", preview ? "p3" : "p5", "-rc", "vbr", "-cq", preview ? "23" : "18", "-b:v", "0", ...cap],
-    h264_qsv: maxBitrate
-      ? ["-preset", "fast", "-b:v", String(Math.floor(maxBitrate * 0.8)), ...cap]
+    h264_qsv: limit
+      ? ["-preset", "fast", "-b:v", String(limit.target), ...cap]
       : ["-preset", "fast", "-global_quality", preview ? "23" : "18"],
-    h264_amf: maxBitrate
-      ? ["-quality", "balanced", "-rc", "vbr_peak", "-b:v", String(Math.floor(maxBitrate * 0.8)), ...cap]
+    h264_amf: limit
+      ? ["-quality", "balanced", "-rc", "vbr_peak", "-b:v", String(limit.target), ...cap]
       : ["-quality", preview ? "speed" : "balanced", "-rc", "cqp", "-qp_i", preview ? "22" : "17", "-qp_p", preview ? "24" : "19"],
     libx264: ["-preset", preview ? "veryfast" : "fast", "-crf", preview ? "23" : "18", ...cap, "-threads", "8"],
   };
@@ -72,15 +116,15 @@ export async function encodeH264(
   tail: string[],
   options: {
     preview: boolean; signal?: AbortSignal; onLine?: (line: string) => void; commands?: string[][];
-    /** peak video bitrate in bits/s, see `bitrateCap` */
-    maxBitrate?: number;
+    /** rates of an encode bounded by a file size, see `cappedBitrate` */
+    bitrate?: BitrateLimit;
     /** use this encoder instead of the preferred one of this device */
     encoder?: string;
   },
 ): Promise<string> {
   const preferred = options.encoder ?? (await detectHardware()).preferred;
   const encode = async (encoder: string) => {
-    const command = [...args(encoder === "h264_nvenc"), ...encodeFlags(encoder, options.preview, options.maxBitrate), ...tail];
+    const command = [...args(encoder === "h264_nvenc"), ...encodeFlags(encoder, options.preview, options.bitrate), ...tail];
     options.commands?.push(command);
     await run(ffmpeg, command, options);
     return encoder;

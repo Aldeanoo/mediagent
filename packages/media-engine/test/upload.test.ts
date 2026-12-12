@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { MediaTimeout, hashFile, mediaEngine, mediaFacts, readMedia, verifyFile } from "../src/index.ts";
 import { ffmpeg, ffmpegBase, run } from "../src/process.ts";
 import { containerFacts, videoStream } from "../src/probe.ts";
-import { bitrateCap, encodeFlags } from "../src/video.ts";
+import { bitrateCap, cappedBitrate, encodeFlags } from "../src/video.ts";
 import { MAX_VERSION_UPLOAD_BYTES } from "@mos/schemas";
 
 let dir: string;
@@ -135,6 +135,18 @@ describe("an H.264 upload that is not a clean MP4", () => {
     expect(await hashFile(source)).toBe(sha256);
   }, 60_000);
 
+  it("refuses a repackaged file above the limit before checking it or making a preview", async () => {
+    const source = join(dir, "quicktime-large.mov");
+    await run(ffmpeg, [
+      ...ffmpegBase, "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=2", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-shortest", source,
+    ]);
+    const target = out("quicktime-large");
+    const result = await mediaEngine.importVersion(source, target, { maxFinalBytes: 1_000 });
+    expect(result).toMatchObject({ ok: false, blockers: [{ code: "too_large_converted" }] });
+    expect(await readdir(target).catch(() => [])).toEqual([]);
+  }, 60_000);
+
   it("drops the extra tracks of an MP4 and keeps its AAC sound and picture as they are", async () => {
     const plain = await clip("two-sounds-base.mp4", { size: "720x1280" });
     const source = join(dir, "two-sounds.mp4");
@@ -155,13 +167,41 @@ describe("a conversion bounded by the version limit", () => {
 
   it("caps the peak bitrate of every encoder only when asked", () => {
     for (const encoder of ["libx264", "h264_nvenc", "h264_qsv", "h264_amf"]) {
-      expect(encodeFlags(encoder, false, 4_000_000).join(" "), encoder).toContain("-maxrate 4000000 -bufsize 4000000");
+      expect(encodeFlags(encoder, false, { peak: 4_000_000, target: 3_000_000 }).join(" "), encoder).toContain("-maxrate 4000000 -bufsize 4000000");
       expect(encodeFlags(encoder, false), encoder).not.toContain("-maxrate");
     }
     // A 90 s video with sound fits 500 MB with the cap at most for its whole length plus one second of buffer.
     const cap = bitrateCap(90, MAX_VERSION_UPLOAD_BYTES, 192_000);
     expect(cap * 91 + 192_000 * 90).toBeLessThanOrEqual(MAX_VERSION_UPLOAD_BYTES * 8);
+    expect(cappedBitrate({ durationSec: 90, width: 1080, height: 1920, fps: 30 }, MAX_VERSION_UPLOAD_BYTES, 192_000).peak).toBe(cap);
   });
+
+  it("keeps short clips at a bitrate the H.264 level of their picture allows", () => {
+    // High profile: level 4.1 (1080×1920 at 30 fps) and 4.2 (at 60 fps) allow 62.5 Mbit/s, 5.1 (4K) 300 Mbit/s.
+    for (const [seconds, width, height, fps, peak] of [
+      [15, 1080, 1920, 30, 62_500_000], [3, 1080, 1920, 30, 62_500_000], [3, 1080, 1920, 60, 62_500_000],
+      [3, 720, 1280, 30, 62_500_000], [3, 2160, 3840, 30, 300_000_000], [3, 1080, 1920, undefined, 62_500_000],
+    ] as const) {
+      const limit = cappedBitrate({ durationSec: seconds, width, height, fps }, MAX_VERSION_UPLOAD_BYTES, 192_000);
+      expect(limit.peak, `${seconds} s ${width}×${height}`).toBe(peak);
+      // Encoders without a capped quality mode aim at what the picture needs, far below the peak.
+      expect(limit.target).toBe(Math.floor(width * height * (fps ?? 30) * 0.25));
+      for (const encoder of ["h264_qsv", "h264_amf"]) {
+        const flags = encodeFlags(encoder, false, limit);
+        expect(flags[flags.indexOf("-b:v") + 1], encoder).toBe(String(limit.target));
+        expect(flags[flags.indexOf("-maxrate") + 1], encoder).toBe(String(peak));
+      }
+    }
+    expect(cappedBitrate({ durationSec: 15, width: 1080, height: 1920, fps: 30 }, MAX_VERSION_UPLOAD_BYTES, 192_000).target).toBe(15_552_000);
+  });
+
+  it("converts a short clip with a peak its H.264 level allows, not one sized only by the limit", async () => {
+    const source = await clip("short-hevc.mp4", { size: "720x1280", video: ["-c:v", "libx265", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-tag:v", "hvc1", "-x265-params", "log-level=error"] });
+    const result = await mediaEngine.importVersion(source, out("short-hevc"));
+    if (!result.ok) throw new Error(JSON.stringify(result.blockers));
+    const command = result.commands[0]!;
+    expect(Number(command[command.indexOf("-maxrate") + 1])).toBeLessThanOrEqual(62_500_000);
+  }, 60_000);
 
   it("keeps the native size and stays under the limit", async () => {
     const source = await noisyHevc();
