@@ -196,7 +196,7 @@ describe("a finished video uploaded from the browser as a version", () => {
     const h = await harness("8");
     const { path } = await h.seedContent();
     const { response } = await h.upload(path, clips.valid);
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(202);
     const job = (await h.claim())!;
     expect(job.input.maxFinalBytes).toBe(8_000_000);
     const url = "/v1/businesses/" + h.businessId + "/uploads?kind=deliverable&id=" + newId("deliverable") + "&jobId=" + job.id;
