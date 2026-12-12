@@ -26,6 +26,7 @@ import { EmptyStateCard, ToneBadge } from "@/components/studio/ui-primitives";
 import { PageBody } from "@/components/workspace/page-layout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PAGE_SUBNAV_SCROLL_MARGIN } from "@/components/workspace/page-subnav";
 import {
   Card,
   CardContent,
@@ -179,7 +180,7 @@ export function SocialAnalyticsTab({
         <ExtensionSettings businessId={business.id} readings={readings} isMock={isMock} onSyncStarted={onReload} />
       </div>
       <div className="grid items-stretch gap-6 @5xl:grid-cols-2">
-        <Card id="respaldo-publico" className="scroll-mt-20 min-w-0">
+        <Card id="respaldo-publico" className={`${PAGE_SUBNAV_SCROLL_MARGIN} min-w-0`}>
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex flex-col gap-1">

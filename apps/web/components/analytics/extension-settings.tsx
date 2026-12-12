@@ -18,6 +18,7 @@ import {
   type ExtensionBridgeStatus,
 } from "@/lib/extension-bridge";
 import { Button } from "@/components/ui/button";
+import { PAGE_SUBNAV_SCROLL_MARGIN } from "@/components/workspace/page-subnav";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToneBadge } from "@/components/studio/ui-primitives";
@@ -253,7 +254,7 @@ export function ExtensionSettings({
   if (settings) {
     return (
       <div className="grid min-w-0 items-start gap-3 @3xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <Card id="extension-navegador" className="scroll-mt-20 min-w-0 py-4 gap-3">
+        <Card id="extension-navegador" className={`${PAGE_SUBNAV_SCROLL_MARGIN} min-w-0 py-4 gap-3`}>
           <CardHeader className="px-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -520,7 +521,7 @@ export function ExtensionSettings({
   }
 
   return (
-    <Card id="extension-navegador" className="scroll-mt-20 min-w-0">
+    <Card id="extension-navegador" className={`${PAGE_SUBNAV_SCROLL_MARGIN} min-w-0`}>
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
           <Puzzle aria-hidden="true" className="size-4 shrink-0 text-primary" />

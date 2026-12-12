@@ -56,7 +56,7 @@ Para publicarlo en internet (Netlify, Cloudflare Pages, Vercel o tu servidor web
 
 Marketing OS integra **Umami** sin cookies invasivas y añade automáticamente eventos (`data-umami-event`) en botones clave del sitio generado (reservar, WhatsApp, teléfono, correo y redes sociales).
 
-1. En **Estudio web** (`/app/website`), abre la tarjeta **Analítica web (Umami)**.
+1. En **Estudio web**, abre la sección **Analítica web** en la barra de la página (`/app/website?tab=umami`).
 2. Activa el interruptor **Seguimiento Umami** (**Activa**).
 3. Elige una de las dos modalidades gratuitas:
    - **Opción A · Umami Cloud (Hobby gratis):** hasta 100.000 eventos/mes. Introduce tu **Clave de API de Umami Cloud** (se envía por cabecera `x-umami-api-key`) y el **ID del sitio (UUID)**.
@@ -65,7 +65,7 @@ Marketing OS integra **Umami** sin cookies invasivas y añade automáticamente e
 5. Verifica la vista previa en vivo de la etiqueta `<script defer src="..." data-website-id="..."></script>`.
 6. Pulsa **Guardar Umami y recompilar sitio**.
 
-**Qué deberías ver:** las credenciales se guardan **únicamente en el servidor** (nunca vuelven al navegador), se encola una recompilación de Astro con el script inyectado y el botón **Ver analítica web** te lleva a `/app/analytics?tab=web`. Tras desplegar el nuevo `dist/`, las visitas aparecerán en esa pestaña.
+**Qué deberías ver.** El servidor guarda las credenciales y encola una recompilación de Astro con el script de Umami. **Ver analítica web** abre la vista **Web** de Analíticas (`/app/analytics?tab=web`), donde aparecerán las visitas tras desplegar el nuevo `dist/`.
 
 ## Generar y previsualizar desde MCP o Deska
 

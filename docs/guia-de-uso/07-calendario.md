@@ -5,10 +5,10 @@ El calendario de Marketing OS organiza cuándo y en qué red se publicará cada 
 ## Moverte por el calendario (`/app/calendar`)
 
 1. Abre **Calendario** en la barra lateral (`/app/calendar`).
-2. Alterna la vista desde el selector superior:
+2. Alterna la vista desde la barra de la página (`?tab=month`, `?tab=week` o `?tab=agenda`):
    - **Mes:** cuadrícula mensual completa para ver el ritmo editorial de varias semanas.
    - **Semana:** vista semanal detallada con los bloques del periodo.
-   - *(En pantallas estrechas o móvil aparece automáticamente debajo el bloque **Eventos del periodo** en formato lista.)*
+   - **Agenda:** lista cronológica de las publicaciones del periodo.
 3. Usa **Mes anterior** / **Semana anterior**, **Hoy** y **Mes siguiente** / **Semana siguiente** para desplazarte por las fechas.
 
 ## Crear, editar y reprogramar publicaciones

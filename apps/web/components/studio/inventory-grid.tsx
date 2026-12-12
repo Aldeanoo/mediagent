@@ -14,6 +14,7 @@ import { cn, formatBytes, formatDuration } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { PAGE_SUBNAV_SCROLL_MARGIN } from "@/components/workspace/page-subnav";
 import {
   EmptyStateCard,
   formatDurationPrecise,
@@ -24,14 +25,17 @@ import {
 
 export function InventoryGrid({
   assets,
+  linkedAssetId,
   onRefresh,
   listReady,
 }: {
   assets: MediaAsset[];
+  linkedAssetId: string | null;
   onRefresh: () => void;
   listReady: boolean;
 }) {
   const [qualityFilter, setQualityFilter] = React.useState<"all" | "usable" | "unusable">("all");
+  const linkedCard = React.useRef<HTMLDivElement>(null);
 
   const totalDurationSec = React.useMemo(
     () => assets.reduce((sum, a) => sum + (a.probe.durationSec ?? 0), 0),
@@ -52,6 +56,13 @@ export function InventoryGrid({
     }
     return assets;
   }, [assets, qualityFilter]);
+
+  const linkedAssetVisible = filteredAssets.some(({ id }) => id === linkedAssetId);
+  React.useEffect(() => {
+    if (!linkedAssetVisible) return;
+    const frame = requestAnimationFrame(() => linkedCard.current?.scrollIntoView({ block: "nearest" }));
+    return () => cancelAnimationFrame(frame);
+  }, [linkedAssetId, linkedAssetVisible]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -134,12 +145,16 @@ export function InventoryGrid({
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredAssets.map((asset) => {
             const isUnusable = asset.analysis?.quality === "unusable";
+            const isLinked = asset.id === linkedAssetId;
             return (
               <Card
                 key={asset.id}
+                ref={isLinked ? linkedCard : undefined}
+                data-linked-asset={isLinked ? asset.id : undefined}
                 className={cn(
                   "overflow-hidden flex flex-col py-0 gap-0",
-                  isUnusable && "border-dashed"
+                  isUnusable && "border-dashed",
+                  isLinked && cn("ring-2 ring-ring", PAGE_SUBNAV_SCROLL_MARGIN),
                 )}
               >
                 <div className="relative aspect-[4/3] bg-muted border-b border-border overflow-hidden">

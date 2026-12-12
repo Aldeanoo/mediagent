@@ -1,4 +1,9 @@
+import type { Locator } from "@playwright/test";
 import { expect, test } from "../fixtures/a11y.ts";
+
+async function waitForJourneyAnimation(panel: Locator) {
+  await panel.evaluate((element) => Promise.allSettled(element.getAnimations().map((animation) => animation.finished)));
+}
 
 test.describe("Bilingual public routes (ES/EN), SEO hreflang, and 4-step workflow", () => {
   test("language switcher preserves exact routes across landing, verticals, legal, and docs", async ({
@@ -9,6 +14,7 @@ test.describe("Bilingual public routes (ES/EN), SEO hreflang, and 4-step workflo
     await expect(page.locator("html")).toHaveAttribute("lang", "es");
     await expect(page.getByRole("heading", { level: 1, name: /De tu cocina al reel final/ })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: /Del lote grabado al reel publicado/ })).toBeVisible();
+    await waitForJourneyAnimation(page.getByRole("tabpanel"));
     expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 
     // Switch to English via navbar switcher
@@ -21,6 +27,7 @@ test.describe("Bilingual public routes (ES/EN), SEO hreflang, and 4-step workflo
     await expect(
       page.getByRole("heading", { level: 2, name: /From raw clips to published reel/ }),
     ).toBeVisible();
+    await waitForJourneyAnimation(page.getByRole("tabpanel"));
     expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 
     // Step through the new 4-step workflow in English

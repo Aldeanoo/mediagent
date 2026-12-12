@@ -40,3 +40,6 @@ test-results/
 # agent skills are generated from skills/ (single source of truth) by scripts/link-skills.mjs
 .claude/skills/
 .agents/skills/
+
+# Vercel CLI link
+.vercel

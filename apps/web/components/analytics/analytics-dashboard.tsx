@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -34,6 +34,7 @@ import {
   ToneBadge,
 } from "@/components/studio/ui-primitives";
 import { PageBody } from "@/components/workspace/page-layout";
+import { PageSubview, type PageTabList, type PageTabs } from "@/components/workspace/page-subnav";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -51,7 +52,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
 import { SocialTrendChart } from "./charts";
 import { ManualPreparation } from "./manual-preparation";
@@ -71,7 +71,14 @@ import { WebAnalyticsTab } from "./web-tab";
 const nativeSelectClass =
   "flex h-9 rounded-md border border-input bg-card px-3 py-1 text-sm text-foreground shadow-2xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
-type AnalyticsTab = "resumen" | "redes" | "web";
+/** The Analíticas page's sub-views; their ids are the long-standing ?tab= values. */
+export const ANALYTICS_TABS = [
+  { id: "resumen", label: "Resumen", icon: BarChart3 },
+  { id: "redes", label: "Redes sociales", icon: Share2 },
+  { id: "web", label: "Web", icon: Globe },
+] as const satisfies PageTabList<string>;
+
+export type AnalyticsTab = (typeof ANALYTICS_TABS)[number]["id"];
 
 const WEB_FILTER_QUERY_KEYS = [
   "range",
@@ -93,11 +100,6 @@ const WEB_FILTER_QUERY_KEYS = [
   "event",
   "hostname",
 ] as const;
-
-function parseTabParam(raw: string | null): AnalyticsTab {
-  if (raw === "redes" || raw === "web" || raw === "resumen") return raw;
-  return "resumen";
-}
 
 function parseWebFiltersFromSearchParams(params: Pick<URLSearchParams, "get"> | null): WebAnalyticsFilters {
   if (!params) return {};
@@ -140,11 +142,11 @@ function hasCustomWebFilters(filters: WebAnalyticsFilters, days: string): boolea
   );
 }
 
+/** Mirrors the Web view's filters in the URL (the ?tab= itself belongs to usePageTabs). */
 function syncAnalyticsUrl(tab: AnalyticsTab, filters: WebAnalyticsFilters) {
   if (typeof window === "undefined") return;
   try {
     const url = new URL(window.location.href);
-    url.searchParams.set("tab", tab);
     for (const key of [...WEB_FILTER_QUERY_KEYS, "from", "to", "days"] as const) {
       url.searchParams.delete(key);
     }
@@ -309,24 +311,20 @@ type LoadState =
     };
 
 export function AnalyticsDashboard({
+  nav,
   businessId,
   business,
   isMock,
   onBusinessUpdated,
 }: {
+  nav: PageTabs<AnalyticsTab>;
   businessId: string;
   business?: Business;
   isMock: boolean;
   onBusinessUpdated?: (updated: Business) => void;
 }) {
   const searchParams = useSearchParams();
-  const queryTab = parseTabParam(searchParams?.get("tab") ?? null);
-
-  const [tabState, setTabState] = useState<{ fromQuery: AnalyticsTab; value: AnalyticsTab }>({
-    fromQuery: queryTab,
-    value: queryTab,
-  });
-  const activeTab = tabState.fromQuery === queryTab ? tabState.value : queryTab;
+  const activeTab = nav.active;
 
   const initialFilters = parseWebFiltersFromSearchParams(searchParams);
   const [days, setDays] = useState(() => {
@@ -340,13 +338,16 @@ export function AnalyticsDashboard({
   const [refreshing, setRefreshing] = useState(false);
   const [state, setState] = useState<LoadState>({ status: "loading" });
 
-  const setActiveTab = useCallback(
-    (value: AnalyticsTab) => {
-      setTabState({ fromQuery: queryTab, value });
-      syncAnalyticsUrl(value, webFilters);
-    },
-    [queryTab, webFilters],
-  );
+  const setActiveTab = nav.select;
+
+  // The Web filters live in the URL only while the Web view is open: re-sync them
+  // after every view change (bar, buttons, back/forward), never on the first render.
+  const syncedTab = useRef(activeTab);
+  useEffect(() => {
+    if (syncedTab.current === activeTab) return;
+    syncedTab.current = activeTab;
+    syncAnalyticsUrl(activeTab, webFilters);
+  }, [activeTab, webFilters]);
 
   const webQueryKey = JSON.stringify(webFilters);
 
@@ -579,27 +580,8 @@ export function AnalyticsDashboard({
       ) : null}
 
       {ready ? (
-        <Tabs
-          value={activeTab}
-          onValueChange={(value) => setActiveTab(value as AnalyticsTab)}
-          className="gap-6"
-        >
-          <TabsList aria-label="Secciones de analíticas" className="w-full sm:w-fit">
-            <TabsTrigger value="resumen">
-              <BarChart3 aria-hidden="true" className="size-3.5" />
-              Resumen
-            </TabsTrigger>
-            <TabsTrigger value="redes">
-              <Share2 aria-hidden="true" className="size-3.5" />
-              Redes sociales
-            </TabsTrigger>
-            <TabsTrigger value="web">
-              <Globe aria-hidden="true" className="size-3.5" />
-              Web
-            </TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="resumen" className="workspace-view-enter min-w-0">
+        <>
+          <PageSubview nav={nav} id="resumen" className="workspace-view-enter">
             <PageBody>
             <dl className="workspace-stagger grid grid-cols-2 gap-4 @3xl:grid-cols-4">
               <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-card p-4 shadow-panel">
@@ -779,7 +761,7 @@ export function AnalyticsDashboard({
                       </Button>
                     ) : (
                       <Button variant="outline" size="sm" className="w-full justify-between" asChild>
-                        <Link href="/app/website#umami">
+                        <Link href="/app/website?tab=umami">
                           <span>Activar Umami en el estudio web</span>
                           <ArrowRight aria-hidden="true" className="size-3.5" />
                         </Link>
@@ -798,9 +780,9 @@ export function AnalyticsDashboard({
               />
             </div>
             </PageBody>
-          </TabsContent>
+          </PageSubview>
 
-          <TabsContent value="redes" className="workspace-view-enter min-w-0">
+          <PageSubview nav={nav} id="redes" className="workspace-view-enter">
             {business ? (
               <SocialAnalyticsTab
                 business={business}
@@ -812,9 +794,9 @@ export function AnalyticsDashboard({
             ) : (
               <LoadingSkeleton rows={2} />
             )}
-          </TabsContent>
+          </PageSubview>
 
-          <TabsContent value="web" className="workspace-view-enter min-w-0">
+          <PageSubview nav={nav} id="web" className="workspace-view-enter">
             <WebAnalyticsTab
               web={ready.web}
               filters={webFilters}
@@ -823,8 +805,8 @@ export function AnalyticsDashboard({
               onChangeFilters={handleWebFiltersChange}
               onResetFilters={handleResetWebFilters}
             />
-          </TabsContent>
-        </Tabs>
+          </PageSubview>
+        </>
       ) : null}
     </div>
   );

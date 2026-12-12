@@ -67,8 +67,8 @@ export function AccountPanel({
     <div className="grid gap-4 @2xl:grid-cols-2 items-start">
       <Card className="py-4 gap-3">
         <CardHeader className="px-4">
-          <div className="flex items-center gap-3">
-            <Avatar className="size-10 rounded-lg">
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar className="size-10 shrink-0 rounded-lg">
               <AvatarFallback className="rounded-lg bg-primary-soft text-primary font-semibold text-sm">
                 {initialsOf(displayName, displayEmail)}
               </AvatarFallback>
@@ -78,21 +78,21 @@ export function AccountPanel({
                 <UserRound aria-hidden="true" className="size-4 text-primary shrink-0" />
                 Cuenta
               </CardTitle>
-              <CardDescription translate="no" className="text-xs truncate">
+              <CardDescription translate="no" className="text-xs wrap-anywhere">
                 {isMock ? "Espacio de demostración · " + displayEmail : displayEmail}
               </CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent className="px-4 flex flex-col gap-4">
-          <dl className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-3 text-xs">
+          <dl className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3 rounded-lg border bg-muted/20 p-3 text-xs sm:grid-cols-2">
             <div className="min-w-0">
               <dt className="text-muted-foreground">Correo electrónico</dt>
-              <dd translate="no" className="font-medium text-foreground truncate pt-0.5">{displayEmail}</dd>
+              <dd translate="no" className="font-medium text-foreground wrap-anywhere pt-0.5">{displayEmail}</dd>
             </div>
             <div className="min-w-0">
               <dt className="text-muted-foreground">Proveedor de acceso</dt>
-              <dd className="font-medium text-foreground truncate pt-0.5">{formatProvider(userProvider, isMock)}</dd>
+              <dd className="font-medium text-foreground wrap-anywhere pt-0.5">{formatProvider(userProvider, isMock)}</dd>
             </div>
             <div className="min-w-0">
               <dt className="text-muted-foreground">Fecha de alta</dt>
@@ -100,7 +100,7 @@ export function AccountPanel({
             </div>
             <div className="min-w-0">
               <dt className="text-muted-foreground">Negocio activo</dt>
-              <dd className="font-medium text-foreground truncate pt-0.5">{businessName}</dd>
+              <dd className="font-medium text-foreground wrap-anywhere pt-0.5">{businessName}</dd>
             </div>
           </dl>
 

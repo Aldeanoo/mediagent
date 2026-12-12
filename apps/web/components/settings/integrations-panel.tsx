@@ -74,7 +74,7 @@ export function IntegrationsPanel({
   extensionBridge: ExtensionBridgeStatus;
   extensionServer: ExtensionStatusResponse | null;
   onRefreshAllStatus: () => Promise<void>;
-  onOpenTab: (tab: string) => void;
+  onOpenTab: (tab: "devices" | "extension") => void;
 }) {
   // Repo / CLI link state
   const [linkTicket, setLinkTicket] = React.useState<LinkStartResult | null>(null);

@@ -202,12 +202,30 @@ function staysLocal(file: Deliverable) {
   return file.sizeBytes > MAX_UPLOAD_BYTES;
 }
 
+function peerAddress(c: AppContext) {
+  if (c.env && typeof c.env === "object" && "incoming" in c.env) {
+    return getConnInfo(c).remote.address ?? "local";
+  }
+  if (process.env.VERCEL === "1") {
+    const realIp = c.req.header("x-real-ip")?.trim();
+    if (realIp) return realIp;
+    const forwarded = c.req.header("x-forwarded-for")?.split(",")[0]?.trim();
+    if (forwarded) return forwarded;
+  }
+  return "local";
+}
+
 export function createApp(options: AppOptions) {
   const { repo } = options;
   const compute = options.compute ?? createCompute(repo);
   const app = new Hono<Env>();
   const r = API_ROUTES;
-  const link = deviceLink(repo, options.linkVerifyUrl ?? new URL("/app/settings", options.webOrigin ?? "http://localhost:3000").href);
+  const configuredOrigins = (options.webOrigin ?? "")
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  const primaryWebOrigin = configuredOrigins[0] ?? "http://localhost:3000";
+  const link = deviceLink(repo, options.linkVerifyUrl ?? new URL("/app/settings", primaryWebOrigin).href);
   const analytics = options.analytics ?? editorialAnalytics(
     repo, umamiTraffic(process.env), process.env.MOS_ANALYTICS_MANUAL_PREPARATION !== "0",
   );
@@ -216,7 +234,7 @@ export function createApp(options: AppOptions) {
   const publishedDeliverable = async (deliverableId: string) => Boolean(await repo.run((tx) => tx.get("deliverable", deliverableId)));
 
   const ingestPath = /^\/v1\/businesses\/biz_[0-9A-HJKMNP-TV-Z]{26}\/analytics\/ingest$/;
-  const webOrigins = ["http://localhost:3000", "http://127.0.0.1:3000", options.webOrigin];
+  const webOrigins = ["http://localhost:3000", "http://127.0.0.1:3000", ...configuredOrigins];
   app.use("/v1/*", cors({
     origin: (origin, c) => {
       const path = c.req.path;
@@ -364,7 +382,7 @@ export function createApp(options: AppOptions) {
   route("extensionPair", async (c) => {
     c.header("Cache-Control", "no-store");
     const { code, client } = await readBody(c, r.extensionPair.body);
-    const peer = c.env && typeof c.env === "object" && "incoming" in c.env ? getConnInfo(c).remote.address ?? "local" : "local";
+    const peer = peerAddress(c);
     const metadata = mergeClientMetadata(c.req.header("User-Agent"), client);
     const { deviceToken } = await link.complete({ code, deviceName: "", metadata }, peer, "extension");
     return { token: deviceToken, apiBaseUrl: new URL(c.req.url).origin };
@@ -1269,8 +1287,7 @@ export function createApp(options: AppOptions) {
   route("linkComplete", async (c) => {
     const body = await readBody(c, r.linkComplete.body);
     c.header("Cache-Control", "no-store");
-    let peer = "local";
-    if (c.env && typeof c.env === "object" && "incoming" in c.env) peer = getConnInfo(c).remote.address ?? peer;
+    const peer = peerAddress(c);
     return link.complete(body, peer);
   });
   route("syncPull", (c) => {

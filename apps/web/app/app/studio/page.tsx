@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowUpRight, Clapperboard, FolderOpen } from "lucide-react";
+import { ArrowUpRight, Clapperboard, Film, FolderOpen, Megaphone } from "lucide-react";
 import type { BusinessBundle, Campaign, ContentItem, MediaAsset } from "@mos/schemas";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ContentDetail } from "@/components/studio/content-detail";
@@ -27,9 +27,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  PageSubnav,
+  PageSubview,
+  usePageTabs,
+  type PageTabList,
+} from "@/components/workspace/page-subnav";
 import { api } from "@/lib/api";
 import { cn, PLATFORM_LABELS } from "@/lib/utils";
+
+const STUDIO_TABS = [
+  { id: "campaigns", label: "Campañas", icon: Megaphone },
+  { id: "inventory", label: "Inventario", icon: Film },
+] as const satisfies PageTabList<string>;
 
 function StudioInner() {
   const params = useSearchParams();
@@ -51,7 +61,7 @@ function StudioInner() {
       key={activeBusinessId}
       bundle={activeBundle}
       initialCampaign={params.get("campaign")}
-      initialTab={params.get("tab") === "inventory" ? "inventory" : "campaigns"}
+      linkedAssetId={params.get("asset")}
     />
   );
 }
@@ -59,16 +69,18 @@ function StudioInner() {
 function BusinessStudio({
   bundle,
   initialCampaign,
-  initialTab,
+  linkedAssetId,
 }: {
   bundle: BusinessBundle;
   initialCampaign: string | null;
-  initialTab: string;
+  linkedAssetId: string | null;
 }) {
   const businessId = bundle.business.id;
   const { jobs, refreshAll } = useWorkspace();
-  const [tab, setTab] = React.useState(initialTab);
-  const [inventoryOpened, setInventoryOpened] = React.useState(initialTab === "inventory");
+  const nav = usePageTabs(STUDIO_TABS);
+  // The inventory stays mounted once opened so its filters survive tab switches.
+  const [inventoryOpened, setInventoryOpened] = React.useState(nav.active === "inventory");
+  if (nav.active === "inventory" && !inventoryOpened) setInventoryOpened(true);
   const [assets, setAssets] = React.useState<MediaAsset[]>([]);
   const [campaigns, setCampaigns] = React.useState<Campaign[]>([]);
   const [selectedCampaignId, setSelectedCampaignId] = React.useState<string | null>(null);
@@ -200,38 +212,22 @@ function BusinessStudio({
   };
 
   return (
-    <Tabs
-      value={tab}
-      onValueChange={(next) => {
-        setTab(next);
-        if (next === "inventory") setInventoryOpened(true);
-      }}
-      className="flex flex-col gap-6"
-    >
+    <div className="flex flex-col gap-6">
+      <PageSubnav
+        nav={nav}
+        label="Secciones del estudio"
+        counts={{ campaigns: contents.length, inventory: assets.length }}
+      />
       <PageHeader
         icon={Clapperboard}
         title="Estudio de contenido"
         description="Revisa tus piezas, compara revisiones de vídeo y aprueba el video final."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-          <TabsList>
-            <TabsTrigger value="campaigns" className="gap-1.5">
-              <span>Campañas y piezas</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {contents.length}
-              </span>
-            </TabsTrigger>
-            <TabsTrigger value="inventory" className="gap-1.5">
-              <span>Inventario</span>
-              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                {assets.length}
-              </span>
-            </TabsTrigger>
-          </TabsList>
           <IntakeActions businessId={businessId} jobs={jobs}
             onChange={() => { void loadAssets(); void refreshAll(); }}
             onCreated={(item) => {
-              setTab("campaigns");
+              nav.select("campaigns");
               setSelectedCampaignId(item.campaignId);
               setSelectedContentId(item.id);
               refreshCampaignContents();
@@ -242,11 +238,11 @@ function BusinessStudio({
       />
 
       {inventoryOpened ? (
-        <TabsContent
-          value="inventory"
+        <PageSubview
+          nav={nav}
+          id="inventory"
           forceMount
-          hidden={tab !== "inventory"}
-          className="workspace-view-enter mt-0 flex flex-col gap-4 data-[state=inactive]:hidden"
+          className="workspace-view-enter flex flex-col gap-4"
         >
           {assetError ? (
             <ErrorBanner message={assetError} onRetry={() => void loadAssets()} />
@@ -257,14 +253,16 @@ function BusinessStudio({
             </p>
           ) : null}
           <InventoryGrid
+            key={linkedAssetId}
             assets={assets}
+            linkedAssetId={nav.active === "inventory" ? linkedAssetId : null}
             onRefresh={() => void loadAssets()}
             listReady={!assetError && !assetsLoading}
           />
-        </TabsContent>
+        </PageSubview>
       ) : null}
 
-      <TabsContent value="campaigns" className="workspace-view-enter mt-0 flex flex-col gap-5">
+      <PageSubview nav={nav} id="campaigns" className="workspace-view-enter flex flex-col gap-5">
         {campaignError ? (
           <ErrorBanner message={campaignError} onRetry={() => void loadCampaigns()} />
         ) : null}
@@ -396,8 +394,8 @@ function BusinessStudio({
             ) : null}
           </>
         ) : null}
-      </TabsContent>
-    </Tabs>
+      </PageSubview>
+    </div>
   );
 }
 

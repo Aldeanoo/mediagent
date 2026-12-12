@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EditPlan, newId, type ContentItem, type Job, type MediaAsset } from "@mos/schemas";
 import StudioPage from "../app/app/studio/page.tsx";
-import { ContentDetail } from "../components/studio/content-detail.tsx";
+import { ContentDetail, PIECE_TABS } from "../components/studio/content-detail.tsx";
+import { usePageTabs } from "../components/workspace/page-subnav.tsx";
 import { api, ApiClientError } from "../lib/api.ts";
 import { createInitialMockState, DEMO_IDS } from "../lib/mock-data.ts";
 import { loadUploadSession, uploadIntakeFile } from "../lib/intake-upload.ts";
@@ -292,6 +293,17 @@ it("shows only the last selected campaign when two campaign requests finish out 
   expect(screen.queryByText(item.title)).not.toBeInTheDocument();
 });
 
+it("counts the selected campaign's pieces beside the Campañas tab", async () => {
+  const campaign = fixtures.campaigns[0]!;
+  const pieces = fixtures.contents.filter((item) => item.campaignId === campaign.id);
+  vi.mocked(api.listCampaigns).mockResolvedValue([campaign]);
+  vi.mocked(api.getCampaign).mockResolvedValue({ campaign, contents: pieces });
+
+  render(<StudioPage />);
+  const bar = screen.getByRole("navigation", { name: "Secciones del estudio" });
+  expect(await within(bar).findByRole("link", { name: `Campañas ${pieces.length}` })).toBeInTheDocument();
+});
+
 async function openChangeForm(text: string) {
   fireEvent.click(await screen.findByRole("button", { name: "Crear otra versión" }));
   fireEvent.change(await screen.findByLabelText(/qué quieres cambiar de v2/i), { target: { value: text } });
@@ -312,6 +324,23 @@ it("never uses an expired URL and recovers playback", async () => {
   fireEvent.error(container.querySelector("video")!);
   expect(await screen.findByText(/no se pudo abrir el archivo/i)).toBeVisible();
 });
+
+it.each(PIECE_TABS.filter((tab) => tab.id !== "review"))(
+  "says the piece has no revision yet in its $label view",
+  async ({ id, label }) => {
+    const content = demoContent({ status: "draft", currentRevisionId: undefined, inUseRevisionId: undefined });
+    vi.mocked(api.getContent).mockResolvedValue({ content, revisions: [] });
+    query.set("tab", id);
+    function PiecePage() {
+      const nav = usePageTabs(PIECE_TABS);
+      return <ContentDetail nav={nav} standalone contentId={content.id} businessId={content.businessId} jobs={[]} rules={[]} />;
+    }
+
+    render(<PiecePage />);
+    const view = await screen.findByRole("region", { name: label });
+    expect(view).toHaveTextContent("Esta pieza todavía no tiene revisiones.");
+  },
+);
 
 it("creates another version from the feedback saved on the current version, keeping the version in use", async () => {
   const content = demoContent();

@@ -1,6 +1,6 @@
 # 09. Analíticas de redes y web
 
-Marketing OS recoge estadísticas de **Instagram, Facebook, TikTok y YouTube** sin pedir claves OAuth de plataformas ni pagar herramientas de terceros, y combina esos datos con el tráfico web de **Umami**. En **Analíticas** (`/app/analytics`) dispones de tres pestañas (**Resumen**, **Redes sociales** y **Web**), selector de periodo (**Últimos 7 días**, **Últimos 30 días**, **Últimos 90 días**) y el botón **Descargar informe** en Markdown.
+Marketing OS recoge estadísticas de **Instagram, Facebook, TikTok y YouTube** sin pedir claves OAuth de plataformas ni pagar herramientas de terceros, y combina esos datos con el tráfico web de **Umami**. En **Analíticas** (`/app/analytics`), la barra superior reúne **Resumen**, **Redes sociales** y **Web**. La página incluye el selector de periodo (**Últimos 7 días**, **Últimos 30 días**, **Últimos 90 días**) y el botón **Descargar informe** en Markdown.
 
 ![Panel de Analíticas en Marketing OS](../../apps/web/public/landing/analytics-1440.webp)
 

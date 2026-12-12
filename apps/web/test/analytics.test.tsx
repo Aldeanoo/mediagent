@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   newId,
@@ -33,9 +33,7 @@ const {
   },
 }));
 
-vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
-}));
+vi.mock("next/navigation", () => import("./history-search-params.ts"));
 vi.mock("@/components/providers/workspace-provider", () => ({ useWorkspace: () => workspace }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../lib/api.ts")>()),
@@ -180,6 +178,7 @@ const fixtureWebReady: WebAnalyticsResponse = {
 };
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/app/analytics");
   vi.resetAllMocks();
   workspace.activeBusinessId = businessId;
   workspace.activeBundle = { business: fixtureBusiness };
@@ -210,7 +209,7 @@ it("queries the active business, displays Resumen/Redes sociales/Web tabs and ex
   expect(report).toContain(contentId);
 
   // Switch to Redes sociales tab and verify Importar estadísticas & linked post
-  await user.click(screen.getByRole("tab", { name: "Redes sociales" }));
+  await user.click(screen.getByRole("link", { name: "Redes sociales" }));
   expect(await screen.findByText("Importar estadísticas")).toBeVisible();
   expect(screen.getByRole("link", { name: "Ver en el estudio de contenido" })).toHaveAttribute(
     "href",
@@ -218,7 +217,7 @@ it("queries the active business, displays Resumen/Redes sociales/Web tabs and ex
   );
 
   // Switch to Web tab and verify Umami metrics
-  await user.click(screen.getByRole("tab", { name: /Web/ }));
+  await user.click(screen.getByRole("link", { name: "Web" }));
   expect(await screen.findByText("Páginas principales")).toBeVisible();
   expect(screen.getByText("España")).toBeVisible();
 
@@ -254,7 +253,7 @@ it.each([
     render(<AnalyticsPage />);
 
     expect(await screen.findByText(/Piezas vinculadas al periodo · 1/)).toBeVisible();
-    await user.click(screen.getByRole("tab", { name: /Web/ }));
+    await user.click(screen.getByRole("link", { name: "Web" }));
     expect(await screen.findByText(new RegExp(message))).toBeVisible();
   }
 );
@@ -349,7 +348,7 @@ it("supports Umami range presets, comparison toggle, extended filters, and metri
   });
 
   render(<AnalyticsPage />);
-  await user.click(await screen.findByRole("tab", { name: /Web/ }));
+  await user.click(await screen.findByRole("link", { name: "Web" }));
 
   expect(await screen.findByText("4 activos ahora")).toBeVisible();
   expect(screen.getByText("Navegadores")).toBeVisible();
@@ -374,4 +373,26 @@ it("supports Umami range presets, comparison toggle, extended filters, and metri
   );
   expect(window.location.search).toContain("device=mobile");
   expect(window.location.search).toContain("utmSource=instagram");
+
+  // The Web filters leave the URL with the Web view and come back with it.
+  await user.click(screen.getByRole("link", { name: "Resumen" }));
+  expect(window.location.search).toBe("?tab=resumen");
+  await act(async () => window.history.back());
+  expect(await screen.findByText("4 activos ahora")).toBeVisible();
+  expect(window.location.search).toContain("tab=web");
+  expect(window.location.search).toContain("device=mobile");
+});
+
+it.each([
+  ["redes", "Redes sociales", "Importar estadísticas"],
+  ["web", "Web", "Páginas principales"],
+  ["nope", "Resumen", "Visitantes web"],
+] as const)("opens the ?tab=%s link on %s", async (tab, label, text) => {
+  analyticsReport.mockResolvedValue(fixture);
+  window.history.replaceState(null, "", `/app/analytics?tab=${tab}`);
+  render(<AnalyticsPage />);
+
+  const bar = screen.getByRole("navigation", { name: "Secciones de analíticas" });
+  expect(within(bar).getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
+  expect(await screen.findByRole("region", { name: label })).toHaveTextContent(text);
 });

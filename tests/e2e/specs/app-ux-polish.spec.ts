@@ -37,7 +37,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/app/analytics");
 
-    const socialTab = page.getByRole("tab", { name: "Redes sociales", exact: true });
+    const socialTab = page.getByRole("navigation", { name: "Secciones de analíticas" }).getByRole("link", { name: "Redes sociales", exact: true });
     await expect(socialTab).toBeVisible();
     await socialTab.click();
     await expect(page.getByRole("heading", { name: "Importar estadísticas" })).toBeVisible();
@@ -87,7 +87,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await expectNoAxeViolations(makeAxeBuilder);
   });
 
-  test("organizes Website Studio in accordions, never auto-builds, and confirms before building", async ({
+  test("organizes Website Studio in page views, never auto-builds, and confirms before building", async ({
     page,
     makeAxeBuilder,
   }) => {
@@ -95,10 +95,11 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await page.goto("/app/website");
 
     await expect(page.getByRole("heading", { level: 1, name: "Estudio web" })).toBeVisible();
-    const generateAccordion = page.getByRole("button", { name: /Generar sitio/i }).first();
-    const umamiAccordion = page.getByRole("button", { name: /Analítica Umami/i });
-    await expect(generateAccordion).toHaveAttribute("aria-expanded", "true");
-    await expect(umamiAccordion).toHaveAttribute("aria-expanded", "false");
+    const views = page.getByRole("navigation", { name: "Secciones del estudio web" });
+    const umamiView = views.getByRole("link", { name: "Analítica web" });
+    await expect(views.getByRole("link", { name: "Compilación" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("region", { name: "Compilación" }).getByRole("heading", { name: "Generar sitio", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Analítica web" })).toBeHidden();
 
     // Never auto-starts generation on page load
     const generateBtn = page.getByRole("button", { name: "Generar sitio web" });
@@ -129,9 +130,10 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await expect(page.getByRole("dialog")).toBeHidden();
     await expect(page.getByRole("button", { name: "Generación en curso" })).toHaveCount(0);
 
-    // Expanding Analítica Umami accordion works
-    await umamiAccordion.click();
-    await expect(umamiAccordion).toHaveAttribute("aria-expanded", "true");
+    // Opening the Analítica web view shows the Umami controls.
+    await umamiView.click();
+    await expect(umamiView).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("region", { name: "Analítica web" })).toBeVisible();
     await expect(page.getByRole("switch", { name: /Activar analítica web con Umami/i })).toBeVisible();
     await expectNoAxeViolations(makeAxeBuilder);
   });
@@ -144,9 +146,9 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await page.goto("/app/calendar");
 
     await expect(page.getByRole("heading", { level: 1, name: "Calendario" })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /Mes/ })).toBeChecked();
-    await expect(page.getByRole("radio", { name: /Semana/ })).toBeVisible();
-    await expect(page.getByRole("radio", { name: /Agenda/ })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Mes" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Semana" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Agenda" })).toBeVisible();
 
     // Create event via day cell and move it by drag-and-drop
     const source = page.getByRole("button", { name: /Crear evento el/ }).nth(10);
@@ -164,14 +166,14 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await expect(target.locator("..").getByRole("button", { name: /Editar Reel horno 480 grados/ })).toBeVisible();
 
     // Switch to Week and Agenda views
-    await page.getByRole("radio", { name: /Semana/ }).click();
+    await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Semana" }).click();
     await expectNoAxeViolations(makeAxeBuilder);
-    await page.getByRole("radio", { name: /Agenda/ }).click();
+    await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Agenda" }).click();
     await expect(page.getByRole("button", { name: /Editar Reel horno 480 grados/ })).toBeVisible();
     await expectNoAxeViolations(makeAxeBuilder);
 
     // Keyboard navigation on Month grid
-    await page.getByRole("radio", { name: /Mes/ }).click();
+    await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Mes" }).click();
     const firstCell = page.getByRole("button", { name: /Crear evento el/ }).first();
     const secondCell = page.getByRole("button", { name: /Crear evento el/ }).nth(1);
     await firstCell.focus();
@@ -211,7 +213,8 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
     await drawer.getByRole("button", { name: "Anclar asistente" }).click();
     await expect(sidebarChatLink).toHaveCount(0);
     await page.goto("/app/chat");
-    await expect(page.getByRole("heading", { level: 1, name: "Asistente del proyecto" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 2, name: "Asistente del proyecto" })).toBeVisible();
   });
 
   if (process.env.APP_UX_SCREENSHOTS === "1") {
@@ -268,7 +271,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
 
           // 4. Desktop-only extras: Calendar Agenda + Sidebar with pinned assistant
           if (width === 1440) {
-            await page.getByRole("radio", { name: /Agenda/ }).click();
+            await page.getByRole("navigation", { name: "Vistas del calendario" }).getByRole("link", { name: "Agenda" }).click();
             await expectNoAxeViolations(makeAxeBuilder);
             await page.screenshot({
               path: path.join(screenshotsDir, `calendar-agenda-${width}-${colorScheme}.png`),
@@ -277,7 +280,7 @@ test.describe("App UX polish — Analytics, Website Studio, Calendar, Sidebar Ch
             });
 
             await page.goto("/app/analytics?tab=redes");
-            await expect(page.getByRole("tab", { name: "Redes sociales" })).toBeVisible();
+            await expect(page.getByRole("navigation", { name: "Secciones de analíticas" }).getByRole("link", { name: "Redes sociales", exact: true })).toBeVisible();
             await page.keyboard.press("Control+j");
             const drawer = page.getByRole("dialog", { name: "Asistente del proyecto" });
             await expect(drawer).toBeVisible();

@@ -490,7 +490,7 @@ export function GlobalSearch() {
         title: "Añadir regla",
         subtitle: "Crear una nueva regla editorial en Reglas del negocio",
         shortcut: "R",
-        href: "/app/rules#new-rule-text",
+        href: "/app/rules?new=1",
         keywords: ["nueva regla", "anadir regla", "criterio", "preferencia"],
         icon: Plus,
         onSelect: () =>
@@ -499,7 +499,7 @@ export function GlobalSearch() {
             kind: "actions",
             title: "Añadir regla",
             subtitle: "Ir al formulario de reglas",
-            href: "/app/rules#new-rule-text",
+            href: "/app/rules?new=1",
           }),
       },
       {
@@ -947,8 +947,8 @@ export function GlobalSearch() {
             <span>Buscando en transcripciones e inventario…</span>
           </div>
         ) : null}
-        <CommandList>
 
+        <CommandList>
           {orderedGroupEntries.length === 0 && query.trim().length > 0 ? (
             <div className="flex flex-col items-center gap-3 px-6 py-8 text-center">
               <div className="flex size-10 items-center justify-center rounded-lg border border-border bg-muted text-muted-foreground">
@@ -984,7 +984,7 @@ export function GlobalSearch() {
                   onClick={() => {
                     setOpen(false);
                     setQuery("");
-                    router.push("/app/rules#new-rule-text");
+                    router.push("/app/rules?new=1");
                   }}
                   className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-accent cursor-pointer"
                 >

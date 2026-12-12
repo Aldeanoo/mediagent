@@ -8,10 +8,10 @@ Las reglas del negocio son la memoria editorial de Marketing OS. Guardan todo lo
 
 Puedes crear reglas por cuatro vías; todas se guardan dentro de las preferencias versionadas del negocio (`preferences.rules[]`):
 
-1. **Al pedir cambios en una revisión (aprendizaje automático):** en **Estudio de contenido**, escribe tu corrección y deja marcada la casilla **Guardar como regla del negocio**. La regla queda registrada con origen **Aprendida** y enlaza a la revisión que la originó (**Ver revisión de origen**).
+1. **Al describir cambios de una versión (aprendizaje automático):** en **Estudio de contenido**, pulsa **Crear otra versión**, escribe tu corrección y deja marcada la casilla **Guardar como regla del negocio**. La regla queda registrada con origen **Aprendida** y enlaza a la revisión que la originó (**Ver revisión de origen**).
 2. **Manualmente desde `/app/rules`:**
    1. Abre **Reglas del negocio** (`/app/rules`). En la cabecera verás el contador `X/Y activas`.
-   2. En la tarjeta **Añadir regla manual**, escribe la **Indicación** (mínimo 3 caracteres).
+   2. Pulsa **Nueva regla** en la cabecera y, en el diálogo **Añadir regla manual**, escribe la **Indicación** (mínimo 3 caracteres).
    3. Selecciona en **Aplica a** el ámbito de la regla:
       - **Todo el contenido** (`all`)
       - **Vídeo y reels** (`video`, predeterminado)
@@ -43,11 +43,11 @@ A veces una foto explica mejor el criterio que tres párrafos (por ejemplo, el e
 
 ## Filtrar, activar y pausar reglas
 
-1. Usa las pestañas de filtro en `/app/rules` para revisar tus criterios por categoría: **Todas**, **Configuración inicial**, **Aprendidas**, **Vídeo** y **Textos**.
+1. Usa la barra de la página en `/app/rules` para revisar tus criterios por categoría: **Todas**, **Configuración inicial**, **Aprendidas**, **Vídeo** y **Textos**.
 2. En el lado derecho de cada regla tienes el interruptor **Activa** / **Pausada**:
    - Desactívalo para pausar temporalmente una regla sin borrarla (útil en campañas estacionales o pruebas).
    - Vuelve a activarlo cuando quieras que vuelva a influir en el planificador y el control de calidad.
-3. En la ficha de cualquier pieza (`/app/studio/<contentId>`), abre la pestaña **Reglas aplicadas** para comprobar qué reglas concretas se tuvieron en cuenta en esa revisión y su origen (**Aprendida**, **Configuración inicial** o **Manual**).
+3. En la ficha de una pieza (`/app/studio/<contentId>`), elige **Reglas aplicadas** en la barra superior (`?tab=rules`) para comprobar qué reglas se tuvieron en cuenta en esa revisión y su origen (**Aprendida**, **Configuración inicial** o **Manual**).
 
 *(Desde MCP puedes alternar el estado de cualquier regla con `set_rule_active` indicando `ruleId` y `active`.)*
 
