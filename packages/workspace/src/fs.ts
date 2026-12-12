@@ -8,7 +8,7 @@ import type { z } from "zod";
 
 export class WorkspaceError extends Error {
   constructor(
-    public code: "not_found" | "version_conflict" | "invalid" | "path_escape" | "exists" | "invalid_transition" | VersionErrorCode,
+    public code: "not_found" | "version_conflict" | "invalid" | "path_escape" | "exists" | "invalid_transition" | "upload_rejected" | VersionErrorCode,
     message: string,
     public details?: unknown,
   ) {

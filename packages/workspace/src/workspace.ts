@@ -97,6 +97,9 @@ function detectLocalImageDimensions(buf: Buffer, mime: RuleAttachment["mime"]): 
   return {};
 }
 
+/** Fields of a new revision; the workspace assigns its id, number and date. */
+export type RevisionData = Partial<Omit<Revision, "id" | "contentId" | "number" | "createdAt">>;
+
 export interface BusinessBundle {
   business: Business;
   brand: Brand;
@@ -487,16 +490,20 @@ export class Workspace {
   /**
    * Creates revision n+1 and makes it current. Never overwrites an existing revision or the version in use.
    * `status` is the content status written in that same update; by default, what the new revision supports.
+   * `data` may be a function that first places the revision's files in its folder and returns its fields, which
+   * can name the revision id it receives (e.g. in its deliverables).
    */
   async createRevision(
-    contentId: string, data: Partial<Omit<Revision, "id" | "contentId" | "number" | "createdAt">>, status?: ContentStatus,
+    contentId: string, data: RevisionData | ((dir: string, revisionId: string) => Promise<RevisionData>), status?: ContentStatus,
   ): Promise<{ revision: Revision; dir: string }> {
     const c = await this.content(contentId);
     return withDiskLock(this.p(`.revisions-${c.id}.sqlite`), async () => {
       const n = ((await this.revisions(contentId)).at(-1)?.number ?? 0) + 1;
       const dir = this.revisionDir(c.campaignId, c.id, n);
       if (await exists(join(dir, "revision.json"))) throw new WorkspaceError("exists", `revision ${n} exists`);
-      const revision = Revision.parse({ ...data, id: newId("revision"), contentId, number: n, createdAt: nowIso() });
+      const id = newId("revision");
+      const fields = typeof data === "function" ? await data(dir, id) : data;
+      const revision = Revision.parse({ ...fields, id, contentId, number: n, createdAt: nowIso() });
       if (revision.editPlan) await writeJson(join(dir, "plan.json"), revision.editPlan);
       await writeJson(join(dir, "revision.json"), revision);
       await this.updateContent(contentId, (x) => ({ ...x, currentRevisionId: revision.id, status: status ?? settledContentStatus(revision) }));
