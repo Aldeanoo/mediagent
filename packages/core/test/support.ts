@@ -20,6 +20,7 @@ export function fakeEngine(): MediaEngine {
       return { outputPath: out, posterPath: await write(join(ctx.outDir, "poster.jpg")), storyboardPaths: [await write(join(ctx.outDir, "storyboard", "01.jpg"))], commands: [["ffmpeg"]], deliverable: { kind, location: "local", mime: "video/mp4", width: 720, height: 1280, durationSec: 6, sizeBytes: 2048, sha256: await hashFile(out), encoder: "fake" } };
     },
     verify: async (path) => ({ passed: true, fileSha256: await hashFile(path), checks: [{ name: "duration", passed: true, severity: "blocker" }], at: new Date().toISOString() }),
+    importVersion: async () => { throw new Error("The fake engine cannot check uploaded videos."); },
     enhancePhoto: async (_a, out) => ({ path: await write(out), width: 1, height: 1 }),
   };
 }

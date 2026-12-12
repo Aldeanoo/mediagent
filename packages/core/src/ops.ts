@@ -8,7 +8,9 @@ import {
   chooseVersion,
   feedbackBlocker,
   newId,
+  isUploadedVersion,
   newVersionBlocker,
+  planBase,
   reworkBlocker,
   useBlocker,
   withFeedback,
@@ -205,7 +207,10 @@ async function queuePreview(ws: Workspace, input: Partial<RenderJobInput> & Pick
 }
 
 async function addRevision(ws: Workspace, contentId: string, plan: EditPlan, transcriptModel?: string) {
-  assertAllowed(newVersionBlocker(await ws.content(contentId)));
+  const content = await ws.content(contentId);
+  assertAllowed(newVersionBlocker(content));
+  // After an uploaded version the plan starts from the latest generated one; with none, only uploads remain.
+  assertAllowed(planBase(await ws.revisions(contentId), content.currentRevisionId).blocker);
   const renderInputs = await planInputs(ws, plan, transcriptModel);
   const { revision } = await ws.createRevision(contentId, { editPlan: plan, renderInputs }, "rendering");
   return { revision, job: await queuePreview(ws, { contentId, revisionId: revision.id }, `render_preview:${revision.id}`) };
@@ -218,7 +223,7 @@ async function reworkRevision(ws: Workspace, contentId: string, plan: EditPlan, 
   const running = await activePreviewJob(ws, contentId);
   if (running?.input.mode === "replace" && running.input.revisionId === revision.id &&
     digestRenderData(running.input.plan) === digestRenderData(plan)) return { revision, job: running };
-  assertAllowed(reworkBlocker(content, revision.id));
+  assertAllowed(reworkBlocker(content, revision));
   const renderInputs = await planInputs(ws, plan, transcriptModel);
   await ws.setContentStatus(contentId, "rendering");
   const job = await queuePreview(ws, {
@@ -258,6 +263,9 @@ export async function useRevision(ws: Workspace, contentId: string, revisionId: 
   return withReviewLock(ws, contentId, async () => {
     const [content, revision] = await Promise.all([ws.content(contentId), ws.revision(contentId, revisionId)]);
     const hasFinal = await hasUsableRender(ws, revision, "final");
+    if (!hasFinal && isUploadedVersion(revision)) {
+      throw Object.assign(new Error("El vídeo subido de esta versión ya no está en este equipo. Súbelo otra vez."), { code: "upload_missing" });
+    }
     if (!hasFinal && !revision.renderInputs) throw missingRenderInputs();
     assertAllowed(useBlocker(content, revision));
     if (!hasFinal) await assertReviewedPreview(ws, revision);

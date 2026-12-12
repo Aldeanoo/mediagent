@@ -3,7 +3,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  RenderJobInput, newId, settleFinalRender, verifiedRender,
+  ImportVersionJobInput, RenderJobInput, isUploadedVersion, newId, newVersionBlocker, settleFinalRender, verifiedRender,
   type ContentItem, type Deliverable, type Job, type RenderContext, type RenderKind, type Revision,
 } from "@mos/schemas";
 import { Workspace, WorkspaceError, nowIso, tryDiskLock, writeJson } from "@mos/workspace";
@@ -11,6 +11,7 @@ import { assertRenderFile, bindRenderInputs, digestRenderData } from "@mos/media
 import { getEngine } from "./engine.ts";
 import { activePreviewJob, importFiles, releaseRendering, withReviewLock } from "./ops.ts";
 import { buildWebsite } from "./website.ts";
+import { UPLOAD_FINAL_ERRORS, activeUploadJob, runImportVersion } from "./upload.ts";
 import { assertReviewedPreview, hasUsableRender, missingRenderInputs, pinnedRenderFile } from "./revision-inputs.ts";
 
 const rel = (ws: Workspace, abs: string) => relative(ws.dir, abs).split("\\").join("/");
@@ -72,6 +73,9 @@ async function doRender(ws: Workspace, job: Job, kind: RenderKind, progress: (p:
   const rev = await withReviewLock(ws, contentId, async () => {
     const content = await ws.content(contentId);
     const revision = await ws.revision(contentId, revisionId);
+    if (isUploadedVersion(revision)) {
+      throw Object.assign(new Error("Una versión subida ya tiene su archivo y no se genera."), { code: "uploaded_version" });
+    }
     assertRenderTarget(kind, input, content, revision);
     if (kind === "preview" && content.status !== "rendering") await ws.setContentStatus(contentId, "rendering");
     return revision;
@@ -192,6 +196,7 @@ export const HANDLERS: Partial<Record<Job["type"], Handler>> = {
   },
   render_preview: (ws, job, progress) => doRender(ws, job, "preview", progress),
   render_final: (ws, job, progress) => doRender(ws, job, "final", progress),
+  import_version: (ws, job, progress) => runImportVersion(ws, job, progress),
   build_website: (ws, job, progress) => buildWebsite(ws, job, progress),
   photo_enhance: async (ws, job) => {
     const engine = await getEngine();
@@ -305,6 +310,7 @@ async function recoverLocalJobs(ws: Workspace) {
     await withReviewLock(ws, id, async () => {
       const active = await activePreviewJob(ws, id);
       if (active && active.input.revisionId === (await ws.content(id)).currentRevisionId) return;
+      if (await activeUploadJob(ws, id)) return;
       await releaseRendering(ws, id);
     });
   }
@@ -316,6 +322,16 @@ export async function retryLocalJob(ws: Workspace, jobId: string): Promise<Job> 
     throw new WorkspaceError("invalid", "La tarea no admite más reintentos.");
   }
   const retry = () => ws.updateJob(job.id, { status: "queued" }, { status: "failed" });
+  if (job.type === "import_version") {
+    const contentId = String(job.input.contentId);
+    return withReviewLock(ws, contentId, async () => {
+      const blocker = newVersionBlocker(await ws.content(contentId));
+      if (blocker) throw new WorkspaceError(blocker.code, blocker.message);
+      const queued = await retry();
+      await ws.setContentStatus(contentId, "rendering");
+      return queued;
+    });
+  }
   if (!isRender(job)) return retry();
   const input = renderInput(job);
   const { contentId, revisionId } = input;
@@ -333,12 +349,15 @@ export async function retryLocalJob(ws: Workspace, jobId: string): Promise<Job> 
 
 /** Before the job is marked as failed, so whoever sees the failure finds the content unlocked. */
 async function releaseFailedPreview(ws: Workspace, job: Job) {
-  if (job.type !== "render_preview") return;
-  const input = RenderJobInput.safeParse(job.input);
+  const upload = job.type === "import_version";
+  if (job.type !== "render_preview" && !upload) return;
+  const input = (upload ? ImportVersionJobInput : RenderJobInput).safeParse(job.input);
   if (!input.success) return;
-  const { contentId, revisionId } = input.data;
+  const { contentId } = input.data;
+  // An upload creates its version only when it succeeds, so it always held the content.
+  const revisionId = "revisionId" in input.data ? input.data.revisionId : undefined;
   await withReviewLock(ws, contentId, async () => {
-    if ((await ws.content(contentId)).currentRevisionId === revisionId) await releaseRendering(ws, contentId);
+    if (upload || (await ws.content(contentId)).currentRevisionId === revisionId) await releaseRendering(ws, contentId);
   }).catch((error: unknown) => {
     // The job still has to record its own failure. The next run of the queue releases the content.
     console.error(`[runner] ${contentId} stays in rendering until the next run`, error);
@@ -384,7 +403,8 @@ async function executeJob(ws: Workspace, job: Job): Promise<Job> {
     return ws.updateJob(job.id, { status: "failed", error: {
       code: err.code ?? "failed", message: err.message.slice(0, 2000),
       retryable: claimed.attempts < claimed.maxAttempts &&
-        !["invalid_plan", "qa_failed", "stale_revision", "render_inputs_missing", "invalid_render_inputs", "invalid_job_input"].includes(err.code ?? ""),
+        ![...UPLOAD_FINAL_ERRORS, "invalid_plan", "qa_failed", "stale_revision", "render_inputs_missing", "invalid_render_inputs",
+          "invalid_job_input", "uploaded_version"].includes(err.code ?? ""),
     } }, ownership);
   }
 }
