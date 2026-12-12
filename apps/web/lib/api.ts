@@ -36,7 +36,7 @@ import {
   type Preferences,
   type RequestRuleAttachmentUploadBody,
   type Revision,
-  type ReviseContentBody,
+  ReviseContentBody,
   type ReviseContentResult,
   type RuleAttachment,
   type RuleAttachmentKind,
@@ -44,6 +44,7 @@ import {
   type SaveUmamiConfigBody,
   type SaveUmamiConfigResponse,
   type SocialAnalyticsResponse,
+  type UseRevisionResult,
   type StyleRule,
   type UpdateBusinessBody,
   type UpdateRuleAttachmentBody,
@@ -54,33 +55,14 @@ import { z } from "zod";
 import { getApiBaseUrl, isMockMode } from "./env.ts";
 import { HttpUrl } from "./signed-media.ts";
 import { mockStore } from "./mock-store.ts";
+import { ApiClientError } from "./api-error.ts";
+
+export { ApiClientError };
 import { getBrowserAccessToken } from "./supabase/client.ts";
 
 export type SignedUrlResult = z.infer<typeof SignedUrl>;
 export type UploadTicketResult = z.infer<typeof UploadTicket>;
 export type LinkStartResult = z.infer<typeof LinkStartResponse>;
-
-export class ApiClientError extends Error {
-  readonly status: number;
-  readonly code: string;
-  readonly details?: unknown;
-
-  constructor(status: number, code: string, message: string, details?: unknown) {
-    super(message);
-    this.name = "ApiClientError";
-    this.status = status;
-    this.code = code;
-    this.details = details;
-  }
-
-  get isVersionConflict(): boolean {
-    return this.status === 409 || this.code === "version_conflict";
-  }
-
-  get isUnauthorized(): boolean {
-    return this.status === 401;
-  }
-}
 
 const routes = API_ROUTES;
 const remoteMediaSchema = SignedUrl.refine(
@@ -681,30 +663,23 @@ export function createApiClient(options: ApiClientOptions = {}) {
       });
     },
 
-    async approve(contentId: string, revisionId: string): Promise<ContentItem> {
-      if (resolveMockMode()) return mockStore.approve(contentId, revisionId);
-      return request("approve", {
+    /** Puts a version in use, or leaves it pending while `job` prepares its high quality file. */
+    async useRevision(contentId: string, revisionId: string): Promise<UseRevisionResult> {
+      if (resolveMockMode()) return mockStore.useRevision(contentId, revisionId);
+      return request("useRevision", {
         params: { contentId },
         body: { revisionId },
-        bodySchema: API_ROUTES.approve.body,
-        resSchema: API_ROUTES.approve.res,
+        bodySchema: API_ROUTES.useRevision.body,
+        resSchema: API_ROUTES.useRevision.res,
       });
     },
 
-    async reviseContent(contentId: string, body: ReviseContentBody): Promise<ReviseContentResult> {
-      if (resolveMockMode()) throw new ApiClientError(503, "demo_only", "Conecta la API para generar otra revisión.");
+    async reviseContent(contentId: string, body: z.input<typeof ReviseContentBody>): Promise<ReviseContentResult> {
+      if (resolveMockMode()) return mockStore.reviseContent(contentId, body);
       return request("reviseContent", {
         params: { contentId }, body,
         bodySchema: API_ROUTES.reviseContent.body,
         resSchema: API_ROUTES.reviseContent.res,
-      });
-    },
-
-    async renderFinal(revisionId: string): Promise<JobHandle> {
-      if (resolveMockMode()) return mockStore.renderFinal(revisionId);
-      return request("renderFinal", {
-        params: { revisionId },
-        resSchema: API_ROUTES.renderFinal.res,
       });
     },
 

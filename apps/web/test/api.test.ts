@@ -269,7 +269,7 @@ describe("API client (mock mode fixtures)", () => {
     resetMockState();
   });
 
-  it("returns valid Zod fixtures for Fuoco Lento and supports review mutations", async () => {
+  it("returns valid Zod fixtures for Fuoco Lento and supports version mutations", async () => {
     const client = createApiClient({ mockMode: true });
 
     const businesses = await client.listBusinesses();
@@ -297,9 +297,10 @@ describe("API client (mock mode fixtures)", () => {
     expect(fb.rule?.source.kind).toBe("correction");
     expect(fb.job).toBeUndefined();
 
-    const approved = await client.approve(DEMO_IDS.contentOvenReel, DEMO_IDS.revOven2);
-    expect(approved.approvedRevisionId).toBe(DEMO_IDS.revOven2);
-    expect(approved.status).toBe("approved");
+    const used = await client.useRevision(DEMO_IDS.contentOvenReel, DEMO_IDS.revOven2);
+    expect(used.content.inUseRevisionId).toBe(DEMO_IDS.revOven2);
+    expect(used.content.status).toBe("ready");
+    expect(used.job).toBeUndefined();
 
     const link = await client.linkStart(DEMO_IDS.business);
     expect(link.code).toHaveLength(8);
