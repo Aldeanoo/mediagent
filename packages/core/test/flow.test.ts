@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { MediaAsset, newId, type MediaEngine, type PanelSnapshot } from "@mos/schemas";
+import { MediaAsset, newId, type PanelSnapshot } from "@mos/schemas";
 import { Workspace, tryDiskLock } from "@mos/workspace";
+import { hashFile } from "@mos/media-engine";
 import { setEngine, importFiles, proposeRevision, kickRunner, runOne, retryLocalJob, requestChanges, useRevision, buildPanelSnapshot, toPanelTransport } from "../src/index.ts";
 import { fakeEngine, fixture } from "./support.ts";
 
