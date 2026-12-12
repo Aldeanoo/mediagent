@@ -22,6 +22,8 @@ export interface ChipSelectProps {
   otherLabel?: string;
   error?: string | null;
   required?: boolean;
+  /** Move focus to the first chip when `error` appears, so keyboard users land on what to fix. */
+  focusOnError?: boolean;
 }
 
 const sameText = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -41,11 +43,17 @@ export function ChipSelect({
   otherLabel,
   error,
   required,
+  focusOnError = true,
 }: ChipSelectProps) {
   const baseId = React.useId();
   const legendId = `${baseId}-legend`;
   const errorId = `${baseId}-error`;
   const hintId = `${baseId}-hint`;
+  const limitId = `${baseId}-limit`;
+  const groupRef = React.useRef<HTMLDivElement | null>(null);
+  const otherButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  /** Where focus goes once the free-text field closes: the chip just added, or the "Otro" button. */
+  const returnFocus = React.useRef<{ chipValue: string } | "other" | null>(null);
   const [otherOpen, setOtherOpen] = React.useState(false);
   const [otherText, setOtherText] = React.useState("");
 
@@ -65,11 +73,27 @@ export function ChipSelect({
   const addOther = () => {
     const text = otherText.trim();
     if (!text) return;
+    returnFocus.current = { chipValue: text };
     if (mode === "single") onChange([text]);
     else if (!value.some((current) => sameText(current, text)) && !atLimit) onChange([...value, text]);
     setOtherText("");
     setOtherOpen(false);
   };
+
+  // The field unmounts when it closes, which would drop focus to the page: put it back.
+  React.useEffect(() => {
+    const target = returnFocus.current;
+    if (otherOpen || !target) return;
+    returnFocus.current = null;
+    const buttons = Array.from(groupRef.current?.querySelectorAll<HTMLButtonElement>("button[data-chip-value]") ?? []);
+    const chip = target === "other" ? undefined : buttons.find((button) => sameText(button.dataset.chipValue ?? "", target.chipValue));
+    (chip ?? otherButtonRef.current ?? buttons[0])?.focus();
+  }, [otherOpen, value]);
+
+  React.useEffect(() => {
+    if (!error || !focusOnError) return;
+    groupRef.current?.querySelector<HTMLButtonElement>("button[data-chip-value]")?.focus();
+  }, [error, focusOnError]);
 
   const chips: Array<{ id: string; label: string; value: string; ai: boolean }> = [
     ...options.map((option) => ({ id: option.id, label: option.label, value: option.value, ai: option.source === "ai" })),
@@ -78,9 +102,10 @@ export function ChipSelect({
 
   return (
     <div
+      ref={groupRef}
       role="group"
       aria-labelledby={legendId}
-      aria-describedby={[hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}
+      aria-describedby={[hint ? hintId : null, atLimit ? limitId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined}
       className="flex flex-col gap-2"
     >
       <div className="flex flex-col gap-0.5">
@@ -102,13 +127,18 @@ export function ChipSelect({
             <button
               key={chip.id}
               type="button"
+              data-chip-value={chip.value}
               aria-pressed={selected}
-              disabled={blocked}
+              // Not `disabled`: a disabled chip leaves the tab order and nobody hears why it does nothing.
+              aria-disabled={blocked ? true : undefined}
+              aria-describedby={blocked ? limitId : undefined}
               title={chip.ai ? "Sugerido por la IA a partir de tu negocio" : undefined}
-              onClick={() => toggle(chip.value)}
+              onClick={() => {
+                if (!blocked) toggle(chip.value);
+              }}
               className={cn(
                 "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-sm outline-none transition-colors",
-                "focus-visible:ring-[3px] focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50",
+                "focus-visible:ring-[3px] focus-visible:ring-ring/30 aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
                 selected
                   ? "border-primary bg-primary/10 font-medium text-foreground"
                   : "border-border bg-background text-muted-foreground hover:border-border-strong hover:text-foreground",
@@ -123,18 +153,27 @@ export function ChipSelect({
         })}
         {otherLabel && !otherOpen ? (
           <Button
+            ref={otherButtonRef}
             type="button"
             variant="outline"
             size="sm"
-            className="rounded-full"
-            onClick={() => setOtherOpen(true)}
-            disabled={atLimit && mode === "multi"}
+            className="rounded-full aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-disabled={atLimit ? true : undefined}
+            aria-describedby={atLimit ? limitId : undefined}
+            onClick={() => {
+              if (!atLimit) setOtherOpen(true);
+            }}
           >
             <Plus data-icon="inline-start" aria-hidden="true" />
             {otherLabel}
           </Button>
         ) : null}
       </div>
+      {atLimit ? (
+        <p id={limitId} className="text-xs text-muted-foreground">
+          Máximo {max}: quita una ficha para elegir otra.
+        </p>
+      ) : null}
       {otherOpen ? (
         <div className="flex items-center gap-2">
           <Input
@@ -148,7 +187,10 @@ export function ChipSelect({
                 event.preventDefault();
                 addOther();
               }
-              if (event.key === "Escape") setOtherOpen(false);
+              if (event.key === "Escape") {
+                returnFocus.current = "other";
+                setOtherOpen(false);
+              }
             }}
           />
           <Button type="button" size="sm" onClick={addOther} disabled={!otherText.trim()}>

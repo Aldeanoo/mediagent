@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CreateBusinessBody } from "@mos/schemas";
 import { ONBOARDING_QUESTIONS } from "../components/onboarding/options.ts";
 import { OnboardingFlow } from "../components/onboarding/onboarding-flow.tsx";
 import { buildLocalDemoResult, classifyLink } from "../components/onboarding/research-types.ts";
@@ -85,7 +86,12 @@ it("requires between one and three goals", async () => {
   fireEvent.click(chip(/conseguir más clientes/i));
   fireEvent.click(chip(/llenar las horas flojas/i));
   fireEvent.click(chip(/dar a conocer el negocio/i));
-  expect(chip(/fidelizar a los clientes/i)).toBeDisabled();
+  // Past the limit the chips stay reachable and say why, instead of dropping out of the tab order.
+  const blocked = chip(/fidelizar a los clientes/i);
+  expect(blocked).toHaveAttribute("aria-disabled", "true");
+  expect(blocked).toHaveAccessibleDescription(/máximo 3/i);
+  fireEvent.click(blocked);
+  expect(pressed(/fidelizar a los clientes/i)).toBe(false);
 
   clickNext();
   expect(await screen.findByRole("heading", { name: "Redes y cámara" })).toBeVisible();
@@ -192,6 +198,8 @@ it("sends the exact payload: nine answers, derived channels, deferred groups pen
     },
   });
   const sent = createBusiness.mock.calls[0]?.[0];
+  // What the API will parse: the payload must be a valid `POST /v1/businesses` body as it is.
+  expect(CreateBusinessBody.parse(sent)).toMatchObject({ business: { name: "Fuoco Lento", channels: ["instagram"] } });
   expect(sent.business.contact).not.toHaveProperty("website");
   expect(sent.preferences.editing).toEqual({ dialogueLed: true });
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/app"));

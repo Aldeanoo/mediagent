@@ -103,5 +103,11 @@ export function useOnboardingResearch() {
     setState({ ...IDLE });
   }, []);
 
-  return { state, run, cancel, reset };
+  /** For a failure after `run` resolved (an unusable result): same end state as a failed research. */
+  const fail = React.useCallback((error: ResearchFailure) => {
+    abortRef.current?.abort();
+    setState({ ...IDLE, phase: "failed", error });
+  }, []);
+
+  return { state, run, cancel, reset, fail };
 }

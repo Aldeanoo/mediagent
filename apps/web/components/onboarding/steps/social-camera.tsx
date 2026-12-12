@@ -3,19 +3,15 @@
 import * as React from "react";
 import { ChipSelect } from "../chip-select";
 import { CAMERA_OPTIONS, NEVER_OPTIONS, NEVER_RULE_MAX_LENGTH } from "../options";
-import { EMPTY_FLOW_SOCIALS, type NeverItem, type OnboardingFlowDraft } from "../research-types";
+import { emptySocials, SOCIAL_NETWORKS } from "@/lib/channels";
+import type { NeverItem } from "../research-types";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { FoundExtrasBlock } from "./found-extras";
 import type { StepProps } from "./types";
 
-const PRIMARY_SOCIALS = [
-  { key: "instagram", label: "Instagram", placeholder: "@tunegocio o https://instagram.com/tunegocio" },
-  { key: "tiktok", label: "TikTok", placeholder: "@tunegocio" },
-  { key: "youtube", label: "YouTube", placeholder: "https://youtube.com/@tunegocio" },
-  { key: "facebook", label: "Facebook", placeholder: "https://facebook.com/tunegocio" },
-  { key: "website", label: "Web", placeholder: "https://tunegocio.com" },
-] as const satisfies ReadonlyArray<{ key: keyof OnboardingFlowDraft["socials"]; label: string; placeholder: string }>;
+const PRIMARY_SOCIALS = SOCIAL_NETWORKS.filter((network) => network.inOnboarding);
 
 export function neverRuleLength(never: readonly NeverItem[]): number {
   const texts = never.map((item) => item.text.trim()).filter(Boolean);
@@ -62,7 +58,7 @@ export function SocialCameraStep({ draft, update, errors }: StepProps) {
           </p>
         ) : null}
         <div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => update({ socials: { ...EMPTY_FLOW_SOCIALS } })}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => update({ socials: emptySocials() })}>
             Saltar redes
           </Button>
         </div>
@@ -87,6 +83,7 @@ export function SocialCameraStep({ draft, update, errors }: StepProps) {
           onChange={setNever}
           otherLabel="Añadir otra"
           error={errors.never}
+          focusOnError={!errors.camera}
         />
         {neverLength > 0 ? (
           <FieldDescription aria-live="polite">
@@ -94,6 +91,8 @@ export function SocialCameraStep({ draft, update, errors }: StepProps) {
           </FieldDescription>
         ) : null}
       </div>
+
+      <FoundExtrasBlock extras={draft.extras} onChange={(extras) => update({ extras })} />
     </FieldGroup>
   );
 }

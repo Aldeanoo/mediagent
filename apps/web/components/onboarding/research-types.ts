@@ -1,10 +1,13 @@
+import { z } from "zod";
 import { newId, SocialLinks, type StyleRule } from "@mos/schemas";
 import { api, type CreateBusinessInput } from "@/lib/api";
 import { getApiBaseUrl, isMockMode } from "@/lib/env";
-import { deriveChannels } from "@/lib/channels";
-import { PROFILE_GROUPS } from "@/lib/profile-requirements";
+import { deriveChannels, emptySocials, SOCIAL_NETWORKS, type SocialKey, type SocialValues } from "@/lib/channels";
+import { PROFILE_DEFERRED_KEYS, PROFILE_GROUPS, QUESTION_PENDING_KEYS, type PendingKey } from "@/lib/profile-requirements";
 import { slugify } from "@/lib/utils";
-import { NEVER_RULE_MAX_LENGTH, type RuleScope } from "./options";
+import { CONTENT_LANGUAGE_OPTIONS, NEVER_RULE_MAX_LENGTH, type RuleScope } from "./options";
+
+const CONTENT_LANGUAGE_CODES: readonly string[] = CONTENT_LANGUAGE_OPTIONS.map((option) => option.value);
 
 export type FieldConfidence = "high" | "medium" | "low";
 
@@ -79,6 +82,102 @@ export interface OnboardingResearchResult {
     goals?: string[];
     tones?: string[];
   };
+}
+
+const confidenceSchema = z.enum(["high", "medium", "low"]);
+
+function suggestionSchema<T extends z.ZodType>(value: T) {
+  return z.object({
+    value: value.nullable().default(null),
+    confidence: confidenceSchema.nullable().catch(null).default(null),
+    sourceUrl: z.string().nullable().catch(null).default(null),
+    sourceLabel: z.string().nullable().catch(null).default(null),
+  });
+}
+
+const textSuggestion = suggestionSchema(z.string());
+const listSuggestion = suggestionSchema(z.array(z.string()));
+const emptySuggestion = { value: null, confidence: null, sourceUrl: null, sourceLabel: null };
+
+/**
+ * What the web accepts from `POST /v1/onboarding/research`. The stream is parsed JSON of a
+ * server we do not own, so the shape is checked here: a result without `profile`, or with a
+ * field of the wrong type, is a failed research, not a draft. A field the server leaves out
+ * counts as "nothing found".
+ */
+const researchResultSchema = z.object({
+  status: z.enum(["ready", "needs_disambiguation", "not_found"]),
+  isExample: z.boolean().default(false),
+  model: z.string().default(""),
+  searchMethod: z.enum(["minimax_web_search", "duckduckgo_html", "urls_only", "demo", "none"]).catch("none"),
+  elapsedMs: z.number().default(0),
+  querySummary: z.string().default(""),
+  candidates: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        city: z.string().optional(),
+        address: z.string().optional(),
+        sector: z.string().optional(),
+        url: z.string().optional(),
+        snippet: z.string().optional(),
+      }),
+    )
+    .default([]),
+  profile: z.object({
+    name: textSuggestion.default(emptySuggestion),
+    sector: textSuggestion.default(emptySuggestion),
+    description: textSuggestion.default(emptySuggestion),
+    valueProposition: textSuggestion.default(emptySuggestion),
+    servicesOrProducts: listSuggestion.default(emptySuggestion),
+    audience: textSuggestion.default(emptySuggestion),
+    address: textSuggestion.default(emptySuggestion),
+    city: textSuggestion.default(emptySuggestion),
+    region: textSuggestion.default(emptySuggestion),
+    country: textSuggestion.default(emptySuggestion),
+    phone: textSuggestion.default(emptySuggestion),
+    email: textSuggestion.default(emptySuggestion),
+    hours: textSuggestion.default(emptySuggestion),
+    website: textSuggestion.default(emptySuggestion),
+    googleBusiness: textSuggestion.default(emptySuggestion),
+    instagram: textSuggestion.default(emptySuggestion),
+    tiktok: textSuggestion.default(emptySuggestion),
+    facebook: textSuggestion.default(emptySuggestion),
+    youtube: textSuggestion.default(emptySuggestion),
+    x: textSuggestion.default(emptySuggestion),
+    linkedin: textSuggestion.default(emptySuggestion),
+    brandTone: textSuggestion.default(emptySuggestion),
+    brandColors: listSuggestion.default(emptySuggestion),
+    contentLanguage: textSuggestion.default(emptySuggestion),
+    suggestedGoals: listSuggestion.default(emptySuggestion),
+  }),
+  sources: z
+    .array(
+      z.object({
+        url: z.string(),
+        kind: z.enum(["website", "google_business", "social", "search"]).catch("search"),
+        status: z.enum(["ok", "blocked_robots", "timeout", "error"]).catch("error"),
+        title: z.string().optional(),
+        extractedFields: z.array(z.string()).default([]),
+      }),
+    )
+    .default([]),
+  warnings: z.array(z.string()).default([]),
+  suggestions: z
+    .object({
+      sectors: z.array(z.string()).optional(),
+      audiences: z.array(z.string()).optional(),
+      goals: z.array(z.string()).optional(),
+      tones: z.array(z.string()).optional(),
+    })
+    .optional(),
+});
+
+/** The research result when it has the expected shape; `null` otherwise. */
+export function parseResearchResult(raw: unknown): OnboardingResearchResult | null {
+  const parsed = researchResultSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
 }
 
 export interface OnboardingProgressEvent {
@@ -181,7 +280,7 @@ export function profileToDraft(profile: ResearchedProfile, isExample: boolean): 
     linkedin: profile.linkedin.value ?? "",
     brandTone: profile.brandTone.value ?? "",
     brandColors: profile.brandColors.value ?? [],
-    contentLanguage: profile.contentLanguage.value && ["es", "it", "en", "fr", "pt", "ca"].includes(profile.contentLanguage.value)
+    contentLanguage: profile.contentLanguage.value && CONTENT_LANGUAGE_CODES.includes(profile.contentLanguage.value)
       ? profile.contentLanguage.value
       : "es",
     suggestedGoals: profile.suggestedGoals.value ?? [],
@@ -201,6 +300,15 @@ export function buildOfferingText(draft: Pick<VerifiedOnboardingDraft, "descript
 }
 
 export type LinkRequestKey = "websiteUrl" | "instagramUrl" | "tiktokUrl" | "facebookUrl" | "googleBusinessUrl";
+
+/** The request field of a pasted link → the social link it is also saved as. */
+export const LINK_REQUEST_SOCIAL = {
+  websiteUrl: "website",
+  instagramUrl: "instagram",
+  tiktokUrl: "tiktok",
+  facebookUrl: "facebook",
+  googleBusinessUrl: "googleBusiness",
+} as const satisfies Record<LinkRequestKey, SocialKey>;
 
 const LINK_HOSTS: ReadonlyArray<{ key: LinkRequestKey; test: (host: string, path: string) => boolean }> = [
   { key: "instagramUrl", test: (host) => host === "instagram.com" || host.endsWith(".instagram.com") },
@@ -245,15 +353,19 @@ export interface FlowSuggestions {
 
 export const NO_SUGGESTIONS: FlowSuggestions = { sectors: [], audiences: [], goals: [], tones: [], provenance: {} };
 
-const CONTENT_LANGUAGES = ["es", "it", "en", "fr", "pt", "ca"];
+/** Draft fields the owner may have changed by hand: a later research never overwrites them. */
+export type TouchedFields = ReadonlySet<string>;
 
 /**
  * Turns a research result into the first draft and its chip lists. Everything the AI
- * proposes comes preselected, so the owner confirms or changes it; typed name and city win.
+ * proposes comes preselected, so the owner confirms or changes it. It only fills what the
+ * owner left empty or has not touched: a typed name and city, and every field edited by hand,
+ * stay as they are.
  */
 export function applyResearch(
   draft: OnboardingFlowDraft,
   result: OnboardingResearchResult,
+  touched: TouchedFields = new Set(),
 ): { draft: OnboardingFlowDraft; suggestions: FlowSuggestions } {
   const p = profileToDraft(result.profile, result.isExample);
   const extra = result.suggestions;
@@ -272,38 +384,88 @@ export function applyResearch(
     },
   };
   const keep = (typed: string, found: string) => typed.trim() || found;
+  // The AI's value, unless the owner edited the field or the AI found nothing for it.
+  const fill = <K extends keyof OnboardingFlowDraft, V extends OnboardingFlowDraft[K]>(key: K, found: V, empty: (value: V) => boolean): V =>
+    touched.has(key) || empty(found) ? (draft[key] as V) : found;
+  const blank = (value: string) => !value.trim();
+  const none = (value: readonly unknown[]) => value.length === 0;
+
+  const foundExtras = foundExtrasOf(result.profile);
+  const extras: FlowExtras = touched.has("extras") ? { ...foundExtras, ...draft.extras } : foundExtras;
+
   const next: OnboardingFlowDraft = {
     ...draft,
     isExample: draft.isExample || result.isExample,
     name: keep(draft.name, p.name),
     city: keep(draft.city, p.city),
-    sector: p.sector,
-    offering: buildOfferingText(p),
-    contentLanguage: CONTENT_LANGUAGES.includes(p.contentLanguage) ? p.contentLanguage : "es",
-    audience: p.audience ? [p.audience] : [],
-    goals: p.suggestedGoals.slice(0, 3),
-    tone: p.brandTone ? [p.brandTone] : [],
-    socials: {
-      instagram: keep(draft.socials.instagram, p.instagram),
-      tiktok: keep(draft.socials.tiktok, p.tiktok),
-      youtube: keep(draft.socials.youtube, p.youtube),
-      facebook: keep(draft.socials.facebook, p.facebook),
-      website: keep(draft.socials.website, p.website),
-      x: keep(draft.socials.x, p.x),
-      linkedin: keep(draft.socials.linkedin, p.linkedin),
-      googleBusiness: keep(draft.socials.googleBusiness, p.googleBusiness),
-    },
-    extras: {
-      region: p.region,
-      country: p.country,
-      address: p.address,
-      phone: p.phone,
-      email: p.email,
-      hours: p.hours,
-      brandColors: p.brandColors,
-    },
+    sector: fill("sector", p.sector, blank),
+    offering: fill("offering", buildOfferingText(p), blank),
+    contentLanguage: touched.has("contentLanguage") ? draft.contentLanguage : p.contentLanguage,
+    audience: fill("audience", p.audience ? [p.audience] : [], none),
+    goals: fill("goals", p.suggestedGoals.slice(0, 3), none),
+    tone: fill("tone", p.brandTone ? [p.brandTone] : [], none),
+    socials: Object.fromEntries(SOCIAL_NETWORKS.map(({ key }) => [key, keep(draft.socials[key], p[key])])) as SocialValues,
+    extras,
   };
   return { draft: next, suggestions };
+}
+
+/** What the owner has already answered: a research must not run over it on its own. */
+export function hasAnswers(draft: OnboardingFlowDraft): boolean {
+  return Boolean(
+    draft.sector.trim() ||
+      draft.offering.trim() ||
+      draft.audience.length ||
+      draft.goals.length ||
+      draft.tone.length ||
+      draft.never.length ||
+      draft.dialogueLed !== null,
+  );
+}
+
+export const EXTRA_KEYS = ["phone", "email", "hours", "address", "region", "country", "brandColors"] as const;
+export type ExtraKey = (typeof EXTRA_KEYS)[number];
+
+export const EXTRA_LABELS: Record<ExtraKey, string> = {
+  phone: "Teléfono",
+  email: "Correo",
+  hours: "Horario",
+  address: "Dirección",
+  region: "Región",
+  country: "País",
+  brandColors: "Colores de marca",
+};
+
+/** The pending key each extra completes when it is sent; region and country have none. */
+export const EXTRA_PENDING_KEY: Partial<Record<ExtraKey, PendingKey>> = {
+  phone: "contact.phone",
+  email: "contact.email",
+  hours: "contact.hours",
+  address: "location.address",
+  brandColors: "brand.colors",
+};
+
+/** One piece of data the research found that no question asks for: shown, editable, sent only when `use`. */
+export interface FoundExtra {
+  /** Colors are written as `#RRGGBB, #RRGGBB`. */
+  value: string;
+  confidence: FieldConfidence | null;
+  sourceUrl: string | null;
+  sourceLabel: string | null;
+  use: boolean;
+}
+
+export type FlowExtras = Partial<Record<ExtraKey, FoundExtra>>;
+
+function foundExtrasOf(profile: ResearchedProfile): FlowExtras {
+  const extras: FlowExtras = {};
+  for (const key of EXTRA_KEYS) {
+    const found = profile[key];
+    const value = Array.isArray(found.value) ? found.value.join(", ") : (found.value ?? "");
+    if (!value.trim()) continue;
+    extras[key] = { value: value.trim(), confidence: found.confidence, sourceUrl: found.sourceUrl, sourceLabel: found.sourceLabel, use: true };
+  }
+  return extras;
 }
 
 export interface NeverItem {
@@ -323,51 +485,13 @@ export interface OnboardingFlowDraft {
   audience: string[];
   goals: string[];
   tone: string[];
-  socials: {
-    instagram: string;
-    tiktok: string;
-    youtube: string;
-    facebook: string;
-    website: string;
-    x: string;
-    linkedin: string;
-    googleBusiness: string;
-  };
+  socials: SocialValues;
   /** null until the owner picks one: the question is mandatory. */
   dialogueLed: boolean | null;
   never: NeverItem[];
-  /** Brought by the research: sent when present, never asked in the flow. */
-  extras: {
-    region: string;
-    country: string;
-    address: string;
-    phone: string;
-    email: string;
-    hours: string;
-    brandColors: string[];
-  };
+  /** Found by the research and shown on the last screen: only the ones the owner leaves marked are sent. */
+  extras: FlowExtras;
 }
-
-export const EMPTY_FLOW_SOCIALS: OnboardingFlowDraft["socials"] = {
-  instagram: "",
-  tiktok: "",
-  youtube: "",
-  facebook: "",
-  website: "",
-  x: "",
-  linkedin: "",
-  googleBusiness: "",
-};
-
-export const EMPTY_FLOW_EXTRAS: OnboardingFlowDraft["extras"] = {
-  region: "",
-  country: "",
-  address: "",
-  phone: "",
-  email: "",
-  hours: "",
-  brandColors: [],
-};
 
 export function emptyFlowDraft(): OnboardingFlowDraft {
   return {
@@ -380,10 +504,10 @@ export function emptyFlowDraft(): OnboardingFlowDraft {
     audience: [],
     goals: [],
     tone: [],
-    socials: { ...EMPTY_FLOW_SOCIALS },
+    socials: emptySocials(),
     dialogueLed: null,
     never: [],
-    extras: { ...EMPTY_FLOW_EXTRAS, brandColors: [] },
+    extras: {},
   };
 }
 
@@ -414,6 +538,8 @@ function buildNeverRule(items: readonly NeverItem[]): { rule: StyleRule } | { er
   };
 }
 
+const PENDING_SOCIAL_KEYS: ReadonlySet<string> = new Set(PROFILE_GROUPS.socials.pendingKeys);
+
 /** The one owner of the `POST /v1/businesses` payload the onboarding sends. */
 export function buildCreateBusinessFromFlow(
   draft: OnboardingFlowDraft,
@@ -436,31 +562,36 @@ export function buildCreateBusinessFromFlow(
   const neverRule = buildNeverRule(draft.never);
   if (neverRule && "error" in neverRule) return { error: neverRule.error };
 
-  const { extras } = draft;
-  const colors = extras.brandColors.map((color) => color.trim().toUpperCase()).filter((color) => /^#[0-9A-F]{6}$/.test(color));
+  // Found data goes out only when the owner left it marked; the rest stays pending.
+  const used = (key: ExtraKey): string => {
+    const extra = draft.extras[key];
+    return extra?.use ? extra.value.trim() : "";
+  };
+  const colorTokens = used("brandColors").split(/[\s,;]+/).filter(Boolean).map((color) => color.toUpperCase());
+  if (colorTokens.some((color) => !/^#[0-9A-F]{6}$/.test(color))) {
+    return { error: "Los colores de marca deben escribirse como #RRGGBB, separados por comas." };
+  }
+  const colors = [...new Set(colorTokens)];
   const sector = draft.sector.trim();
   const offering = draft.offering.trim();
   const audience = joinChoices(draft.audience);
   const tone = joinChoices(draft.tone);
 
-  // Questions left blank, plus every deferred group the research did not already fill.
-  const pending: string[] = [];
-  if (!sector) pending.push("sector");
-  if (!offering) pending.push("offering");
-  if (!audience) pending.push("audience");
-  if (!tone) pending.push("brand.tone");
-  if (!extras.phone.trim()) pending.push("contact.phone");
-  if (!extras.email.trim()) pending.push("contact.email");
-  if (!extras.hours.trim()) pending.push("contact.hours");
-  if (!extras.address.trim()) pending.push("location.address");
-  if (colors.length === 0) pending.push("brand.colors");
-  pending.push("brand.fonts", "brand.logoPath");
-  pending.push(...PROFILE_GROUPS.protagonists.pendingKeys);
-  pending.push(...PROFILE_GROUPS.subtitles.pendingKeys);
-  pending.push(...PROFILE_GROUPS["closing-card"].pendingKeys);
-  pending.push(...PROFILE_GROUPS.music.pendingKeys);
-  pending.push(...PROFILE_GROUPS["color-profile"].pendingKeys);
-  if (channels.length === 0 && !socialLinks.x && !socialLinks.linkedin) pending.push(...PROFILE_GROUPS.socials.pendingKeys);
+  // Questions left blank, plus every deferred group the owner did not fill here.
+  const answered: Record<(typeof QUESTION_PENDING_KEYS)[number], string> = {
+    sector,
+    offering,
+    audience,
+    "brand.tone": tone,
+  };
+  const sentKeys = new Set<string>(
+    EXTRA_KEYS.filter((key) => (key === "brandColors" ? colors.length > 0 : used(key))).flatMap((key) => EXTRA_PENDING_KEY[key] ?? []),
+  );
+  const hasLinks = Object.values(socialLinks).some(Boolean);
+  const pending: string[] = [
+    ...QUESTION_PENDING_KEYS.filter((key) => !answered[key]),
+    ...PROFILE_DEFERRED_KEYS.filter((key) => !sentKeys.has(key) && !(hasLinks && PENDING_SOCIAL_KEYS.has(key))),
+  ];
 
   const payload: CreateBusinessInput = {
     business: {
@@ -472,17 +603,17 @@ export function buildCreateBusinessFromFlow(
       audience: audience || undefined,
       location: {
         city: draft.city.trim() || undefined,
-        region: extras.region.trim() || undefined,
-        country: extras.country.trim() || undefined,
-        address: extras.address.trim() || undefined,
+        region: used("region") || undefined,
+        country: used("country") || undefined,
+        address: used("address") || undefined,
       },
       languages: { ui: "es", content: draft.contentLanguage || "es" },
       goals,
       channels,
       contact: {
-        phone: extras.phone.trim() || undefined,
-        email: extras.email.trim() || undefined,
-        hours: extras.hours.trim() || undefined,
+        phone: used("phone") || undefined,
+        email: used("email") || undefined,
+        hours: used("hours") || undefined,
         social: {},
       },
       socialLinks,
@@ -611,7 +742,7 @@ export async function streamOnboardingResearch(
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
-  let finalResult: OnboardingResearchResult | null = null;
+  let rawResult = undefined as unknown;
   let streamError: { code: string; message: string } | null = null;
 
   const processBlock = (block: string) => {
@@ -631,7 +762,7 @@ export async function streamOnboardingResearch(
       } else if (eventName === "source") {
         callbacks.onSource(parsed as ResearchSource);
       } else if (eventName === "result") {
-        finalResult = parsed as OnboardingResearchResult;
+        rawResult = parsed;
       } else if (eventName === "error") {
         streamError = parsed as { code: string; message: string };
       }
@@ -658,8 +789,16 @@ export async function streamOnboardingResearch(
     const err = streamError as { code: string; message: string };
     throw new OnboardingResearchError(503, err.code || "research_failed", err.message || "No se pudo completar la investigación.");
   }
-  if (!finalResult) {
+  if (rawResult === undefined) {
     throw new OnboardingResearchError(502, "incomplete_stream", "La investigación terminó sin resultados. Inténtalo de nuevo.");
   }
-  return finalResult;
+  const result = parseResearchResult(rawResult);
+  if (!result) {
+    throw new OnboardingResearchError(
+      502,
+      "malformed_result",
+      "La investigación devolvió datos que no se pueden usar. Reintenta o escribe los datos a mano.",
+    );
+  }
+  return result;
 }

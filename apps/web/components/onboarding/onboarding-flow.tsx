@@ -13,9 +13,10 @@ import {
   buildCreateBusinessFromFlow,
   classifyLink,
   emptyFlowDraft,
+  hasAnswers,
+  LINK_REQUEST_SOCIAL,
   NO_SUGGESTIONS,
   type FlowSuggestions,
-  type LinkRequestKey,
   type OnboardingFlowDraft,
   type OnboardingResearchRequest,
 } from "./research-types";
@@ -38,14 +39,6 @@ const AUTH_NOT_CONFIGURED = "Supabase Auth todavía no está configurado.";
 
 type AiStatus = "ai" | "failed" | "skipped";
 
-const LINK_TO_SOCIAL = {
-  websiteUrl: "website",
-  instagramUrl: "instagram",
-  tiktokUrl: "tiktok",
-  facebookUrl: "facebook",
-  googleBusinessUrl: "googleBusiness",
-} as const satisfies Record<LinkRequestKey, keyof OnboardingFlowDraft["socials"]>;
-
 /** Four screens, nine questions: the research runs on the way from screen 1 to 2. */
 export function OnboardingFlow() {
   const router = useRouter();
@@ -53,7 +46,8 @@ export function OnboardingFlow() {
   const nameRef = React.useRef<HTMLInputElement | null>(null);
   const headingRef = React.useRef<HTMLHeadingElement | null>(null);
   const submittingRef = React.useRef(false);
-  const researchedKey = React.useRef<string | null>(null);
+  /** Draft fields the owner edited by hand: a research never overwrites them. */
+  const touched = React.useRef(new Set<string>());
   const [sessionReady, setSessionReady] = React.useState(false);
   const authReady = mock || sessionReady;
   const [authAttempt, bumpAuthAttempt] = React.useReducer((count: number) => count + 1, 0);
@@ -67,6 +61,8 @@ export function OnboardingFlow() {
   const [draft, setDraft] = React.useState<OnboardingFlowDraft>(emptyFlowDraft);
   const [link, setLink] = React.useState("");
   const [suggestions, setSuggestions] = React.useState<FlowSuggestions>(NO_SUGGESTIONS);
+  /** What the last research ran on, to tell the owner when name, city or link changed since. */
+  const [researchedKey, setResearchedKey] = React.useState<string | null>(null);
   const [aiStatus, setAiStatus] = React.useState<AiStatus>("skipped");
   const [errors, setErrors] = React.useState<StepErrors>({});
   const [submitting, setSubmitting] = React.useState(false);
@@ -111,6 +107,7 @@ export function OnboardingFlow() {
   }, [screen]);
 
   const update = (patch: Partial<OnboardingFlowDraft>) => {
+    for (const key of Object.keys(patch)) touched.current.add(key);
     setDraft((prev) => ({ ...prev, ...patch }));
     setErrors({});
     setSubmitError(null);
@@ -120,12 +117,12 @@ export function OnboardingFlow() {
   const withLink = (base: OnboardingFlowDraft): OnboardingFlowDraft => {
     const classified = classifyLink(link);
     if (!classified) return base;
-    const socialKey = LINK_TO_SOCIAL[classified.key];
+    const socialKey = LINK_REQUEST_SOCIAL[classified.key];
     return { ...base, socials: { ...base.socials, [socialKey]: base.socials[socialKey] || classified.url } };
   };
 
   const finishResearch = (result: Parameters<typeof applyResearch>[1]) => {
-    const applied = applyResearch(withLink(draft), result);
+    const applied = applyResearch(withLink(draft), result, touched.current);
     setDraft(applied.draft);
     setSuggestions(applied.suggestions);
     setAiStatus("ai");
@@ -142,11 +139,21 @@ export function OnboardingFlow() {
     };
   };
 
+  const inputKey = () => JSON.stringify([draft.name.trim(), draft.city.trim(), link.trim()]);
+
   // A finished research moves the flow on exactly once; failures wait for the owner's choice.
+  // Nothing here may reject: an unusable result ends in the same failure state as a network error.
   const startResearch = async (extra: Partial<OnboardingResearchRequest> = {}) => {
-    researchedKey.current = JSON.stringify([draft.name.trim(), draft.city.trim(), link.trim()]);
-    const result = await research.run(buildRequest(extra));
-    if (result) finishResearch(result);
+    setResearchedKey(inputKey());
+    try {
+      const result = await research.run(buildRequest(extra));
+      if (result) finishResearch(result);
+    } catch {
+      research.fail({
+        code: "unusable_result",
+        message: "La investigación devolvió datos que no se pueden usar. Reintenta o escribe los datos a mano.",
+      });
+    }
   };
 
   const writeByHand = () => {
@@ -171,6 +178,9 @@ export function OnboardingFlow() {
     setScreen(1);
   };
 
+  // An earlier research or any answer: going forward must keep it.
+  const hasPriorWork = aiStatus === "ai" || hasAnswers(draft);
+
   const validate = (index: number): StepErrors => {
     const found: StepErrors = {};
     if (index === 0 && draft.name.trim().length < 2) found.name = "Escribe el nombre de tu negocio (al menos 2 caracteres).";
@@ -192,15 +202,23 @@ export function OnboardingFlow() {
       return;
     }
     if (screen === 0) {
-      const key = JSON.stringify([draft.name.trim(), draft.city.trim(), link.trim()]);
-      if (researchedKey.current === key && aiStatus === "ai") {
-        setScreen(1);
-        return;
-      }
-      startResearch();
+      // Coming back and pressing "Continuar" never researches again over the owner's answers:
+      // that takes the explicit "Volver a investigar".
+      if (!hasPriorWork) void startResearch();
+      else setScreen(1);
       return;
     }
     setScreen((index) => Math.min(ONBOARDING_SCREENS.length - 1, index + 1));
+  };
+
+  const reresearch = () => {
+    const found = validate(0);
+    setErrors(found);
+    if (found.name) {
+      nameRef.current?.focus();
+      return;
+    }
+    void startResearch();
   };
 
   const goBack = () => {
@@ -390,7 +408,22 @@ export function OnboardingFlow() {
                     </Alert>
                   ) : null}
                   {screen === 0 ? (
-                    <BusinessStep draft={draft} update={update} suggestions={suggestions} errors={errors} nameRef={nameRef} link={link} onLinkChange={setLink} />
+                    <>
+                      <BusinessStep draft={draft} update={update} suggestions={suggestions} errors={errors} nameRef={nameRef} link={link} onLinkChange={setLink} />
+                      {hasPriorWork ? (
+                        <div className="flex flex-col items-start gap-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
+                          <p className="text-muted-foreground">
+                            {researchedKey !== null && researchedKey !== inputKey()
+                              ? "Cambiaste el nombre, la ciudad o el enlace. «Continuar» conserva tus respuestas; para actualizar las sugerencias, investiga de nuevo."
+                              : "«Continuar» conserva tus respuestas. Si quieres sugerencias nuevas, investiga de nuevo: solo se rellenan los campos que no hayas tocado."}
+                          </p>
+                          <Button type="button" size="sm" variant="outline" onClick={reresearch}>
+                            <RotateCw data-icon="inline-start" aria-hidden="true" />
+                            Volver a investigar
+                          </Button>
+                        </div>
+                      ) : null}
+                    </>
                   ) : null}
                   {screen === 1 ? <OfferingStep draft={draft} update={update} suggestions={suggestions} errors={errors} /> : null}
                   {screen === 2 ? <AudienceStep draft={draft} update={update} suggestions={suggestions} errors={errors} /> : null}
