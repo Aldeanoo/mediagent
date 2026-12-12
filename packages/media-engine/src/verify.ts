@@ -5,7 +5,7 @@ import { audioStream, hashFile, mediaFacts, readMedia, videoStream } from "./pro
 import { ffmpeg, run } from "./process.ts";
 import { runPython } from "./python-worker.ts";
 import { receiptMatches, renderReceipt } from "./render-receipt.ts";
-import { buildAss } from "./subtitles.ts";
+import { buildAss, verifyAssSafeZone } from "./subtitles.ts";
 import { clipFrames, contentFrames, durationSec, outputSize } from "./timeline.ts";
 import { inspectPlan } from "./validate.ts";
 import { draftPath, fileInput, original } from "./video.ts";
@@ -123,12 +123,17 @@ export const verify: MediaEngine["verify"] = async (outputPath, inputPlan, ctx, 
   if (fileSha256 && inspected.ok) {
     try {
       const { assets, music, closing } = inspected;
-      const expected = await buildAss(plan, ctx, assets, outputSize(plan, kind, ctx, assets));
+      const renderSize = outputSize(plan, kind, ctx, assets);
+      const expected = await buildAss(plan, ctx, assets, renderSize);
       const actual = await readFile(join(ctx.outDir, kind + ".ass"), "utf8").catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") throw error;
       });
       if (plan.subtitles.enabled || plan.overlays.length || actual !== undefined) {
         add("subtitle_content", expected === actual, "El ASS debe coincidir con el texto, estilo e intervalos derivados del plan y las transcripciones.");
+      }
+      if (plan.subtitles.enabled || plan.overlays.length) {
+        const safeCheck = actual ? verifyAssSafeZone(actual, plan, ctx, renderSize) : { passed: false, detail: "Falta el archivo ASS." };
+        add("subtitle_safe_zone", safeCheck.passed, safeCheck.detail);
       }
       if (plan.subtitles.enabled) {
         if (plan.requireNarrationContinuity) {

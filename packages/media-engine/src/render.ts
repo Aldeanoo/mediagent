@@ -1,6 +1,7 @@
 import { access, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { RenderKind, type EditPlan, type MediaEngine } from "@mos/schemas";
+import { buildBlurMaskFilters } from "./blur-masks.ts";
 import { sampleTimes } from "./contact-sheet.ts";
 import { masterFilter } from "./loudness.ts";
 import { probe } from "./probe.ts";
@@ -101,6 +102,10 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
   graph.push(pictures.join("") + "concat=n=" + pictures.length + ":v=1:a=0[cut]");
   const closingIndex = plan.clips.length;
   let composed = "cut";
+  if (plan.blurMasks.length > 0) {
+    graph.push(...buildBlurMaskFilters(plan.blurMasks, composed, "masked", size));
+    composed = "masked";
+  }
   if (closing) {
     const frames = cardFrames(plan);
     const length = frames / plan.fps;
@@ -127,7 +132,7 @@ export const render: MediaEngine["render"] = async (inputPlan, kind, ctx) => {
     graph.push("[cardSource]" + pad + "setsar=1,setpts=PTS-STARTPTS,fps=" + plan.fps +
       ",tpad=stop_mode=clone:stop=" + frames + ",trim=end_frame=" + frames + "," + timeBase +
       ",setpts=N+" + contentFrames(plan) + "[cardImage]");
-    graph.push("[cut]tpad=stop_mode=clone:stop=" + frames + "," + timeBase + ",setpts=N[cardBase]");
+    graph.push("[" + composed + "]tpad=stop_mode=clone:stop=" + frames + "," + timeBase + ",setpts=N[cardBase]");
     graph.push("[cardBase][cardImage]overlay=x=(W-w)/2:y=H-h:eof_action=pass:repeatlast=0," + colorParams + "[branded]");
     composed = "branded";
     audioGraph.push((card.hasAudio ? timedAudio(closingIndex, length, 1, 0) : silence + ",atrim=duration=" + length + "," + audioFormat) + "[cardaudio]");
