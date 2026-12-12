@@ -290,6 +290,44 @@ describe("Onboarding research schema & verification guardrails", () => {
 });
 
 describe("POST /v1/onboarding/research route", () => {
+  test("emits a terminal timeout event and cancels upstream requests at the research deadline", async () => {
+    const deadline = new AbortController();
+    const nativeTimeout = AbortSignal.timeout;
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) =>
+      ms === 110_000 ? deadline.signal : nativeTimeout(ms));
+    try {
+      const fetchMock = vi.fn<typeof fetch>(async () => {
+        // Model a dependency that does not settle even after cancellation.
+        return new Promise<Response>(() => {});
+      });
+      const app = createApp({
+        repo: new MemoryRepo(),
+        verifyUser: async () => null,
+        onboardingResearch: minimaxOnboardingResearch({ apiKey: SECRET, fetchImpl: fetchMock }),
+      });
+
+      const response = await app.request(onboardingResearchPath, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ description: "Restaurante de brasa en Bilbao" }),
+      });
+      const body = response.text();
+      const upstreamSignal = await vi.waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledOnce();
+        return fetchMock.mock.calls[0]?.[1]?.signal;
+      });
+      deadline.abort(new DOMException("Deadline reached", "TimeoutError"));
+
+      expect(upstreamSignal?.aborted).toBe(true);
+      expect(parseSseEvents(await body)).toEqual([
+        { event: "progress", data: expect.objectContaining({ step: "extracting_intent" }) },
+        { event: "error", data: expect.objectContaining({ code: "research_timeout" }) },
+      ]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   test("streams progress, uses MiniMax native web_search, fetches official site, and NEVER persists to repo", async () => {
     const repo = new MemoryRepo();
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
