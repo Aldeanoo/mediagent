@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -84,7 +86,7 @@ describe("MCP server", () => {
     };
     const unused = async (): Promise<never> => { throw new Error("Not used in this test"); };
     setEngine({
-      detectHardware: unused, makeProxy: unused, makeContactSheet: unused, transcribe: unused, enhancePhoto: unused,
+      detectHardware: unused, makeProxy: unused, makeContactSheet: unused, transcribe: unused, enhancePhoto: unused, importVersion: unused,
       probe: async (path) => ({ sha256: await hash(path), sizeBytes: 5, kind: "video", probe: { durationSec: 10, hasAudio: false, width: 1080, height: 1920, rotation: 0 } }),
       validatePlan: async () => ({ ok: true, estimatedDurationSec: 5 }),
       render: async (_plan, kind, ctx) => {
@@ -139,4 +141,50 @@ describe("MCP server", () => {
     await server.close();
     vi.unstubAllEnvs();
   }, 40_000);
+
+  it("uploads a video from an authorized folder as the next version", async () => {
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "mos-mcp-upload-")));
+    process.env.MOS_WORKSPACES_DIR = dir;
+    vi.stubEnv("MOS_IMPORT_ROOTS", dir);
+    const { createServer } = await import("../src/server.ts");
+    const { setEngine } = await import("@mos/core");
+    setEngine(null);
+    const server = createServer();
+    const client = new Client({ name: "upload-test", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(a);
+    await client.connect(b);
+    const call = async <T>(name: string, args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: args });
+      const [text] = result.content as Array<{ text: string }>;
+      return { error: result.isError ? JSON.parse(text!.text).error as { code: string; message: string } : undefined, data: result.structuredContent as T };
+    };
+    await call("create_business", { business: { slug: "uploads", name: "Uploads", languages: { ui: "es", content: "it" } } });
+    const folder = join(dir, "finished");
+    await mkdir(folder);
+    const path = join(folder, "reel.mp4");
+    await promisify(execFile)(process.env.MOS_FFMPEG ?? "ffmpeg", ["-hide_banner", "-loglevel", "error", "-y",
+      "-f", "lavfi", "-i", "testsrc2=size=720x1280:rate=30:duration=4", "-f", "lavfi", "-i", "sine=duration=4",
+      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path]);
+    const { data: campaign } = await call<{ id: string }>("create_campaign", { title: "Lote", objective: "Reels" });
+    const { data: { id: contentId } } = await call<{ id: string }>("create_content", { campaignId: campaign.id, kind: "reel", title: "Horno" });
+
+    expect((await call("upload_version", { contentId, path })).error?.code).toBe("invalid");
+    await call("add_source_folder", { path: folder });
+    const { data: queued } = await call<{ jobId: string; type: string; warnings: unknown[] }>("upload_version", { contentId, path });
+    expect(queued).toMatchObject({ type: "import_version", warnings: [] });
+    const { data: waited } = await call<{ jobs: Array<{ status: string }> }>("wait_for_jobs", { jobIds: [queued.jobId], seconds: 50 });
+    expect(waited.jobs[0]?.status).toBe("completed");
+    type Detail = { content: { status: string }; revisions: Array<{ id: string; origin: string; upload?: { sha256: string } }>; planBaseBlocker?: { code: string } };
+    const { data: detail } = await call<Detail>("get_content", { contentId });
+    expect(detail.content.status).toBe("ready");
+    expect(detail.revisions).toEqual([expect.objectContaining({ origin: "upload", upload: expect.objectContaining({ sha256: await hash(path) }) })]);
+    expect(detail.planBaseBlocker?.code).toBe("no_generated_version");
+    const used = await call<{ content: { inUseRevisionId: string }; job?: unknown }>("use_revision", { contentId, revisionId: detail.revisions[0]!.id });
+    expect(used.data).toMatchObject({ content: { inUseRevisionId: detail.revisions[0]!.id } });
+    expect(used.data.job).toBeUndefined();
+    await client.close();
+    await server.close();
+    vi.unstubAllEnvs();
+  }, 60_000);
 });

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
-import { CalendarEntry, MediaAnalysis, PanelIntakeCatalog, Report, RevisionMode, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, type Job } from "@mos/schemas";
+import { CalendarEntry, MediaAnalysis, PanelIntakeCatalog, Report, RevisionMode, RuleAttachmentKind, Sha256, SocialLinks, TranscriptSelection, planBase, type Job } from "@mos/schemas";
 import { Workspace, WorkspaceError, withLock } from "@mos/workspace";
 import {
   WebsiteBuildInput,
@@ -27,6 +27,7 @@ import {
   scanFolder,
   validateLocalSource,
   toPanelTransport,
+  uploadVersion,
   useRevision,
   startWebsitePreview,
   websitePreviewDirectory,
@@ -361,7 +362,7 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "render_preview",
-    { description: "Genera la preview, el storyboard y el QA de un plan. Con mode \"new\" (por defecto) crea otra versión. Con mode \"replace\" rehace la actual, que conserva su plan y su preview hasta que el render termina bien. Una versión en uso o pendiente de uso no se rehace (error version_in_use): crea otra. Incluye las reglas activas en rulesApplied.", inputSchema: { ...businessArg, contentId: z.string(), plan: z.record(z.string(), z.unknown()), mode: RevisionMode.default("new"), transcriptModel: transcriptArgs.model } },
+    { description: "Genera la preview, el storyboard y el QA de un plan. Con mode \"new\" (por defecto) crea otra versión. Con mode \"replace\" rehace la actual, que conserva su plan y su preview hasta que el render termina bien. Una versión en uso o pendiente de uso no se rehace (error version_in_use): crea otra. Una versión subida tampoco (uploaded_version). Si la versión actual es un vídeo subido, parte del plan de la última versión generada (planBaseRevisionId en get_content); sin ninguna generada solo cabe subir otro vídeo (no_generated_version). Incluye las reglas activas en rulesApplied.", inputSchema: { ...businessArg, contentId: z.string(), plan: z.record(z.string(), z.unknown()), mode: RevisionMode.default("new"), transcriptModel: transcriptArgs.model } },
     safe(async ({ business, contentId, plan, mode, transcriptModel }) => {
       const w = await ws(business);
       const { revision, job } = await proposeRevision(w, contentId, plan, { mode, transcriptModel });
@@ -372,7 +373,7 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "get_content",
-    { description: "A content with all its versions (plan, preview, HQ file, QA, feedback, learned rules). inUseRevisionId is the version in use; pendingUseRevisionId was chosen and waits for its HQ render.", inputSchema: { ...businessArg, contentId: z.string() } },
+    { description: "A content with all its versions (plan, preview, HQ file, QA, feedback, learned rules; origin \"upload\" marks an uploaded video, without plan). inUseRevisionId is the version in use; pendingUseRevisionId was chosen and waits for its HQ render. planBaseRevisionId is the version whose plan another version starts from.", inputSchema: { ...businessArg, contentId: z.string() } },
     safe(async ({ business, contentId }) => {
       const w = await ws(business);
       const revisions = (await w.revisions(contentId)).map(({ renderInputs, ...revision }) => ({
@@ -384,7 +385,20 @@ export function createServer(): McpServer {
           })),
         },
       }));
-      return ok({ content: await w.content(contentId), revisions });
+      const content = await w.content(contentId);
+      const base = planBase(revisions, content.currentRevisionId);
+      return ok({ content, revisions, planBaseRevisionId: base.base?.id, planBaseBlocker: base.blocker });
+    }),
+  );
+
+  server.registerTool(
+    "upload_version",
+    { description: "Sube un vídeo terminado como la siguiente versión de un contenido (origin \"upload\"). La ruta debe estar dentro de una carpeta autorizada con add_source_folder; el original no se toca: se copia al espacio de trabajo. Rechaza al momento (upload_rejected) un vídeo horizontal, sin pista de vídeo, dañado, menor de 720×1280 o de más de 500 MB. Devuelve el jobId que lo comprueba entero, lo convierte a H.264 SDR solo si es HEVC o HDR y crea su vista previa de 720p; la versión aparece cuando termina, con sus avisos. No pasa a estar en uso sola: use_revision la pone en uso al momento. Una versión subida no se rehace.", inputSchema: { ...businessArg, contentId: z.string(), path: z.string().describe("Ruta absoluta del MP4 en este equipo") } },
+    safe(async ({ business, contentId, path }) => {
+      const w = await ws(business);
+      const { job, warnings } = await uploadVersion(w, contentId, path);
+      start(w);
+      return ok({ ...jobView(job), warnings });
     }),
   );
 
