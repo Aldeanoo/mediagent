@@ -13,8 +13,8 @@ import { intakeError } from "@/lib/intake-upload";
 type FieldErrors = Partial<Record<"title" | "objective", string>>;
 
 /** Inline form: also reused inside the "Crear pieza" dialog, where nesting a second dialog would trap focus. */
-export function CreateCampaignForm({ businessId, onCreated, onCancel, autoFocus = true }: {
-  businessId: string; onCreated(campaign: Campaign): void; onCancel?(): void; autoFocus?: boolean;
+export function CreateCampaignForm({ businessId, onCreated, onCancel, onWorkingChange, autoFocus = true }: {
+  businessId: string; onCreated(campaign: Campaign): void; onCancel?(): void; onWorkingChange?(working: boolean): void; autoFocus?: boolean;
 }) {
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const [failure, setFailure] = React.useState("");
@@ -45,11 +45,12 @@ export function CreateCampaignForm({ businessId, onCreated, onCancel, autoFocus 
     }
     busy.current = true;
     setWorking(true);
+    onWorkingChange?.(true);
     setErrors({});
     setFailure("");
     try { onCreated(await api.createCampaign(businessId, parsed.data)); }
     catch (reason) { setFailure(intakeError(reason)); }
-    finally { busy.current = false; setWorking(false); }
+    finally { busy.current = false; setWorking(false); onWorkingChange?.(false); }
   }
 
   return (
@@ -83,14 +84,17 @@ export function CreateCampaignForm({ businessId, onCreated, onCancel, autoFocus 
 export function CreateCampaignDialog({ businessId, open, onOpenChange, onCreated }: {
   businessId: string; open: boolean; onOpenChange(open: boolean): void; onCreated(campaign: Campaign): void;
 }) {
+  const [working, setWorking] = React.useState(false);
+  // Esc, an outside click or the close button must not hide a request that is still creating the campaign.
+  const requestOpenChange = (next: boolean) => { if (!next && working) return; onOpenChange(next); };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 sm:max-w-lg sm:p-6">
         <DialogHeader className="pr-8 text-left">
           <DialogTitle className="text-xl">Crear campaña</DialogTitle>
           <DialogDescription>Una campaña agrupa las piezas que persiguen un mismo objetivo.</DialogDescription>
         </DialogHeader>
-        <CreateCampaignForm businessId={businessId} onCancel={() => onOpenChange(false)}
+        <CreateCampaignForm businessId={businessId} onCancel={() => onOpenChange(false)} onWorkingChange={setWorking}
           onCreated={(campaign) => { onOpenChange(false); onCreated(campaign); }} />
       </DialogContent>
     </Dialog>
