@@ -15,7 +15,6 @@ import {
   MessageSquarePlus,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,11 +23,12 @@ import type {
   Deliverable,
   EditPlan,
   Job,
-  JobHandle,
   JobStatus,
   Revision,
+  RevisionMode,
   StyleRule,
 } from "@mos/schemas";
+import { newVersionBlocker, reworkBlocker, useBlocker, verifiedRender } from "@mos/schemas";
 import { api, ApiClientError } from "@/lib/api";
 import { useSignedMedia } from "@/hooks/use-signed-media";
 import { isExpired } from "@/lib/signed-media";
@@ -36,6 +36,7 @@ import {
   cn,
   formatBytes,
   formatDateShort,
+  formatDuration,
   JOB_STATUS_LABELS,
   JOB_TYPE_LABELS,
   PLATFORM_LABELS,
@@ -59,7 +60,6 @@ import {
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import {
   Table,
   TableBody,
@@ -70,7 +70,8 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { FeedbackForm } from "./feedback-form.tsx";
+import { pendingUseState } from "@/lib/versions";
+import { FeedbackForm, type FeedbackFormPayload } from "./feedback-form.tsx";
 import { RevisionRecovery } from "./revision-recovery.tsx";
 import {
   ContentKindBadge,
@@ -84,31 +85,11 @@ import {
   ToneBadge,
 } from "./ui-primitives.tsx";
 
+/** The demo has no live updates: how often it reads a piece again while a simulated render runs. */
+const DEMO_REFRESH_MS = 1_500;
+
 function isRenderInProgress(status: JobStatus) {
   return status === "queued" || status === "analyzing" || status === "processing";
-}
-
-function approvalBlocker(revision: Revision | null) {
-  const preview = revision?.preview;
-  if (
-    !preview ||
-    preview.revisionId !== revision.id ||
-    preview.kind !== "preview" ||
-    preview.sizeBytes <= 0 ||
-    (!preview.path && !preview.objectKey)
-  ) {
-    return "Genera la vista previa antes de aprobar la revisión.";
-  }
-  if (!preview.qa) return "Falta el control de calidad de la vista previa.";
-  if (preview.qa.fileSha256 && preview.qa.fileSha256 !== preview.sha256) {
-    return "El control de calidad corresponde a otros bytes. Genera y revisa una vista previa nueva.";
-  }
-  if (
-    !preview.qa.passed ||
-    preview.qa.checks.some((check) => !check.passed && check.severity === "blocker")
-  ) {
-    return "La vista previa tiene controles de calidad fallidos.";
-  }
 }
 
 function MasterDownload({ file }: { file: Deliverable }) {
@@ -221,9 +202,8 @@ export function ContentDetail({
   const [actionBusy, setActionBusy] = React.useState(false);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
-  const [submittedFinal, setSubmittedFinal] = React.useState<
-    (JobHandle & { revisionId: string }) | null
-  >(null);
+  /** Last rework that failed, so the person can try again or give a manual plan. */
+  const [recovery, setRecovery] = React.useState<{ revisionId: string; mode: RevisionMode } | null>(null);
 
   const contentRequest = React.useRef(0);
   const mutationInFlight = React.useRef(false);
@@ -269,7 +249,7 @@ export function ContentDetail({
   );
 
   const jobVersion = jobs
-    .filter((job) => job.input.contentId === contentId || job.id === submittedFinal?.jobId)
+    .filter((job) => job.input.contentId === contentId)
     .map((job) => `${job.id}:${job.status}`)
     .sort()
     .join(",");
@@ -316,6 +296,10 @@ export function ContentDetail({
     )
     .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 
+  const activeOrFailedJobs = relatedJobs.filter(
+    (job) => isRenderInProgress(job.status) || job.status === "failed"
+  );
+
   const retryPreview = async () => {
     if (!content || !activeRevision || !previewJob || mutationInFlight.current) return;
     mutationInFlight.current = true;
@@ -347,165 +331,37 @@ export function ContentDetail({
     }
   };
 
-  const isCurrentRevision = Boolean(
-    activeRevision && content?.currentRevisionId === activeRevision.id
-  );
-  const isApprovedRevision = Boolean(
-    activeRevision && content?.approvedRevisionId === activeRevision.id
-  );
-  const reviewBlocker = approvalBlocker(activeRevision);
-  const canApprove =
-    isCurrentRevision && content?.status === "in_review" && !reviewBlocker;
-  const canCorrect =
-    isCurrentRevision &&
-    (content?.status === "in_review" || content?.status === "changes_requested");
-  const canRequestNewIteration =
-    isCurrentRevision &&
-    !activeRevision?.feedback &&
-    (content?.status === "approved" || content?.status === "final_ready");
-  const trackedFinal =
-    submittedFinal && submittedFinal.revisionId === activeRevision?.id
-      ? submittedFinal
-      : null;
-  const trackedJob =
-    trackedFinal && jobs.find((job) => job.id === trackedFinal.jobId);
-  const finalInProgress = trackedFinal
-    ? isRenderInProgress(trackedJob?.status ?? trackedFinal.status)
-    : relatedJobs.some(
-        (job) =>
-          job.type === "render_final" &&
-          job.input.revisionId === activeRevision?.id &&
-          isRenderInProgress(job.status)
-      );
-  const visibleJobs = trackedJob
-    ? [trackedJob, ...relatedJobs.filter((job) => job.id !== trackedJob.id)]
-    : relatedJobs;
-  const activeOrFailedJobs = visibleJobs.filter(
-    (job) => isRenderInProgress(job.status) || job.status === "failed"
-  );
-  const canRenderFinal =
-    isCurrentRevision &&
-    isApprovedRevision &&
-    (content?.status === "approved" || content?.status === "final_ready");
-
-  const handleApprove = async () => {
-    if (!content || !activeRevision || !canApprove || mutationInFlight.current) return;
-    mutationInFlight.current = true;
-    setActionBusy(true);
-    setActionMessage(null);
-    setActionError(null);
-    try {
-      const updated = await api.approve(content.id, activeRevision.id);
-      if (
-        updated.id !== contentId ||
-        updated.businessId !== businessId ||
-        updated.approvedRevisionId !== activeRevision.id
-      ) {
-        throw new Error("La API no confirmó la aprobación de esta revisión.");
-      }
-      setContent(updated);
-      setChangesDialogOpen(false);
-      setActionMessage(
-        `Revisión v${activeRevision.number} aprobada. Ya puedes lanzar el render final.`
-      );
-      toast.success(`Revisión v${activeRevision.number} aprobada`);
-      if (mounted.current) onDataChanged?.();
-    } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409) {
-        const messages: Record<string, string> = {
-          preview_required: "Genera la vista previa antes de aprobar la revisión.",
-          qa_failed:
-            "La vista previa requiere un control de calidad aprobado que corresponda a sus bytes.",
-          stale_revision: "La revisión seleccionada ya no es la actual.",
-        };
-        setActionError(messages[err.code] ?? err.message);
-        if (mounted.current) await loadContent(true);
-      } else {
-        setActionError(
-          err instanceof Error ? err.message : "No se pudo aprobar la revisión."
-        );
-      }
-    } finally {
-      mutationInFlight.current = false;
-      setActionBusy(false);
-    }
-  };
-
-  const handleRenderFinal = async () => {
-    if (
-      !activeRevision ||
-      !canRenderFinal ||
-      finalInProgress ||
-      api.isMock ||
-      mutationInFlight.current
-    ) {
-      return;
-    }
-    mutationInFlight.current = true;
-    setActionBusy(true);
-    setActionMessage(null);
-    setActionError(null);
-    try {
-      const handle = await api.renderFinal(activeRevision.id);
-      setSubmittedFinal({ ...handle, revisionId: activeRevision.id });
-      if (handle.status === "failed" || handle.status === "cancelled") {
-        setActionError(
-          `El render final no se reanudó. Estado del trabajo ${handle.jobId}: ${JOB_STATUS_LABELS[handle.status]}.`
-        );
-      } else {
-        setActionMessage(
-          `La API devolvió el trabajo ${handle.jobId} con estado: ${JOB_STATUS_LABELS[handle.status]}.`
-        );
-        toast.success("Render final en cola");
-      }
-      if (mounted.current) await loadContent(true);
-      if (mounted.current) onDataChanged?.();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "No se pudo lanzar el render final."
-      );
-    } finally {
-      mutationInFlight.current = false;
-      setActionBusy(false);
-    }
-  };
-
-  const prepareRevision = async (revisionId: string, editPlan?: EditPlan) => {
+  const prepareRevision = async (revisionId: string, mode: RevisionMode, editPlan?: EditPlan) => {
     setActionBusy(true);
     setActionError(null);
     setActionMessage(null);
     try {
-      const { revision, job } = await api.reviseContent(contentId, {
-        revisionId,
-        editPlan,
-      });
+      const { revision, job } = await api.reviseContent(contentId, { revisionId, editPlan, mode });
+      setRecovery(null);
       await loadContent(true);
-      setSelectedRevId(revision.id);
+      setSelectedRevId(null);
       setActionMessage(
-        `Revisión v${revision.number} creada. Consulta el estado del trabajo de vista previa.`
+        mode === "replace"
+          ? `Generando de nuevo v${revision.number}. Su vista previa anterior se conserva hasta que termine.`
+          : `Versión v${revision.number} creada. Se está generando su vista previa.`
       );
-      toast.success(`Revisión v${revision.number} creada`);
+      toast.success(mode === "replace" ? `Generando de nuevo v${revision.number}` : `Versión v${revision.number} creada`);
       onDataChanged?.();
       return job;
     } catch (err) {
+      setRecovery({ revisionId, mode });
       setActionError(
-        err instanceof Error
-          ? err.message
-          : "La corrección está guardada. Vuelve a preparar la revisión."
+        err instanceof Error ? err.message : "Los cambios están guardados. Vuelve a intentarlo."
       );
+      if (err instanceof ApiClientError && err.status === 409 && mounted.current) await loadContent(true);
     } finally {
       setActionBusy(false);
     }
   };
 
-  const handleFeedbackSubmit = async (payload: {
-    revisionId: string;
-    feedback: string;
-    learnRule: boolean;
-    ruleText?: string;
-  }) => {
+  const handleFeedbackSubmit = async ({ mode, ...feedback }: FeedbackFormPayload) => {
     if (!content || !activeRevision) {
-      throw new Error("No hay revisión activa seleccionada.");
+      throw new Error("No hay ninguna versión seleccionada.");
     }
     if (mutationInFlight.current) {
       throw new Error("Espera a que termine la operación en curso.");
@@ -513,26 +369,66 @@ export function ContentDetail({
     mutationInFlight.current = true;
     setActionBusy(true);
     try {
-      const res = await api.sendFeedback(content.id, payload);
-      if (!api.isMock && activeRevision.editPlan && mounted.current) {
-        const job = await prepareRevision(payload.revisionId);
-        if (job) {
-          setChangesDialogOpen(false);
-          return { ...res, job };
-        }
-      }
-      if (res.job) {
-        setActionMessage(`Trabajo de revisión registrado (${res.job.jobId}).`);
-      }
+      const res = await api.sendFeedback(content.id, feedback);
+      const job = mounted.current ? await prepareRevision(feedback.revisionId, mode) : undefined;
       setChangesDialogOpen(false);
-      if (mounted.current) await loadContent(true);
-      if (mounted.current) onDataChanged?.();
-      return res;
+      if (!job && mounted.current) await loadContent(true);
+      return { ...res, job };
     } finally {
       mutationInFlight.current = false;
       setActionBusy(false);
     }
   };
+
+  /** Put a version in use. Without its high quality file it waits as pending; the version in use stays. */
+  const handleUse = async (revision: Revision) => {
+    if (!content || mutationInFlight.current) return;
+    mutationInFlight.current = true;
+    setActionBusy(true);
+    setActionMessage(null);
+    setActionError(null);
+    try {
+      const result = await api.useRevision(content.id, revision.id);
+      if (result.content.id !== contentId || result.content.businessId !== businessId) {
+        throw new Error("La API devolvió otra pieza.");
+      }
+      setContent(result.content);
+      if (result.content.inUseRevisionId === revision.id && !result.job) {
+        setActionMessage(`v${revision.number} está en uso.`);
+        toast.success(`v${revision.number} en uso`);
+      } else {
+        setActionMessage(
+          `Has elegido v${revision.number}. Estará en uso cuando su alta calidad esté lista.`
+        );
+        toast.success(`Preparando alta calidad de v${revision.number}`);
+      }
+      if (mounted.current) await loadContent(true);
+      if (mounted.current) onDataChanged?.();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "No se pudo usar esta versión.");
+      if (err instanceof ApiClientError && err.status === 409 && mounted.current) await loadContent(true);
+    } finally {
+      mutationInFlight.current = false;
+      setActionBusy(false);
+    }
+  };
+
+  // The demo has no live updates: while a simulated render runs, read the piece again.
+  const waitingForRender = Boolean(
+    api.isMock && content && (content.status === "rendering" || content.pendingUseRevisionId)
+  );
+  const onDataChangedRef = React.useRef(onDataChanged);
+  React.useEffect(() => {
+    onDataChangedRef.current = onDataChanged;
+  }, [onDataChanged]);
+  React.useEffect(() => {
+    if (!waitingForRender) return;
+    const timer = setInterval(() => void loadContent(true), DEMO_REFRESH_MS);
+    return () => {
+      clearInterval(timer);
+      if (mounted.current) onDataChangedRef.current?.();
+    };
+  }, [waitingForRender, loadContent]);
 
   if (loading && !content) {
     return <LoadingSkeleton rows={4} />;
@@ -563,6 +459,18 @@ export function ContentDetail({
   const posterSrc = api.isMock
     ? studioDemoImagePath(activeRevision?.posterPath)
     : undefined;
+
+  const isCurrentRevision = Boolean(activeRevision && content.currentRevisionId === activeRevision.id);
+  const isInUse = Boolean(activeRevision && content.inUseRevisionId === activeRevision.id);
+  const isPendingUse = Boolean(activeRevision && content.pendingUseRevisionId === activeRevision.id);
+  const hasVerifiedFinal = Boolean(verifiedRender(activeRevision ?? undefined, "final"));
+  const pendingRevision = revisions.find((rev) => rev.id === content.pendingUseRevisionId);
+  const highQuality = pendingUseState(content, jobs);
+  const createBlocker = newVersionBlocker(content);
+  const replaceBlocker = activeRevision ? reworkBlocker(content, activeRevision.id) : undefined;
+  const useReason = activeRevision ? useBlocker(content, activeRevision) : undefined;
+  const showUse = Boolean(activeRevision) && !isPendingUse && !(isInUse && hasVerifiedFinal);
+  const currentRev = revisions.find((rev) => rev.id === content.currentRevisionId);
 
   const firstRev = revisions[0];
   const latestRev = revisions.at(-1);
@@ -628,12 +536,12 @@ export function ContentDetail({
               setChangesDialogOpen(false);
               setSelectedRevId(nextId === content.currentRevisionId ? null : nextId);
             }}
-            aria-label="Seleccionar versión de revisión"
+            aria-label="Seleccionar versión"
           >
             {revisions.map((rev) => {
-              const approved = content.approvedRevisionId === rev.id;
               const dur = (rev.final ?? rev.preview)?.durationSec;
-              const hasFinal = Boolean(rev.final);
+              const inUse = content.inUseRevisionId === rev.id;
+              const preparing = content.pendingUseRevisionId === rev.id && highQuality === "preparing";
               return (
                 <ToggleGroupItem
                   key={rev.id}
@@ -641,19 +549,20 @@ export function ContentDetail({
                   disabled={actionBusy}
                   className="gap-2 px-3 text-xs data-[state=on]:bg-primary/10 data-[state=on]:text-foreground data-[state=on]:border-primary/40"
                 >
-                  <span className="font-mono font-semibold">v{rev.number}</span>
-                  {dur !== undefined ? (
-                    <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {formatDurationPrecise(dur)}
+                  <span className="font-mono tabular-nums">
+                    <span className="font-semibold">v{rev.number}</span>
+                    {dur !== undefined ? (
+                      <span className="text-muted-foreground"> · {formatDuration(dur)}</span>
+                    ) : null}
+                  </span>
+                  {inUse ? (
+                    <span className="rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">
+                      En uso
                     </span>
                   ) : null}
-                  {approved ? (
-                    <span className="rounded-full bg-success-soft px-1.5 py-0.5 text-[10px] font-medium text-success">
-                      {hasFinal ? "Final" : "Aprobada"}
-                    </span>
-                  ) : rev.feedback ? (
+                  {preparing ? (
                     <span className="rounded-full bg-warning-soft px-1.5 py-0.5 text-[10px] font-medium text-warning-foreground">
-                      Con cambios
+                      Preparando alta calidad
                     </span>
                   ) : null}
                 </ToggleGroupItem>
@@ -679,6 +588,7 @@ export function ContentDetail({
       {/* Inline side-by-side comparison panel */}
       {compareOpen && canCompare ? (
         <RevisionComparePanel
+          inUseRevisionId={content.inUseRevisionId}
           base={firstRev}
           next={latestRev}
           activeRevisionId={activeRevision?.id}
@@ -740,7 +650,9 @@ export function ContentDetail({
                   )
                 ) : !activeDeliverable ? (
                   <div className="aspect-[9/14] max-h-[420px] flex items-center justify-center p-6 text-center text-sm text-[#F7F3EC]/80">
-                    Esta revisión todavía no tiene un archivo de vista previa.
+                    {isCurrentRevision && content.status === "rendering"
+                      ? "Generando la vista previa de esta versión…"
+                      : "Esta versión todavía no tiene un archivo de vista previa."}
                   </div>
                 ) : (
                   <div className="aspect-[9/14] max-h-[480px] flex flex-col items-center justify-center p-6 text-center gap-3 bg-[#1f1a17]">
@@ -749,7 +661,7 @@ export function ContentDetail({
                     </div>
                     <ToneBadge tone="warning">Solo en local</ToneBadge>
                     <p className="text-sm font-medium text-[#F7F3EC]">
-                      Esta revisión está almacenada únicamente en tu equipo local.
+                      Esta versión está almacenada únicamente en tu equipo local.
                     </p>
                     <p className="text-xs text-[#F7F3EC]/75 max-w-xs leading-relaxed">
                       El archivo aún no se ha sincronizado en almacenamiento remoto.
@@ -763,7 +675,7 @@ export function ContentDetail({
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-foreground tabular-nums">
                       <span className="font-sans font-medium">
-                        {activeDeliverable.kind === "final" ? "Máster final" : "Vista previa"}
+                        {activeDeliverable.kind === "final" ? "Alta calidad" : "Vista previa"}
                       </span>
                       <span className="text-muted-foreground">·</span>
                       <span>
@@ -783,7 +695,7 @@ export function ContentDetail({
                   </div>
 
                   {activeDeliverable.kind === "final" &&
-                  isApprovedRevision &&
+                  isInUse &&
                   signedUrl?.location !== "local" ? (
                     <MasterDownload key={activeDeliverable.id} file={activeDeliverable} />
                   ) : null}
@@ -832,7 +744,7 @@ export function ContentDetail({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="flex flex-col gap-0.5 min-w-0">
                     <CardTitle className="font-sans text-base font-semibold">
-                      Decisión · Revisión v{activeRevision.number}
+                      Versión v{activeRevision.number}
                     </CardTitle>
                     <CardDescription className="text-xs tabular-nums">
                       Creada el {formatDateShort(activeRevision.createdAt)}
@@ -878,83 +790,92 @@ export function ContentDetail({
                   </div>
                 ) : null}
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={isApprovedRevision ? "secondary" : "success"}
-                    disabled={actionBusy || !canApprove}
-                    onClick={() => void handleApprove()}
-                  >
-                    <CheckCircle2 aria-hidden="true" data-icon="inline-start" />
-                    {isApprovedRevision
-                      ? `Versión v${activeRevision.number} aprobada`
-                      : "Aprobar esta versión"}
-                  </Button>
+                {pendingRevision && highQuality === "preparing" ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    Preparando alta calidad de v{pendingRevision.number}. La versión en uso no cambia hasta que esté lista.
+                  </p>
+                ) : null}
+                {pendingRevision && highQuality === "failed" ? (
+                  <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 px-3.5 py-2.5 text-xs">
+                    <p className="text-destructive">
+                      No se pudo preparar la alta calidad de v{pendingRevision.number}. La versión en uso no ha cambiado.
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={actionBusy}
+                      onClick={() => void handleUse(pendingRevision)}
+                    >
+                      <RefreshCw aria-hidden="true" data-icon="inline-start" />
+                      Reintentar alta calidad
+                    </Button>
+                  </div>
+                ) : null}
 
-                  {canRenderFinal ? (
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {showUse ? (
                     <Button
                       type="button"
                       size="sm"
-                      disabled={
-                        actionBusy ||
-                        finalInProgress ||
-                        content.status === "final_ready" ||
-                        api.isMock
-                      }
-                      onClick={() => void handleRenderFinal()}
+                      variant="success"
+                      disabled={actionBusy || Boolean(useReason)}
+                      onClick={() => void handleUse(activeRevision)}
                     >
-                      <Sparkles aria-hidden="true" data-icon="inline-start" />
-                      {content.status === "final_ready"
-                        ? "Versión final lista"
-                        : finalInProgress
-                          ? "Render final en curso"
-                          : "Renderizar versión final"}
+                      <CheckCircle2 aria-hidden="true" data-icon="inline-start" />
+                      Usar esta versión
                     </Button>
                   ) : null}
 
-                  {canRequestNewIteration ? (
-                    <Dialog open={changesDialogOpen} onOpenChange={setChangesDialogOpen}>
-                      <DialogTrigger asChild>
-                        <Button type="button" variant="outline" size="sm">
-                          <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />
-                          Pedir cambios
-                        </Button>
-                      </DialogTrigger>
-                      <DialogContent className="sm:max-w-lg">
-                        <DialogHeader>
-                          <DialogTitle className="font-sans text-base">
-                            Solicitar nueva iteración sobre v{activeRevision.number}
-                          </DialogTitle>
-                          <DialogDescription>
-                            La corrección crea una nueva revisión sin sobrescribir la versión aprobada y opcionalmente se guarda como regla permanente.
-                          </DialogDescription>
-                        </DialogHeader>
-                        <FeedbackForm
-                          key={activeRevision.id}
-                          revisionId={activeRevision.id}
-                          revisionNumber={activeRevision.number}
-                          disabled={actionBusy}
-                          onCancel={() => setChangesDialogOpen(false)}
-                          onSubmitFeedback={handleFeedbackSubmit}
-                        />
-                      </DialogContent>
-                    </Dialog>
-                  ) : null}
+                  <Dialog open={changesDialogOpen} onOpenChange={setChangesDialogOpen}>
+                    <DialogTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={actionBusy || !isCurrentRevision || Boolean(createBlocker)}
+                      >
+                        <MessageSquarePlus aria-hidden="true" data-icon="inline-start" />
+                        Crear otra versión
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent className="sm:max-w-lg">
+                      <DialogHeader>
+                        <DialogTitle className="font-sans text-base">
+                          Crear otra versión a partir de v{activeRevision.number}
+                        </DialogTitle>
+                        <DialogDescription>
+                          Describe los cambios. La versión en uso no cambia hasta que elijas «Usar esta versión».
+                        </DialogDescription>
+                      </DialogHeader>
+                      <FeedbackForm
+                        key={activeRevision.id}
+                        revisionId={activeRevision.id}
+                        revisionNumber={activeRevision.number}
+                        disabled={actionBusy}
+                        withMode
+                        replaceBlockedReason={
+                          replaceBlocker?.code === "version_in_use"
+                            ? "Esta versión está en uso"
+                            : replaceBlocker?.message
+                        }
+                        onCancel={() => setChangesDialogOpen(false)}
+                        onSubmitFeedback={handleFeedbackSubmit}
+                      />
+                    </DialogContent>
+                  </Dialog>
                 </div>
 
-                {api.isMock && canRenderFinal && content.status !== "final_ready" ? (
-                  <p className="text-xs text-muted-foreground">
-                    El render final requiere un equipo vinculado a la API real.
-                  </p>
+                {showUse && useReason ? (
+                  <p className="text-xs text-muted-foreground">{useReason.message}</p>
                 ) : null}
-                {!isCurrentRevision ? (
-                  <p className="text-xs text-muted-foreground">
-                    Estás consultando una versión del historial. Selecciona la versión más reciente para aprobar o pedir cambios.
-                  </p>
+                {isCurrentRevision && createBlocker ? (
+                  <p className="text-xs text-muted-foreground">{createBlocker.message}</p>
                 ) : null}
-                {isCurrentRevision && content.status === "in_review" && reviewBlocker ? (
-                  <p className="text-xs text-warning-foreground">{reviewBlocker}</p>
+                {!isCurrentRevision && currentRev ? (
+                  <p className="text-xs text-muted-foreground">
+                    Estás viendo una versión anterior. Puedes usarla; para crear otra versión, selecciona la actual (v{currentRev.number}).
+                  </p>
                 ) : null}
 
                 {/* Active or failed jobs linked to this piece */}
@@ -1011,11 +932,10 @@ export function ContentDetail({
                   </div>
                 ) : null}
 
-                {/* Recorded feedback OR inline feedback form when in_review / changes_requested */}
                 {activeRevision.feedback ? (
                   <div className="rounded-lg border border-warning/30 bg-warning-soft p-3.5 text-xs flex flex-col gap-2">
                     <p className="font-medium text-foreground">
-                      Corrección registrada en v{activeRevision.number}
+                      Comentario sobre v{activeRevision.number}
                     </p>
                     <p className="text-foreground leading-relaxed">
                       «{activeRevision.feedback}»
@@ -1040,58 +960,17 @@ export function ContentDetail({
                         </div>
                       ) : null;
                     })}
-                    {isCurrentRevision && content.status === "changes_requested" ? (
-                      <div className="flex flex-col gap-1.5 border-t border-[#B7791F]/25 pt-2">
-                        <p className="text-muted-foreground">
-                          Ejecución pendiente. La siguiente revisión aparecerá aquí cuando esté disponible.
-                        </p>
-                        {api.isMock ? (
-                          <p className="text-muted-foreground">
-                            En modo demostración puedes revisar el historial de v1 y v2.
-                          </p>
-                        ) : (
-                          <details>
-                            <summary className="cursor-pointer font-medium text-primary">
-                              Continuar revisión con el agente local
-                            </summary>
-                            <p className="mt-1.5 text-muted-foreground leading-relaxed">
-                              Sincroniza el repositorio vinculado y pide al agente que prepare una vista previa para esta pieza respetando la corrección registrada.
-                            </p>
-                            <Link
-                              href="/app/settings"
-                              className="mt-1 inline-block font-medium text-primary hover:underline"
-                            >
-                              Abrir vinculación del repositorio
-                            </Link>
-                          </details>
-                        )}
-                      </div>
-                    ) : null}
                   </div>
-                ) : canCorrect ? (
-                  <>
-                    <Separator />
-                    <FeedbackForm
-                      key={activeRevision.id}
-                      revisionId={activeRevision.id}
-                      revisionNumber={activeRevision.number}
-                      disabled={actionBusy}
-                      onSubmitFeedback={handleFeedbackSubmit}
-                    />
-                  </>
                 ) : null}
 
-                {!api.isMock &&
-                content.currentRevisionId === activeRevision.id &&
-                content.status === "changes_requested" &&
-                activeRevision.editPlan ? (
+                {recovery?.revisionId === activeRevision.id && activeRevision.editPlan ? (
                   <RevisionRecovery
-                    key={activeRevision.id}
+                    key={activeRevision.id + recovery.mode}
                     plan={activeRevision.editPlan}
                     rules={rules}
                     busy={actionBusy}
                     onGenerate={async (plan) => {
-                      await prepareRevision(activeRevision.id, plan);
+                      await prepareRevision(recovery.revisionId, recovery.mode, plan);
                     }}
                   />
                 ) : null}
@@ -1405,11 +1284,13 @@ export function ContentDetail({
 }
 
 function RevisionComparePanel({
+  inUseRevisionId,
   base,
   next,
   activeRevisionId,
   onSelect,
 }: {
+  inUseRevisionId?: string;
   base: Revision;
   next: Revision;
   activeRevisionId?: string;
@@ -1427,7 +1308,7 @@ function RevisionComparePanel({
     {
       rev: base,
       dlv: baseDlv,
-      tag: base.feedback ? "Con corrección" : "Anterior",
+      tag: base.id === inUseRevisionId ? "En uso" : "Anterior",
       hook: base.editPlan?.clips[0]?.note ?? "Apertura original",
       rulesLabel: `${baseRules} reglas`,
       durLabel: formatDurationPrecise(baseDur),
@@ -1435,7 +1316,7 @@ function RevisionComparePanel({
     {
       rev: next,
       dlv: nextDlv,
-      tag: next.final ? "Final 1080×1920" : "Actual",
+      tag: next.id === inUseRevisionId ? "En uso" : "Actual",
       hook: next.editPlan?.clips[0]?.note ?? "Apertura actualizada",
       rulesLabel:
         nextRules > baseRules
@@ -1458,7 +1339,7 @@ function RevisionComparePanel({
           </CardTitle>
           {base.feedback ? (
             <span className="text-xs text-muted-foreground">
-              Cambio pedido: «{base.feedback}»
+              Comentario: «{base.feedback}»
             </span>
           ) : null}
         </div>
@@ -1483,7 +1364,7 @@ function RevisionComparePanel({
                 {poster ? (
                   <img
                     src={poster}
-                    alt={`Apertura de revisión v${rev.number}`}
+                    alt={`Apertura de la versión v${rev.number}`}
                     width={56}
                     height={96}
                     className="h-24 w-14 shrink-0 rounded-md border border-border object-cover bg-muted"
@@ -1494,7 +1375,7 @@ function RevisionComparePanel({
                     <span className="font-mono text-xs font-semibold text-foreground">
                       v{rev.number}
                     </span>
-                    <ToneBadge tone={rev.final ? "success" : "warning"}>{tag}</ToneBadge>
+                    <ToneBadge tone={rev.id === inUseRevisionId ? "success" : "neutral"}>{tag}</ToneBadge>
                   </div>
                   <p className="text-xs text-foreground leading-snug line-clamp-2">{hook}</p>
                   <p className="font-mono text-[11px] text-muted-foreground tabular-nums">

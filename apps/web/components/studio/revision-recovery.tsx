@@ -44,7 +44,7 @@ export function RevisionRecovery({
     <div className="flex flex-col gap-3 rounded-lg border border-border bg-secondary/35 p-3.5">
       <div>
         <Button type="button" size="sm" disabled={busy} onClick={() => void onGenerate()}>
-          {busy ? "Preparando la revisión…" : "Generar nueva revisión"}
+          {busy ? "Preparando la versión…" : "Volver a intentarlo"}
         </Button>
       </div>
       <details className="flex flex-col gap-2">
