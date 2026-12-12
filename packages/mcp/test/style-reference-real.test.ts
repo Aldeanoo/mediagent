@@ -99,6 +99,7 @@ testReal("real footage through MCP, reference analysis and style QA", async () =
     const rev = result.revisions.find((item: any) => item.id === render.revision.id);
     expect(rev.preview.qa.passed).toBe(true);
     expect(rev.preview.qa.checks.some((check: any) => check.name === "style_shot_lengths")).toBe(true);
+    expect(rev.preview.qa.checks.find((check: any) => check.name === "style_color_warmth")).toMatchObject({ passed: true });
     expect(rev.editPlan.style.profile.name).toBe("Ritmo de cocina");
     await writeFile(join(dir, "render.json"), JSON.stringify({ processingSec: job.result.processingSeconds, renderSec: job.result.renderSeconds,
       wallSec: (performance.now() - start) / 1000, renderWallSec: (performance.now() - renderStart) / 1000,

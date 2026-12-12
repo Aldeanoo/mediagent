@@ -1,3 +1,5 @@
+import { measureStyleVideo } from "./style-reference.ts";
+import { styleChecks } from "./style-qa.ts";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { EditPlan, QaReport, Transcript, type MediaEngine, type RenderContext } from "@mos/schemas";
@@ -166,6 +168,14 @@ export const verify: MediaEngine["verify"] = async (outputPath, inputPlan, ctx, 
     }
   }
 
+  if (fileSha256 && plan.style?.profile) {
+    try {
+      checks.push(...styleChecks(plan, await measureStyleVideo(outputPath, ctx.outDir, ctx.signal)));
+    } catch {
+      ctx.signal?.throwIfAborted();
+      add("style_measurement", false, "No se pudieron medir las métricas de estilo del MP4.", "warning");
+    }
+  }
   return QaReport.parse({
     passed: checks.every((check) => check.passed || check.severity !== "blocker"),
     checks, fileSha256, at: new Date().toISOString(),
