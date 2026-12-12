@@ -7,6 +7,8 @@ export const JobType = z.enum([
   "import_path", // preview and index media on a selected linked device
   "intake_batch", // receipt for a browser upload batch
   "proxy", // tone-mapped low-res proxies + posters
+  "analyze_reference",
+  "delete_reference",
   "contact_sheet", // frames grid for agent vision
   "transcribe", // faster-whisper word timestamps
   "render_preview", // EditPlan -> 720p preview + storyboard

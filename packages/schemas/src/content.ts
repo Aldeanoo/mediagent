@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AssetId, BusinessId, CampaignId, ContentId, DeliverableId, IsoDate, PublicationId, ReportId, RevisionId, RuleId, Sha256 } from "./ids.ts";
+import { AssetId, BusinessId, CampaignId, ContentId, DeliverableId, IsoDate, PublicationId, ReportId, RevisionId, RuleId, Sha256, BusinessStyleId, StyleReferenceId } from "./ids.ts";
 import { EditPlan, RenderKind } from "./edit-plan.ts";
 import { FileLocation, Transcript } from "./media.ts";
 import { EditingPreferences } from "./business.ts";
@@ -34,6 +34,8 @@ export const ContentItem = z.object({
   kind: z.enum(["reel", "photo", "carousel", "story", "post"]),
   title: z.string(),
   concept: z.string().optional(),
+  styleReferenceId: StyleReferenceId.optional(),
+  styleId: BusinessStyleId.optional(),
   sourceAssetIds: z.array(AssetId).optional(),
   platforms: z.array(Platform).default([]),
   copy: z.object({ caption: z.string().default(""), hashtags: z.array(z.string()).default([]) }).default({ caption: "", hashtags: [] }),

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AssetId, RuleId } from "./ids.ts";
+import { RenderStyle, StyleGrade } from "./style-reference.ts";
 
 /**
  * The ONLY thing an agent sends to the media engine to make a video.
@@ -118,6 +119,8 @@ export const EditPlan = z
   .object({
     schemaVersion: z.literal(1).default(1),
     title: z.string().min(1),
+    style: RenderStyle.optional(),
+    styleGrade: StyleGrade.optional(),
     format: z.enum(["9:16", "4:5", "1:1", "16:9"]).default("9:16"),
     /** preview renders are capped to 720p; final up to 2160p if the source allows */
     fps: z.union([z.literal(30), z.literal(60)]).default(30),
@@ -130,6 +133,11 @@ export const EditPlan = z
         style: z.enum(["karaoke", "static"]).default("karaoke"),
         position: z.enum(["bottom", "middle", "top"]).default("bottom"),
         activeWordColor: z.string().default("#E53935"),
+        font: z.string().max(100).optional(),
+        sizePx: z.number().int().positive().optional(),
+        textCase: z.enum(["upper", "lower", "sentence"]).optional(),
+        textColor: z.string().regex(/^#[a-f0-9]{6}$/i).optional(),
+        bold: z.boolean().optional(),
         safeZone: SubtitleSafeZone.optional(),
       })
       .default({ enabled: false, style: "karaoke", position: "bottom", activeWordColor: "#E53935" }),

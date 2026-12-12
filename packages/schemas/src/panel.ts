@@ -76,6 +76,13 @@ export const PanelSnapshot = z.object({
 });
 export type PanelSnapshot = z.infer<typeof PanelSnapshot>;
 
+/** Style metadata for the agent reading a snapshot. */
+export const PanelStyleSummary = z.object({
+  stylesCount: z.number().int().nonnegative(),
+  contents: z.array(z.object({ contentId: PanelContentCard.shape.contentId, styleName: z.string().max(120) })).max(50),
+});
+export type PanelStyleSummary = z.infer<typeof PanelStyleSummary>;
+
 /**
  * Transport shape for the `set_snapshot` panel action: Deska refuses schemas nested deeper
  * than 4 levels, so cards travel without `storyboardFiles` (sent afterwards with `upsert_content`).

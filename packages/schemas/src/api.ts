@@ -15,10 +15,11 @@ import { Brand, Business, MAX_RULE_ATTACHMENT_BYTES, Preferences, RULE_ATTACHMEN
 import { Calendar, Campaign, ContentItem, Deliverable, Publication, QaReport, Revision } from "./content.ts";
 import { EditPlan } from "./edit-plan.ts";
 import { HardwareReport } from "./engine.ts";
-import { BusinessId, ContentId, DeviceId, IsoDate, JobId, RevisionId } from "./ids.ts";
+import { BusinessId, ContentId, DeviceId, IsoDate, JobId, RevisionId, StyleReferenceId, Sha256 } from "./ids.ts";
 import { Device, DeviceMetadata, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
 import { BrowserBatchRequest, CreatePieceRequest, PathImportRequest, PathPreviewRequest } from "./intake.ts";
+import { BusinessStyle, StyleProfile, StyleReference, ReferenceBrief, ReferenceFileName, ReferenceUploadMime, StyleSelection, StyleVisualAnalysis, RenderStyle } from "./style-reference.ts";
 
 /**
  * REST contract of apps/api (Hono). apps/web and apps/cli consume ONLY this.
@@ -100,7 +101,7 @@ const EditorialPiece = ContentItem.pick({ id: true, campaignId: true, title: tru
 const EditorialRender = Deliverable.pick({ id: true, revisionId: true, kind: true, createdAt: true, sha256: true, renderSeconds: true })
   .extend({ contentId: ContentId, qa: QaReport.pick({ passed: true, at: true, fileSha256: true }).optional() });
 const EditorialJob = Job.pick({ id: true, type: true, status: true, attempts: true, createdAt: true, finishedAt: true }).extend({
-  type: JobType.transform((type) => type === "import_path" || type === "intake_batch" ? "import" : type),
+  type: JobType.exclude(["analyze_reference", "delete_reference"]).transform((type) => type === "import_path" || type === "intake_batch" ? "import" : type),
   contentId: ContentId.optional(), revisionId: RevisionId.optional(), elapsedSeconds: z.number().nonnegative().optional(),
   errorCode: Job.shape.error.unwrap().shape.code.optional(),
 });
@@ -269,6 +270,21 @@ export const API_ROUTES = {
   updateBusiness: { method: "PATCH", path: "/v1/businesses/:businessId", body: UpdateBusinessBody, res: Business },
   updateBrand: { method: "PATCH", path: "/v1/businesses/:businessId/brand", body: UpdateBrandBody, res: Brand },
   updatePreferences: { method: "PUT", path: "/v1/businesses/:businessId/preferences", body: Preferences, res: Preferences },
+  createStyleReferenceLink: { method: "POST", path: "/v1/businesses/:businessId/style-references", body: z.object({ url: z.url().max(2048), userBrief: ReferenceBrief }), res: z.object({ reference: StyleReference, job: JobHandle }) },
+  requestStyleReferenceUpload: { method: "POST", path: "/v1/businesses/:businessId/style-references/upload", body: z.object({ fileName: ReferenceFileName, mime: ReferenceUploadMime, sizeBytes: z.number().int().positive(), userBrief: ReferenceBrief }), res: UploadTicket.extend({ uploadId: StyleReferenceId }) },
+  completeStyleReferenceUpload: { method: "POST", path: "/v1/businesses/:businessId/style-references/complete", body: z.object({ uploadId: StyleReferenceId, sha256: Sha256 }), res: z.object({ reference: StyleReference, job: JobHandle }) },
+  listStyleReferences: { method: "GET", path: "/v1/businesses/:businessId/style-references", res: z.array(StyleReference) },
+  getStyleReference: { method: "GET", path: "/v1/businesses/:businessId/style-references/:referenceId", res: StyleReference },
+  updateStyleReference: { method: "PATCH", path: "/v1/businesses/:businessId/style-references/:referenceId", body: z.object({ profile: StyleProfile, expectedVersion: z.number().int().positive() }), res: StyleReference },
+  recordStyleAnalysis: { method: "POST", path: "/v1/businesses/:businessId/style-references/:referenceId/visual", body: z.object({ visual: StyleVisualAnalysis, name: z.string().trim().min(1).max(120).optional(), expectedVersion: z.number().int().positive() }), res: StyleReference },
+  workerReferenceSource: { method: "GET", path: "/v1/jobs/:jobId/reference/source", res: SignedUrl },
+  deleteStyleReference: { method: "DELETE", path: "/v1/businesses/:businessId/style-references/:referenceId", res: z.object({ deleted: z.literal(true), job: JobHandle.optional() }) },
+  saveBusinessStyle: { method: "POST", path: "/v1/businesses/:businessId/styles", body: z.object({ name: z.string().trim().min(1).max(120), profile: StyleProfile.optional(), referenceId: StyleReference.shape.id.optional() }), res: BusinessStyle },
+  listBusinessStyles: { method: "GET", path: "/v1/businesses/:businessId/styles", res: z.array(BusinessStyle) },
+  getBusinessStyle: { method: "GET", path: "/v1/businesses/:businessId/styles/:styleId", res: BusinessStyle },
+  updateBusinessStyle: { method: "PATCH", path: "/v1/businesses/:businessId/styles/:styleId", body: z.object({ name: z.string().trim().min(1).max(120).optional(), profile: StyleProfile.optional(), expectedVersion: z.number().int().positive() }), res: BusinessStyle },
+  deleteBusinessStyle: { method: "DELETE", path: "/v1/businesses/:businessId/styles/:styleId", res: z.object({ deleted: z.literal(true) }) },
+  attachStyleToContent: { method: "POST", path: "/v1/businesses/:businessId/contents/:contentId/style", body: StyleSelection, res: ContentItem },
   buildWebsite: { method: "POST", path: "/v1/businesses/:businessId/website/build", body: BuildWebsiteBody.optional(), res: JobHandle },
   latestWebsiteBuild: { method: "GET", path: "/v1/businesses/:businessId/website/build", res: LatestWebsiteBuild },
   analyticsReport: { method: "GET", path: "/v1/businesses/:businessId/analytics", res: AnalyticsReport },
@@ -301,7 +317,7 @@ export const API_ROUTES = {
   completeAssetUpload: { method: "POST", path: "/v1/businesses/:businessId/uploads/complete", body: CompleteAssetUploadBody, res: MediaAsset },
   listCampaigns: { method: "GET", path: "/v1/businesses/:businessId/campaigns", res: z.array(Campaign) },
   getCampaign: { method: "GET", path: "/v1/campaigns/:campaignId", res: z.object({ campaign: Campaign, contents: z.array(ContentItem) }) },
-  getContent: { method: "GET", path: "/v1/contents/:contentId", res: z.object({ content: ContentItem, revisions: z.array(Revision) }) },
+  getContent: { method: "GET", path: "/v1/contents/:contentId", res: z.object({ content: ContentItem, revisions: z.array(Revision), style: RenderStyle.optional() }) },
   reviseContent: { method: "POST", path: "/v1/contents/:contentId/revise", body: ReviseContentBody, res: ReviseContentResult },
   sendFeedback: { method: "POST", path: "/v1/contents/:contentId/feedback", body: FeedbackBody, res: z.object({ job: JobHandle.optional(), rule: StyleRule.optional() }) },
   approve: { method: "POST", path: "/v1/contents/:contentId/approve", body: z.object({ revisionId: RevisionId }), res: ContentItem },
