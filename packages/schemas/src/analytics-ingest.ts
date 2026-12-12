@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BusinessId, IsoDate, SnapshotId } from "./ids.ts";
+import { BusinessId, DeviceId, IsoDate, SnapshotId } from "./ids.ts";
 
 export const ANALYTICS_EXTENSION_NAME = "Extensión de Marketing OS";
 export const ANALYTICS_EXTENSION_ID = "boaceooedcmicgcmfklgcomgafdhddbc" as const;
@@ -69,10 +69,22 @@ export const AnalyticsIngestItem = z.object({
 });
 export type AnalyticsIngestItem = z.infer<typeof AnalyticsIngestItem>;
 
+export const ExtensionClientMetadata = z.object({
+  browser: z.string().trim().min(1).max(80).optional(),
+  browserVersion: z.string().trim().min(1).max(40).optional(),
+  os: z.string().trim().min(1).max(80).optional(),
+  platform: z.string().trim().min(1).max(80).optional(),
+  extensionVersion: z.string().trim().min(1).max(40).optional(),
+  extensionId: z.string().trim().min(1).max(64).optional(),
+  userAgent: z.string().trim().min(1).max(320).optional(),
+});
+export type ExtensionClientMetadata = z.infer<typeof ExtensionClientMetadata>;
+
 export const AnalyticsIngestBatch = z.object({
   source: AnalyticsIngestSource,
   collectedAt: IsoDate,
   items: z.array(AnalyticsIngestItem).max(50),
+  client: ExtensionClientMetadata.optional(),
 });
 export type AnalyticsIngestBatch = z.infer<typeof AnalyticsIngestBatch>;
 
@@ -94,11 +106,52 @@ export const ExtensionConfig = z.object({
 });
 export type ExtensionConfig = z.infer<typeof ExtensionConfig>;
 
-export const ExtensionPairRequest = z.object({ code: z.string().trim().length(8) });
+export const ExtensionPairRequest = z.object({
+  code: z.string().trim().length(8),
+  client: ExtensionClientMetadata.optional(),
+});
 export type ExtensionPairRequest = z.infer<typeof ExtensionPairRequest>;
 
 export const ExtensionPairResponse = z.object({ token: z.string().min(1), apiBaseUrl: z.url() });
 export type ExtensionPairResponse = z.infer<typeof ExtensionPairResponse>;
+
+export const ExtensionDeviceStatus = z.object({
+  deviceId: DeviceId,
+  name: z.string(),
+  businessId: BusinessId,
+  pairedAt: IsoDate.optional(),
+  lastSeenAt: IsoDate.optional(),
+  lastReadAt: IsoDate.optional(),
+  lastIngestAt: IsoDate.optional(),
+  lastIngestAccepted: Count.optional(),
+  online: z.boolean(),
+  browser: z.string().optional(),
+  browserVersion: z.string().optional(),
+  os: z.string().optional(),
+  platform: z.string().optional(),
+  extensionVersion: z.string().optional(),
+  extensionId: z.string().optional(),
+});
+export type ExtensionDeviceStatus = z.infer<typeof ExtensionDeviceStatus>;
+
+export const ExtensionStatusResponse = z.object({
+  paired: z.boolean(),
+  connected: z.boolean(),
+  activeCount: Count,
+  browser: z.string().optional(),
+  browserVersion: z.string().optional(),
+  os: z.string().optional(),
+  platform: z.string().optional(),
+  extensionVersion: z.string().optional(),
+  extensionId: z.string().optional(),
+  pairedAt: IsoDate.optional(),
+  lastSeenAt: IsoDate.optional(),
+  lastReadAt: IsoDate.optional(),
+  lastIngestAt: IsoDate.optional(),
+  recentReadingsCount: Count,
+  devices: z.array(ExtensionDeviceStatus),
+});
+export type ExtensionStatusResponse = z.infer<typeof ExtensionStatusResponse>;
 
 export const ExtensionExternalRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("mos.sync_now"), businessId: BusinessId.optional() }),
@@ -117,6 +170,9 @@ export const ExtensionExternalStatus = z.object({
   paired: z.boolean(),
   lastRunAt: IsoDate.nullable(),
   lastResults: z.array(ExtensionExternalNetworkResult),
+  version: z.string().max(40).optional(),
+  browser: z.string().max(80).optional(),
+  os: z.string().max(80).optional(),
 });
 export type ExtensionExternalStatus = z.infer<typeof ExtensionExternalStatus>;
 

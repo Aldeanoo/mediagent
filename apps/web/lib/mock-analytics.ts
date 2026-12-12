@@ -6,6 +6,7 @@ import {
   SaveUmamiConfigResponse,
   SocialAnalyticsResponse,
   UmamiWebsiteConfig,
+  WebAnalyticsFilters,
   WebAnalyticsResponse,
   AnalyticsPlatform,
   formatSocialLinkDisplay,
@@ -16,6 +17,8 @@ import {
   type ContentItem,
   type ImportCsvBody,
   type LatestWebsiteBuild,
+  type WebMetricItem,
+  type WebTimeseriesPoint,
 } from "@mos/schemas";
 import { DEMO_IDS } from "./mock-data.ts";
 
@@ -555,15 +558,276 @@ export function buildMockSocialAnalytics(
   });
 }
 
+interface DemoWebSession {
+  timestampMs: number;
+  path: string;
+  referrer: string;
+  country: string;
+  region: string;
+  city: string;
+  language: string;
+  device: "mobile" | "desktop" | "tablet";
+  browser: string;
+  os: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  event?: string;
+  hostname: string;
+  pageviews: number;
+  bounced: boolean;
+  durationSec: number;
+}
+
+const DEMO_GEO = [
+  { country: "IT", region: "Campania", city: "Nápoles", language: "it-IT", weight: 42 },
+  { country: "IT", region: "Lombardia", city: "Milán", language: "it-IT", weight: 18 },
+  { country: "ES", region: "Comunidad Valenciana", city: "Valencia", language: "es-ES", weight: 18 },
+  { country: "ES", region: "Comunidad de Madrid", city: "Madrid", language: "es-ES", weight: 8 },
+  { country: "FR", region: "Île-de-France", city: "París", language: "fr-FR", weight: 7 },
+  { country: "DE", region: "Baviera", city: "Múnich", language: "de-DE", weight: 4 },
+  { country: "GB", region: "Londres", city: "Londres", language: "en-GB", weight: 3 },
+] as const;
+
+const DEMO_ENV = [
+  { device: "mobile" as const, os: "iOS", browser: "Safari", weight: 44 },
+  { device: "mobile" as const, os: "Android", browser: "Chrome", weight: 32 },
+  { device: "desktop" as const, os: "macOS", browser: "Safari", weight: 7 },
+  { device: "desktop" as const, os: "Windows 10", browser: "Chrome", weight: 9 },
+  { device: "desktop" as const, os: "Windows 10", browser: "Edge", weight: 3 },
+  { device: "desktop" as const, os: "Linux", browser: "Firefox", weight: 2 },
+  { device: "tablet" as const, os: "iOS", browser: "Safari", weight: 3 },
+] as const;
+
+const DEMO_SOURCES = [
+  { referrer: "instagram.com", utmSource: "instagram", utmMedium: "social", utmCampaign: "dal-banco-al-forno", weight: 36 },
+  { referrer: "google.com", utmSource: "google", utmMedium: "organic", utmCampaign: "pizza-napoletana", weight: 27 },
+  { referrer: "tiktok.com", utmSource: "tiktok", utmMedium: "social", utmCampaign: "impasto-24h", weight: 20 },
+  { referrer: "(directo)", utmSource: undefined, utmMedium: undefined, utmCampaign: undefined, weight: 12 },
+  { referrer: "facebook.com", utmSource: "facebook", utmMedium: "social", utmCampaign: "menu-invierno", weight: 5 },
+] as const;
+
+const DEMO_PAGES = [
+  { path: "/", weight: 52 },
+  { path: "/#carta", weight: 25 },
+  { path: "/#visitanos", weight: 13 },
+  { path: "/#galeria", weight: 7 },
+  { path: "/reservas", weight: 3 },
+] as const;
+
+const DEMO_EVENTS = [
+  { event: "ver_carta", weight: 34 },
+  { event: "click_reservar", weight: 24 },
+  { event: "reproducir_reel", weight: 22 },
+  { event: "click_whatsapp", weight: 12 },
+  { event: undefined, weight: 8 },
+] as const;
+
+function pickWeighted<T extends { weight: number }>(list: readonly T[], seed: number): T {
+  const total = list.reduce((sum, item) => sum + item.weight, 0);
+  let cursor = ((seed % total) + total) % total;
+  for (const item of list) {
+    if (cursor < item.weight) return item;
+    cursor -= item.weight;
+  }
+  return list[0]!;
+}
+
+function generateDemoWebSessions(startMs: number, endMs: number, primaryHost: string): DemoWebSession[] {
+  const spanMs = Math.max(3_600_000, endMs - startMs);
+  const spanDays = spanMs / 86_400_000;
+  // Deterministic density: ~24 sessions/day, capped cleanly for performance
+  const count = Math.max(28, Math.min(900, Math.round(spanDays * 22)));
+  const sessions: DemoWebSession[] = [];
+  const secondaryHost = primaryHost.startsWith("www.") ? primaryHost.slice(4) : `www.${primaryHost}`;
+
+  for (let i = 0; i < count; i++) {
+    const ratio = (i + 0.35) / count;
+    const ts = Math.round(startMs + ratio * spanMs);
+    const s1 = (i * 37 + 13) % 997;
+    const s2 = (i * 53 + 29) % 991;
+    const s3 = (i * 71 + 41) % 983;
+    const s4 = (i * 89 + 59) % 977;
+    const s5 = (i * 101 + 67) % 971;
+
+    const geo = pickWeighted(DEMO_GEO, s1);
+    const env = pickWeighted(DEMO_ENV, s2);
+    const src = pickWeighted(DEMO_SOURCES, s3);
+    const page = pickWeighted(DEMO_PAGES, s4);
+    const ev = pickWeighted(DEMO_EVENTS, s5);
+    const bounced = (i * 17 + 3) % 100 < 34;
+    const pageviews = bounced ? 1 : 2 + (i % 4);
+    const durationSec = bounced ? 12 + (i % 18) : 55 + ((i * 23) % 135);
+
+    sessions.push({
+      timestampMs: ts,
+      path: page.path,
+      referrer: src.referrer,
+      country: geo.country,
+      region: geo.region,
+      city: geo.city,
+      language: geo.language,
+      device: env.device,
+      browser: env.browser,
+      os: env.os,
+      utmSource: src.utmSource,
+      utmMedium: src.utmMedium,
+      utmCampaign: src.utmCampaign,
+      event: ev.event,
+      hostname: i % 8 === 0 ? secondaryHost : primaryHost,
+      pageviews,
+      bounced,
+      durationSec,
+    });
+  }
+  return sessions;
+}
+
+function matchesTextFilter(value: string | undefined, filter: string | undefined, exact = false): boolean {
+  if (!filter) return true;
+  if (!value) return false;
+  const normVal = value.trim().toLowerCase();
+  const normFilter = filter.trim().toLowerCase();
+  return exact ? normVal === normFilter : normVal.includes(normFilter);
+}
+
+function filterDemoSessions(sessions: DemoWebSession[], query?: WebAnalyticsFilters): DemoWebSession[] {
+  if (!query) return sessions;
+  return sessions.filter((s) =>
+    matchesTextFilter(s.path, query.path) &&
+    matchesTextFilter(s.referrer, query.referrer) &&
+    matchesTextFilter(s.country, query.country, true) &&
+    matchesTextFilter(s.region, query.region) &&
+    matchesTextFilter(s.city, query.city) &&
+    matchesTextFilter(s.device, query.device, true) &&
+    matchesTextFilter(s.browser, query.browser) &&
+    matchesTextFilter(s.os, query.os) &&
+    matchesTextFilter(s.language, query.language) &&
+    matchesTextFilter(s.utmSource, query.utmSource) &&
+    matchesTextFilter(s.utmMedium, query.utmMedium) &&
+    matchesTextFilter(s.utmCampaign, query.utmCampaign) &&
+    matchesTextFilter(s.event, query.event) &&
+    matchesTextFilter(s.hostname, query.hostname),
+  );
+}
+
+function aggregateDemoMetric(sessions: DemoWebSession[], pick: (s: DemoWebSession) => string | undefined, weightFn?: (s: DemoWebSession) => number): WebMetricItem[] {
+  const counts = new Map<string, number>();
+  for (const s of sessions) {
+    const label = pick(s);
+    if (!label) continue;
+    counts.set(label, (counts.get(label) ?? 0) + (weightFn ? weightFn(s) : 1));
+  }
+  return [...counts.entries()]
+    .map(([label, value]) => ({ label, value }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 10);
+}
+
+function aggregateDemoTimeseries(sessions: DemoWebSession[], unit: "hour" | "day" | "month"): WebTimeseriesPoint[] {
+  const buckets = new Map<string, { pageviews: number; visitors: number }>();
+  for (const s of sessions) {
+    const iso = new Date(s.timestampMs).toISOString();
+    const key =
+      unit === "hour"
+        ? `${iso.slice(0, 10)} ${iso.slice(11, 13)}:00`
+        : unit === "month"
+          ? iso.slice(0, 7)
+          : iso.slice(0, 10);
+    const cur = buckets.get(key) ?? { pageviews: 0, visitors: 0 };
+    cur.pageviews += s.pageviews;
+    cur.visitors += 1;
+    buckets.set(key, cur);
+  }
+  return [...buckets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, vals]) => ({ date, pageviews: vals.pageviews, visitors: vals.visitors }));
+}
+
+function summarizeDemoSessions(sessions: DemoWebSession[], factor = 1) {
+  const visits = Math.round(sessions.length * factor);
+  const visitors = Math.max(0, Math.round(visits * 0.79));
+  const pageviews = Math.round(sessions.reduce((sum, s) => sum + s.pageviews, 0) * factor);
+  const bounces = Math.round(sessions.filter((s) => s.bounced).length * factor);
+  const totaltime = Math.round(sessions.reduce((sum, s) => sum + s.durationSec, 0) * factor);
+  const bounceRate = visits > 0 ? Math.min(100, Math.round((bounces / visits) * 1000) / 10) : 0;
+  const avgDurationSec = visits > 0 ? Math.round((totaltime / visits) * 10) / 10 : 0;
+  return { visitors, visits, pageviews, bounces, bounceRate, totaltime, avgDurationSec };
+}
+
+function parseDateBound(raw: string | undefined, endOfDay: boolean): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (/^\d{10,14}$/.test(trimmed)) {
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ms = Date.parse(`${trimmed}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`);
+    return Number.isNaN(ms) ? undefined : ms;
+  }
+  const ms = Date.parse(trimmed);
+  return Number.isNaN(ms) ? undefined : ms;
+}
+
+function resolveMockWebDateRange(
+  input: { days?: number; query?: WebAnalyticsFilters },
+  now: Date,
+): { startMs: number; endMs: number; unit: "hour" | "day" | "month"; period: { start: string; end: string; days: number } } {
+  const q = input.query;
+  const nowMs = now.getTime();
+  let startMs: number;
+  let endMs = nowMs;
+
+  if (q?.range === "custom" || (q?.startAt && q?.endAt)) {
+    const parsedStart = parseDateBound(q?.startAt, false);
+    const parsedEnd = parseDateBound(q?.endAt, true);
+    if (parsedStart !== undefined && parsedEnd !== undefined && parsedEnd > parsedStart) {
+      const maxSpanMs = 366 * 86_400_000;
+      endMs = parsedEnd;
+      startMs = parsedEnd - parsedStart > maxSpanMs ? parsedEnd - maxSpanMs : parsedStart;
+    } else {
+      startMs = nowMs - 30 * 86_400_000;
+    }
+  } else {
+    const preset = q?.range;
+    const presetDays =
+      preset === "24h"
+        ? 1
+        : preset === "7d"
+          ? 7
+          : preset === "30d"
+            ? 30
+            : preset === "90d"
+              ? 90
+              : q?.days
+                ? Number(q.days)
+                : input.days ?? 30;
+    const safeDays = Math.max(1, Math.min(366, Math.round(presetDays)));
+    startMs = endMs - safeDays * 86_400_000;
+  }
+
+  const spanHours = (endMs - startMs) / 3_600_000;
+  const days = Math.max(1, Math.round((endMs - startMs) / 86_400_000));
+  const unit: "hour" | "day" | "month" = spanHours <= 48 ? "hour" : days <= 180 ? "day" : "month";
+  return {
+    startMs,
+    endMs,
+    unit,
+    period: { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), days },
+  };
+}
+
 export function buildMockWebAnalytics(
   business: Business,
   bucket: MockAnalyticsBucket,
-  days: number,
+  daysOrQuery: number | WebAnalyticsFilters,
 ): WebAnalyticsResponse {
   const now = new Date();
-  const endMs = now.getTime();
-  const startMs = endMs - days * 86_400_000;
-  const period = { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), days };
+  const query = typeof daysOrQuery === "number" ? undefined : daysOrQuery;
+  const daysInput = typeof daysOrQuery === "number" ? daysOrQuery : undefined;
+  const { startMs, endMs, unit, period } = resolveMockWebDateRange({ days: daysInput, query }, now);
+  const compareEnabled = query?.compare !== "none";
 
   if (!bucket.umami.enabled || !bucket.umami.websiteId) {
     return WebAnalyticsResponse.parse({
@@ -572,6 +836,9 @@ export function buildMockWebAnalytics(
       isExample: true,
       source: "Umami",
       period,
+      unit,
+      compareEnabled,
+      appliedFilters: query,
       status: "disconnected",
       mode: bucket.umami.mode,
       siteId: bucket.umami.websiteId,
@@ -584,22 +851,54 @@ export function buildMockWebAnalytics(
     });
   }
 
-  const scale = days === 7 ? 0.28 : days === 90 ? 2.75 : 1;
-  const timeseries = Array.from({ length: Math.min(days, 30) }, (_, idx) => {
-    const ago = Math.min(days, 30) - 1 - idx;
-    const visitors = Math.round(24 + ((idx * 7) % 19));
-    return {
-      date: isoDayOffset(ago),
-      visitors,
-      pageviews: Math.round(visitors * 2.4),
-    };
-  });
+  const host = bucket.umami.domain || "fuocolento.example";
+  const allCurrent = generateDemoWebSessions(startMs, endMs, host);
+  const currentSessions = filterDemoSessions(allCurrent, query);
+  const spanMs = Math.max(3_600_000, endMs - startMs);
+  const prevStartMs = startMs - spanMs;
+  const prevSessions = compareEnabled ? filterDemoSessions(generateDemoWebSessions(prevStartMs, startMs, host), query) : [];
 
-  const visitors = Math.round(642 * scale);
-  const visits = Math.round(815 * scale);
-  const pageviews = Math.round(1960 * scale);
-  const bounces = Math.round(visits * 0.34);
-  const totaltime = Math.round(visits * 74);
+  const ratio = allCurrent.length > 0 ? currentSessions.length / allCurrent.length : 0;
+  const activeVisitors = currentSessions.length === 0 ? 0 : Math.max(1, Math.round(5 * ratio));
+
+  if (currentSessions.length === 0) {
+    return WebAnalyticsResponse.parse({
+      businessId: business.id,
+      generatedAt: now.toISOString(),
+      isExample: true,
+      source: "Umami",
+      period,
+      unit,
+      compareEnabled,
+      activeVisitors: 0,
+      appliedFilters: query,
+      status: "empty",
+      mode: bucket.umami.mode,
+      siteId: bucket.umami.websiteId,
+      scriptUrl: bucket.umami.scriptUrl,
+      metrics: summarizeDemoSessions([]),
+      previous: compareEnabled ? summarizeDemoSessions(prevSessions, 0.85) : undefined,
+      timeseries: [],
+      topPages: [],
+      referrers: [],
+      countries: [],
+      devices: [],
+      browsers: [],
+      operatingSystems: [],
+      events: [],
+    });
+  }
+
+  const metrics = summarizeDemoSessions(currentSessions, 1);
+  const previous = compareEnabled ? summarizeDemoSessions(prevSessions, 0.86) : undefined;
+  const timeseries = aggregateDemoTimeseries(currentSessions, unit);
+  const previousTimeseries = compareEnabled
+    ? aggregateDemoTimeseries(prevSessions, unit).map((pt) => ({
+        ...pt,
+        pageviews: Math.round(pt.pageviews * 0.86),
+        visitors: Math.round(pt.visitors * 0.86),
+      }))
+    : undefined;
 
   return WebAnalyticsResponse.parse({
     businessId: business.id,
@@ -607,52 +906,32 @@ export function buildMockWebAnalytics(
     isExample: true,
     source: "Umami",
     period,
+    unit,
+    compareEnabled,
+    activeVisitors,
+    appliedFilters: query,
     status: "ready",
     mode: bucket.umami.mode,
     siteId: bucket.umami.websiteId,
     scriptUrl: bucket.umami.scriptUrl,
-    metrics: {
-      visitors,
-      visits,
-      pageviews,
-      bounces,
-      bounceRate: 34.0,
-      totaltime,
-      avgDurationSec: 74,
-    },
-    previous: {
-      visitors: Math.round(visitors * 0.84),
-      visits: Math.round(visits * 0.86),
-      pageviews: Math.round(pageviews * 0.82),
-      bounces: Math.round(bounces * 0.94),
-      bounceRate: 37.2,
-      totaltime: Math.round(totaltime * 0.8),
-      avgDurationSec: 69,
-    },
+    metrics,
+    previous,
     timeseries,
-    topPages: [
-      { label: "/", value: Math.round(1120 * scale) },
-      { label: "/#carta", value: Math.round(490 * scale) },
-      { label: "/#visitanos", value: Math.round(230 * scale) },
-      { label: "/#galeria", value: Math.round(120 * scale) },
-    ],
-    referrers: [
-      { label: "instagram.com", value: Math.round(318 * scale) },
-      { label: "google.com", value: Math.round(224 * scale) },
-      { label: "tiktok.com", value: Math.round(168 * scale) },
-      { label: "(directo)", value: Math.round(105 * scale) },
-    ],
-    countries: [
-      { label: "IT", value: Math.round(432 * scale) },
-      { label: "ES", value: Math.round(148 * scale) },
-      { label: "FR", value: Math.round(41 * scale) },
-      { label: "DE", value: Math.round(21 * scale) },
-    ],
-    devices: [
-      { label: "Móvil", value: Math.round(496 * scale) },
-      { label: "Ordenador", value: Math.round(128 * scale) },
-      { label: "Tablet", value: Math.round(18 * scale) },
-    ],
+    previousTimeseries,
+    topPages: aggregateDemoMetric(currentSessions, (s) => s.path, (s) => s.pageviews),
+    referrers: aggregateDemoMetric(currentSessions, (s) => s.referrer),
+    countries: aggregateDemoMetric(currentSessions, (s) => s.country),
+    devices: aggregateDemoMetric(currentSessions, (s) => s.device),
+    browsers: aggregateDemoMetric(currentSessions, (s) => s.browser),
+    operatingSystems: aggregateDemoMetric(currentSessions, (s) => s.os),
+    events: aggregateDemoMetric(currentSessions, (s) => s.event),
+    regions: aggregateDemoMetric(currentSessions, (s) => s.region),
+    cities: aggregateDemoMetric(currentSessions, (s) => s.city),
+    languages: aggregateDemoMetric(currentSessions, (s) => s.language),
+    hostnames: aggregateDemoMetric(currentSessions, (s) => s.hostname),
+    utmSources: aggregateDemoMetric(currentSessions, (s) => s.utmSource),
+    utmMediums: aggregateDemoMetric(currentSessions, (s) => s.utmMedium),
+    utmCampaigns: aggregateDemoMetric(currentSessions, (s) => s.utmCampaign),
   });
 }
 

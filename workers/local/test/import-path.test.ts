@@ -73,7 +73,10 @@ test("previews and indexes a temporary source without copying originals, fencing
     await expect(validateLocalSource("relative-lot")).rejects.toThrow("ruta absoluta");
     await expect(validateLocalSource(source + "/../source")).rejects.toThrow("ruta absoluta");
     await expect(validateLocalSource(dirname(root))).rejects.toThrow("carpeta protegida");
-    await expect(validateLocalSource(parse(root).root)).rejects.toThrow("carpeta protegida");
+    // A drive root (C:\) is "protected"; the POSIX root "/" is already rejected by the path schema.
+    await expect(validateLocalSource(parse(root).root)).rejects.toThrow(
+      process.platform === "win32" ? "carpeta protegida" : "ruta absoluta",
+    );
     await expect(validateLocalSource(first)).rejects.toThrow("carpeta o archivo multimedia regular");
     await expect(validateLocalSource(join(root, "missing"))).rejects.toThrow("no existe");
     const system = process.platform === "win32" ? join(parse(root).root, "Windows") : "/etc";

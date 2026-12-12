@@ -1,8 +1,8 @@
-# Analíticas de redes y Umami
+# Analíticas de redes sociales y Umami
 
 ## Importar estadísticas
 
-En **Analíticas → Redes → Importar estadísticas**, abre la guía de una red. Sube hasta 10 archivos CSV o XLSX y 8 MB en total. El resumen muestra la red detectada, las filas, los días con datos, las publicaciones y los avisos. Revisa el resumen y confirma para guardar. Si el informe no identifica su red en la cabecera, el nombre o los enlaces, elígela en el campo de ayuda y vuelve a revisar.
+En **Analíticas → Redes sociales → Importar estadísticas**, abre la guía de una red. Sube hasta 10 archivos CSV o XLSX y 8 MB en total. El resumen muestra la red detectada, las filas, los días con datos, las publicaciones y los avisos. Revisa el resumen y confirma para guardar. Si el informe no identifica su red en la cabecera, el nombre o los enlaces, elígela en el campo de ayuda y vuelve a revisar.
 
 Guías contrastadas con documentación oficial el **11 de diciembre de 2026**. Las páginas de Studio y Business Suite requieren una sesión con acceso a la cuenta. Las etiquetas pueden variar con el idioma y la versión de la interfaz.
 
@@ -17,10 +17,11 @@ Las guías de Meta y Google confirman los pasos de navegación. La disponibilida
 
 ## Extensión para Chrome/Edge
 
-1. Abre `chrome://extensions` o `edge://extensions` y activa el modo de desarrollador.
-2. Usa **Cargar descomprimida** y selecciona `apps/browser-extension/dist` cuando esté compilada la extensión.
-3. Genera un código en Marketing OS y escríbelo en la extensión. Está vinculado al negocio, caduca en diez minutos y se utiliza una vez.
-4. Comprueba el emparejamiento o revoca el acceso desde **Configuración → Extensión**. En **Analíticas → Redes** puedes revisar la última lectura y los avisos de inicio de sesión o captcha.
+1. Desde la raíz del repositorio ejecuta `pnpm extension:release`. El comando compila la extensión en la carpeta estable `<repo>/extension/marketing-os` con su ID fijo (`boaceooedcmicgcmfklgcomgafdhddbc`).
+2. Abre `chrome://extensions` o `edge://extensions` y activa el **Modo de desarrollador**.
+3. Pulsa **Cargar descomprimida** y selecciona `<repo>/extension/marketing-os`. [Guía completa de la extensión](browser-extension.md).
+4. Genera un código en **Configuración → Extensión** (o **Analíticas → Redes sociales**) y pégalo en **Configuración** de la extensión. Está vinculado al negocio, caduca en diez minutos y se utiliza una vez.
+5. Comprueba el emparejamiento, lanza **Sincronizar ahora** o revoca el acceso desde **Configuración → Extensión**. En **Analíticas → Redes sociales** puedes revisar la última lectura y los avisos de inicio de sesión o captcha.
 
 La extensión tiene su propio token revocable y ámbitos de configuración e ingesta. El horario que recibe es **08:00**, en hora local del navegador. La configuración incluye los perfiles propios y los competidores de ese negocio.
 

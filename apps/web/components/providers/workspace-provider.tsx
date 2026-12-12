@@ -42,6 +42,8 @@ export interface WorkspaceContextValue {
   liveMode: LiveConnectionMode;
   userEmail: string | null;
   userName: string | null;
+  userProvider?: string | null;
+  userCreatedAt?: string | null;
   selectBusiness: (businessId: string) => void;
   refreshAll: () => Promise<void>;
   refreshLive: () => Promise<void>;
@@ -69,6 +71,12 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   );
   const [userName, setUserName] = React.useState<string | null>(() =>
     isMockMode() ? "Cuenta demo" : null
+  );
+  const [userProvider, setUserProvider] = React.useState<string | null>(() =>
+    isMockMode() ? "demo" : null
+  );
+  const [userCreatedAt, setUserCreatedAt] = React.useState<string | null>(() =>
+    isMockMode() ? "2026-12-11T05:03:35.583Z" : null
   );
 
   const mock = isMockMode();
@@ -175,6 +183,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       setAuthenticated(true);
       setUserEmail("demo@fuocolento.example");
       setUserName("Cuenta demo");
+      setUserProvider("demo");
+      setUserCreatedAt("2026-12-11T05:03:35.583Z");
       return;
     }
 
@@ -211,6 +221,14 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
             : "";
       setUserEmail(email);
       setUserName(metaName || (email ? email.split("@")[0] ?? null : null));
+      const rawProvider =
+        typeof session?.user?.app_metadata?.provider === "string"
+          ? session.user.app_metadata.provider
+          : typeof session?.user?.identities?.[0]?.provider === "string"
+            ? session.user.identities[0].provider
+            : null;
+      setUserProvider(rawProvider);
+      setUserCreatedAt(typeof session?.user?.created_at === "string" ? session.user.created_at : null);
       setAuthChecked(true);
       if (!isSignedIn) {
         clearWorkspaceData();
@@ -280,6 +298,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     storeBusiness(null);
     setUserEmail(null);
     setUserName(null);
+    setUserProvider(null);
+    setUserCreatedAt(null);
     setAuthenticated(false);
     clearWorkspaceData();
   }, [clearWorkspaceData, mock]);
@@ -305,6 +325,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       liveMode,
       userEmail,
       userName,
+      userProvider,
+      userCreatedAt,
       selectBusiness,
       refreshAll,
       refreshLive,
@@ -326,6 +348,8 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       liveMode,
       userEmail,
       userName,
+      userProvider,
+      userCreatedAt,
       selectBusiness,
       refreshAll,
       refreshLive,

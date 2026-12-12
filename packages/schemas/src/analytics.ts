@@ -243,6 +243,36 @@ export const WebAnalyticsMetrics = z.object({
 });
 export type WebAnalyticsMetrics = z.infer<typeof WebAnalyticsMetrics>;
 
+export const WebAnalyticsRangePreset = z.enum(["24h", "7d", "30d", "90d", "custom"]);
+export type WebAnalyticsRangePreset = z.infer<typeof WebAnalyticsRangePreset>;
+
+export const WebAnalyticsCompareMode = z.enum(["prev", "none"]);
+export type WebAnalyticsCompareMode = z.infer<typeof WebAnalyticsCompareMode>;
+
+export const WebAnalyticsFilters = z.object({
+  range: WebAnalyticsRangePreset.optional(),
+  days: z.enum(["1", "7", "30", "90"]).optional(),
+  startAt: z.string().trim().min(1).max(40).optional(),
+  endAt: z.string().trim().min(1).max(40).optional(),
+  compare: WebAnalyticsCompareMode.optional(),
+  timezone: z.string().trim().min(1).max(64).optional(),
+  path: z.string().trim().min(1).max(300).optional(),
+  referrer: z.string().trim().min(1).max(255).optional(),
+  country: z.string().trim().min(1).max(64).optional(),
+  region: z.string().trim().min(1).max(120).optional(),
+  city: z.string().trim().min(1).max(120).optional(),
+  device: z.string().trim().min(1).max(64).optional(),
+  browser: z.string().trim().min(1).max(64).optional(),
+  os: z.string().trim().min(1).max(64).optional(),
+  language: z.string().trim().min(1).max(64).optional(),
+  utmSource: z.string().trim().min(1).max(120).optional(),
+  utmMedium: z.string().trim().min(1).max(120).optional(),
+  utmCampaign: z.string().trim().min(1).max(120).optional(),
+  event: z.string().trim().min(1).max(120).optional(),
+  hostname: z.string().trim().min(1).max(255).optional(),
+}).strict();
+export type WebAnalyticsFilters = z.infer<typeof WebAnalyticsFilters>;
+
 export const WebAnalyticsResponse = z.object({
   businessId: BusinessId,
   generatedAt: IsoDate,
@@ -253,6 +283,10 @@ export const WebAnalyticsResponse = z.object({
     end: IsoDate,
     days: z.number().int().positive(),
   }),
+  unit: z.enum(["hour", "day", "month"]).optional(),
+  compareEnabled: z.boolean().optional(),
+  activeVisitors: NonNegInt.optional(),
+  appliedFilters: WebAnalyticsFilters.optional(),
   status: z.enum(["disconnected", "error", "empty", "ready"]),
   mode: z.enum(["cloud", "self_hosted"]).optional(),
   siteId: z.uuid().optional(),
@@ -261,10 +295,21 @@ export const WebAnalyticsResponse = z.object({
   metrics: WebAnalyticsMetrics.optional(),
   previous: WebAnalyticsMetrics.optional(),
   timeseries: z.array(WebTimeseriesPoint).default([]),
+  previousTimeseries: z.array(WebTimeseriesPoint).optional(),
   topPages: z.array(WebMetricItem).default([]),
   referrers: z.array(WebMetricItem).default([]),
   countries: z.array(WebMetricItem).default([]),
   devices: z.array(WebMetricItem).default([]),
+  browsers: z.array(WebMetricItem).optional(),
+  operatingSystems: z.array(WebMetricItem).optional(),
+  events: z.array(WebMetricItem).optional(),
+  regions: z.array(WebMetricItem).optional(),
+  cities: z.array(WebMetricItem).optional(),
+  languages: z.array(WebMetricItem).optional(),
+  hostnames: z.array(WebMetricItem).optional(),
+  utmSources: z.array(WebMetricItem).optional(),
+  utmMediums: z.array(WebMetricItem).optional(),
+  utmCampaigns: z.array(WebMetricItem).optional(),
 });
 export type WebAnalyticsResponse = z.infer<typeof WebAnalyticsResponse>;
 

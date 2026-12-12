@@ -80,9 +80,43 @@ describe("EditPlan", () => {
     const a = newId("asset");
     const plan = EditPlan.parse({ title: "Preparacion artesanal", format: "9:16", clips: [{ assetId: a, start: 2, end: 8 }], colorProfile: "warm-natural" });
     expect(plan.clips[0]!.crop).toBe("center");
+    expect(plan.blurMasks).toEqual([]);
   });
   it("rejects end <= start", () => {
     expect(() => EditPlan.parse({ title: "x", clips: [{ assetId: newId("asset"), start: 5, end: 5 }] })).toThrow();
+  });
+  it("supports subtitle safeZone and static/keyframed blurMasks", () => {
+    const a = newId("asset");
+    const plan = EditPlan.parse({
+      title: "Safe zone + blur",
+      clips: [{ assetId: a, start: 0, end: 10 }],
+      subtitles: { enabled: true, position: "bottom", safeZone: { bottomPx: 360, topPx: 200 } },
+      blurMasks: [
+        { start: 1, end: 3, x: 0.4, y: 0.5, w: 0.15, h: 0.1, mode: "pixelate", strength: 50 },
+        {
+          start: 4, end: 8, w: 0.16, h: 0.12, note: "shirt logo",
+          keyframes: [{ t: 4, x: 0.7, y: 0.5 }, { t: 8, x: 0.45, y: 0.55 }],
+        },
+      ],
+    });
+    expect(plan.subtitles.safeZone).toEqual({ bottomPx: 360, topPx: 200, leftPx: 90, rightPx: 120 });
+    expect(plan.blurMasks).toHaveLength(2);
+    expect(plan.blurMasks[1]!.mode).toBe("gaussian");
+  });
+  it("rejects malformed blurMasks (missing geometry, bad interval, unsorted keyframes)", () => {
+    const a = newId("asset");
+    expect(() => EditPlan.parse({
+      title: "bad", clips: [{ assetId: a, start: 0, end: 5 }],
+      blurMasks: [{ start: 2, end: 2, x: 0.1, y: 0.1, w: 0.2, h: 0.2 }],
+    })).toThrow();
+    expect(() => EditPlan.parse({
+      title: "bad", clips: [{ assetId: a, start: 0, end: 5 }],
+      blurMasks: [{ start: 1, end: 3, x: 0.1, y: 0.1 }],
+    })).toThrow();
+    expect(() => EditPlan.parse({
+      title: "bad", clips: [{ assetId: a, start: 0, end: 5 }],
+      blurMasks: [{ start: 1, end: 3, w: 0.1, h: 0.1, keyframes: [{ t: 2, x: 0.1, y: 0.1 }, { t: 1.5, x: 0.2, y: 0.2 }] }],
+    })).toThrow();
   });
 });
 

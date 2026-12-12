@@ -11,4 +11,10 @@ El catálogo contiene instrucciones para agentes con MCP. Lee la skill del flujo
 | [content-calendar](content-calendar/SKILL.md) | Calendario y confirmación de publicación. |
 | [website-studio](website-studio/SKILL.md) | Generación y previsualización de sitios. |
 
-Ejecuta `pnpm skills` si necesitas copiar el catálogo a `.claude/skills` y `.agents/skills`. Las herramientas que invocan estas instrucciones se comprueban con `pnpm --filter @mos/mcp test`.
+## Fuente única de verdad
+
+Esta carpeta es la **única copia versionada** de las skills. Las carpetas que descubren los agentes (`.claude/skills` para Claude Code y `.agents/skills` para Codex y Antigravity) se generan a partir de aquí, están en `.gitignore` y se regeneran solas en cada `pnpm install`. Para regenerarlas a mano, ejecuta `pnpm skills`.
+
+Para cambiar una skill, edita `skills/<nombre>/SKILL.md` y ejecuta `pnpm skills`. No edites las copias generadas, porque se sobrescriben.
+
+Las herramientas que invocan estas instrucciones se comprueban con `pnpm --filter @mos/mcp test`.

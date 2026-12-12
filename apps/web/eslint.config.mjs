@@ -17,6 +17,17 @@ export default defineConfig([
       "no-unreachable": "error",
       // Existing effects set loading state while starting external requests.
       "react-hooks/set-state-in-effect": "warn",
+      // Allow `_`-prefixed names for values that are intentionally discarded.
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        { argsIgnorePattern: "^_", varsIgnorePattern: "^_", ignoreRestSiblings: true },
+      ],
     },
+  },
+  {
+    // Studio media come from short-lived signed URLs, blob: previews and the local
+    // worker; next/image cannot optimise them, so plain <img> is intentional here.
+    files: ["components/studio/**"],
+    rules: { "@next/next/no-img-element": "off" },
   },
 ]);

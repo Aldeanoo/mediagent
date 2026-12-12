@@ -1,7 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { Fraunces, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { metadataBaseUrl } from "@/components/landing/public-metadata";
 import { PageToaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { LOCALE_HEADER, isLocale } from "@/lib/i18n/config";
 import { themeBootstrap } from "@/lib/workspace-theme";
 import "./globals.css";
 
@@ -27,6 +30,7 @@ const codeFont = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: metadataBaseUrl,
   referrer: "no-referrer",
   title: "Marketing OS — De tus grabaciones al reel final",
   description:
@@ -39,14 +43,18 @@ export const viewport: Viewport = {
   themeColor: "#F7F3EC",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const requestHeaders = await headers();
+  const headerLocale = requestHeaders.get(LOCALE_HEADER);
+  const lang = isLocale(headerLocale) ? headerLocale : "es";
+
   return (
     <html
-      lang="es"
+      lang={lang}
       suppressHydrationWarning
       data-scroll-behavior="smooth"
       className={`${headingFont.variable} ${bodyFont.variable} ${codeFont.variable}`}

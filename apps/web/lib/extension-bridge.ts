@@ -31,6 +31,9 @@ export type ExtensionBridgeStatus =
       paired: boolean;
       lastRunAt: string | null;
       lastResults: ExtensionExternalNetworkResult[];
+      version?: string;
+      browser?: string;
+      os?: string;
     };
 
 export type ExtensionSyncFailureReason =
@@ -92,7 +95,11 @@ function sendRawMessage(
 function resolveExtensionId(override?: string): string {
   const fromOverride = override?.trim();
   if (fromOverride) return fromOverride;
-  if (typeof env.getExtensionId === "function") return env.getExtensionId();
+  try {
+    if (typeof env.getExtensionId === "function") return env.getExtensionId();
+  } catch {
+    // Partial @/lib/env mocks in unit tests may omit getExtensionId.
+  }
   return ANALYTICS_EXTENSION_ID;
 }
 
@@ -115,6 +122,9 @@ export async function queryExtensionStatus(options?: {
     paired: parsed.data.paired,
     lastRunAt: parsed.data.lastRunAt,
     lastResults: parsed.data.lastResults,
+    version: parsed.data.version,
+    browser: parsed.data.browser,
+    os: parsed.data.os,
   };
 }
 

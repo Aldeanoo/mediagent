@@ -10,6 +10,7 @@ import {
   Check,
   Clock,
   Plus,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -19,6 +20,12 @@ import { api, ApiClientError, type CreateBusinessInput } from "@/lib/api";
 import { isMockMode } from "@/lib/env";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { PLATFORM_LABELS, slugify } from "@/lib/utils";
+import { AiOnboardingPanel } from "./ai-onboarding-panel";
+import {
+  buildCreateBusinessFromDraft,
+  buildOfferingText,
+  type VerifiedOnboardingDraft,
+} from "./research-types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -118,12 +125,15 @@ export function OnboardingWizard() {
   const mock = isMockMode();
   const nameInputRef = React.useRef<HTMLInputElement | null>(null);
   const [authReady, setAuthReady] = React.useState(() => mock);
+  const [mode, setMode] = React.useState<"manual" | "ai">("manual");
+  const [aiInitialDemo, setAiInitialDemo] = React.useState(false);
   const [stepIndex, setStepIndex] = React.useState(0);
   const submittingRef = React.useRef(false);
   const [authAttempt, retryAuth] = React.useReducer((count: number) => count + 1, 0);
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [aiExampleFlag, setAiExampleFlag] = React.useState(false);
 
   React.useEffect(() => {
     if (mock) {
@@ -268,6 +278,94 @@ export function OnboardingWizard() {
     setStepIndex((idx) => Math.max(0, idx - 1));
   };
 
+  const handleConfirmAiDraft = async (draft: VerifiedOnboardingDraft) => {
+    if (!authReady || submittingRef.current) return;
+    setError(null);
+    const built = buildCreateBusinessFromDraft(draft, mock);
+    if ("error" in built) {
+      setError(built.error);
+      return;
+    }
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const created = await api.createBusiness(built.payload);
+      try {
+        window.localStorage.setItem("mos_active_business_id", created.business.id);
+      } catch {
+        // Profile creation succeeded even if browser storage is disabled.
+      }
+      router.push("/app");
+      router.refresh();
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setError(err.message);
+      } else if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError("No se pudo crear el negocio.");
+      }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
+
+  const handleTransferAiDraftToWizard = (draft: VerifiedOnboardingDraft) => {
+    setError(null);
+    setAiExampleFlag(draft.isExample);
+    setName(draft.name);
+    setSector(draft.sector);
+    setOffering(buildOfferingText(draft));
+    setAudience(draft.audience);
+    setCity(draft.city);
+    setRegion(draft.region);
+    setCountry(draft.country);
+    setAddress(draft.address);
+    setContentLang(draft.contentLanguage || "es");
+    setGoals(draft.suggestedGoals);
+
+    const detectedChannels: Channel[] = [];
+    if (draft.instagram) detectedChannels.push("instagram");
+    if (draft.tiktok) detectedChannels.push("tiktok");
+    if (draft.facebook) detectedChannels.push("facebook");
+    if (draft.youtube) detectedChannels.push("youtube");
+    if (draft.website) detectedChannels.push("website");
+    if (draft.googleBusiness) detectedChannels.push("google_business");
+    if (detectedChannels.length > 0) setChannels(detectedChannels);
+
+    setTone(draft.brandTone);
+    setColors(draft.brandColors);
+    if (draft.brandColors[0]) setActiveWordColor(draft.brandColors[0]);
+    setPhone(draft.phone);
+    setEmail(draft.email);
+    setWebsite(draft.website);
+    setHours(draft.hours);
+    setInstagramHandle(draft.instagram);
+    setTiktokHandle(draft.tiktok);
+    setYoutubeHandle(draft.youtube);
+    setFacebookHandle(draft.facebook);
+    setXHandle(draft.x);
+    setLinkedinHandle(draft.linkedin);
+    setGoogleBusinessUrl(draft.googleBusiness);
+
+    const nextPending = new Set<string>(["brand.logoPath"]);
+    if (!draft.sector.trim()) nextPending.add("sector");
+    if (!buildOfferingText(draft)) nextPending.add("offering");
+    if (!draft.audience.trim()) nextPending.add("audience");
+    if (!draft.address.trim()) nextPending.add("location.address");
+    if (!draft.phone.trim()) nextPending.add("contact.phone");
+    if (!draft.email.trim()) nextPending.add("contact.email");
+    if (!draft.hours.trim()) nextPending.add("contact.hours");
+    if (!draft.website.trim()) nextPending.add("contact.website");
+    if (!draft.brandTone.trim()) nextPending.add("brand.tone");
+    if (draft.brandColors.length === 0) nextPending.add("brand.colors");
+    setPending(nextPending);
+
+    setStepIndex(0);
+    setMode("manual");
+  };
+
   const handleFinish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!authReady || submittingRef.current) return;
@@ -321,7 +419,7 @@ export function OnboardingWizard() {
       business: {
         slug: slugify(name),
         name: name.trim(),
-        isExample: mock,
+        isExample: mock || aiExampleFlag,
         sector: pending.has("sector") ? undefined : sector.trim() || undefined,
         offering: pending.has("offering") ? undefined : offering.trim() || undefined,
         audience: pending.has("audience") ? undefined : audience.trim() || undefined,
@@ -493,19 +591,84 @@ export function OnboardingWizard() {
             <h1 className="type-page-title text-foreground">
               Configura tu negocio
             </h1>
-            <span className="font-mono text-xs text-muted-foreground tabular-nums">
-              Paso {stepIndex + 1} de {STEPS.length}
-            </span>
+            {mode === "manual" ? (
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                Paso {stepIndex + 1} de {STEPS.length}
+              </span>
+            ) : (
+              <Badge variant="accent">Camino rápido con IA</Badge>
+            )}
           </div>
           <p className="max-w-[62ch] text-sm leading-relaxed text-muted-foreground">
-            Cuéntanos lo esencial para que el agente edite, escriba y proponga campañas con tu voz.
-            Si algo no lo sabes ahora, pulsa{" "}
-            <strong className="font-medium text-foreground">Lo dejo pendiente</strong> para
-            completarlo más adelante.
+            {mode === "ai"
+              ? "Habla o escribe sobre tu negocio y MiniMax M4 buscará tus datos públicos para proponerte una ficha revisable antes de guardar."
+              : (
+                <>
+                  Cuéntanos lo esencial para que el agente edite, escriba y proponga campañas con tu voz.
+                  Si algo no lo sabes ahora, pulsa{" "}
+                  <strong className="font-medium text-foreground">Lo dejo pendiente</strong> para
+                  completarlo más adelante.
+                </>
+              )}
           </p>
         </div>
 
-        {/* Mobile compact progress rail */}
+        {mode === "ai" ? (
+          <AiOnboardingPanel
+            initialDemo={aiInitialDemo}
+            submitting={submitting}
+            submitError={error}
+            onConfirmSave={handleConfirmAiDraft}
+            onTransferToWizard={handleTransferAiDraftToWizard}
+            onBackToManual={() => {
+              setError(null);
+              setAiInitialDemo(false);
+              setMode("manual");
+            }}
+          />
+        ) : (
+          <>
+            {/* Quick-start AI onboarding callout */}
+            <Card className="border-primary/25 bg-primary-soft/45">
+              <CardContent className="flex flex-col gap-4 py-5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Sparkles className="size-4 text-primary" aria-hidden="true" />
+                    <h2 className="text-base font-semibold text-foreground">Rellenar con IA</h2>
+                    <Badge variant="accent">MiniMax M4</Badge>
+                  </div>
+                  <p className="max-w-[54ch] text-sm leading-relaxed text-muted-foreground">
+                    ¿Sin ganas de rellenar campos uno a uno? Háblanos de tu negocio o pega tu perfil de Google Business y lo investigamos por ti antes de guardar.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setAiInitialDemo(false);
+                      setMode("ai");
+                    }}
+                  >
+                    <Sparkles data-icon="inline-start" aria-hidden="true" />
+                    Rellenar con IA
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setError(null);
+                      setAiInitialDemo(true);
+                      setMode("ai");
+                    }}
+                  >
+                    Probar ejemplo
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Mobile compact progress rail */}
         <div className="flex flex-col gap-2 sm:hidden" aria-label="Progreso de configuración">
           <Progress value={progressValue} aria-label={`Progreso: ${progressValue}%`} />
           <p className="text-xs text-muted-foreground">
@@ -1568,6 +1731,8 @@ export function OnboardingWizard() {
             </CardFooter>
           </Card>
         </form>
+          </>
+        )}
       </main>
     </div>
   );

@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "description": "Agent-first marketing OS: turns real footage into reviewed campaigns, websites and reports.",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "packageManager": "pnpm@12.8.1",
   "engines": { "node": ">=22" },
@@ -14,7 +15,10 @@
     "lint": "pnpm -r --if-present lint",
     "skills": "node scripts/link-skills.mjs",
     "mcp": "pnpm --filter @mos/mcp start",
-    "extension:release": "node scripts/extension-release.mjs"
+    "extension:release": "node scripts/extension-release.mjs",
+    "panel:check": "node tools/deska-panel-dev/check-panel.mjs",
+    "panel:release": "node tools/deska-panel-dev/release-panel.mjs",
+    "postinstall": "node scripts/link-skills.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

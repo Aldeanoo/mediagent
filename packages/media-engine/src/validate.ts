@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { EditPlan, type MediaAsset, type MediaEngine, type MediaProbe, type RenderContext } from "@mos/schemas";
+import { validateBlurMasks } from "./blur-masks.ts";
 import { mediaFacts, readMedia, requireAbsolute, videoStream } from "./probe.ts";
 import { aspects, contentFrames, durationSec } from "./timeline.ts";
 import { inside, original } from "./video.ts";
@@ -115,6 +116,9 @@ export async function inspectPlan(input: EditPlan, ctx: RenderContext): Promise<
     if (overlay.end <= overlay.start || overlay.end > duration + 0.001) {
       errors.push("Texto " + (index + 1) + ": el intervalo debe tener duración positiva y quedar dentro del montaje.");
     }
+  }
+  if (plan.blurMasks.length > 0) {
+    errors.push(...validateBlurMasks(plan, contentFrames(plan) / plan.fps));
   }
   ctx.signal?.throwIfAborted();
   return errors.length ? { ok: false, errors } : { ok: true, plan, assets, music, closing };

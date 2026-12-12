@@ -22,13 +22,13 @@ Si ninguna pieza tiene una versión en uso con medios disponibles, la portada us
 
 El worker ejecuta Astro en un proceso separado con un entorno reducido, una plantilla limpia y directorios temporales propios. La compilación recibe el contenido ya preparado para la web. El empaquetado incluye solo los archivos del proyecto y `dist/`. El ZIP no incluye variables privadas, archivos `.env`, dependencias instaladas ni cachés. El worker limpia el intento local si la compilación, el empaquetado o la subida fallan.
 
-Umami solo se incorpora si se configura explícitamente en la llamada al generador. El proceso de compilación no hereda la configuración privada del operador.
+Si el negocio define `website.umami` (o se pasa `umami` en la compilación), Umami solo se incorpora cuando `enabled` es verdadero y existe `websiteId`. Si no existe configuración de Umami en el negocio, el generador local puede leer el respaldo `MOS_UMAMI_WEBSITE_ID` y `MOS_UMAMI_SCRIPT_URL` cuando se ejecute con esas variables en su entorno.
 
 ## Reconstrucción del proyecto
 
 Extrae el ZIP en una carpeta aparte. Con Node.js 24 y pnpm 12.8.1, ejecuta `pnpm install --frozen-lockfile`, `pnpm build` y `pnpm preview`. Los datos del sitio están en `src/data/site.json`. Para desplegar el sitio ya compilado, publica el contenido de `dist/` en el alojamiento estático elegido. La descarga firmada y la compilación local mantienen el sitio privado hasta que lo despliegues.
 
-Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Para operar el repositorio actual aplica las migraciones 001–004 y configura el bucket privado.
+Los trabajos y sus resultados usan los campos JSON de Supabase que ya existen. Para operar el repositorio actual aplica las migraciones `001`–`011` en orden y configura el bucket privado.
 
 ## Prueba remota
 

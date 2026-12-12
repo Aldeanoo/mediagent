@@ -1,0 +1,11 @@
+﻿{
+  "name": "mos-panel-browser",
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright": "^1.58.2",
+    "axe-core": "^4.11.1"
+  }
+}
+

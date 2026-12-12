@@ -7,6 +7,7 @@ import {
   SaveUmamiConfigResponse,
   SocialAnalyticsResponse,
   UmamiWebsiteConfig,
+  WebAnalyticsFilters,
   WebAnalyticsResponse,
   WebsiteSettings,
   newId,
@@ -31,6 +32,7 @@ import {
   parseNativeAnalyticsCsv,
   parseAnalyticsFiles,
   resolveUmamiApiBase,
+  resolveUmamiDateRange,
   toPublicIntegrationSummary,
   type AnalyticsStore,
   type StoredIntegration,
@@ -183,6 +185,32 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       const daily = await store.listDailySnapshots(businessId, since.slice(0, 10));
       return new Set(daily.flatMap(({ reading }) => reading?.source === "extension" && reading.status === "ok" && reading.collectedAt >= since
         ? [reading.profileUrl] : []));
+    },
+    async extensionSummary(businessId: string, now: string): Promise<{
+      latestCollectedAt?: string;
+      recentCount24h: number;
+      totalReadings: number;
+    }> {
+      const store = await storeFor(businessId);
+      const nowMs = Date.parse(now);
+      const since24h = new Date(nowMs - 86_400_000).toISOString();
+      const lookback = new Date(nowMs - 30 * 86_400_000).toISOString().slice(0, 10);
+      const daily = await store.listDailySnapshots(businessId, lookback);
+      const timestamps: string[] = [];
+      let recentCount24h = 0;
+      for (const snap of daily) {
+        if (snap.source !== "extension" && snap.reading?.source !== "extension") continue;
+        const stamp = snap.reading?.collectedAt ?? (snap.date ? `${snap.date}T00:00:00.000Z` : undefined);
+        if (!stamp) continue;
+        timestamps.push(stamp);
+        if (stamp >= since24h) recentCount24h += 1;
+      }
+      timestamps.sort();
+      return {
+        latestCollectedAt: timestamps.at(-1),
+        recentCount24h,
+        totalReadings: timestamps.length,
+      };
     },
     async listIntegrations(businessId: string, actor: Actor): Promise<IntegrationSummary[]> {
       const { business } = await loadBusinessAndContents(businessId, actor);
@@ -447,12 +475,17 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       });
     },
 
-    async getWebAnalytics(businessId: string, actor: Actor, days: number): Promise<WebAnalyticsResponse> {
+    async getWebAnalytics(
+      businessId: string,
+      actor: Actor,
+      queryOrDays: number | WebAnalyticsFilters,
+    ): Promise<WebAnalyticsResponse> {
       const { business } = await loadBusinessAndContents(businessId, actor);
       const now = getNow();
-      const endMs = now.getTime();
-      const startMs = endMs - days * 86_400_000;
-      const period = { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), days };
+      const query = typeof queryOrDays === "number" ? undefined : queryOrDays;
+      const days = typeof queryOrDays === "number" ? queryOrDays : undefined;
+      const { period, unit } = resolveUmamiDateRange({ days, query }, now);
+      const compareEnabled = query?.compare !== "none";
 
       const store = await storeFor(businessId);
       const stored = await store.getIntegration(businessId, "umami");
@@ -477,6 +510,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
             businessId,
             config: { mode, websiteId, apiBaseUrl, scriptUrl, apiKey, token },
             days,
+            query,
             now,
             fetchImpl,
           });
@@ -492,6 +526,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
               ? { mode: "cloud", websiteId: legacy.websiteId, apiBaseUrl: legacy.apiBaseUrl, apiKey: legacy.token }
               : { mode: "self_hosted", websiteId: legacy.websiteId, apiBaseUrl: legacy.apiBaseUrl, token: legacy.token },
           days,
+          query,
           now,
           fetchImpl,
         });
@@ -503,6 +538,9 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         isExample: business.isExample,
         source: "Umami",
         period,
+        unit,
+        compareEnabled,
+        appliedFilters: query,
         status: "disconnected",
         mode: umamiWebsite?.mode,
         siteId: umamiWebsite?.websiteId,

@@ -42,14 +42,16 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
+      NEXT_DIST_DIR: ".next-e2e-dev",
       NEXT_PUBLIC_API_MOCK: "1",
       NEXT_PUBLIC_API_URL: chatURL,
+      NEXT_PUBLIC_AUTH_PROVIDERS: "none",
       NEXT_PUBLIC_SUPABASE_URL: "",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "",
       NEXT_TELEMETRY_DISABLED: "1",
     },
   }, {
-    command: `node ../../apps/deska-panel/dev/serve.mjs ${panelPort}`,
+    command: `node ../../tools/deska-panel-dev/serve.mjs ${panelPort}`,
     url: `http://127.0.0.1:${panelPort}/dev/harness.html`,
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
@@ -65,6 +67,7 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
     env: {
+      NEXT_DIST_DIR: ".next-e2e-auth",
       NEXT_PUBLIC_API_MOCK: "0",
       NEXT_PUBLIC_SUPABASE_URL: "https://auth-test.supabase.co",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "e2e-placeholder",

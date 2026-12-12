@@ -275,6 +275,10 @@ test("imports CSV and configures Umami Cloud without ever exposing server secret
     if (url.includes("type=referrer")) return Response.json([{ x: "instagram.com", y: 190 }]);
     if (url.includes("type=country")) return Response.json([{ x: "ES", y: 240 }]);
     if (url.includes("type=device")) return Response.json([{ x: "mobile", y: 270 }]);
+    if (url.includes("type=browser")) return Response.json([{ x: "Chrome", y: 180 }]);
+    if (url.includes("type=os")) return Response.json([{ x: "Android", y: 160 }]);
+    if (url.includes("type=event")) return Response.json([{ x: "click_reservar", y: 42 }]);
+    if (url.endsWith("/active")) return Response.json({ visitors: 3 });
     throw new Error(`Unexpected upstream URL: ${url}`);
   });
 
@@ -339,8 +343,8 @@ test("imports CSV and configures Umami Cloud without ever exposing server secret
   expect(savedUmami.umami).toMatchObject({ enabled: true, mode: "cloud", websiteId: siteId });
   expect(savedUmami.buildJob?.status).toBe("queued");
 
-  // 7. Web analytics reads full Umami stats, timeseries, pages, referrers, countries, devices
-  const webRes = await req(`/v1/businesses/${biz.id}/analytics/web?days=30`);
+  // 7. Web analytics reads full Umami stats, timeseries, pages, referrers, countries, devices, browsers, OS, events & active visitors
+  const webRes = await req(`/v1/businesses/${biz.id}/analytics/web?range=30d&country=ES&utmSource=instagram`);
   expect(webRes.status).toBe(200);
   const webRaw = await webRes.text();
   expect(webRaw).not.toContain(secretUmamiKey);
@@ -348,11 +352,15 @@ test("imports CSV and configures Umami Cloud without ever exposing server secret
   expect(web).toMatchObject({
     status: "ready",
     siteId,
+    activeVisitors: 3,
     metrics: { visitors: 320, visits: 410, pageviews: 980, bounces: 123, bounceRate: 30, avgDurationSec: 60 },
     topPages: [{ label: "/", value: 650 }],
     referrers: [{ label: "instagram.com", value: 190 }],
     countries: [{ label: "ES", value: 240 }],
     devices: [{ label: "mobile", value: 270 }],
+    browsers: [{ label: "Chrome", value: 180 }],
+    operatingSystems: [{ label: "Android", value: 160 }],
+    events: [{ label: "click_reservar", value: 42 }],
   });
 
   // 8. List integrations never leaks secrets

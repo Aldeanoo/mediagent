@@ -1,5 +1,5 @@
 import { analyticsProfiles, dailyAtLocal } from "@mos/analytics";
-import { AnalyticsIngestBatch } from "@mos/schemas";
+import { ANALYTICS_EXTENSION_NAME, AnalyticsIngestBatch, type DeviceMetadata, type ExtensionClientMetadata } from "@mos/schemas";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { deviceLink } from "./link.ts";
 import { StorageInputError, StorageUnavailable, MAX_UPLOAD_BYTES, MAX_VERSION_UPLOAD_BYTES, type ObjectStorage } from "@mos/storage";
@@ -9,7 +9,7 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import {
   API_ROUTES, AnalyticsQuery, AssetId, AttachmentId, BuildWebsiteBody, BusinessId, Calendar, CampaignId, ContentId, Deliverable, DeliverableId, DeviceId,
-  EditPlan, LocalWorkerJobType, WebsiteBuildResult,
+  EditPlan, LocalWorkerJobType, WebAnalyticsFilters, WebsiteBuildResult,
   INTAKE_DERIVATIVES, PathIntakeJobInput, type IntakeDerivative,
   IsoDate, JobError, JobId, NotificationId, RevisionId, RuleId, newId, reworkBlocker, websiteArchive, type Job,
 } from "@mos/schemas";
@@ -39,6 +39,7 @@ import {
   assertImportObjects, completeVersionUpload, discardEndedUpload, importResult, publishUploadedVersion, requestVersionUpload, versionSource,
 } from "./version-upload.ts";
 import { CHAT_BODY_BYTES } from "./chat-limits.ts";
+import { onboardingResearchPath, type minimaxOnboardingResearch } from "./onboarding-research.ts";
 
 export interface AppOptions {
   repo: Repo;
@@ -46,11 +47,13 @@ export interface AppOptions {
   storage?: Pick<ObjectStorage, "upload" | "deliverableUrl" | "signedUrl" | "objectSize" | "readObject" | "remove">;
   webOrigin?: string;
   chat?: ReturnType<typeof minimaxChat>;
+  onboardingResearch?: ReturnType<typeof minimaxOnboardingResearch>;
   linkVerifyUrl?: string;
   revisionPlanner?: RevisionPlanner;
   analytics?: ReturnType<typeof editorialAnalytics>;
   analyticsService?: AnalyticsService;
   compute?: Compute;
+  databaseKind?: "supabase" | "postgres" | "memory";
 }
 
 type Env = { Variables: { actor: Actor } };
@@ -113,6 +116,64 @@ async function findDeliverable(tx: Transaction, who: Actor, deliverableId: strin
   throw missing();
 }
 
+function parseUserAgentClient(ua: string | undefined): ExtensionClientMetadata {
+  if (!ua) return {};
+  const trimmed = ua.trim().slice(0, 320);
+  let browser: string | undefined;
+  let browserVersion: string | undefined;
+  const edge = trimmed.match(/Edg(?:A|iOS)?\/(\d+(?:\.\d+)?)/i);
+  const opr = trimmed.match(/OPR\/(\d+(?:\.\d+)?)/i);
+  const chrome = trimmed.match(/Chrome\/(\d+(?:\.\d+)?)/i);
+  const firefox = trimmed.match(/Firefox\/(\d+(?:\.\d+)?)/i);
+  if (edge) {
+    browser = "Microsoft Edge";
+    browserVersion = edge[1];
+  } else if (opr) {
+    browser = "Opera";
+    browserVersion = opr[1];
+  } else if (chrome) {
+    browser = "Chrome";
+    browserVersion = chrome[1];
+  } else if (firefox) {
+    browser = "Firefox";
+    browserVersion = firefox[1];
+  }
+  let os: string | undefined;
+  if (/Windows NT 10\.0/i.test(trimmed)) os = "Windows";
+  else if (/Windows/i.test(trimmed)) os = "Windows";
+  else if (/Mac OS X|Macintosh/i.test(trimmed)) os = "macOS";
+  else if (/CrOS/i.test(trimmed)) os = "ChromeOS";
+  else if (/Linux/i.test(trimmed)) os = "Linux";
+  return {
+    ...(browser ? { browser } : {}),
+    ...(browserVersion ? { browserVersion } : {}),
+    ...(os ? { os } : {}),
+    userAgent: trimmed || undefined,
+  };
+}
+
+function mergeClientMetadata(
+  ua: string | undefined,
+  client?: ExtensionClientMetadata,
+  extra?: Partial<DeviceMetadata>,
+): DeviceMetadata {
+  const fromUa = parseUserAgentClient(ua);
+  const combined: DeviceMetadata = {
+    ...fromUa,
+    ...(client ?? {}),
+    ...(extra ?? {}),
+  };
+  return Object.fromEntries(
+    Object.entries(combined).filter(([, value]) => value !== undefined && value !== ""),
+  ) as DeviceMetadata;
+}
+
+function maxIso(...values: Array<string | undefined>): string | undefined {
+  const valid = values.filter((value): value is string => Boolean(value && !Number.isNaN(Date.parse(value))));
+  if (!valid.length) return undefined;
+  return valid.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+}
+
 function staysLocal(file: Deliverable) {
   return file.sizeBytes > MAX_UPLOAD_BYTES;
 }
@@ -131,7 +192,7 @@ export function createApp(options: AppOptions) {
   const publishedDeliverable = async (deliverableId: string) => Boolean(await repo.run((tx) => tx.get("deliverable", deliverableId)));
 
   const ingestPath = /^\/v1\/businesses\/biz_[0-9A-HJKMNP-TV-Z]{26}\/analytics\/ingest$/;
-  const webOrigins = ["http://localhost:3000", options.webOrigin];
+  const webOrigins = ["http://localhost:3000", "http://127.0.0.1:3000", options.webOrigin];
   app.use("/v1/*", cors({
     origin: (origin, c) => {
       const path = c.req.path;
@@ -145,7 +206,7 @@ export function createApp(options: AppOptions) {
   app.use("/v1/*", async (c, next) => {
     const path = c.req.path;
     const publicChat = (c.req.method === "GET" && path === chatPaths.status)
-      || (c.req.method === "POST" && (path === r.chat.path || path === chatPaths.confirm) && !c.req.header("Authorization"));
+      || (c.req.method === "POST" && (path === r.chat.path || path === chatPaths.confirm || path === onboardingResearchPath) && !c.req.header("Authorization"));
     if (publicChat || (path === r.health.path && c.req.method === "GET") || ([r.linkComplete.path, r.extensionPair.path].some((allowed) => path === allowed) && c.req.method === "POST")) {
       return next();
     }
@@ -154,7 +215,7 @@ export function createApp(options: AppOptions) {
     return next();
   });
   app.use("/v1/*", (c, next) => bodyLimit({
-    maxSize: c.req.path === r.chat.path || c.req.path === chatPaths.confirm ? CHAT_BODY_BYTES : 16 * 1024 ** 2,
+    maxSize: c.req.path === r.chat.path || c.req.path === chatPaths.confirm || c.req.path === onboardingResearchPath ? CHAT_BODY_BYTES : 16 * 1024 ** 2,
     onError: (ctx) => ctx.json({ error: { code: "body_too_large", message: "La solicitud supera el tamaño permitido." } }, 413),
   })(c, next));
 
@@ -189,6 +250,34 @@ export function createApp(options: AppOptions) {
   }
 
   route("health", () => ({ ok: true }));
+  route("systemStatus", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const identity = actor(c);
+    if (identity.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
+    const checkedAt = await repo.run((tx) => tx.now());
+    const database = options.databaseKind ?? "memory";
+    let minimaxAvailable = false;
+    let minimaxLabel = "MiniMax M4";
+    if (options.chat) {
+      const statusResp = await options.chat.status(c);
+      const parsed = z.object({ available: z.boolean(), label: z.string() }).safeParse(
+        await statusResp.clone().json().catch(() => undefined),
+      );
+      if (parsed.success) {
+        minimaxAvailable = parsed.data.available;
+        minimaxLabel = parsed.data.label;
+      }
+    }
+    return {
+      apiOk: true,
+      database,
+      supabaseConnected: database === "supabase",
+      storageConfigured: Boolean(options.storage),
+      minimaxAvailable,
+      minimaxLabel,
+      checkedAt,
+    };
+  });
   route("listBusinesses", (c) => repo.run(async (tx) => (await tx.list("business", await scoped(tx, actor(c)))).map((row) => row.data)));
   route("createBusiness", async (c) => {
     const body = await readBody(c, CreateBusinessInput);
@@ -213,8 +302,13 @@ export function createApp(options: AppOptions) {
   });
   route("webAnalytics", (c) => {
     c.header("Cache-Control", "no-store");
-    const { days } = AnalyticsQuery.parse(c.req.query());
-    return analyticsService.getWebAnalytics(id(c, "businessId"), actor(c), Number(days));
+    const raw = c.req.query();
+    const cleaned: Record<string, string> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (v !== undefined && v !== "") cleaned[k] = v;
+    }
+    const filters = WebAnalyticsFilters.parse(cleaned);
+    return analyticsService.getWebAnalytics(id(c, "businessId"), actor(c), filters);
   });
   const lastPublicScan = new Map<string, number>();
 
@@ -245,15 +339,21 @@ export function createApp(options: AppOptions) {
   }, 201);
   route("extensionPair", async (c) => {
     c.header("Cache-Control", "no-store");
-    const { code } = await readBody(c, r.extensionPair.body);
+    const { code, client } = await readBody(c, r.extensionPair.body);
     const peer = c.env && typeof c.env === "object" && "incoming" in c.env ? getConnInfo(c).remote.address ?? "local" : "local";
-    const { deviceToken } = await link.complete({ code, deviceName: "" }, peer, "extension");
+    const metadata = mergeClientMetadata(c.req.header("User-Agent"), client);
+    const { deviceToken } = await link.complete({ code, deviceName: "", metadata }, peer, "extension");
     return { token: deviceToken, apiBaseUrl: new URL(c.req.url).origin };
   });
   route("extensionConfig", (c) => {
     c.header("Cache-Control", "no-store");
     return repo.run(async (tx) => {
       const identity = actor(c);
+      const now = await tx.now();
+      if (identity.kind === "device") {
+        const uaMeta = mergeClientMetadata(c.req.header("User-Agent"), undefined, { lastReadAt: now });
+        await tx.touchDevice(identity.deviceId, identity.businessId, { metadata: uaMeta });
+      }
       const businesses = await tx.list("business", await scoped(tx, identity));
       return {
         apiVersion: 1, schedule: { dailyAtLocal },
@@ -262,6 +362,79 @@ export function createApp(options: AppOptions) {
         })),
       };
     });
+  });
+  route("extensionStatus", async (c) => {
+    c.header("Cache-Control", "no-store");
+    const identity = actor(c);
+    if (identity.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
+    const filterBusinessId = BusinessId.optional().parse(c.req.query("businessId"));
+    const { businessIds, now, devicesByBusiness } = await repo.run(async (tx) => {
+      const allowed = filterBusinessId ? (await requireScope(tx, identity, filterBusinessId), [filterBusinessId]) : await scoped(tx, identity);
+      const currentNow = await tx.now();
+      const map = new Map<string, Awaited<ReturnType<typeof tx.devices>>>();
+      for (const bizId of allowed) map.set(bizId, await tx.devices(bizId));
+      return { businessIds: allowed, now: currentNow, devicesByBusiness: map };
+    });
+    const nowMs = Date.parse(now);
+    const summaries = new Map<string, Awaited<ReturnType<typeof analyticsService.extensionSummary>>>();
+    for (const bizId of businessIds) {
+      summaries.set(bizId, await analyticsService.extensionSummary(bizId, now));
+    }
+    const recentReadingsCount = [...summaries.values()].reduce((acc, s) => acc + s.recentCount24h, 0);
+    const latestSummaryIngest = maxIso(...[...summaries.values()].map((s) => s.latestCollectedAt));
+    const extensionDevices = businessIds.flatMap((bizId) => {
+      const summary = summaries.get(bizId);
+      return (devicesByBusiness.get(bizId) ?? [])
+        .filter((device) => !device.revokedAt && (device.kind === "extension" || device.name === ANALYTICS_EXTENSION_NAME))
+        .map((device) => {
+          const lastIngestAt = maxIso(device.metadata?.lastIngestAt, summary?.latestCollectedAt);
+          const lastReadAt = maxIso(device.metadata?.lastReadAt, device.lastSeenAt, lastIngestAt);
+          const lastSeenAt = maxIso(device.lastSeenAt, lastReadAt);
+          const online = Boolean(
+            device.workerOnline
+            || (summary && summary.recentCount24h > 0)
+            || (lastSeenAt && Date.parse(lastSeenAt) > nowMs - 86_400_000),
+          );
+          return {
+            deviceId: device.id,
+            name: device.name,
+            businessId: bizId,
+            pairedAt: device.pairedAt,
+            lastSeenAt,
+            lastReadAt,
+            lastIngestAt,
+            lastIngestAccepted: device.metadata?.lastIngestAccepted,
+            online,
+            browser: device.metadata?.browser,
+            browserVersion: device.metadata?.browserVersion,
+            os: device.metadata?.os,
+            platform: device.metadata?.platform,
+            extensionVersion: device.metadata?.extensionVersion,
+            extensionId: device.metadata?.extensionId,
+          };
+        });
+    }).sort((a, b) => Date.parse(b.lastSeenAt ?? b.pairedAt ?? "0") - Date.parse(a.lastSeenAt ?? a.pairedAt ?? "0"));
+    const primary = extensionDevices[0];
+    const lastIngestAt = maxIso(primary?.lastIngestAt, latestSummaryIngest);
+    const lastReadAt = maxIso(primary?.lastReadAt, lastIngestAt);
+    const lastSeenAt = maxIso(primary?.lastSeenAt, lastReadAt);
+    return {
+      paired: extensionDevices.length > 0,
+      connected: extensionDevices.some((item) => item.online) || recentReadingsCount > 0,
+      activeCount: extensionDevices.length,
+      browser: primary?.browser,
+      browserVersion: primary?.browserVersion,
+      os: primary?.os,
+      platform: primary?.platform,
+      extensionVersion: primary?.extensionVersion,
+      extensionId: primary?.extensionId,
+      pairedAt: primary?.pairedAt,
+      lastSeenAt,
+      lastReadAt,
+      lastIngestAt,
+      recentReadingsCount,
+      devices: extensionDevices,
+    };
   });
   route("ingestAnalytics", async (c) => {
     const body = await readBody(c, AnalyticsIngestBatch);
@@ -272,7 +445,18 @@ export function createApp(options: AppOptions) {
       await guardDevice(tx, identity);
       return (await getRow(tx, identity, "business", businessId)).data;
     });
-    return analyticsService.ingest(business, body);
+    const result = await analyticsService.ingest(business, body);
+    const ua = c.req.header("User-Agent");
+    await repo.run(async (tx) => {
+      const now = await tx.now();
+      const metadata = mergeClientMetadata(ua, body.client, {
+        lastReadAt: now,
+        lastIngestAt: now,
+        lastIngestAccepted: result.accepted,
+      });
+      await tx.touchDevice(identity.deviceId, identity.businessId, { metadata });
+    });
+    return result;
   });
   route("importAnalyticsFiles", async (c) => {
     c.header("Cache-Control", "no-store");
@@ -926,13 +1110,41 @@ export function createApp(options: AppOptions) {
     const row = await getRow(tx, actor(c), "notification", id(c, "notificationId"), true);
     return row.data.read ? row.data : compareAndPut(tx, "notification", row, { ...row.data, read: true });
   }));
-  route("listDevices", (c) => repo.run(async (tx) => {
+  route("listDevices", async (c) => {
     const businessId = id(c, "businessId");
     const identity = actor(c);
     if (identity.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
-    await requireScope(tx, identity, businessId);
-    return tx.devices(businessId);
-  }));
+    const { list, now } = await repo.run(async (tx) => {
+      await requireScope(tx, identity, businessId);
+      return { list: await tx.devices(businessId), now: await tx.now() };
+    });
+    const hasActiveExtension = list.some((device) => !device.revokedAt && (device.kind === "extension" || device.name === ANALYTICS_EXTENSION_NAME));
+    if (!hasActiveExtension) return list;
+    const summary = await analyticsService.extensionSummary(businessId, now);
+    const nowMs = Date.parse(now);
+    return list.map((device) => {
+      if (device.revokedAt || (device.kind !== "extension" && device.name !== ANALYTICS_EXTENSION_NAME)) return device;
+      const lastIngestAt = maxIso(device.metadata?.lastIngestAt, summary.latestCollectedAt);
+      const lastReadAt = maxIso(device.metadata?.lastReadAt, device.lastSeenAt, lastIngestAt);
+      const lastSeenAt = maxIso(device.lastSeenAt, lastReadAt);
+      const online = Boolean(
+        device.workerOnline
+        || summary.recentCount24h > 0
+        || (lastSeenAt && Date.parse(lastSeenAt) > nowMs - 86_400_000),
+      );
+      return {
+        ...device,
+        kind: "extension" as const,
+        lastSeenAt,
+        workerOnline: online,
+        metadata: {
+          ...(device.metadata ?? {}),
+          ...(lastReadAt ? { lastReadAt } : {}),
+          ...(lastIngestAt ? { lastIngestAt } : {}),
+        },
+      };
+    });
+  });
   route("revokeDevice", (c) => repo.run(async (tx) => {
     const identity = actor(c);
     if (identity.kind !== "user") throw new ApiFailure(403, "user_required", "Esta acción requiere una cuenta de usuario.");
@@ -970,6 +1182,9 @@ export function createApp(options: AppOptions) {
     ?? c.json({ available: false, label: "MiniMax M4", maxInputChars: 4000 }, 200, { "Cache-Control": "no-store" }));
   app.post(chatPaths.confirm, (c) => options.chat?.confirm(c, chatOptions)
     ?? unavailable("minimax_unavailable", "La API de MiniMax no está configurada."));
+  app.post(onboardingResearchPath, (c) => options.onboardingResearch
+    ? options.onboardingResearch(c)
+    : unavailable("minimax_unavailable", "La clave MINIMAX_API_KEY no está configurada en el servidor."));
   route("chat", (c) => options.chat ? options.chat(c, chatOptions) : unavailable("minimax_unavailable", "La API de MiniMax no está configurada."));
   return app;
 }

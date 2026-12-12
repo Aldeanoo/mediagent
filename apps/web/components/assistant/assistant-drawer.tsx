@@ -53,13 +53,23 @@ function persistSettings(value: { pinned: boolean; width: number }) {
 }
 
 const DrawerContext = createContext<{
-  open: boolean; everOpened: boolean; toggle: () => void; close: () => void;
+  open: boolean;
+  everOpened: boolean;
+  docked: boolean;
+  toggle: () => void;
+  close: () => void;
+  setDocked: (docked: boolean) => void;
 } | null>(null);
+
+export function useAssistantDocked(): boolean {
+  return useContext(DrawerContext)?.docked ?? false;
+}
 
 export function AssistantDrawerProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [everOpened, setEverOpened] = useState(false);
+  const [docked, setDocked] = useState(false);
   const onChatPage = pathname === "/app/chat";
   const toggle = useCallback(() => {
     if (onChatPage) {
@@ -81,7 +91,7 @@ export function AssistantDrawerProvider({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", shortcuts);
     return () => window.removeEventListener("keydown", shortcuts);
   }, [toggle]);
-  return <DrawerContext.Provider value={{ open, everOpened, toggle, close }}>{children}</DrawerContext.Provider>;
+  return <DrawerContext.Provider value={{ open, everOpened, docked, toggle, close, setDocked }}>{children}</DrawerContext.Provider>;
 }
 
 export function AssistantTrigger() {
@@ -109,12 +119,19 @@ export function AssistantDrawer() {
   const stored = layout ?? { pinned: false, width: 440 };
   const open = drawer.open && !onChatPage;
   const pinned = wide && stored.pinned;
+  const docked = open && pinned;
+  const { setDocked } = drawer;
   const dialog = useRef<HTMLDialogElement>(null);
   const pin = useRef<HTMLButtonElement>(null);
   const mode = useRef<boolean | undefined>(undefined);
   const wasOpen = useRef(false);
   const drag = useRef<{ startX: number; width: number } | null>(null);
   const resizeWidth = Math.min(stored.width, wide ? maxWidth : 580);
+
+  useEffect(() => {
+    setDocked(docked);
+    return () => setDocked(false);
+  }, [docked, setDocked]);
 
   useEffect(() => {
     if (drawer.everOpened && !layout) queueMicrotask(() => setLayout((current) => current ?? settings()));

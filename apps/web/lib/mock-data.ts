@@ -1,4 +1,6 @@
 import {
+  ANALYTICS_EXTENSION_ID,
+  ANALYTICS_EXTENSION_NAME,
   Brand,
   Business,
   Calendar,
@@ -70,6 +72,7 @@ export const DEMO_IDS = {
   ntfRuleLearned: "ntf_01M9HVV1WW0000000000000002",
   ntfRev2Ready: "ntf_01M9HVW0HW0000000000000003",
   deviceStudio: "dev_01M9HQREN10000000000000001",
+  deviceExtension: "dev_01M9HQREN10000000000000002",
 } as const;
 
 function isoOffsetDays(daysFromNow: number, hour = 19, minute = 30): string {
@@ -1205,13 +1208,16 @@ export function createInitialMockState(): MockState {
     ],
   });
 
+  const nowMs = Date.now();
   const devices: Device[] = [
     Device.parse({
       id: DEMO_IDS.deviceStudio,
       name: "Estación local · Windows NVENC",
+      kind: "worker",
       businessIds: [DEMO_IDS.business],
       workerOnline: true,
-      lastSeenAt: "2026-12-11T06:16:20.000Z",
+      pairedAt: "2026-12-10T18:00:00.000Z",
+      lastSeenAt: new Date(nowMs - 45_000).toISOString(),
       capabilities: {
         ffmpegVersion: "ffmpeg version 7.1-full_build",
         gpus: ["NVIDIA GeForce RTX 4070"],
@@ -1223,6 +1229,32 @@ export function createInitialMockState(): MockState {
         hasWhisper: true,
         hasCudaWhisper: true,
         checkedAt: "2026-12-11T06:15:00.000Z",
+      },
+      metadata: {
+        os: "Windows 11",
+        platform: "win32",
+        workspaceDir: "workspaces/fuoco-lento",
+        sourceFolders: ["media/fuoco-lento/0112"],
+      },
+    }),
+    Device.parse({
+      id: DEMO_IDS.deviceExtension,
+      name: ANALYTICS_EXTENSION_NAME,
+      kind: "extension",
+      businessIds: [DEMO_IDS.business],
+      workerOnline: true,
+      pairedAt: "2026-12-11T05:10:00.000Z",
+      lastSeenAt: new Date(nowMs - 18 * 60_000).toISOString(),
+      metadata: {
+        browser: "Chrome",
+        browserVersion: "131",
+        os: "Windows 11",
+        platform: "Windows",
+        extensionVersion: "1.0.0",
+        extensionId: ANALYTICS_EXTENSION_ID,
+        lastReadAt: new Date(nowMs - 18 * 60_000).toISOString(),
+        lastIngestAt: new Date(nowMs - 22 * 60_000).toISOString(),
+        lastIngestAccepted: 4,
       },
     }),
   ];

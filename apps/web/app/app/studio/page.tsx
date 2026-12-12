@@ -138,7 +138,10 @@ function BusinessStudio({
     void loadAssets();
     void loadCampaigns();
     return () => {
+      // Request counters (not DOM refs): bumping them invalidates in-flight loads.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       assetsRequest.current++;
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       campaignsRequest.current++;
     };
   }, [loadAssets, loadCampaigns]);

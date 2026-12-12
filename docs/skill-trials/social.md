@@ -4,7 +4,7 @@
 **Negocio de prueba:** Pizzeria Fuoco Lento (`biz_01M9HQREN1GJXM6N4VYRP7N9XB`, `isExample: true`, Borgo Lieto — ficticio, Lombardía, Italia)  
 **Idiomas:** Contenido público en **italiano** (`languages.content: "it"`), revisión y tabla para el dueño en **español** (`languages.ui: "es"`).  
 **Datos pendientes respetados:** `contact.hours` y los precios de la carta están pendientes de confirmar; ningún copy inventa horarios de apertura, precios ni descuentos.  
-**Skill del producto actualizada:** [.agents/skills/content-calendar/SKILL.md](../../.agents/skills/content-calendar/SKILL.md) (sincronizada desde [skills/content-calendar/SKILL.md](../../skills/content-calendar/SKILL.md)).
+**Skill del producto actualizada:** [.agents/skills/content-calendar/SKILL.md](../../skills/content-calendar/SKILL.md) (sincronizada desde [skills/content-calendar/SKILL.md](../../skills/content-calendar/SKILL.md)).
 
 ---
 
@@ -86,9 +86,9 @@ Estas 3 entradas referencian el reel ya aprobado y verificado **`cnt_01M9HVSFDJ7
 
 ---
 
-## 4. Mejoras aplicadas a `.agents/skills/content-calendar/SKILL.md`
+## 4. Mejoras aplicadas a `skills/content-calendar/SKILL.md`
 
-Se actualizó [skills/content-calendar/SKILL.md](../../skills/content-calendar/SKILL.md) y se sincronizó en [.agents/skills/content-calendar/SKILL.md](../../.agents/skills/content-calendar/SKILL.md) y [.claude/skills/content-calendar/SKILL.md](../../.claude/skills/content-calendar/SKILL.md).
+Se actualizó [skills/content-calendar/SKILL.md](../../skills/content-calendar/SKILL.md) y se sincronizó en [.agents/skills/content-calendar/SKILL.md](../../skills/content-calendar/SKILL.md) y [.claude/skills/content-calendar/SKILL.md](../../.claude/skills/content-calendar/SKILL.md).
 
 | Aspecto | Antes (`content-calendar` original) | Después (mejorada con aprendizajes de `social`) |
 |---|---|---|
@@ -98,7 +98,7 @@ Se actualizó [skills/content-calendar/SKILL.md](../../skills/content-calendar/S
 | Reaprovechamiento | Inexistente. | Guía para desdoblar un reel aprobado y tomas largas en formatos complementarios (carrusel 4:5, micro-reel, foto, story) repartidos en 1–2 semanas. |
 | Idioma y calidad de copy | No mencionaba idioma ni reglas de redacción. | Exige redactar en `languages.content` con traducción en `languages.ui` cuando difieran, respetar reglas activas y evitar rellenos artificiales (*broetry*, emojis como viñetas, cebos vacíos, datos pendientes inventados). |
 | Seguimiento | Terminaba al guardar y actualizar el panel. | Añade revisión a 7 días por señales útiles según formato (retención, compartidos, guardados, respuestas reales y clics a reserva atribuidos a fuente y fecha). |
-| Integridad de contratos | `.agents/skills/content-calendar/SKILL.md` estaba desfasada respecto a `skills/content-calendar/SKILL.md` (le faltaba `expectedVersion` y `confirmed`). | Sincronizada con `expectedVersion`, `confirmed`, confirmación explícita de plataforma y cita de fuente a `coreyhaines31/marketingskills`. |
+| Integridad de contratos | `skills/content-calendar/SKILL.md` estaba desfasada respecto a `skills/content-calendar/SKILL.md` (le faltaba `expectedVersion` y `confirmed`). | Sincronizada con `expectedVersion`, `confirmed`, confirmación explícita de plataforma y cita de fuente a `coreyhaines31/marketingskills`. |
 
 ---
 

@@ -16,9 +16,10 @@ const migrations = [
   "006_analytics.sql",
   "007_rule_attachments.sql",
   "008_analytics_ingest.sql",
-  "008_content_intake.sql",
-  "009_device_capabilities.sql",
-  "010_version_uploads.sql",
+  "009_content_intake.sql",
+  "010_device_capabilities.sql",
+  "011_device_extension_metadata.sql",
+  "012_version_uploads.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {
@@ -171,6 +172,40 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     expect(claimResp.status).toBe(200);
     const refreshedDevices = api.listDevices.res.parse(await (await app.request(`/v1/businesses/${businessId}/devices`, { headers })).json());
     expect(refreshedDevices.find((d) => d.id === deviceId)?.capabilities).toEqual(updatedCaps);
+
+    // Exercise extension pairing + metadata persistence + /v1/extension/status on PostgreSQL.
+    const extLink = await app.request(`/v1/businesses/${businessId}/extension/link`, { method: "POST", headers });
+    expect(extLink.status).toBe(201);
+    const extPair = await app.request(api.extensionPair.path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: api.extensionLinkStart.res.parse(await extLink.json()).code,
+        client: { browser: "Microsoft Edge", browserVersion: "131", os: "Windows", extensionVersion: "1.0.0" },
+      }),
+    });
+    expect(extPair.status).toBe(200);
+    const { token: extToken } = api.extensionPair.res.parse(await extPair.json());
+    const extCfg = await app.request(api.extensionConfig.path, {
+      headers: { Authorization: "Bearer " + extToken },
+    });
+    expect(extCfg.status).toBe(200);
+    const extStatusResp = await app.request(`${api.extensionStatus.path}?businessId=${businessId}`, { headers });
+    expect(extStatusResp.status).toBe(200);
+    const extStatus = api.extensionStatus.res.parse(await extStatusResp.json());
+    expect(extStatus).toMatchObject({
+      paired: true,
+      connected: true,
+      browser: "Microsoft Edge",
+      os: "Windows",
+      extensionVersion: "1.0.0",
+    });
+    const devicesWithExt = api.listDevices.res.parse(await (await app.request(`/v1/businesses/${businessId}/devices`, { headers })).json());
+    expect(devicesWithExt.find((d) => d.kind === "extension")).toMatchObject({
+      kind: "extension",
+      workerOnline: true,
+      metadata: { browser: "Microsoft Edge", os: "Windows", extensionVersion: "1.0.0" },
+    });
     const deviceHeaders = { ...headers, Authorization: "Bearer " + deviceToken };
     const firstPull = await app.request(api.syncPull.path + "?businessId=" + businessId, { headers: deviceHeaders });
     const pulled = api.syncPull.res.parse(await firstPull.json());
@@ -419,7 +454,7 @@ test("enforces cross-tenant RLS across all tables, indexes all foreign keys and 
     expect((await db.query("select id from public.calendar")).rows).toHaveLength(1);
     expect((await db.query("select id from public.jobs")).rows).toHaveLength(1);
     expect((await db.query("select id from public.notifications")).rows).toHaveLength(1);
-    expect((await db.query("select id, name, last_seen_at, capabilities from public.devices")).rows).toHaveLength(1);
+    expect((await db.query("select id, name, kind, paired_at, last_seen_at, capabilities, metadata from public.devices")).rows).toHaveLength(1);
     expect((await db.query("select business_id, expires_at from public.link_codes")).rows).toHaveLength(1);
     expect((await db.query("select id, provider, status from public.analytics_integrations")).rows).toHaveLength(1);
     expect((await db.query("select id, views from public.analytics_daily_snapshots")).rows).toHaveLength(1);

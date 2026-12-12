@@ -27,7 +27,7 @@ Invoke-RestMethod http://127.0.0.1:8787/v1/health
 | `MOS_FFPROBE` | Ejecutable opcional. Por defecto usa `ffprobe` del PATH del servidor para validar subidas. |
 | `MOS_PROBE_TIMEOUT_MS` | Límite de ffprobe al confirmar un vídeo subido como versión (60 000 por defecto). Al superarlo responde `503 probe_timeout` sin dar el vídeo por dañado. |
 | `MINIMAX_API_KEY` | Habilita el chat. La ruta devuelve `503 minimax_unavailable` si falta. |
-| `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto `https://api.minimax.io/v1` y `MiniMax-M3.1-Flash`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
+| `MINIMAX_BASE_URL`, `MINIMAX_MODEL` | Opcionales. Valores por defecto: `https://api.minimax.io/v1`; `MiniMax-M4` en `/v1/chat` y `MiniMax-M3.1-Flash` en el planificador `/revise`. [Compatibilidad OpenAI de MiniMax](https://platform.minimax.io/docs/api-reference/text-openai-api.md) |
 | `PORT`, `MOS_API_HOST`, `MOS_WEB_ORIGIN`, `MOS_LINK_VERIFY_URL` | Puerto, interfaz, origen web adicional y URL que acompaña el código de enlace. |
 | `MOS_DEV_TOKEN` | Token elegido por el operador, de 32 caracteres o más, para ejecutar en memoria sin Supabase Auth. Requiere que la API escuche en loopback. |
 | `MOS_API_URL`, `MOS_WORKSPACES_DIR`, `MOS_WORKSPACE_ADAPTER`, `MOS_PYTHON` | URL de la API, raíz local de espacios, módulo de sincronización e intérprete de la CLI. |
@@ -36,7 +36,7 @@ Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsa
 
 ## Migraciones y seed
 
-1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `009_device_capabilities.sql` inclusive.
+1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `012_version_uploads.sql` inclusive.
 2. Crea el bucket privado `marketing-os` en Storage, con límite de 500 MiB por archivo. El límite global de subida del proyecto debe admitir ese tamaño ([Supabase](../../supabase/README.md)).
 3. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
 4. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.
@@ -90,7 +90,7 @@ Una corrección se guarda en la revisión actual y, con `learnRule`, en las pref
 
 Para registrar el lote de navegador y emitir su actualización por Realtime, envía los IDs ya registrados a `POST /v1/businesses/:businessId/intake/browser`. La interfaz usa la URL firmada para archivos pequeños y TUS con el token firmado para archivos de más de 6 MiB, hasta el límite del bucket.
 
-Para una carpeta local, `POST /v1/businesses/:businessId/intake/preview` crea un trabajo `import_path` reservado al equipo indicado. Consulta `GET /v1/jobs/:jobId` para leer archivos y duraciones. Después de que el usuario confirme, `POST /v1/businesses/:businessId/intake/import` usa el ID de la vista previa y encola la indexación en el mismo equipo. El worker verifica la huella y comparte los metadatos de los medios. Los derivados opcionales que caben en Storage usan permisos firmados por intento. Aplica la migración `008_content_intake.sql` antes de activar la cola en entornos con Supabase o Postgres.
+Para una carpeta local, `POST /v1/businesses/:businessId/intake/preview` crea un trabajo `import_path` reservado al equipo indicado. Consulta `GET /v1/jobs/:jobId` para leer archivos y duraciones. Después de que el usuario confirme, `POST /v1/businesses/:businessId/intake/import` usa el ID de la vista previa y encola la indexación en el mismo equipo. El worker verifica la huella y comparte los metadatos de los medios. Los derivados opcionales que caben en Storage usan permisos firmados por intento. Aplica la migración `009_content_intake.sql` antes de activar la cola en entornos con Supabase o Postgres.
 
 `POST /v1/businesses/:businessId/intake/pieces` crea la ficha en una campaña y encola la primera previsualización para vídeo o la mejora de foto. La ficha conserva los medios seleccionados. Si los vídeos solo viven en un equipo vinculado, la cola dirige el render a ese equipo.
 
@@ -118,7 +118,7 @@ La API no transcodifica, pero lee el vídeo entero para comprobarlo. Necesita `f
 
 ## Chat
 
-`POST /v1/chat` recibe `businessId` y `messages` en formato UI de AI SDK y devuelve un stream de UI Messages. Autentica la cuenta o el dispositivo y restringe las herramientas al negocio elegido. Puede consultar archivos, contenidos y trabajos, proponer reglas, correcciones y entradas de calendario que el usuario confirma, y abrir la ficha de una versión para que el usuario decida si la usa.
+`POST /v1/chat` recibe `businessId` (opcional para la demo pública Fuoco Lento) y `messages` en formato UI de AI SDK y devuelve un stream de UI Messages. Autentica la cuenta o el dispositivo cuando se indica un negocio privado y restringe las herramientas al negocio elegido. Consulta negocio, archivos, contenidos, reglas, calendario y trabajos en solo lectura, emite propuestas firmadas (`data-proposal` para `add_rule`, `request_changes` y `add_calendar_entry`) que se aplican únicamente tras confirmación en `POST /v1/chat/confirm`, y devuelve tarjetas `data-review` que abren la ficha de una versión en Estudio de contenido para que el usuario decida si la usa.
 
 Las pruebas usan memoria, Postgres embebido y respuestas locales de prueba del proveedor de chat. Ejecutar contra las cuentas de la nube requiere sus credenciales.
 

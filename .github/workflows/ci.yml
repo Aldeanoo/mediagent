@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Typecheck, lint, tests and panel
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Never needs real keys: the web runs in mock mode and tests stub services.
+      NEXT_PUBLIC_API_MOCK: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install FFmpeg (media engine tests)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Agent skills generated from skills/
+        run: |
+          for dir in .claude/skills .agents/skills; do
+            diff -r --exclude=README.md skills "$dir"
+          done
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint web
+        run: pnpm --filter @mos/web lint
+
+      - name: Unit tests
+        run: pnpm -r --workspace-concurrency=2 --if-present test
+
+      - name: Deska panel package
+        run: |
+          pnpm panel:check
+          node tools/deska-panel-dev/validate-manifest.mjs
+          pnpm exec tsx --test tools/deska-panel-dev/state.test.mjs
+
+      - name: Documentation links
+        run: node docs/check-links.mjs
+
+      - name: Build web (mock mode)
+        run: pnpm --filter @mos/web build

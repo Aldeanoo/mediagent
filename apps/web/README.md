@@ -30,7 +30,7 @@ Bash:
 NEXT_PUBLIC_API_MOCK=1 pnpm --filter @mos/web dev
 ```
 
-Abre `http://localhost:3000`. Verás el aviso permanente **«Datos de demostración»** y el negocio de ejemplo **Pizzeria Fuoco Lento** con la etiqueta **«Ejemplo»**.
+Abre `http://localhost:3000`. Dentro de `/app` verás la barra **«Modo demostración · Datos locales de Fuoco Lento guardados en este navegador.»** (con el botón **Restaurar demo**) y el negocio de ejemplo **Pizzeria Fuoco Lento**.
 
 En este modo no hay equipo vinculado: las vistas previas de una versión nueva y la alta calidad se simulan en unos segundos reutilizando el vídeo de ejemplo, y sus trabajos lo indican («Simulación de la demostración»). **Subir vídeo** también se simula: no guarda el archivo y la versión subida reproduce el vídeo de la versión sobre la que se subió, con sus avisos y solo los controles que no dependen de un plan. Las reglas y los errores de las versiones son los mismos que en la API.
 
@@ -64,14 +64,14 @@ El comando de lint ejecuta ESLint con los presets de Next y TypeScript. La prime
 
 ## Pantallas incluidas
 
-1. `/` — Landing pública
-2. `/auth/login` y `/auth/register` — Acceso y registro con Supabase Auth
-3. `/onboarding` — Asistente de alta (`POST /v1/businesses`) con «Lo dejo pendiente» → `business.pending`
-4. `/app` — Panel con selector de negocio, campañas, trabajos en vivo (Supabase Realtime con fallback a polling) y campana de notificaciones
-5. `/app/studio` y `/app/studio/[contentId]` — Inventario, campañas, historial, reproducción y descarga por URL firmada, disponibilidad local, QA, versiones (crear otra versión, trabajar en la actual, subir vídeo, usar esta versión) y alta calidad
-6. `/app/rules` — Reglas del negocio con origen, activación y alta manual
-7. `/app/chat` — Chat en streaming (`useChat`) contra `POST /v1/chat` con tarjetas enlazadas a piezas y trabajos
-8. `/app/calendar` — Calendario mensual y vista de lista
-9. `/app/website` — Generación de sitios Astro en el equipo vinculado, configuración de **Analítica web (Umami Cloud / autoalojado)** con inyección controlada de `<script defer>` y exportación del proyecto.
-10. `/app/analytics` — Panel en tres pestañas (**Resumen · Redes · Web**): gestión de `socialLinks`, conexiones gratuitas (YouTube API pública, OAuth Meta/TikTok e importación CSV nativa), gráficas con shadcn/Recharts, publicaciones enlazadas a Content Studio, tráfico web de Umami e informes editoriales.
-11. `/app/settings` — Perfil del negocio (incluidos enlaces de redes sociales), código de vinculación de repositorio (`marketing-os link --code XXXXXXXX`), dispositivos y modo de IA
+1. `/`, `/para/<vertical>`, `/documentacion` y `/legal/<documento>` — Landing pública, landings por sector (`pizzerias`, `restaurantes`, `cafeterias`, `talleres`, `peluquerias-barberias`, `panaderias`, `gimnasios`, `tiendas`), documentación integrada y páginas legales (`terminos`, `privacidad`, `cookies`, `aviso-legal`)
+2. `/auth/login`, `/auth/register` y `/auth/callback` — Acceso con passkey, contraseña, código o enlace mágico, invitado y proveedores OAuth configurables (`NEXT_PUBLIC_AUTH_PROVIDERS`).
+3. `/onboarding` — Asistente de alta en 5 pasos con **Rellenar con IA** (`POST /v1/onboarding/research`, MiniMax M4) y «Lo dejo pendiente» → `business.pending`.
+4. `/app` — Panel con selector de negocio, **Subir contenido** (navegador PUT/TUS o ruta del equipo vinculado), campañas, trabajos en vivo (Supabase Realtime con fallback a polling), búsqueda global (`Ctrl+K`), asistente lateral (`Ctrl+J`) y campana de notificaciones
+5. `/app/studio` y `/app/studio/[contentId]` — Inventario, campañas, historial, comparativa de revisiones, reproducción y descarga por URL firmada, disponibilidad local, QA, versiones (crear otra versión, trabajar en la actual, subir vídeo, usar esta versión), correcciones con aprendizaje de reglas y alta calidad
+6. `/app/rules` — Reglas del negocio con origen, ámbito, adjuntos visuales (`Así sí` / `Así no` / `Referencia`), activación y alta manual
+7. `/app/chat` — Chat a pantalla completa (`useChat`) contra `POST /v1/chat` con tarjetas de propuesta firmadas con confirmación y enlaces a Estudio
+8. `/app/calendar` — Calendario interactivo en vistas **Mes** y **Semana** (con arrastrar y soltar en escritorio y lista automática en pantallas estrechas)
+9. `/app/website` — Generación de sitios Astro en el equipo vinculado, configuración de **Analítica web (Umami Cloud / autoalojado)** con inyección controlada de `<script defer>` y descarga del ZIP privado
+10. `/app/analytics` — Panel **Resumen · Redes sociales · Web**: enlaces sociales (`socialLinks`), importación CSV/XLSX, conexiones YouTube pública y OAuth Meta/TikTok, extensión Chrome/Edge, respaldo `yt-dlp`/Instaloader, competencia, publicaciones enlazadas al Content Studio, informes y Umami.
+11. `/app/settings` — 9 secciones: negocio, marca, preferencias, apariencia, dispositivos y su estado/capacidades, extensión, integraciones y trabajadores en vivo, plan Hackathon, cómputo y cuenta.

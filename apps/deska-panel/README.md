@@ -4,11 +4,14 @@ Panel comunitario para consultar el inventario, seguir trabajos, revisar version
 
 ## Cargar el panel
 
-1. En Deska, abre **Marketplace → Yours → My panels → Create a panel → Load a folder**.
-2. Selecciona `apps/deska-panel`, la carpeta que contiene `panel.json`. Si Deska muestra **What to fix**, revisa ahí el resultado de sus comprobaciones.
-3. Añade el panel al canvas y permite el acceso al MCP del panel. Los avisos son opcionales.
-4. En una tarea de Deska, consulta `panels_connected` y pide al agente `get_panel_snapshot` del negocio. Envía el objeto `setSnapshot` a `set_snapshot` y cada elemento de `upsertContents` a `upsert_content` con el `businessId` de la proyección. Usa `focus_content` con el ID de una ficha para abrirla.
-5. Tras cambiar el manifiesto, vuelve a cargar la misma carpeta y consulta `panels_connected` para comprobar los esquemas activos. Mantener la ruta conserva el almacenamiento de desarrollo.
+Flujo recomendado para desarrollo: carga directamente `apps/deska-panel` en Deska (**Marketplace → Yours → My panels → Create a panel → Load a folder**). Así las entregas nuevas que el núcleo copie en `apps/deska-panel/media/` aparecen al recargar la misma carpeta, sin copiar el panel a otra ruta. `pnpm panel:release` es para compartir un paquete preparado; también puedes establecer `MOS_PANEL_DIR` en `extension/deska-panel`.
+
+1. Para compartir una copia empaquetada, desde la raíz ejecuta `pnpm panel:release`. El script limpia `extension/deska-panel/`, copia los archivos runtime (incluida `media/` si existe, hasta el presupuesto de 18 MB) y ejecuta `pnpm panel:check` sobre el resultado.
+2. En Deska, abre **Marketplace → Yours → My panels → Create a panel → Load a folder**.
+3. Selecciona `extension/deska-panel`, la carpeta generada con `panel.json` y los archivos de runtime (sin documentación ni herramientas de desarrollo). Si necesitas cargar el paquete directamente desde el código fuente con `media/` generada por `get_panel_snapshot`, `apps/deska-panel` también es cargable directamente al estar libre de archivos de desarrollo. Si Deska muestra **What to fix**, revisa ahí el resultado de sus comprobaciones.
+4. Añade el panel al canvas y permite el acceso al MCP del panel. Los avisos son opcionales.
+5. En una tarea de Deska, consulta `panels_connected` y pide al agente `get_panel_snapshot` del negocio. Envía el objeto `setSnapshot` a `set_snapshot` y cada elemento de `upsertContents` a `upsert_content` con el `businessId` de la proyección. Usa `focus_content` con el ID de una ficha para abrirla.
+6. Tras cambiar el manifiesto o los archivos del panel, vuelve a ejecutar `pnpm panel:release`, recarga la misma carpeta en Deska y consulta `panels_connected` para comprobar los esquemas activos. Mantener la ruta conserva el almacenamiento de desarrollo.
 
 **Try an action** ejecuta las mismas validaciones que una tarea. Para datos anidados como el snapshot usa una tarea. Si la lista de herramientas omite acciones (`withheld`), usa `panel_action` con el identificador de `panels_connected`. Los nombres de las herramientas directas llevan el prefijo `marketing_os__`. [Paneles locales en Deska](https://www.deska.dev/docs/panel-debugging) · [Acciones MCP](https://www.deska.dev/docs/panel-mcp)
 
@@ -28,7 +31,7 @@ Los ejemplos usan datos abreviados del banco local. El manifiesto declara los ca
 
 | Acción | Entrada de ejemplo | Resultado |
 | --- | --- | --- |
-| `set_snapshot` | `setSnapshot` de `get_panel_snapshot`, o `snapshot` de [dev/fixtures.js](dev/fixtures.js) | Reemplaza la vista del negocio. Los fotogramas se mandan por separado. |
+| `set_snapshot` | `setSnapshot` de `get_panel_snapshot`, o `snapshot` de [tools/deska-panel-dev/fixtures.js](../../tools/deska-panel-dev/fixtures.js) | Reemplaza la vista del negocio. Los fotogramas se mandan por separado. |
 | `upsert_content` | `{ ...card, businessId: "biz_fuoco", storyboardFiles }` | Actualiza una ficha con sus medios locales. |
 | `remove_content` | `{ "businessId": "biz_fuoco", "contentId": "cnt_fuoco_01" }` | Retira una ficha de la vista. |
 | `set_job` | `{ ...job, businessId: "biz_fuoco", status: "failed" }` | Actualiza estado, progreso y mensaje de un trabajo. |
@@ -39,12 +42,12 @@ Los ejemplos usan datos abreviados del banco local. El manifiesto declara los ca
 | `get_pending_decisions` | `{}` o `{ "businessId": "biz_fuoco", "afterDecisionId": 4 }` | Devuelve hasta tres decisiones, el negocio y `hasMore`. |
 | `ack_decisions` | `{ "businessId": "biz_fuoco", "decisions": [{ "contentId": "cnt_fuoco_01", "revision": 2, "decisionId": 5, "outcome": "applied" }] }` | Confirma resultados definitivos de la cola. |
 | `get_website_request` | `{}` | Devuelve `{ request: { businessId, requestedAt } }` si hay solicitud. |
-| `set_website` | `setWebsite` de `get_panel_snapshot`, o `website` de [dev/fixtures.js](dev/fixtures.js) | Actualiza el trabajo web y muestra su resultado o su error. |
-| `set_intake_preview` | `{ "businessId": "biz_fuoco", "requestId": "<requestId>", "manifest": "<sha256>", "total": 12, "files": [{ "name": "horno.mp4", "sizeBytes": 1048576 }] }` | Entrega la vista previa de la solicitud activa. Si la inspección falla, envía `error` en lugar de `manifest`, `total` y `files`. |
-| `set_intake_batch` | `{ "businessId": "biz_fuoco", "requestId": "<requestId>", "label": "Lote", "assetIds": [], "total": 12, "status": "processing", "progress": 0.5 }` | Muestra el progreso o el resultado de la importación. |
-| `set_intake_catalog` | `setIntakeCatalog` de `get_panel_snapshot` | Actualiza las campañas, los medios y los equipos para crear piezas. |
+| `set_website` | `setWebsite` de `get_panel_snapshot`, o `website` de [tools/deska-panel-dev/fixtures.js](../../tools/deska-panel-dev/fixtures.js) | Actualiza el trabajo web y muestra su resultado o su error. |
+| `set_intake_preview` | `{ "businessId": "biz_fuoco", "requestId": "<requestId>", "manifest": "<sha256>", "total": 12, "files": [{ "name": "horno.mp4", "sizeBytes": 1048576 }] }` | Entrega la vista previa de la carpeta local solicitada desde **Subir contenido**. Si la inspección falla, envía `error` en lugar de `manifest`, `total` y `files`. |
+| `set_intake_batch` | `{ "businessId": "biz_fuoco", "requestId": "<requestId>", "label": "Lote", "assetIds": [], "total": 12, "status": "processing", "progress": 0.5 }` | Muestra el progreso o el resultado de la importación, con los IDs importados al terminar. |
+| `set_intake_catalog` | `setIntakeCatalog` de `get_panel_snapshot` | Actualiza las campañas, los medios y los equipos del diálogo **Subir contenido**. |
 
-`panels_connected` lista las acciones en el orden de `panel.json` mientras caben en 8 KB. Las 15 no caben. `pnpm exec tsx apps/deska-panel/dev/validate-manifest.mjs` indica cuáles quedan fuera (`withheld`). Esas acciones se llaman igual con `panel_action` y con los campos de esta tabla.
+`panels_connected` lista las acciones en el orden de `panel.json` mientras caben en 8 KB. Las 15 no caben. `node tools/deska-panel-dev/validate-manifest.mjs` indica cuáles quedan fuera (`withheld`). Esas acciones se llaman igual con `panel_action` y con los campos de esta tabla.
 
 Una escritura responde `{ ok: true, revision }` o `{ ok: false, error }`. Su `revision` es la revisión del almacenamiento del panel. La revisión de una ficha es un número distinto. Las lecturas mantienen su forma de respuesta cuando devuelven un error. El panel muestra los errores de acción en español.
 
@@ -78,43 +81,50 @@ El Panel web se actualiza con Realtime o consultas periódicas. El panel de Desk
 
 ## Banco de pruebas en el navegador
 
+El banco de pruebas y los scripts de validación viven fuera del paquete del panel, en `tools/deska-panel-dev/`, para que `apps/deska-panel/` no contenga archivos de gestor de paquetes ni utilidades de desarrollo rechazadas por Deska.
+
 Desde la raíz, con Node 24, pnpm y FFmpeg. Pasa el `final.mp4` autorizado como origen de solo lectura.
 
 ```powershell
 pnpm install --frozen-lockfile
-node apps/deska-panel/dev/generate-media.mjs 'C:/Users/Aldea/Desktop/Deskathon/workspaces/fuoco-lento/campaigns/cmp_01M9HVSFDE64YKHKN7J2MGEPYS/contents/cnt_01M9HVSFDJ713KNY193AW061VN/revisions/2/final.mp4'
-node apps/deska-panel/dev/serve.mjs
+node tools/deska-panel-dev/generate-media.mjs '<ruta-absoluta-al-final.mp4>'
+node tools/deska-panel-dev/serve.mjs
 ```
 
 Abre `http://127.0.0.1:4173/dev/harness.html`. El selector cubre los 20 escenarios. Incluye arranque sin snapshot, carga, negocio sin contenidos, inventario con y sin miniaturas, lista de contenido, versión lista, versión en uso, preparando alta calidad, fallo de trabajo, decisión pendiente, cola, decisión no aplicada, reglas activas y desactivadas, error de vídeo, calendario, sitio web, fallo de almacenamiento, y el Inicio con datos y el del negocio real sin material. Usa `?caso=revision&solo=1` para mostrar solo el panel. **Reiniciar panel de prueba** repone los datos del escenario seleccionado.
 
 El SDK es simulado y guarda el estado de cada escenario en el navegador. El vídeo es un fragmento real de 5 s, en H.264 y AAC a 720 × 1280, con póster y dos fotogramas de las tomas de horno y preparación. **Entrada inválida**, **Leer decisiones** y **Confirmar decisión** permiten recorrer el protocolo desde el navegador. Para probar el aislamiento, encola una decisión, cambia al negocio B y vuelve al negocio A.
 
-### Validar y capturar
+### Validar, empaquetar y capturar
 
 ```powershell
 pnpm -r typecheck
 pnpm -r test
-pnpm exec tsx apps/deska-panel/dev/validate-manifest.mjs
-pnpm exec tsx --test apps/deska-panel/dev/state.test.mjs
+pnpm panel:check
+pnpm panel:release
+node tools/deska-panel-dev/validate-manifest.mjs
+pnpm exec tsx --test tools/deska-panel-dev/state.test.mjs
 
 $panelBrowser = 'node_modules/.mos-panel-browser'
 New-Item -ItemType Directory -Force $panelBrowser | Out-Null
-Copy-Item apps/deska-panel/.browser-runner/package.json,apps/deska-panel/.browser-runner/pnpm-lock.yaml $panelBrowser
+Copy-Item tools/deska-panel-dev/package.json,tools/deska-panel-dev/pnpm-lock.yaml $panelBrowser
 pnpm --dir $panelBrowser --ignore-workspace install --frozen-lockfile
-node apps/deska-panel/dev/browser.mjs
+node tools/deska-panel-dev/browser.mjs
 ```
 
-El ejecutor usa Chrome instalado o el Chromium de Playwright. Si necesitas instalar el segundo, ejecuta `pnpm --dir $panelBrowser --ignore-workspace exec playwright install chromium`. Usa `MOS_PANEL_BROWSER` para indicar otro ejecutable de Chromium. Las 72 capturas a 360, 480 y 1200 px se escriben en `dev/screenshots/new-york/`. En cada ancho incluyen los 20 escenarios, el formulario de cambios abierto y con error, y los dos Inicio en modo oscuro. Las capturas anteriores siguen en `dev/screenshots/`. El ejecutor comprueba desbordes, tamaño del reproductor, alineación de la tira y los botones, foco por teclado y reglas WCAG 2.1 A/AA de axe. También verifica los enlaces de Inicio y el foco en la vista de destino, las fechas imposibles del calendario, el cambio de día a medianoche, la reproducción, las decisiones, los errores de acciones y almacenamiento y el límite de tiempo. El recorrido de versiones (v1 en uso, crear v2, v1 sigue en uso, usar v2, v2 en uso) deja cinco capturas `versiones-*-480.png` en la misma carpeta. El recorrido de subida (ruta del vídeo, **Procesando vídeo**, v2 **Subida** con sus avisos, v2 en uso y una pieza con solo vídeos subidos) deja cinco capturas `subida-*-480.png`.
+- `pnpm panel:check` valida el manifiesto (15 acciones), comprueba que existen todos los archivos referenciados por `panel.json`, `index.html`, `panel.css` y los módulos JS, y falla ante archivos no permitidos (`package.json`, lockfiles, `node_modules/`, dotfiles, pruebas, mapas `.map` o extensiones fuera de la lista permitida por Deska).
+- `pnpm panel:release` limpia `extension/deska-panel/` (ignorada por Git), copia archivos runtime y `media/` cuando existe (máximo 18 MB), y ejecuta `panel:check` en modo estricto (sin archivos `.md`) sobre la carpeta generada. `panel:check` mantiene el límite de código de Deska de 20 MB.
 
-Para preparar el banco de pruebas como página independiente, ejecuta `node apps/deska-panel/dev/export-harness.mjs`. El paquete queda en `dev/artifact/`, con los medios incluidos y un manifiesto de canvas para revisión, reglas e inventario.
+El ejecutor usa Chrome instalado o el Chromium de Playwright. Si necesitas instalar el segundo, ejecuta `pnpm --dir $panelBrowser --ignore-workspace exec playwright install chromium`. Usa `MOS_PANEL_BROWSER` para indicar otro ejecutable de Chromium. Las 72 capturas a 360, 480 y 1200 px se escriben en `tools/deska-panel-dev/screenshots/new-york/`. En cada ancho incluyen los 20 escenarios, el formulario de cambios abierto y con error, y los dos Inicio en modo oscuro. Las capturas anteriores siguen en `tools/deska-panel-dev/screenshots/`. El ejecutor comprueba desbordes, tamaño del reproductor, alineación de la tira y los botones, foco por teclado y reglas WCAG 2.1 A/AA de axe. También verifica los enlaces de Inicio y el foco en la vista de destino, las fechas imposibles del calendario, el cambio de día a medianoche, la reproducción, las decisiones, los errores de acciones y almacenamiento y el límite de tiempo. El recorrido de versiones (v1 en uso, crear v2, v1 sigue en uso, usar v2, v2 en uso) deja cinco capturas `versiones-*-480.png` en la misma carpeta. El recorrido de subida (ruta del vídeo, **Procesando vídeo**, v2 **Subida** con sus avisos, v2 en uso y una pieza con solo vídeos subidos) deja cinco capturas `subida-*-480.png`.
 
-Para regenerar el manifiesto después de un cambio de contrato, ejecuta `pnpm exec tsx apps/deska-panel/dev/manifest.mjs --write`.
+Para preparar el banco de pruebas como página independiente, ejecuta `node tools/deska-panel-dev/export-harness.mjs`. El paquete queda en `tools/deska-panel-dev/artifact/`, con los medios incluidos y un manifiesto de canvas para revisión, reglas e inventario.
+
+Para regenerar el manifiesto después de un cambio de contrato, ejecuta `pnpm exec tsx tools/deska-panel-dev/manifest.mjs --write`.
 
 ## Límites
 
 - El panel usa los permisos `agent` y `notify` y los recursos de su propia carpeta. Los vídeos proceden de `media/` y usan los controles nativos. Las fuentes Fraunces, Plus Jakarta Sans y JetBrains Mono se sirven localmente y sus licencias OFL están en `fonts/`.
-- La carpeta del panel solo puede contener los tipos de archivo que admite Deska. Las dependencias del ejecutor de navegador viven en `.browser-runner/`, que Deska omite porque empieza por punto.
+- Deska admite solo las extensiones de paquete `.html`, `.js`, `.mjs`, `.css`, `.json`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.woff2`, `.md`, `.txt`, `.mp3`, `.ogg`, `.wav`, `.m4a`, `.mp4` y `.webm` (ignora dotfiles y `__MACOSX`, rechaza enlaces simbólicos, rutas en `__deska/`, archivos como `.yaml`, y limita el código a 20 MB y `panel.json` a 64 KB).
 - Deska admite hasta 16 acciones, 30 s por acción y 64 KiB de respuesta. El panel declara 15 y prepara una respuesta de fallo a los 27 s si el almacenamiento tarda. El manifiesto respeta la profundidad máxima de cuatro niveles y la paginación limita las respuestas de decisiones.
 - Marketing OS reserva hasta 18 MB de medios dentro de su presupuesto de paquete de 20 MB. Prioriza la ficha enfocada y conserva hasta tres juegos de vídeo, póster y fotogramas en la configuración predeterminada. El núcleo puede copiar una entrega reducida para el panel sin modificar el máster. Los archivos generados en `media/` quedan fuera de Git.
 - El núcleo envía los recuentos del inventario y sus reglas activas. La proyección del panel admite hasta seis `inventory.thumbnailFiles` locales y reglas con `active: false` cuando el agente dispone de esos datos.

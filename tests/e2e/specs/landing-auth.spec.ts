@@ -11,16 +11,18 @@ test("the business selector changes the reel and editorial workflow", async ({ p
   await expect(page).toHaveURL(/\/para\/talleres$/);
   await expect(page.getByRole("heading", { name: /Enseña la reparación/ })).toBeVisible();
   await expect(page.getByText("Ejemplo ilustrativo").first()).toBeVisible();
-  const gallery = page.getByRole("group", { name: "Pasos en el estudio" });
-  await expect(gallery.getByRole("radio", { name: "Panel" })).toBeChecked();
-  await gallery.getByRole("radio", { name: "Panel" }).focus();
+  const journeyTabs = page.getByRole("tablist", { name: "Recorrido del lote grabado al reel publicado" });
+  await expect(journeyTabs.getByRole("tab", { name: /Importar material/ })).toHaveAttribute("aria-selected", "true");
+  await journeyTabs.getByRole("tab", { name: /Importar material/ }).focus();
   await page.keyboard.press("ArrowRight");
-  await expect(gallery.getByRole("radio", { name: "Estudio" })).toBeChecked();
-  await expect(gallery.getByText("Así detectamos el desgaste", { exact: true })).toBeVisible();
-  await gallery.locator('label[for="lp-view-rules"]').click();
-  await expect(gallery.getByText(/Descarta tomas donde se lean matrículas/).first()).toBeVisible();
-  await gallery.locator('label[for="lp-view-chat"]').click();
-  await expect(gallery.getByRole("blockquote")).toHaveText(/cambia el primer plano/i);
+  await expect(journeyTabs.getByRole("tab", { name: /Plan de edición/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Así detectamos el desgaste", { exact: true }).first()).toBeVisible();
+  await journeyTabs.getByRole("tab", { name: /Corrección → regla/ }).click();
+  await expect(page.getByText(/Descarta tomas donde se lean matrículas/).first()).toBeVisible();
+  await expect(page.getByRole("blockquote")).toHaveText(/cambia el primer plano/i);
+  await page.locator(".lp-journey-panel.is-active").evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
   expect((await makeAxeBuilder().analyze()).violations).toEqual([]);
 
   await nav.getByText("Taller mecánico", { exact: true }).first().click();
@@ -62,7 +64,7 @@ test("footer leads to each legal page and the public sitemap lists the verticals
 
 test("only configured OAuth providers render and Supabase receives a PKCE authorization request", async ({ page, makeAxeBuilder }) => {
   await page.goto("/auth/login");
-  await expect(page.getByRole("button", { name: /^Continuar con/ })).toHaveCount(0);
+  await expect(page.getByTestId("auth-oauth-section").getByRole("button")).toHaveCount(0);
   await page.goto(`${authURL}/auth/login?next=%2Fapp%2Fstudio`);
 
   for (const provider of ["Google", "Discord", "GitHub", "Apple"]) {
@@ -108,7 +110,7 @@ test("magic links use PKCE and only registration can create a user", async ({ pa
   for (const [mode, title] of [["login", "Entra a tu estudio"], ["register", "Crea tu cuenta"]]) {
     await page.goto(`${authURL}/auth/${mode}?next=%2Fapp%2Fstudio`);
     await expect(page.getByRole("heading", { name: title, level: 1 })).toBeVisible();
-    await page.getByRole("button", { name: "Usar un enlace mágico" }).click();
+    await page.getByRole("button", { name: "Enlace mágico" }).click();
     await expect(page.getByLabel("Contraseña", { exact: true })).toHaveCount(0);
     await page.getByLabel("Correo electrónico").fill("demo@example.test");
     const request = page.waitForRequest((request) => request.url().startsWith(`${otpURL}?`) && request.method() === "POST");

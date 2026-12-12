@@ -5,6 +5,7 @@ import {
   ExtensionExternalRequest as ExternalRequest,
 } from "@mos/schemas/analytics-ingest";
 import { ApiError, config, pair } from "./api.ts";
+import { collectClientMetadata } from "./client-metadata.ts";
 import { collect, saveRun, showBadge } from "./collection.ts";
 import { DAY_MS, localDay, nextDailySlot } from "./scheduling.ts";
 import {
@@ -56,7 +57,15 @@ const ready = (async () => {
 
 function summary(state: LocalState) {
   const latest = state.connection ? state.history?.[0] : undefined;
-  return { paired: Boolean(state.connection), lastRunAt: latest?.finishedAt ?? null, lastResults: latest?.results ?? [] };
+  const client = collectClientMetadata();
+  return {
+    paired: Boolean(state.connection),
+    lastRunAt: latest?.finishedAt ?? null,
+    lastResults: latest?.results ?? [],
+    version: client.extensionVersion,
+    browser: client.browser,
+    os: client.os,
+  };
 }
 
 function uiState(state: LocalState): UiState {

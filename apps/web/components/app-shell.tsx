@@ -26,7 +26,7 @@ import { toast } from "sonner";
 import { Toaster, usesToastDock } from "@/components/ui/sonner";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { GlobalSearch } from "@/components/global-search";
-import { AssistantDrawer, AssistantDrawerProvider, AssistantTrigger } from "@/components/assistant/assistant-drawer";
+import { AssistantDrawer, AssistantDrawerProvider, AssistantTrigger, useAssistantDocked } from "@/components/assistant/assistant-drawer";
 import {
   ErrorBanner,
   LoadingSkeleton,
@@ -184,6 +184,7 @@ function AppSidebar({
     markNotificationRead,
   } = useWorkspace();
   const { isMobile, setOpenMobile, state } = useSidebar();
+  const assistantDocked = useAssistantDocked();
   const [notifOpen, setNotifOpen] = React.useState(false);
 
   React.useEffect(() => {
@@ -309,7 +310,9 @@ function AppSidebar({
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                {group.items.map((item) => {
+                {group.items
+                  .filter((item) => !(assistantDocked && item.href === "/app/chat"))
+                  .map((item) => {
                   const Icon = item.icon;
                   const active = isActiveNav(item.href);
                   return (

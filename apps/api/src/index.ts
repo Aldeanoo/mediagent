@@ -3,6 +3,7 @@ import { ObjectStorage, SupabaseStorageProvider } from "@mos/storage";
 import { createClient } from "@supabase/supabase-js";
 import { serve } from "@hono/node-server";
 import { minimaxChat } from "./chat.ts";
+import { minimaxOnboardingResearch } from "./onboarding-research.ts";
 import { LocalWorkspaceAnalyticsStore } from "@mos/analytics";
 import { Workspace, WorkspaceError } from "@mos/workspace";
 import { createAnalyticsService } from "./analytics-service.ts";
@@ -72,8 +73,10 @@ const verifyUser = devToken
 const minimaxConfig = { apiKey: process.env.MINIMAX_API_KEY, baseURL: process.env.MINIMAX_BASE_URL, model: process.env.MINIMAX_MODEL };
 const app = createApp({
   repo, verifyUser,
+  databaseKind: supabase ? "supabase" : connection ? "postgres" : "memory",
   analyticsService,
   chat: minimaxChat({ ...minimaxConfig, label: process.env.MINIMAX_MODEL_LABEL }),
+  onboardingResearch: minimaxOnboardingResearch(minimaxConfig),
   revisionPlanner: minimaxRevisionPlanner(minimaxConfig),
   storage, compute,
   webOrigin: process.env.MOS_WEB_ORIGIN || undefined,
