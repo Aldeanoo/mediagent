@@ -1,6 +1,8 @@
 import { isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
-import { mediaEngine } from "@mos/media-engine";
+import { rm } from "node:fs/promises";
+import { withDiskLock } from "@mos/workspace";
+import { analyzeReference, mediaEngine, referenceDirectory } from "@mos/media-engine";
 import {
   AssetId, EditPlan, Job, type IntakeDerivative, type MediaAsset, type MediaEngine, type ProgressFn, type RenderContext,
 } from "@mos/schemas";
@@ -11,6 +13,7 @@ export interface LocalWorkerDeps {
   getRenderContext?(job: Job): Promise<RenderContext>;
   uploadWebsite?(archive: string, sizeBytes: number): Promise<void>;
   uploadIntakeDerivative?(assetId: string, kind: IntakeDerivative, path: string): Promise<number | undefined>;
+  fetchReferenceUpload?: (destination: string, signal: AbortSignal) => Promise<void>;
   onProgress?: ProgressFn;
   signal?: AbortSignal;
   engine?: MediaEngine;
@@ -45,6 +48,16 @@ export async function runJob(input: Job, deps: LocalWorkerDeps) {
   const inventory = join(workspaceDir, "inventory");
 
   switch (job.type) {
+    case "analyze_reference":
+      return withDiskLock(join(workspaceDir, ".references.sqlite"), () => analyzeReference(workspaceDir, job.input,
+        { signal, onProgress, fetchUpload: deps.fetchReferenceUpload }));
+    case "delete_reference": {
+      const directory = referenceDirectory(workspaceDir, String(job.input.referenceId));
+      return withDiskLock(join(workspaceDir, ".references.sqlite"), async () => {
+        await rm(directory, { recursive: true, force: true });
+        return { deleted: true };
+      });
+    }
     case "analytics_public_sync": {
       const { collectPublicAnalytics } = await import("./public-analytics.ts");
       return collectPublicAnalytics(job, deps);

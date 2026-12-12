@@ -43,11 +43,11 @@ export async function hashFile(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
-export async function readMedia(path: string, signal?: AbortSignal): Promise<ProbeJson> {
+export async function readMedia(path: string, signal?: AbortSignal, container?: "mov" | "matroska"): Promise<ProbeJson> {
   requireAbsolute(path);
   return JSON.parse(await run(ffprobe, [
     "-v", "error", ...mediaInput, "-show_format", "-show_streams", "-show_stream_groups",
-    "-of", "json", "-i", path,
+    "-of", "json", ...(container ? ["-f", container] : []), "-i", path,
   ], { signal })) as ProbeJson;
 }
 
