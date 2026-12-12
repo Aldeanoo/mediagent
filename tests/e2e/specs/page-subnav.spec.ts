@@ -92,10 +92,16 @@ test("legacy Umami links land below the sticky navigation", async ({ page }) => 
   await expect(bar.getByRole("link", { name: "Analítica web" })).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL("/app/website?qa=kept&tab=umami#umami");
   await expect.poll(() => page.locator("#umami").evaluate((anchor) => {
-    const barBottom = document.querySelector('[data-slot="page-subnav"]')!.getBoundingClientRect().bottom;
+    const header = document.querySelector("header:has([aria-label='Alternar barra lateral'])")!;
+    const bar = document.querySelector('[data-slot="page-subnav"]')!.getBoundingClientRect();
+    const headerBounds = header.getBoundingClientRect();
     const top = anchor.getBoundingClientRect().top;
-    return top >= barBottom - 1 && top < window.innerHeight;
-  })).toBe(true);
+    return {
+      anchorBelowBar: top >= bar.bottom - 1 && top <= bar.bottom + 20,
+      headerPinned: Math.abs(headerBounds.top) < 1 && bar.top >= headerBounds.bottom - 1,
+      scrolledToAnchor: header.parentElement!.scrollTop > 0,
+    };
+  })).toEqual({ anchorBelowBar: true, headerPinned: true, scrolledToAnchor: true });
 });
 
 test("the Panel still links to editorial memory and shows sync status", async ({ page }) => {
