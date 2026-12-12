@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 
 const consoleViews = [
   { path: "/app", tabs: ["campaigns", "activity", "notifications"] },
-  { path: "/app/studio", tabs: ["campaigns", "inventory"] },
-  { path: "/app/studio/cnt_01M9HVSFDJ713KNY193AW061VN", tabs: ["review", "qa", "rules", "storyboard", "plan"] },
+  { path: "/app/studio", tabs: ["campaigns", "inventory", "styles"] },
+  { path: "/app/studio/cnt_01M9HVSFDJ713KNY193AW061VN", tabs: ["review", "qa", "style", "rules", "storyboard", "plan"] },
   { path: "/app/settings", tabs: ["profile", "brand", "preferences", "appearance", "devices", "extension", "repo", "compute", "account"] },
   { path: "/app/rules", tabs: ["all", "onboarding", "learned", "video", "copy"] },
   { path: "/app/calendar", tabs: ["month", "week", "agenda"] },
