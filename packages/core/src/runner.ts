@@ -8,6 +8,8 @@ import {
 } from "@mos/schemas";
 import { Workspace, WorkspaceError, nowIso, tryDiskLock, writeJson } from "@mos/workspace";
 import { assertRenderFile, bindRenderInputs, digestRenderData } from "@mos/media-engine";
+import { ReferenceError } from "@mos/media-engine";
+import { runStyleReference } from "./style-references.ts";
 import { getEngine } from "./engine.ts";
 import { activePreviewJob, importFiles, releaseRendering, withReviewLock } from "./ops.ts";
 import { buildWebsite } from "./website.ts";
@@ -163,6 +165,7 @@ async function settleRender(ws: Workspace, kind: RenderKind, input: RenderJobInp
 }
 
 export const HANDLERS: Partial<Record<Job["type"], Handler>> = {
+  analyze_reference: runStyleReference,
   import: async (ws, job, progress) => {
     const files = (job.input.files as string[]) ?? [];
     const r = await importFiles(ws, files, progress, { validatePath: job.input.validatePath === true });
@@ -399,10 +402,14 @@ async function executeJob(ws: Workspace, job: Job): Promise<Job> {
     clearInterval(heartbeat);
     await pending;
     const err = e as Error & { code?: string };
+    if (job.type === "analyze_reference") {
+      const current = await ws.job(job.id);
+      if (current.status === "cancelled") return current;
+    }
     await releaseFailedPreview(ws, job);
     return ws.updateJob(job.id, { status: "failed", error: {
       code: err.code ?? "failed", message: err.message.slice(0, 2000),
-      retryable: claimed.attempts < claimed.maxAttempts &&
+      retryable: claimed.attempts < claimed.maxAttempts && (!(err instanceof ReferenceError) || err.retryable) &&
         ![...UPLOAD_FINAL_ERRORS, "invalid_plan", "qa_failed", "stale_revision", "render_inputs_missing", "invalid_render_inputs",
           "invalid_job_input", "uploaded_version"].includes(err.code ?? ""),
     } }, ownership);

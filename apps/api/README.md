@@ -37,7 +37,7 @@ Para una prueba local sin credenciales de nube, configura `MOS_DEV_TOKEN` y úsa
 
 ## Migraciones y seed
 
-1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `013_version_uploads.sql` inclusive.
+1. En el **SQL Editor** de Supabase, ejecuta las migraciones de `supabase/migrations` en orden, hasta `014_style_references.sql` inclusive.
 2. Crea el bucket privado `marketing-os` en Storage, con el límite de tu proyecto (50 MB en el plan gratuito) ([Supabase](../../supabase/README.md)).
 3. Para cargar el negocio ficticio en una base aislada, ejecuta `supabase/seed.sql` precedido de `SET mos.seed_user_id = 'UUID_DE_UN_USUARIO_DE_AUTH';` en la misma sesión. Incluye marca, reglas, una campaña, borradores y una propuesta de calendario con el ID del espacio de Fuoco Lento.
 4. Configura la URL y las dos claves de Supabase en el `.env` de la raíz y arranca con `pnpm --filter @mos/api start`.

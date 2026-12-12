@@ -1,7 +1,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, parse, relative, resolve, sep } from "node:path";
-import { LocalFolderPath } from "@mos/schemas";
+import { LocalFolderPath, StyleReferenceId } from "@mos/schemas";
 import { WorkspaceError } from "@mos/workspace";
 
 const windows = process.platform === "win32";
@@ -36,6 +36,12 @@ function allowed(path: string) {
   return ["/mnt", "/media", "/Volumes"].some((root) => inside(root, path));
 }
 
+export function isPrivateReferencePath(path: string) {
+  const segments = path.split(sep);
+  return segments.some((segment, index) => segment.toLowerCase() === "references" &&
+    StyleReferenceId.safeParse(segments[index + 1]).success);
+}
+
 function rejected() {
   return new WorkspaceError("invalid", "La ruta está fuera de las carpetas permitidas o apunta a una carpeta protegida.");
 }
@@ -54,6 +60,9 @@ export async function validateLocalSource(path: string, kind: "directory" | "fil
   const canonical = await realpath(absolute).catch(() => undefined);
   if (!canonical) throw new WorkspaceError("not_found", "La ruta no existe o el trabajador no tiene acceso.");
   if (relative(absolute, canonical) !== "" || protectedPath(canonical) || !allowed(canonical)) throw rejected();
+  if (isPrivateReferencePath(canonical)) {
+    throw new WorkspaceError("invalid", "El vídeo de referencia y sus derivados son privados y no se pueden importar.");
+  }
   const info = await lstat(canonical);
   if (info.isSymbolicLink() || (kind === "directory" ? !info.isDirectory() : !info.isFile() || info.nlink > 1)) {
     throw new WorkspaceError("invalid", "Selecciona una carpeta o archivo multimedia regular del equipo.");
