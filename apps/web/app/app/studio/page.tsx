@@ -237,19 +237,19 @@ function BusinessStudio({
         description="Revisa tus piezas, compara revisiones de vídeo y aprueba el video final."
         actions={
           <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" onClick={() => setCreatingCampaign(true)}>
-            <Plus aria-hidden="true" data-icon="inline-start" /> Crear campaña
-          </Button>
-          <IntakeActions businessId={businessId} jobs={jobs}
-            onChange={() => { void loadAssets(); void refreshAll(); }}
-            onCampaignCreated={handleCampaignCreated}
-            onCreated={(item) => {
-              nav.select("campaigns");
-              setSelectedCampaignId(item.campaignId);
-              setSelectedContentId(item.id);
-              refreshCampaignContents();
-              void loadCampaigns();
-            }} />
+            <Button type="button" variant="outline" onClick={() => setCreatingCampaign(true)}>
+              <Plus aria-hidden="true" data-icon="inline-start" /> Crear campaña
+            </Button>
+            <IntakeActions businessId={businessId} jobs={jobs}
+              onChange={() => { void loadAssets(); void refreshAll(); }}
+              onCampaignCreated={handleCampaignCreated}
+              onCreated={(item) => {
+                nav.select("campaigns");
+                setSelectedCampaignId(item.campaignId);
+                setSelectedContentId(item.id);
+                refreshCampaignContents();
+                void loadCampaigns();
+              }} />
           </div>
         }
       />
