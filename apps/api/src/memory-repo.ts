@@ -42,8 +42,25 @@ class MemoryTransaction implements Transaction {
   async list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage) {
     const rows = [...this.state.rows.values()].filter((row) => row.entity === entity
       && businessIds.includes(row.businessId) && (!since || time(row.updatedAt) > time(since))
-      && (!until || time(row.updatedAt) <= time(until)) && (!page?.after || row.id > page.after)) as Row<E>[];
+      && (!until || time(row.updatedAt) <= time(until))
+      && (!page?.after || (page.order === "updatedAt" && page.afterStamp
+        ? (page.descending ? row.updatedAt < page.afterStamp || (row.updatedAt === page.afterStamp && row.id < page.after)
+          : row.updatedAt > page.afterStamp || (row.updatedAt === page.afterStamp && row.id > page.after))
+        : row.id > page.after))) as Row<E>[];
+    if (page?.order === "updatedAt") {
+      rows.sort((a, b) => {
+        const order = a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id);
+        return page.descending ? -order : order;
+      });
+      return rows.slice(0, page.limit);
+    }
     return page ? rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).slice(0, page.limit) : rows;
+  }
+
+  async latestWebsiteBuildJob(businessId: string) {
+    const rows = await this.list("job", [businessId]);
+    return rows.filter(({ data }) => data.type === "build_website")
+      .sort((a, b) => b.data.createdAt.localeCompare(a.data.createdAt) || b.id.localeCompare(a.id))[0];
   }
 
   async put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null) {

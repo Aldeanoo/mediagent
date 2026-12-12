@@ -12,12 +12,17 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
     "test:e2e": "pnpm --filter @mos/e2e test:e2e",
+    "bench:data": "tsx tools/bench/data.ts",
+    "bench:ai": "node tools/bench/with-lock.mjs",
+    "bench:web": "node tools/bench/with-lock.mjs web",
     "lint": "pnpm -r --if-present lint",
     "skills": "node scripts/link-skills.mjs",
     "mcp": "pnpm --filter @mos/mcp start",
     "extension:release": "node scripts/extension-release.mjs",
+    "bench:media": "node tools/bench/media-bench.mjs",
     "panel:check": "node tools/deska-panel-dev/check-panel.mjs",
     "panel:release": "node tools/deska-panel-dev/release-panel.mjs",
+    "bench:import": "tsx tools/bench/import.ts",
     "postinstall": "node scripts/link-skills.mjs"
   },
   "devDependencies": {

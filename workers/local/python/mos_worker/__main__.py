@@ -44,7 +44,13 @@ def main():
     transcribe.add_argument("--out", required=True)
     guard = commands.add_parser("guard")
     guard.add_argument("--manifest", type=Path, required=True)
+    commands.add_parser("whisper-server")
     args = parser.parse_args()
+    if args.command == "whisper-server":
+        from .whisper_server import main as serve_whisper
+
+        serve_whisper()
+        return
     if args.command == "transcribe":
         identifier = args.asset_id or asset_id()
         if not re.fullmatch(r"ast_[0-9A-HJKMNP-TV-Z]{26}", identifier):

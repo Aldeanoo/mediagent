@@ -284,12 +284,12 @@ export function createServer(): McpServer {
 
   server.registerTool(
     "list_media",
-    { description: "List inventory assets with technical facts, derived files and analysis.", inputSchema: { ...businessArg, kind: z.enum(["video", "photo", "live-photo-motion", "audio", "other"]).optional(), analyzed: z.boolean().optional(), minDurationSec: z.number().optional(), limit: z.number().int().max(500).default(100) } },
+    { description: "List inventory assets with technical facts, derived files and analysis. Set limit to request a partial list.", inputSchema: { ...businessArg, kind: z.enum(["video", "photo", "live-photo-motion", "audio", "other"]).optional(), analyzed: z.boolean().optional(), minDurationSec: z.number().optional(), limit: z.number().int().min(1).max(500).optional() } },
     safe(async ({ business, kind, analyzed, minDurationSec, limit }) => {
       const w = await ws(business);
-      const list = (await w.assets())
-        .filter((a) => (!kind || a.kind === kind) && (analyzed === undefined || !!a.analysis === analyzed) && (!minDurationSec || (a.probe.durationSec ?? 0) >= minDurationSec))
-        .slice(0, limit)
+      const assets = (await w.assets())
+        .filter((a) => (!kind || a.kind === kind) && (analyzed === undefined || !!a.analysis === analyzed) && (!minDurationSec || (a.probe.durationSec ?? 0) >= minDurationSec));
+      const list = (limit === undefined ? assets : assets.slice(0, limit))
         .map((a) => ({ id: a.id, file: a.fileName, kind: a.kind, durationSec: a.probe.durationSec, size: `${a.probe.width}x${a.probe.height}`, fps: a.probe.fps, hdr: a.probe.hdr, hasAudio: a.probe.hasAudio, capturedAt: a.probe.capturedAt, derived: a.derived, analysis: a.analysis ? { description: a.analysis.description, tags: a.analysis.tags, quality: a.analysis.quality, moments: a.analysis.moments } : undefined }));
       return ok({ count: list.length, assets: list, summary: await inventorySummary(w) });
     }),
@@ -479,11 +479,11 @@ export function createServer(): McpServer {
   // ===== Organization =====
   server.registerTool(
     "get_job_status",
-    { description: "Status/progress/result of jobs.", inputSchema: { ...businessArg, jobIds: z.array(z.string()).optional().describe("Default: active and recent jobs") } },
+    { description: "Status, progress, and result of jobs. Omitting jobIds returns every job for the business.", inputSchema: { ...businessArg, jobIds: z.array(z.string()).optional().describe("Omit to list every job for the business") } },
     safe(async ({ business, jobIds }) => {
       const w = await ws(business);
       start(w);
-      const jobs = jobIds?.length ? await Promise.all(jobIds.map((id) => w.job(id))) : (await w.jobs()).slice(-30);
+      const jobs = jobIds?.length ? await Promise.all(jobIds.map((id) => w.job(id))) : await w.jobs();
       return ok({ jobs: jobs.map(jobView) });
     }),
   );

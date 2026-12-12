@@ -97,6 +97,7 @@ export class SyncClient {
       pending.set(reference(change), change);
     }
     queue.pending = [...pending.values()];
+    if (queue.pending.length === 0) return { applied: [], conflicts: [] };
     await this.save(queue);
     const result: PushResponse = { applied: [], conflicts: [] };
     const snapshot = queue.pending.slice();
