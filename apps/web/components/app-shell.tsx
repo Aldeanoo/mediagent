@@ -693,7 +693,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   if (!isMock && fullScreen && !authenticated) {
-    return <main className="flex h-dvh min-h-72 flex-col">{children}</main>;
+    return <main className="flex min-h-dvh flex-col">{children}</main>;
   }
 
   if (!isMock && (!authChecked || (!authenticated && !error))) {
@@ -833,8 +833,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             tabIndex={-1}
             className={cn(
               "flex-1 min-w-0 outline-none",
-              // The minimum height lets very short viewports scroll instead of clipping the composer.
-              fullScreen ? "flex min-h-72 flex-col" : "px-4 py-6 sm:px-6 lg:px-8",
+              fullScreen ? "flex flex-col" : "px-4 py-6 sm:px-6 lg:px-8",
               fluid && "workspace-fluid @container 2xl:px-10",
             )}
           >

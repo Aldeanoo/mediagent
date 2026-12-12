@@ -51,9 +51,24 @@ test("opens with Ctrl+J, streams, docks, confirms a proposal and shows the quota
   await expect(drawer).toBeHidden();
   await expect(page.getByRole("button", { name: "Asistente", exact: true })).toBeFocused();
   await page.goto("/app/chat");
-  await expect(page.getByRole("heading", { name: "Chat", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Asistente del proyecto", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Asistente del proyecto" })).toBeVisible();
   await expect(page.getByText("Confirmada en el ensayo")).toBeVisible();
+});
+
+test("chat page keeps every control reachable on a short viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.goto("/app/chat");
+  const composer = page.getByRole("textbox", { name: "Escribe un mensaje" });
+  await composer.fill("uno\ndos\ntres\ncuatro\ncinco\nseis");
+
+  // A real wheel gesture: scrollIntoView would also move containers the user cannot scroll.
+  await page.mouse.move(840, 385);
+  await page.mouse.wheel(0, 2000);
+  await expect(page.getByRole("button", { name: "Sobre Marketing OS" })).toBeInViewport({ ratio: 1 });
+
+  await page.setViewportSize({ width: 1920, height: 934 });
+  await expect.poll(() => page.locator("#main-content").evaluate((main) =>
+    main.parentElement!.scrollHeight - main.parentElement!.clientHeight)).toBe(0);
 });
 
 test("mobile assistant fills the screen and supports Escape and axe", async ({ page, makeAxeBuilder }) => {
