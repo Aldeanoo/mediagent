@@ -1,7 +1,7 @@
 ﻿import { mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import sharp from "sharp";
-import type { Brand, Business, Calendar, ContentItem, Deliverable, MediaAsset, Preferences, Revision } from "@mos/schemas";
+import { MAX_VERSION_UPLOAD_BYTES, type Brand, type Business, type Calendar, type ContentItem, type Deliverable, type MediaAsset, type Preferences, type Revision } from "@mos/schemas";
 import type { Workspace } from "@mos/workspace";
 import type { BrandTheme, GenerateSiteOptions, SiteMediaItem } from "./types.ts";
 import type { PreparedMediaBundle } from "./mapper.ts";
@@ -11,7 +11,8 @@ export const DEFAULT_MAX_VIDEO_BYTES = 8_000_000;
 const MAX_IMAGE_EDGE = 1600;
 const MAX_IMAGE_BYTES = 1_000_000;
 const MAX_IMAGE_SOURCE_BYTES = 32_000_000;
-const MAX_VIDEO_SOURCE_BYTES = 512_000_000;
+/** The largest final file a version can have: an uploaded video (or its conversion) may reach it. */
+const MAX_VIDEO_SOURCE_BYTES = MAX_VERSION_UPLOAD_BYTES;
 const MAX_GALLERY_ITEMS = 6;
 const VIDEO_EXTS = new Set([".mp4", ".webm", ".mov", ".m4v"]);
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp", ".avif"]);

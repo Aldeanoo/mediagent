@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { newId } from "@mos/schemas";
+import { MAX_VERSION_UPLOAD_BYTES, newId } from "@mos/schemas";
 import { Workspace } from "@mos/workspace";
 import { generateSite } from "../src/generator.ts";
 import { previewSite } from "../src/preview.ts";
@@ -394,5 +394,49 @@ describe("generateSite & previewSite", () => {
     expect(disabledHtml).toContain('type="application/ld+json"');
     expect(disabledHtml).not.toContain("data-website-id");
     expect(disabledHtml).not.toContain("cloud.umami.is/script.js");
+  }, 60_000);
+  it("puts a final file as large as an uploaded version may be on the website", async () => {
+    const root = await makeTempDir("mos-web-large-ws-");
+    const ws = await Workspace.create(
+      {
+        business: {
+          slug: "large-reel", name: "Forno", isExample: false, sector: "Pizzería", offering: "Pizza",
+          location: { city: "Madrid", country: "España" }, languages: { ui: "es", content: "es" },
+          goals: [], channels: ["website"], contact: { social: {} }, pending: [],
+        },
+        brand: { tone: "Cercano", colors: ["#B3261E", "#F4E9D8", "#2E2A24"], fonts: { heading: "Fraunces", body: "Nunito" } },
+      },
+      root,
+    );
+    const campaign = await ws.createCampaign({ title: "Otoño", objective: "Cenas" });
+    const content = await ws.createContent({ campaignId: campaign.id, kind: "reel", title: "Subida grande", platforms: ["website"] });
+    const { revision, dir } = await ws.createRevision(content.id, {});
+    const videoAbs = join(dir, "final.mp4");
+    execFileSync(process.env.MOS_FFMPEG ?? "ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=180x320:r=24:d=2",
+      "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", videoAbs,
+    ]);
+    // A trailing MP4 `free` box pads the file to the version upload limit without changing its frames.
+    const { size } = await stat(videoAbs);
+    const padding = MAX_VERSION_UPLOAD_BYTES - size;
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(padding);
+    header.write("free", 4, "latin1");
+    await appendFile(videoAbs, header);
+    await truncate(videoAbs, MAX_VERSION_UPLOAD_BYTES);
+    const relBase = `campaigns/${campaign.id}/contents/${content.id}/revisions/1`;
+    await ws.updateRevision(content.id, revision.id, (value) => ({
+      ...value,
+      final: {
+        id: newId("deliverable"), revisionId: revision.id, kind: "final", path: `${relBase}/final.mp4`, location: "local",
+        mime: "video/mp4", width: 180, height: 320, durationSec: 2, sizeBytes: MAX_VERSION_UPLOAD_BYTES,
+        sha256: "b".repeat(64), createdAt: new Date().toISOString(),
+      },
+    }));
+    await ws.updateContent(content.id, (value) => ({ ...value, status: "ready", inUseRevisionId: revision.id }));
+
+    const built = await generateSite({ workspaceDir: root, businessSlug: "large-reel", outDir: ws.p("website", "generated"), options: { skipBuild: true } });
+    expect(built.warnings.filter((warning) => warning.includes("Subida grande"))).toEqual([]);
+    expect(built.site.hero.media?.videoSrc).toMatch(/^media\/.*\.mp4$/);
   }, 60_000);
 });
