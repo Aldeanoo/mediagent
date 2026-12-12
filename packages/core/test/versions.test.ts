@@ -1,11 +1,16 @@
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MediaEngine, RenderKind } from "@mos/schemas";
 import { hashFile } from "@mos/media-engine";
 import { buildPanelSnapshot, kickRunner, proposeRevision, requestChanges, retryLocalJob, runOne, setEngine, useRevision } from "../src/index.ts";
 import { fakeEngine, fixture } from "./support.ts";
+
+// Each test drives a workspace on disk through several renders: about 1,300 file operations for the
+// heaviest one, with no lock retries or sleeps. Alone it takes up to ~1.2 s; while the whole repo runs its
+// suites in parallel (the CI command) the same I/O ran past 5 s.
+vi.setConfig({ testTimeout: 20_000 });
 
 type Render = MediaEngine["render"];
 
