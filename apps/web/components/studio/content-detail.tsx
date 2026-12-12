@@ -561,7 +561,10 @@ export function ContentDetail({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => void loadContent(true)}
+          onClick={() => {
+            void loadContent(true);
+            onDataChanged?.();
+          }}
           disabled={actionBusy}
           className="shrink-0 self-start"
         >

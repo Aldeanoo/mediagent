@@ -156,6 +156,22 @@ it("offers to retry the high quality render after it failed and asks for it agai
   await waitFor(() => expect(api.useRevision).toHaveBeenCalledExactlyOnceWith(content.id, DEMO_IDS.revOven1));
 });
 
+it("refreshes the related jobs so a failed HQ render can be retried without realtime", async () => {
+  const content = demoContent({ pendingUseRevisionId: DEMO_IDS.revOven1 });
+  const queued = finalJob(DEMO_IDS.revOven1, { status: "queued" });
+  const failed: Job = { ...queued, status: "failed", error: { code: "qa_failed", message: "Falló", retryable: false } };
+  vi.mocked(api.getContent).mockResolvedValue({ content, revisions: demoRevisions() });
+  vi.mocked(api.deliverableUrl).mockResolvedValue({ location: "local" });
+  const props = { contentId: content.id, businessId: content.businessId, rules: [], initialRevisionId: DEMO_IDS.revOven1 };
+  const refresh = vi.fn(() => view.rerender(<ContentDetail {...props} jobs={[failed]} onDataChanged={refresh} />));
+  const view = render(<ContentDetail {...props} jobs={[queued]} onDataChanged={refresh} />);
+  expect(await screen.findByRole("radio", { name: /^v1/ })).toHaveTextContent("Preparando alta calidad");
+  fireEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(await screen.findByRole("button", { name: "Reintentar alta calidad" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: /^v2/ })).toHaveTextContent("En uso");
+});
+
 it("offers to retry the high quality render of a pending version without any known render", async () => {
   const content = demoContent({ pendingUseRevisionId: DEMO_IDS.revOven1 });
   renderDetail(content, []);
