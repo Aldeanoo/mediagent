@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -9,6 +10,8 @@ vi.mock("../src/python-worker.ts", () => ({ runPython: mocks.runPython }));
 vi.mock("../src/whisper-client.ts", () => ({ getDefaultWhisperClient: mocks.getDefaultWhisperClient }));
 
 import { transcribe } from "../src/transcribe.ts";
+
+const clip = resolve("clip.mov");
 
 describe("transcription escape hatch", () => {
   beforeEach(() => {
@@ -26,11 +29,11 @@ describe("transcription escape hatch", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
     }));
     try {
-      const result = await transcribe({ id: "ast_00000000000000000000000000", originalPath: "C:/clip.mov" } as never,
+      const result = await transcribe({ id: "ast_00000000000000000000000000", originalPath: clip } as never,
         { language: "it", model: "small" } as never);
       expect(result).toMatchObject({ assetId: "ast_00000000000000000000000000", language: "it", model: "small" });
       expect(mocks.runPython).toHaveBeenCalledWith(
-        ["transcribe", "--input", "C:/clip.mov", "--asset-id", "ast_00000000000000000000000000", "--out", "-", "--language", "it", "--model", "small"],
+        ["transcribe", "--input", clip, "--asset-id", "ast_00000000000000000000000000", "--out", "-", "--language", "it", "--model", "small"],
         expect.any(Object),
       );
       expect(mocks.getDefaultWhisperClient).not.toHaveBeenCalled();
