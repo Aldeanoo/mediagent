@@ -694,3 +694,32 @@ test("style count and per-piece style metadata validate and reset on business sw
   assert.equal(switched.result.ok, true);
   assert.equal(switched.state.stylesCount, 0);
 });
+
+test("toPanelTransport forwards styleSummary into valid set_snapshot and upsert_content actions", async () => {
+  const { call } = fixture();
+  const { stylesCount: _omit, ...baseSnapshot } = snapshot;
+  const plainCard = { ...card, styleName: undefined, styleSummary: undefined, storyboardFiles };
+  const transport = JSON.parse(JSON.stringify(toPanelTransport({
+    ...baseSnapshot,
+    contents: [plainCard, snapshot.contents[1]],
+    styleSummary: {
+      stylesCount: 3,
+      contents: [{ contentId: card.contentId, styleName: card.styleName, styleSummary: card.styleSummary }],
+    },
+  })));
+  assert.equal(transport.setSnapshot.stylesCount, 3);
+  assert.equal(transport.setSnapshot.contents[0].styleName, card.styleName);
+  assert.equal(transport.setSnapshot.contents[0].styleSummary, card.styleSummary);
+  assert.equal(transport.upsertContents[0].styleName, card.styleName);
+  assert.equal(transport.upsertContents[0].styleSummary, card.styleSummary);
+
+  const applied = await call("set_snapshot", transport.setSnapshot);
+  assert.equal(applied.result.ok, true);
+  assert.equal(applied.state.stylesCount, 3);
+  assert.equal(applied.state.contents[0].styleName, card.styleName);
+  assert.equal(applied.state.contents[0].styleSummary, card.styleSummary);
+
+  const upserted = await call("upsert_content", { ...transport.upsertContents[0], businessId: snapshot.business.id });
+  assert.equal(upserted.result.ok, true);
+  assert.equal(upserted.state.contents[0].styleSummary, card.styleSummary);
+});

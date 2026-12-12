@@ -384,4 +384,70 @@ describe("local review loop", () => {
     expect(transport.upsertContents.length + 2).toBeLessThanOrEqual(16);
     expect(transport.setSnapshot.contents[0]?.contentId).toBe(focus);
   });
+
+  it("forwards flat stylesCount, styleName and styleSummary from buildPanelSnapshot().styleSummary", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "mos-panel-style-"));
+    try {
+      const now = new Date().toISOString();
+      const businessId = newId("business");
+      const styleId = newId("businessStyle");
+      const ws = await Workspace.create({
+        business: { id: businessId, slug: "panel-style", name: "Panel Style" } as never,
+        preferences: {
+          styles: [{
+            id: styleId,
+            businessId,
+            name: "Estilo ASMR cocina",
+            profile: {
+              name: "Estilo ASMR cocina",
+              cutRhythm: { targetShotSec: [1, 1.8], cutsPerMin: 36 },
+              hook: { seconds: 1.5, technique: "Acción directa en el horno" },
+              structure: [],
+              color: { preset: "warm-natural" },
+              subtitles: { style: "karaoke", position: "bottom" },
+              music: { bpmRange: [117, 123], cutOnBeat: true },
+              transitions: [],
+              effects: [],
+              onScreenText: [],
+              notes: [],
+            },
+            referenceIds: [],
+            createdAt: now,
+            updatedAt: now,
+            version: 1,
+          }],
+        },
+      }, dir);
+      const campaign = await ws.createCampaign({ title: "Campaña", objective: "Probar estilos" });
+      const content = await ws.createContent({
+        campaignId: campaign.id,
+        kind: "reel",
+        title: "Dal banco al forno",
+        styleId,
+        platforms: ["instagram"],
+      });
+
+      const snapshot = await buildPanelSnapshot(ws, { publishMedia: false });
+      expect(snapshot.styleSummary.stylesCount).toBe(1);
+      expect(snapshot.styleSummary.contents).toEqual([{
+        contentId: content.id,
+        styleName: "Estilo ASMR cocina",
+        styleSummary: "Planos 1–1,8 s · Cálido natural · Karaoke · 117–123 BPM",
+      }]);
+
+      // Attach a storyboard frame to verify upsertContents also receives the flat style fields.
+      const withStoryboard = {
+        ...snapshot,
+        contents: snapshot.contents.map((card) => ({ ...card, storyboardFiles: ["media/frame-01.jpg"] })),
+      };
+      const transport = toPanelTransport(withStoryboard);
+      expect(transport.setSnapshot.stylesCount).toBe(1);
+      expect(transport.setSnapshot.contents[0]?.styleName).toBe("Estilo ASMR cocina");
+      expect(transport.setSnapshot.contents[0]?.styleSummary).toBe("Planos 1–1,8 s · Cálido natural · Karaoke · 117–123 BPM");
+      expect(transport.upsertContents[0]?.styleName).toBe("Estilo ASMR cocina");
+      expect(transport.upsertContents[0]?.styleSummary).toBe("Planos 1–1,8 s · Cálido natural · Karaoke · 117–123 BPM");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
 });

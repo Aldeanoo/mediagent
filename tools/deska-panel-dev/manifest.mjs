@@ -35,12 +35,7 @@ const snapshot = toSchema(PanelSnapshotInput);
 // Optional panel projections. The core transport can still be sent as-is.
 snapshot.properties.inventory.properties.thumbnailFiles = list({ type: "string", maxLength: 200 }, 6);
 snapshot.properties.rules.items.properties.active = { type: "boolean" };
-snapshot.properties.stylesCount = count;
-snapshot.properties.contents.items.properties.styleName = { type: "string", maxLength: 120 };
-snapshot.properties.contents.items.properties.styleSummary = { type: "string", maxLength: 200 };
 const card = toSchema(PanelContentCard);
-card.properties.styleName = { type: "string", maxLength: 120 };
-card.properties.styleSummary = { type: "string", maxLength: 200 };
 const { contentId, revision } = card.properties;
 const reference = object({ contentId, revision });
 const decision = toSchema(PanelDecision);

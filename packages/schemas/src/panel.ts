@@ -36,6 +36,8 @@ export const PanelContentCard = z.object({
   storyboardFiles: z.array(z.string().max(200)).max(10).default([]),
   caption: z.string().max(2000).optional(),
   qaSummary: z.string().max(500).optional(),
+  styleName: z.string().max(120).optional(),
+  styleSummary: z.string().max(200).optional(),
   updatedAt: z.string().max(40),
 });
 export type PanelContentCard = z.infer<typeof PanelContentCard>;
@@ -88,6 +90,7 @@ export const PanelSnapshot = z.object({
   jobs: z.array(PanelJob).max(30),
   rules: z.array(z.object({ id: z.string().max(40), text: z.string().max(300), source: z.string().max(20) })).max(50),
   calendar: z.array(z.object({ date: z.string().max(40), contentId: z.string().max(40), platform: z.string().max(20), status: z.string().max(20) })).max(60),
+  stylesCount: z.number().int().nonnegative().optional(),
   updatedAt: z.string().max(40),
 });
 export type PanelSnapshot = z.infer<typeof PanelSnapshot>;
@@ -95,7 +98,11 @@ export type PanelSnapshot = z.infer<typeof PanelSnapshot>;
 /** Style metadata for the agent reading a snapshot. */
 export const PanelStyleSummary = z.object({
   stylesCount: z.number().int().nonnegative(),
-  contents: z.array(z.object({ contentId: PanelContentCard.shape.contentId, styleName: z.string().max(120) })).max(50),
+  contents: z.array(z.object({
+    contentId: PanelContentCard.shape.contentId,
+    styleName: z.string().max(120),
+    styleSummary: z.string().max(200).optional(),
+  })).max(50),
 });
 export type PanelStyleSummary = z.infer<typeof PanelStyleSummary>;
 

@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, rename, rm, stat } from "node:fs/promises";
 import { dirname, extname, join, relative, resolve } from "node:path";
 import {
   PanelSnapshot, PanelSnapshotInput, PanelStyleSummary, PanelWebsiteState, isJobActive, isUploadedVersion, pendingUseState, planBase, uploadNotices, verifiedRender,
-  type PanelContentCard,
+  type PanelContentCard, type StyleProfile,
 } from "@mos/schemas";
 import { Workspace, withLock } from "@mos/workspace";
 import { listStyleReferences } from "./style-references.ts";
@@ -185,6 +185,35 @@ async function replacePanelFile({ name, source, bytes }: PanelFile, dir: string)
   }
 }
 
+const COLOR_PRESET_LABELS: Record<StyleProfile["color"]["preset"], string> = {
+  natural: "Natural",
+  "warm-natural": "Cálido natural",
+  none: "Sin ajuste",
+};
+
+const SUBTITLE_STYLE_LABELS: Record<StyleProfile["subtitles"]["style"], string> = {
+  karaoke: "Karaoke",
+  static: "Estáticos",
+  none: "Sin subtítulos",
+};
+
+function formatShotNumber(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1).replace(".", ",");
+}
+
+function summarizeStyleProfile(profile: StyleProfile): string {
+  const [minShot, maxShot] = profile.cutRhythm.targetShotSec;
+  const parts = [
+    `Planos ${formatShotNumber(minShot)}–${formatShotNumber(maxShot)} s`,
+    COLOR_PRESET_LABELS[profile.color.preset],
+    SUBTITLE_STYLE_LABELS[profile.subtitles.style],
+  ];
+  if (profile.music.bpmRange) {
+    parts.push(`${Math.round(profile.music.bpmRange[0])}–${Math.round(profile.music.bpmRange[1])} BPM`);
+  }
+  return parts.join(" · ").slice(0, 200);
+}
+
 /**
  * Build the compact snapshot the agent sends to the panel (`set_snapshot` action),
  * copying preview videos, posters and storyboards into the panel package.
@@ -192,8 +221,8 @@ async function replacePanelFile({ name, source, bytes }: PanelFile, dir: string)
 export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: boolean; focusContentId?: string } = {}): Promise<PanelSnapshot & { styleSummary: PanelStyleSummary }> {
   const [business, prefs, contents, jobs, cal, inv] = await Promise.all([ws.business(), ws.preferences(), ws.contents(), ws.jobs(), ws.calendar(), inventorySummary(ws)]);
   const localReferences = await listStyleReferences(ws);
-  const styles = new Map((prefs.styles ?? []).map(({ id, name }) => [id, name]));
-  const references = new Map(localReferences.map(({ id, profile }) => [id, profile?.name]));
+  const styles = new Map((prefs.styles ?? []).map((style) => [style.id, { name: style.name, profile: style.profile }]));
+  const references = new Map(localReferences.map(({ id, profile }) => [id, profile ? { name: profile.name, profile } : undefined]));
   const cards: PanelContentCard[] = [];
   const styledContents: PanelStyleSummary["contents"] = [];
   const candidates: PanelMedia[] = [];
@@ -239,8 +268,14 @@ export async function buildPanelSnapshot(ws: Workspace, opts: { publishMedia?: b
       ])).flat();
       if (files.length) candidates.push({ card, files });
     }
-    const styleName = c.styleId ? styles.get(c.styleId) : c.styleReferenceId ? references.get(c.styleReferenceId) : undefined;
-    if (styleName) styledContents.push({ contentId: c.id, styleName });
+    const resolvedStyle = c.styleId ? styles.get(c.styleId) : c.styleReferenceId ? references.get(c.styleReferenceId) : undefined;
+    if (resolvedStyle?.name) {
+      styledContents.push({
+        contentId: c.id,
+        styleName: resolvedStyle.name.slice(0, 120),
+        styleSummary: summarizeStyleProfile(resolvedStyle.profile),
+      });
+    }
     cards.push(card);
   }
   if (opts.publishMedia !== false) await publishPanelMedia(candidates);
@@ -336,10 +371,27 @@ export async function buildRuleAttachmentsPanelState(ws: Workspace): Promise<Pan
 /**
  * Split a snapshot for the Deska actions: `set_snapshot` gets the transport shape, then
  * each card that has storyboard frames is sent again with `upsert_content`.
+ * Optional flat style fields (`stylesCount`, `styleName`, `styleSummary`) are forwarded
+ * from `styleSummary` while respecting Deska's nesting limit (<= 4).
  */
-export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: PanelWebsiteState, setRules?: PanelRulesPayload) {
-  const { contents, rules, jobs, calendar, ...rest } = PanelSnapshot.parse(snapshot);
-  const setSnapshot: PanelSnapshotInput = { ...rest, contents: [], rules: [], jobs: [], calendar: [] };
+export function toPanelTransport(
+  snapshot: PanelSnapshot & { styleSummary?: PanelStyleSummary },
+  setWebsite?: PanelWebsiteState,
+  setRules?: PanelRulesPayload,
+) {
+  const { styleSummary: incomingStyleSummary, ...rawSnapshot } = snapshot;
+  const parsedStyleSummary = incomingStyleSummary ? PanelStyleSummary.parse(incomingStyleSummary) : undefined;
+  const { contents, rules, jobs, calendar, ...rest } = PanelSnapshot.parse(rawSnapshot);
+  const stylesCount = parsedStyleSummary?.stylesCount ?? rest.stylesCount;
+  const styleByContent = new Map((parsedStyleSummary?.contents ?? []).map((item) => [item.contentId, item]));
+  const setSnapshot: PanelSnapshotInput = {
+    ...rest,
+    ...(stylesCount !== undefined && { stylesCount }),
+    contents: [],
+    rules: [],
+    jobs: [],
+    calendar: [],
+  };
   const upsertContents: PanelContentCard[] = [];
   const rulesTransport: PanelRulesPayload | undefined = setRules
     ? { businessId: setRules.businessId, rules: setRules.rules, attachments: [] }
@@ -355,10 +407,18 @@ export function toPanelTransport(snapshot: PanelSnapshot, setWebsite?: PanelWebs
     return Buffer.byteLength(JSON.stringify(envelope)) <= RESPONSE_LIMIT;
   };
   const addCard = (card: PanelContentCard) => {
-    const { storyboardFiles, ...base } = card;
+    const styleMeta = styleByContent.get(card.contentId);
+    const styleName = (styleMeta?.styleName ?? card.styleName)?.slice(0, 120);
+    const styleSummary = (styleMeta?.styleSummary ?? card.styleSummary)?.slice(0, 200);
+    const enrichedCard: PanelContentCard = {
+      ...card,
+      ...(styleName ? { styleName } : {}),
+      ...(styleSummary ? { styleSummary } : {}),
+    };
+    const { storyboardFiles, ...base } = enrichedCard;
     setSnapshot.contents.push(base);
     const upsert = storyboardFiles.length > 0 && upsertContents.length < 14;
-    if (upsert) upsertContents.push(card);
+    if (upsert) upsertContents.push(enrichedCard);
     if (!fits()) {
       setSnapshot.contents.pop();
       if (upsert) upsertContents.pop();

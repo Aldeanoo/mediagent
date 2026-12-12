@@ -605,10 +605,6 @@
               "type": "string",
               "maxLength": 500
             },
-            "updatedAt": {
-              "type": "string",
-              "maxLength": 40
-            },
             "styleName": {
               "type": "string",
               "maxLength": 120
@@ -616,6 +612,10 @@
             "styleSummary": {
               "type": "string",
               "maxLength": 200
+            },
+            "updatedAt": {
+              "type": "string",
+              "maxLength": 40
             },
             "businessId": {
               "type": "string",
@@ -1048,10 +1048,6 @@
                     "type": "string",
                     "maxLength": 500
                   },
-                  "updatedAt": {
-                    "type": "string",
-                    "maxLength": 40
-                  },
                   "styleName": {
                     "type": "string",
                     "maxLength": 120
@@ -1059,6 +1055,10 @@
                   "styleSummary": {
                     "type": "string",
                     "maxLength": 200
+                  },
+                  "updatedAt": {
+                    "type": "string",
+                    "maxLength": 40
                   }
                 },
                 "required": [
@@ -1166,13 +1166,13 @@
                 ]
               }
             },
-            "updatedAt": {
-              "type": "string",
-              "maxLength": 40
-            },
             "stylesCount": {
               "type": "integer",
               "minimum": 0
+            },
+            "updatedAt": {
+              "type": "string",
+              "maxLength": 40
             }
           },
           "required": [
