@@ -3,6 +3,7 @@ import type { EditPlan, RenderKind } from "./edit-plan.ts";
 import type { MediaAsset, MediaProbe, Transcript } from "./media.ts";
 import type { Deliverable, QaReport } from "./content.ts";
 import type { EditingPreferences } from "./business.ts";
+import type { UploadIssue } from "./version-upload.ts";
 
 /**
  * Contract between the core/MCP (owner: orchestrator) and @mos/media-engine (owner: media agent).
@@ -61,6 +62,29 @@ export interface RenderResult {
   commands: string[][];
 }
 
+/** A file made or kept for an uploaded version, verified. */
+export interface UploadedFile {
+  /** absolute */
+  outputPath: string;
+  deliverable: Omit<Deliverable, "id" | "revisionId" | "createdAt" | "path">;
+}
+
+/** Result of checking and preparing an uploaded video. The source file is never modified. */
+export type ImportedVersion =
+  | { ok: false; sha256: string; sizeBytes: number; blockers: UploadIssue[]; warnings: UploadIssue[] }
+  | {
+    ok: true; sha256: string; sizeBytes: number; probe: MediaProbe; warnings: UploadIssue[];
+    /** the published file was converted to H.264 SDR BT.709; otherwise `final.outputPath` is the source itself */
+    converted: boolean;
+    final: UploadedFile;
+    /** light 720×1280 copy to review it in the app */
+    preview: UploadedFile;
+    /** absolute, taken from the preview */
+    posterPath: string;
+    storyboardPaths: string[];
+    commands: string[][];
+  };
+
 export interface MediaEngine {
   detectHardware(opts?: { force?: boolean }): Promise<HardwareReport>;
   /** ffprobe/sharp facts + sha256 of the original. Never modifies the file. */
@@ -76,6 +100,11 @@ export interface MediaEngine {
   render(plan: EditPlan, kind: RenderKind, ctx: RenderContext): Promise<RenderResult>;
   /** ffprobe-based verification + audio/narration guards when requested */
   verify(outputPath: string, plan: EditPlan, ctx: RenderContext, kind?: RenderKind): Promise<QaReport>;
+  /**
+   * Checks a finished video for use as a version (blockers, warnings, full decode), converts it to H.264 SDR BT.709 only
+   * when it must, and makes its 720p preview, poster and storyboard under outDir. Blocked files produce nothing.
+   */
+  importVersion(sourcePath: string, outDir: string, opts?: { onProgress?: ProgressFn; signal?: AbortSignal }): Promise<ImportedVersion>;
   /** HEIC/JPG → enhanced JPG (natural color, crop to aspect) */
   enhancePhoto(asset: MediaAsset, outPath: string, opts: { aspect: "4:5" | "1:1" | "9:16" | "original" }): Promise<{ path: string; width: number; height: number }>;
 }

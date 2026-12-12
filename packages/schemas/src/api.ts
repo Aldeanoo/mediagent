@@ -18,6 +18,7 @@ import { HardwareReport } from "./engine.ts";
 import { BusinessId, ContentId, DeviceId, IsoDate, JobId, RevisionId } from "./ids.ts";
 import { Device, Job, JobHandle, JobType, Notification, WebsiteBuildResult } from "./jobs.ts";
 import { MediaAsset } from "./media.ts";
+import { UploadIssue } from "./version-upload.ts";
 import { BrowserBatchRequest, CreatePieceRequest, PathImportRequest, PathPreviewRequest } from "./intake.ts";
 
 /**
@@ -61,6 +62,18 @@ export const UseRevisionBody = z.object({ revisionId: RevisionId }).strict();
 export const UseRevisionResult = z.object({ content: ContentItem, job: JobHandle.optional() });
 export type UseRevisionBody = z.infer<typeof UseRevisionBody>;
 export type UseRevisionResult = z.infer<typeof UseRevisionResult>;
+
+/**
+ * Browser upload of a finished video as the next version of a content. The server refuses it with the Spanish message of
+ * `uploadSizeBlocker` above `MAX_VERSION_UPLOAD_BYTES`, so the size has no bound here.
+ */
+export const RequestVersionUploadBody = z.object({ fileName: z.string().min(1).max(255), sizeBytes: z.number().int().positive(), mime: z.string() }).strict();
+export const CompleteVersionUploadBody = z.object({ objectKey: z.string().min(1).max(512) }).strict();
+/** `job` (type `import_version`) checks the video and creates the version; `warnings` come from the probe made on upload. */
+export const UploadVersionResult = z.object({ job: JobHandle, warnings: z.array(UploadIssue) });
+export type RequestVersionUploadBody = z.infer<typeof RequestVersionUploadBody>;
+export type CompleteVersionUploadBody = z.infer<typeof CompleteVersionUploadBody>;
+export type UploadVersionResult = z.infer<typeof UploadVersionResult>;
 
 export const UploadRequestBody = z.object({ fileName: z.string(), sizeBytes: z.number().int().positive().max(4 * 1024 ** 3), mime: z.string() });
 export const UploadTicket = z.object({ objectKey: z.string(), uploadUrl: z.string().url(), expiresAt: IsoDate });

@@ -4,6 +4,7 @@ import { EditPlan, RenderKind, RevisionMode } from "./edit-plan.ts";
 import { FileLocation, Transcript } from "./media.ts";
 import { EditingPreferences } from "./business.ts";
 import { normalizeCampaignStatus, normalizeContent, normalizeContentStatus } from "./legacy.ts";
+import { MAX_VERSION_UPLOAD_BYTES, RevisionUpload } from "./version-upload.ts";
 
 export const Platform = z.enum(["instagram", "facebook", "tiktok", "youtube", "website", "google_business"]);
 
@@ -120,14 +121,37 @@ export const RenderJobInput = z.object({
 });
 export type RenderJobInput = z.infer<typeof RenderJobInput>;
 
+/** Input of an `import_version` job: a finished video that becomes the next version of a content. */
+export const ImportVersionJobInput = z.object({
+  contentId: ContentId,
+  /** a path on the device that runs the job, or the storage key of a browser upload */
+  source: z.discriminatedUnion("location", [
+    z.object({ location: z.literal("local"), path: z.string().min(1).max(4096) }),
+    z.object({ location: z.literal("remote"), objectKey: z.string().min(1).max(512) }),
+  ]),
+  fileName: z.string().min(1).max(255),
+  sizeBytes: z.number().int().positive().max(MAX_VERSION_UPLOAD_BYTES),
+  /** of the file when it was chosen; other bytes later mean it changed */
+  sha256: Sha256,
+});
+export type ImportVersionJobInput = z.infer<typeof ImportVersionJobInput>;
+
+/** How a version was made: rendered here from an edit plan, or uploaded as a finished video. */
+export const RevisionOrigin = z.enum(["generated", "upload"]);
+export type RevisionOrigin = z.infer<typeof RevisionOrigin>;
+
 /**
  * One version of a content item: plan + its renders + feedback.
  * Only the current version can be reworked, and never while it is in use or pending use.
+ * An uploaded version has no plan: `final` is the published file and `preview` its light copy, both verified.
  */
 export const Revision = z.object({
   id: RevisionId,
   contentId: ContentId,
   number: z.number().int().positive(),
+  origin: RevisionOrigin.default("generated"),
+  /** only for `origin: "upload"` */
+  upload: RevisionUpload.optional(),
   editPlan: EditPlan.optional(),
   renderInputs: RevisionRenderInputs.optional(),
   preview: Deliverable.optional(),

@@ -4,6 +4,7 @@ import {
   API_ROUTES, Campaign, ContentItem, Job, JobStatus, PanelDecision, ReviseContentBody, Revision, canTransition,
   chooseVersion, feedbackBlocker, newId, newVersionBlocker, reworkBlocker, settleFinalRender, settledContentStatus,
   useBlocker, verifiedRender, withFeedback, calendarEntryBlocker, pendingUseState, renderTargetBlocker,
+  MAX_VERSION_UPLOAD_BYTES, checkUploadedVideo, planBase, uploadNotices, uploadSizeBlocker,
 } from "../src/index.ts";
 
 const NOW = "2026-12-01T10:00:00.000Z";
@@ -83,11 +84,11 @@ describe("version rules", () => {
 
   it("reworks only the current version, and not while it is in use or pending", () => {
     const item = { status: "ready", currentRevisionId: second };
-    expect(reworkBlocker(content({ ...item, inUseRevisionId: first }), second)).toBeUndefined();
-    expect(reworkBlocker(content(item), first)?.code).toBe("stale_revision");
-    expect(reworkBlocker(content({ ...item, inUseRevisionId: second }), second)?.code).toBe("version_in_use");
-    expect(reworkBlocker(content({ ...item, pendingUseRevisionId: second }), second)?.code).toBe("version_in_use");
-    expect(reworkBlocker(content({ ...item, status: "rendering" }), second)?.code).toBe("content_rendering");
+    expect(reworkBlocker(content({ ...item, inUseRevisionId: first }), { id: second, origin: "generated" })).toBeUndefined();
+    expect(reworkBlocker(content(item), { id: first, origin: "generated" })?.code).toBe("stale_revision");
+    expect(reworkBlocker(content({ ...item, inUseRevisionId: second }), { id: second, origin: "generated" })?.code).toBe("version_in_use");
+    expect(reworkBlocker(content({ ...item, pendingUseRevisionId: second }), { id: second, origin: "generated" })?.code).toBe("version_in_use");
+    expect(reworkBlocker(content({ ...item, status: "rendering" }), { id: second, origin: "generated" })?.code).toBe("content_rendering");
   });
 
   it("accepts feedback on the current version unless it renders", () => {
@@ -164,5 +165,54 @@ describe("shared checks of the API, the local core and the demo", () => {
     expect(pendingUseState(pending, [stopped])).toBe("failed");
     expect(pendingUseState(pending, [job("failed", NOW, { code: "lease", message: "Reintento", retryable: true })])).toBe("preparing");
     expect(pendingUseState(pending, [stopped, job("queued", "2026-12-01T10:01:00.000Z")])).toBe("preparing");
+  });
+});
+
+describe("a video uploaded as a version", () => {
+  const facts = { container: "mov,mp4,m4a,3gp,3g2,mj2", width: 1080, height: 1920, durationSec: 15, fps: 30, videoCodec: "h264", audioCodec: "aac", hasAudio: true, hdr: null };
+
+  it("is accepted as is when it is a vertical H.264 SDR MP4 of at least 720×1280", () => {
+    expect(checkUploadedVideo(facts)).toEqual({ blockers: [], warnings: [], convert: false });
+    expect(checkUploadedVideo({ ...facts, width: 720, height: 1280, fps: 29.97 })).toEqual({ blockers: [], warnings: [], convert: false });
+    expect(checkUploadedVideo({ ...facts, width: 1080, height: 1916 }).blockers).toEqual([]);
+    expect(checkUploadedVideo({ ...facts, width: 2160, height: 3840 }).warnings).toEqual([]);
+  });
+
+  it("is refused when it is horizontal, has no video, cannot be read or is too small", () => {
+    const codes = (input: Parameters<typeof checkUploadedVideo>[0]) => checkUploadedVideo(input).blockers.map(({ code }) => code);
+    expect(codes({ ...facts, width: 1920, height: 1080 })).toEqual(["not_vertical", "too_small"]);
+    expect(codes({ ...facts, width: 1080, height: 1350 })).toEqual(["not_vertical"]);
+    expect(codes({ ...facts, videoCodec: undefined })).toEqual(["no_video"]);
+    expect(codes(undefined)).toEqual(["damaged"]);
+    expect(codes({ ...facts, width: 540, height: 960 })).toEqual(["too_small"]);
+    expect(uploadSizeBlocker(MAX_VERSION_UPLOAD_BYTES)).toBeUndefined();
+    expect(uploadSizeBlocker(MAX_VERSION_UPLOAD_BYTES + 1)?.message).toBe("El vídeo supera 500 MB.");
+  });
+
+  it("warns about missing audio, duration, fps and an odd large size, and converts HEVC, HDR and other formats", () => {
+    const check = checkUploadedVideo({ ...facts, hasAudio: false, audioCodec: undefined, durationSec: 95, fps: 15, width: 1440, height: 2560 });
+    expect(check.warnings.map(({ code }) => code)).toEqual(["no_audio", "unusual_duration", "unusual_fps", "unusual_size"]);
+    expect(checkUploadedVideo({ ...facts, durationSec: 2.5 }).warnings.map(({ code }) => code)).toEqual(["unusual_duration"]);
+    expect(checkUploadedVideo({ ...facts, audioCodec: "mp3" }).warnings.map(({ code }) => code)).toEqual(["audio_codec"]);
+    expect(checkUploadedVideo({ ...facts, videoCodec: "hevc" }).convert).toBe(true);
+    expect(checkUploadedVideo({ ...facts, hdr: "hlg" }).convert).toBe(true);
+    expect(checkUploadedVideo({ ...facts, container: "matroska,webm" }).convert).toBe(true);
+    expect(uploadNotices({ converted: true, warnings: [] })).toEqual([{ code: "converted", message: "Convertido a H.264 para que se vea bien en redes" }]);
+  });
+
+  it("reads older versions as generated", () => {
+    expect(revision(first).origin).toBe("generated");
+  });
+
+  it("cannot be reworked, and another version starts from the latest generated one", () => {
+    const uploaded = { ...revision(second), number: 3, origin: "upload" as const };
+    const generated = [{ ...revision(first), number: 1 }, { ...revision(newId("revision")), number: 2 }];
+    const item = content({ status: "ready", currentRevisionId: second });
+    expect(reworkBlocker(item, uploaded)?.code).toBe("uploaded_version");
+    expect(newVersionBlocker(item)).toBeUndefined();
+    expect(planBase([...generated, uploaded], second)).toEqual({ base: generated[1] });
+    expect(planBase(generated, generated[0]!.id)).toEqual({ base: generated[0] });
+    expect(planBase([uploaded], second).blocker?.code).toBe("no_generated_version");
+    expect(planBase([], undefined)).toEqual({});
   });
 });

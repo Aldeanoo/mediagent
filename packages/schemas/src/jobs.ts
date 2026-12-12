@@ -12,6 +12,7 @@ export const JobType = z.enum([
   "transcribe", // faster-whisper word timestamps
   "render_preview", // EditPlan -> 720p preview + storyboard
   "render_final", // chosen version -> HQ master
+  "import_version", // uploaded finished video -> checked version n+1 with its preview
   "photo_enhance",
   "qa",
   "build_website",

@@ -6,7 +6,9 @@ import type { Job } from "./jobs.ts";
  * Rules of the versions of a content, shared by the local core and the API.
  * Pure: callers read the records, check their own files or locks, and store the result.
  */
-export type VersionErrorCode = "content_rendering" | "stale_revision" | "version_in_use" | "preview_required" | "final_exists";
+export type VersionErrorCode =
+  | "content_rendering" | "stale_revision" | "version_in_use" | "preview_required" | "final_exists"
+  | "uploaded_version" | "no_generated_version";
 export interface VersionBlocker { code: VersionErrorCode; message: string }
 
 const rendering: VersionBlocker = {
@@ -33,13 +35,39 @@ export function newVersionBlocker(content: ContentItem): VersionBlocker | undefi
   return content.status === "rendering" ? rendering : undefined;
 }
 
+/** A version made from an uploaded video: it has no plan, so it is never rendered again. */
+export function isUploadedVersion(revision: Pick<Revision, "origin"> | undefined): boolean {
+  return revision?.origin === "upload";
+}
+
 /** Why this version cannot be rendered again in place. */
-export function reworkBlocker(content: ContentItem, revisionId: string): VersionBlocker | undefined {
+export function reworkBlocker(content: ContentItem, revision: Pick<Revision, "id" | "origin">): VersionBlocker | undefined {
+  const revisionId = revision.id;
   if (content.currentRevisionId !== revisionId) return stale;
   if (content.inUseRevisionId === revisionId || content.pendingUseRevisionId === revisionId) {
     return { code: "version_in_use", message: "Esta versión está en uso. Crea otra versión para cambiarla." };
   }
+  if (isUploadedVersion(revision)) {
+    return { code: "uploaded_version", message: "Esta versión es un vídeo subido y no se puede editar. Crea otra versión o sube otro vídeo." };
+  }
   return newVersionBlocker(content);
+}
+
+/**
+ * The version whose plan another version starts from: the current one, or the latest generated one when the current
+ * version was uploaded. Without any generated version only another upload is possible (`no_generated_version`).
+ * Without a current version there is no base and no blocker: the first version brings its own plan.
+ */
+export function planBase<R extends Pick<Revision, "id" | "number" | "origin">>(
+  revisions: readonly R[], currentRevisionId: string | undefined,
+): { base?: R; blocker?: VersionBlocker } {
+  const current = revisions.find(({ id }) => id === currentRevisionId);
+  if (!current) return {};
+  if (!isUploadedVersion(current)) return { base: current };
+  const base = revisions.filter((revision) => !isUploadedVersion(revision)).toSorted((a, b) => b.number - a.number)[0];
+  return base ? { base } : {
+    blocker: { code: "no_generated_version", message: "Este contenido solo tiene vídeos subidos. Sube otro vídeo para crear otra versión." },
+  };
 }
 
 /** Why feedback cannot be recorded on this version. */

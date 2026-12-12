@@ -22,6 +22,10 @@ export const PanelContentCard = z.object({
   pendingUseRevisionId: z.string().max(40).optional(),
   /** HQ render of the pending version: "preparing" while it may still finish, "failed" when only the person can retry */
   highQuality: z.enum(["preparing", "failed"]).optional(),
+  /** the current version is an uploaded video: it cannot be edited, only used or replaced by another version */
+  uploaded: z.boolean().optional(),
+  /** uploaded version only: its warnings and the conversion notice, one per line */
+  uploadNotes: z.string().max(1000).optional(),
   /** relative to the panel package root, e.g. "media/cnt_xxx-r2.mp4" */
   videoFile: z.string().max(200).optional(),
   posterFile: z.string().max(200).optional(),
@@ -92,14 +96,16 @@ export const PanelSnapshotInput = PanelSnapshot.extend({ contents: z.array(Panel
 export type PanelSnapshotInput = z.infer<typeof PanelSnapshotInput>;
 
 /**
- * User decisions taken INSIDE the panel (use a version / request changes) are queued in
+ * User decisions taken INSIDE the panel (use a version / request changes / upload a video) are queued in
  * deska.storage under "pendingDecisions" and read by the agent with the
  * `get_pending_decisions` read action, then executed through the core MCP tools.
  */
 export const PanelDecision = z.object({
   contentId: z.string().max(40),
   revision: z.number().int(),
-  decision: z.enum(["use_revision", "request_changes"]),
+  decision: z.enum(["use_revision", "request_changes", "upload_version"]),
+  /** "upload_version" only: absolute path of the video on the computer running the agent */
+  path: z.string().max(1024).optional(),
   /** where the requested changes go; "new" when absent */
   mode: RevisionMode.optional(),
   feedback: z.string().max(2000).optional(),
