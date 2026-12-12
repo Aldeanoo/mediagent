@@ -299,6 +299,97 @@ describe("Umami Cloud and Self-Hosted client", () => {
     expect(report.devices[0]).toEqual({ label: "mobile", value: 410 });
   });
 
+  it("forwards Umami filter params, 24h hourly unit, compare=none, active visitors and browser/os/event metrics", async () => {
+    const biz = fixtureBusiness();
+    const urls: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes("/stats?")) {
+        return Response.json({
+          pageviews: 120,
+          visitors: 48,
+          visits: 55,
+          bounces: 11,
+          totaltime: 4400,
+          comparison: { pageviews: 90, visitors: 35, visits: 40, bounces: 12, totaltime: 3000 },
+        });
+      }
+      if (url.includes("/pageviews?")) {
+        return Response.json({
+          pageviews: [{ x: "2026-12-11 16:00:00", y: 60 }, { x: "2026-12-11 17:00:00", y: 60 }],
+          sessions: [{ x: "2026-12-11 16:00:00", y: 24 }, { x: "2026-12-11 17:00:00", y: 24 }],
+        });
+      }
+      if (url.endsWith("/active")) return Response.json({ visitors: 4 });
+      if (url.includes("type=path")) return Response.json([{ x: "/#carta", y: 120 }]);
+      if (url.includes("type=referrer")) return Response.json([{ x: "instagram.com", y: 55 }]);
+      if (url.includes("type=country")) return Response.json([{ x: "ES", y: 48 }]);
+      if (url.includes("type=device")) return Response.json([{ x: "mobile", y: 48 }]);
+      if (url.includes("type=browser")) return Response.json([{ x: "Safari", y: 34 }]);
+      if (url.includes("type=os")) return Response.json([{ x: "iOS", y: 34 }]);
+      if (url.includes("type=event")) return Response.json([{ x: "click_reservar", y: 19 }]);
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const report = await fetchUmamiWebAnalytics({
+      businessId: biz.id,
+      config: { mode: "self_hosted", websiteId: siteId, apiBaseUrl: "https://umami.example", token: "tok_123" },
+      query: {
+        range: "24h",
+        compare: "none",
+        path: "/#carta",
+        referrer: "instagram.com",
+        country: "ES",
+        region: "Comunidad Valenciana",
+        city: "Valencia",
+        device: "mobile",
+        browser: "Safari",
+        os: "iOS",
+        language: "es-ES",
+        utmSource: "instagram",
+        utmMedium: "social",
+        utmCampaign: "dal-banco-al-forno",
+        event: "click_reservar",
+        hostname: "fuocolento.example",
+      },
+      now: fixedNow,
+      fetchImpl: fetchMock,
+    });
+
+    const statsUrl = new URL(urls.find((u) => u.includes("/stats?"))!);
+    expect(statsUrl.searchParams.get("path")).toBe("/#carta");
+    expect(statsUrl.searchParams.get("referrer")).toBe("instagram.com");
+    expect(statsUrl.searchParams.get("country")).toBe("ES");
+    expect(statsUrl.searchParams.get("region")).toBe("Comunidad Valenciana");
+    expect(statsUrl.searchParams.get("city")).toBe("Valencia");
+    expect(statsUrl.searchParams.get("device")).toBe("mobile");
+    expect(statsUrl.searchParams.get("browser")).toBe("Safari");
+    expect(statsUrl.searchParams.get("os")).toBe("iOS");
+    expect(statsUrl.searchParams.get("language")).toBe("es-ES");
+    expect(statsUrl.searchParams.get("utmSource")).toBe("instagram");
+    expect(statsUrl.searchParams.get("utmMedium")).toBe("social");
+    expect(statsUrl.searchParams.get("utmCampaign")).toBe("dal-banco-al-forno");
+    expect(statsUrl.searchParams.get("event")).toBe("click_reservar");
+    expect(statsUrl.searchParams.get("hostname")).toBe("fuocolento.example");
+
+    const pvUrl = new URL(urls.find((u) => u.includes("/pageviews?"))!);
+    expect(pvUrl.searchParams.get("unit")).toBe("hour");
+    expect(pvUrl.searchParams.get("compare")).toBeNull();
+
+    expect(report.unit).toBe("hour");
+    expect(report.compareEnabled).toBe(false);
+    expect(report.previous).toBeUndefined();
+    expect(report.activeVisitors).toBe(4);
+    expect(report.timeseries).toEqual([
+      { date: "2026-12-11 16:00", pageviews: 60, visitors: 24 },
+      { date: "2026-12-11 17:00", pageviews: 60, visitors: 24 },
+    ]);
+    expect(report.browsers).toEqual([{ label: "Safari", value: 34 }]);
+    expect(report.operatingSystems).toEqual([{ label: "iOS", value: 34 }]);
+    expect(report.events).toEqual([{ label: "click_reservar", value: 19 }]);
+  });
+
   it("supports creating a website and self-hosted login against a real loopback HTTP fixture", async () => {
     const server = createServer(async (req, res) => {
       if (req.method === "POST" && req.url === "/api/auth/login") {

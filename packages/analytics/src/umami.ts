@@ -1,4 +1,5 @@
 import {
+  WebAnalyticsFilters,
   WebAnalyticsMetrics,
   WebAnalyticsResponse,
   type WebMetricItem,
@@ -8,6 +9,112 @@ import { z } from "zod";
 
 export const UMAMI_CLOUD_API_BASE = "https://api.umami.is/v1";
 export const UMAMI_CLOUD_SCRIPT_URL = "https://cloud.umami.is/script.js";
+
+/** Official Umami v2/v3 filter query parameters supported across /stats, /pageviews and /metrics. */
+export const UMAMI_FILTER_KEYS = [
+  "path",
+  "referrer",
+  "country",
+  "region",
+  "city",
+  "device",
+  "browser",
+  "os",
+  "language",
+  "utmSource",
+  "utmMedium",
+  "utmCampaign",
+  "event",
+  "hostname",
+] as const;
+export type UmamiFilterKey = (typeof UMAMI_FILTER_KEYS)[number];
+
+export interface UmamiDateRange {
+  startMs: number;
+  endMs: number;
+  days: number;
+  unit: "hour" | "day" | "month";
+  period: { start: string; end: string; days: number };
+}
+
+function parseDateBound(raw: string | undefined, endOfDay: boolean): number | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (/^\d{10,14}$/.test(trimmed)) {
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const ms = Date.parse(`${trimmed}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}Z`);
+    return Number.isNaN(ms) ? undefined : ms;
+  }
+  const ms = Date.parse(trimmed);
+  return Number.isNaN(ms) ? undefined : ms;
+}
+
+export function resolveUmamiDateRange(
+  input: { days?: number; query?: WebAnalyticsFilters },
+  now: Date = new Date(),
+): UmamiDateRange {
+  const q = input.query;
+  const nowMs = now.getTime();
+  let startMs: number;
+  let endMs = nowMs;
+
+  if (q?.range === "custom" || (q?.startAt && q?.endAt)) {
+    const parsedStart = parseDateBound(q?.startAt, false);
+    const parsedEnd = parseDateBound(q?.endAt, true);
+    if (parsedStart !== undefined && parsedEnd !== undefined && parsedEnd > parsedStart) {
+      const maxSpanMs = 366 * 86_400_000;
+      endMs = parsedEnd;
+      startMs = parsedEnd - parsedStart > maxSpanMs ? parsedEnd - maxSpanMs : parsedStart;
+    } else {
+      startMs = nowMs - 30 * 86_400_000;
+    }
+  } else {
+    const preset = q?.range;
+    const presetDays =
+      preset === "24h"
+        ? 1
+        : preset === "7d"
+          ? 7
+          : preset === "30d"
+            ? 30
+            : preset === "90d"
+              ? 90
+              : q?.days
+                ? Number(q.days)
+                : input.days ?? 30;
+    const safeDays = Math.max(1, Math.min(366, Math.round(presetDays)));
+    startMs = endMs - safeDays * 86_400_000;
+  }
+
+  const spanHours = (endMs - startMs) / 3_600_000;
+  const days = Math.max(1, Math.round((endMs - startMs) / 86_400_000));
+  const unit: "hour" | "day" | "month" = spanHours <= 48 ? "hour" : days <= 180 ? "day" : "month";
+
+  return {
+    startMs,
+    endMs,
+    days,
+    unit,
+    period: {
+      start: new Date(startMs).toISOString(),
+      end: new Date(endMs).toISOString(),
+      days,
+    },
+  };
+}
+
+export function extractUmamiFilterParams(query?: WebAnalyticsFilters): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!query) return out;
+  for (const key of UMAMI_FILTER_KEYS) {
+    const val = query[key]?.trim();
+    if (val) out[key] = val;
+  }
+  return out;
+}
 
 export interface UmamiClientConfig {
   mode: "cloud" | "self_hosted";
@@ -253,37 +360,87 @@ function parseUmamiMetricList(payload: unknown): WebMetricItem[] {
   return items.sort((a, b) => b.value - a.value).slice(0, 10);
 }
 
-function parseUmamiPageviews(payload: unknown): WebTimeseriesPoint[] {
-  if (!payload || typeof payload !== "object") return [];
-  const obj = payload as { pageviews?: unknown; sessions?: unknown };
-  const pvRows = Array.isArray(obj.pageviews) ? obj.pageviews : [];
-  const sessRows = Array.isArray(obj.sessions) ? obj.sessions : [];
-  const byDate = new Map<string, { pageviews: number; visitors: number }>();
+function parseUmamiActiveVisitors(payload: unknown): number | undefined {
+  if (!payload) return undefined;
+  if (Array.isArray(payload) && payload.length > 0 && payload[0] && typeof payload[0] === "object") {
+    const first = payload[0] as Record<string, unknown>;
+    const val = readMetricNumber(first.visitors ?? first.x ?? first.count);
+    return val !== undefined ? Math.round(val) : undefined;
+  }
+  if (typeof payload === "object") {
+    const obj = payload as Record<string, unknown>;
+    const val = readMetricNumber(obj.visitors ?? obj.x ?? obj.count);
+    return val !== undefined ? Math.round(val) : undefined;
+  }
+  return undefined;
+}
 
-  for (const row of pvRows) {
+function normalizeTimeseriesKey(rawX: string, unit: "hour" | "day" | "month"): string {
+  const trimmed = rawX.trim();
+  if (unit === "hour") {
+    // Handles "2026-12-10 14:00:00" or "2026-12-10T14:00:00Z"
+    return trimmed.replace("T", " ").slice(0, 16);
+  }
+  if (unit === "month") {
+    return trimmed.slice(0, 7);
+  }
+  return trimmed.slice(0, 10);
+}
+
+function parseUmamiPageviewsPair(
+  pvRows: unknown,
+  sessRows: unknown,
+  unit: "hour" | "day" | "month",
+): WebTimeseriesPoint[] {
+  const pvList = Array.isArray(pvRows) ? pvRows : [];
+  const sessList = Array.isArray(sessRows) ? sessRows : [];
+  const byBucket = new Map<string, { pageviews: number; visitors: number }>();
+
+  for (const row of pvList) {
     if (!row || typeof row !== "object") continue;
     const { x, y } = row as { x?: unknown; y?: unknown };
     if (typeof x === "string" && typeof y === "number" && Number.isFinite(y)) {
-      const day = x.slice(0, 10);
-      const current = byDate.get(day) ?? { pageviews: 0, visitors: 0 };
+      const key = normalizeTimeseriesKey(x, unit);
+      const current = byBucket.get(key) ?? { pageviews: 0, visitors: 0 };
       current.pageviews += Math.max(0, Math.round(y));
-      byDate.set(day, current);
+      byBucket.set(key, current);
     }
   }
-  for (const row of sessRows) {
+  for (const row of sessList) {
     if (!row || typeof row !== "object") continue;
     const { x, y } = row as { x?: unknown; y?: unknown };
     if (typeof x === "string" && typeof y === "number" && Number.isFinite(y)) {
-      const day = x.slice(0, 10);
-      const current = byDate.get(day) ?? { pageviews: 0, visitors: 0 };
+      const key = normalizeTimeseriesKey(x, unit);
+      const current = byBucket.get(key) ?? { pageviews: 0, visitors: 0 };
       current.visitors += Math.max(0, Math.round(y));
-      byDate.set(day, current);
+      byBucket.set(key, current);
     }
   }
 
-  return [...byDate.entries()]
+  return [...byBucket.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([date, vals]) => ({ date, pageviews: vals.pageviews, visitors: vals.visitors }));
+}
+
+function parseUmamiPageviews(
+  payload: unknown,
+  unit: "hour" | "day" | "month" = "day",
+): { timeseries: WebTimeseriesPoint[]; previousTimeseries?: WebTimeseriesPoint[] } {
+  if (!payload || typeof payload !== "object") return { timeseries: [] };
+  const obj = payload as {
+    pageviews?: unknown;
+    sessions?: unknown;
+    compare?: { pageviews?: unknown; sessions?: unknown };
+  };
+  const timeseries = parseUmamiPageviewsPair(obj.pageviews, obj.sessions, unit);
+  const previousTimeseries =
+    obj.compare && typeof obj.compare === "object"
+      ? parseUmamiPageviewsPair(obj.compare.pageviews, obj.compare.sessions, unit)
+      : undefined;
+  return {
+    timeseries,
+    previousTimeseries: previousTimeseries && previousTimeseries.length > 0 ? previousTimeseries : undefined,
+  };
 }
 
 async function fetchUmamiJson(
@@ -306,29 +463,31 @@ async function fetchUmamiJson(
 
 /**
  * Fetches full website analytics from Umami Cloud (`x-umami-api-key`) or Self-Hosted (`Authorization: Bearer`):
- * summary stats (with previous period), daily timeseries, top pages, referrers, countries, and devices.
+ * summary stats (with optional previous-period comparison), active visitors, timeseries, and breakdowns
+ * (pages, referrers, countries, devices, browsers, OS, events) with official Umami filter parameters.
  */
 export async function fetchUmamiWebAnalytics(params: {
   businessId: string;
   config: UmamiClientConfig;
-  days: number;
+  days?: number;
+  query?: WebAnalyticsFilters;
   now?: Date;
   fetchImpl?: typeof fetch;
 }): Promise<WebAnalyticsResponse> {
   const now = params.now ?? new Date();
   const generatedAt = now.toISOString();
-  const endMs = now.getTime();
-  const startMs = endMs - params.days * 86_400_000;
-  const period = {
-    start: new Date(startMs).toISOString(),
-    end: new Date(endMs).toISOString(),
-    days: params.days,
-  };
+  const range = resolveUmamiDateRange({ days: params.days, query: params.query }, now);
+  const { startMs, endMs, unit, period } = range;
+  const compareEnabled = params.query?.compare !== "none";
+  const timezone = params.query?.timezone || "UTC";
+  const filterParams = extractUmamiFilterParams(params.query);
 
   const base = resolveUmamiApiBase(params.config.mode, params.config.apiBaseUrl);
   const headers = buildUmamiHeaders(params.config);
   const siteId = z.uuid().safeParse(params.config.websiteId).data;
   const scriptUrl = params.config.scriptUrl ?? defaultUmamiScriptUrl(params.config.mode, params.config.apiBaseUrl);
+
+  const appliedFilters = params.query ? WebAnalyticsFilters.safeParse(params.query).data : undefined;
 
   const errorResp = (reason: "configuration" | "access" | "unavailable" | "invalid_response"): WebAnalyticsResponse =>
     WebAnalyticsResponse.parse({
@@ -337,6 +496,9 @@ export async function fetchUmamiWebAnalytics(params: {
       isExample: false,
       source: "Umami",
       period,
+      unit,
+      compareEnabled,
+      appliedFilters,
       status: "error",
       mode: params.config.mode,
       siteId,
@@ -354,17 +516,20 @@ export async function fetchUmamiWebAnalytics(params: {
   }
 
   const fetchImpl = params.fetchImpl ?? fetch;
-  const makeUrl = (path: string, extra: Record<string, string> = {}) => {
-    const url = new URL(`${base}/websites/${siteId}/${path}`);
-    url.searchParams.set("startAt", String(startMs));
-    url.searchParams.set("endAt", String(endMs));
+  const makeUrl = (endpoint: string, extra: Record<string, string> = {}, includeRangeAndFilters = true) => {
+    const url = new URL(`${base}/websites/${siteId}/${endpoint}`);
+    if (includeRangeAndFilters) {
+      url.searchParams.set("startAt", String(startMs));
+      url.searchParams.set("endAt", String(endMs));
+      for (const [k, v] of Object.entries(filterParams)) url.searchParams.set(k, v);
+    }
     for (const [k, v] of Object.entries(extra)) url.searchParams.set(k, v);
     return url;
   };
 
   let statsRes: { status: number; ok: boolean; payload?: unknown };
   try {
-    statsRes = await fetchUmamiJson(makeUrl("stats", { timezone: "UTC" }), headers, fetchImpl);
+    statsRes = await fetchUmamiJson(makeUrl("stats", { timezone }), headers, fetchImpl);
   } catch {
     return errorResp("unavailable");
   }
@@ -377,28 +542,6 @@ export async function fetchUmamiWebAnalytics(params: {
   const { current, previous } = parseUmamiStatsPayload(statsRes.payload);
   if (!current) return errorResp("invalid_response");
 
-  if (current.pageviews === 0 && current.visitors === 0 && current.visits === 0) {
-    return WebAnalyticsResponse.parse({
-      businessId: params.businessId,
-      generatedAt,
-      isExample: false,
-      source: "Umami",
-      period,
-      status: "empty",
-      mode: params.config.mode,
-      siteId,
-      scriptUrl,
-      metrics: current,
-      previous,
-      timeseries: [],
-      topPages: [],
-      referrers: [],
-      countries: [],
-      devices: [],
-    });
-  }
-
-  // Fetch timeseries + dimensional breakdowns in parallel (5 calls, well within 50 calls / 15s limit).
   const safeFetch = async (url: URL) => {
     try {
       return await fetchUmamiJson(url, headers, fetchImpl);
@@ -407,12 +550,49 @@ export async function fetchUmamiWebAnalytics(params: {
     }
   };
 
-  const [pvRes, pathRes, refRes, countryRes, deviceRes] = await Promise.all([
-    safeFetch(makeUrl("pageviews", { unit: "day", timezone: "UTC" })),
+  if (current.pageviews === 0 && current.visitors === 0 && current.visits === 0) {
+    const activeRes = await safeFetch(makeUrl("active", {}, false));
+    return WebAnalyticsResponse.parse({
+      businessId: params.businessId,
+      generatedAt,
+      isExample: false,
+      source: "Umami",
+      period,
+      unit,
+      compareEnabled,
+      activeVisitors: activeRes.ok ? parseUmamiActiveVisitors(activeRes.payload) : undefined,
+      appliedFilters,
+      status: "empty",
+      mode: params.config.mode,
+      siteId,
+      scriptUrl,
+      metrics: current,
+      previous: compareEnabled ? previous : undefined,
+      timeseries: [],
+      topPages: [],
+      referrers: [],
+      countries: [],
+      devices: [],
+      browsers: [],
+      operatingSystems: [],
+      events: [],
+    });
+  }
+
+  // Fetch timeseries, active visitors, and 7 dimensional breakdowns in parallel (9 calls; 10 total << 50/15s Cloud limit).
+  const pvExtra: Record<string, string> = { unit, timezone };
+  if (compareEnabled) pvExtra.compare = "prev";
+
+  const [pvRes, activeRes, pathRes, refRes, countryRes, deviceRes, browserRes, osRes, eventRes] = await Promise.all([
+    safeFetch(makeUrl("pageviews", pvExtra)),
+    safeFetch(makeUrl("active", {}, false)),
     safeFetch(makeUrl("metrics", { type: "path", limit: "10" })),
     safeFetch(makeUrl("metrics", { type: "referrer", limit: "10" })),
     safeFetch(makeUrl("metrics", { type: "country", limit: "10" })),
     safeFetch(makeUrl("metrics", { type: "device", limit: "10" })),
+    safeFetch(makeUrl("metrics", { type: "browser", limit: "10" })),
+    safeFetch(makeUrl("metrics", { type: "os", limit: "10" })),
+    safeFetch(makeUrl("metrics", { type: "event", limit: "10" })),
   ]);
 
   // Fallback to legacy `type=url` if `type=path` returned 400 on older self-hosted Umami v2
@@ -422,22 +602,32 @@ export async function fetchUmamiWebAnalytics(params: {
     if (urlRes.ok) topPages = parseUmamiMetricList(urlRes.payload);
   }
 
+  const parsedPv = pvRes.ok ? parseUmamiPageviews(pvRes.payload, unit) : { timeseries: [] };
+
   return WebAnalyticsResponse.parse({
     businessId: params.businessId,
     generatedAt,
     isExample: false,
     source: "Umami",
     period,
+    unit,
+    compareEnabled,
+    activeVisitors: activeRes.ok ? parseUmamiActiveVisitors(activeRes.payload) : undefined,
+    appliedFilters,
     status: "ready",
     mode: params.config.mode,
     siteId,
     scriptUrl,
     metrics: current,
-    previous,
-    timeseries: pvRes.ok ? parseUmamiPageviews(pvRes.payload) : [],
+    previous: compareEnabled ? previous : undefined,
+    timeseries: parsedPv.timeseries,
+    previousTimeseries: compareEnabled ? parsedPv.previousTimeseries : undefined,
     topPages,
     referrers: refRes.ok ? parseUmamiMetricList(refRes.payload) : [],
     countries: countryRes.ok ? parseUmamiMetricList(countryRes.payload) : [],
     devices: deviceRes.ok ? parseUmamiMetricList(deviceRes.payload) : [],
+    browsers: browserRes.ok ? parseUmamiMetricList(browserRes.payload) : [],
+    operatingSystems: osRes.ok ? parseUmamiMetricList(osRes.payload) : [],
+    events: eventRes.ok ? parseUmamiMetricList(eventRes.payload) : [],
   });
 }

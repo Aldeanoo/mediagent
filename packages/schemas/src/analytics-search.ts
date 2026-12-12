@@ -19,10 +19,10 @@ export function analyticsSearchEntries(business: Business): SearchEntry[] {
   return [
     {
       id: "analytics-social",
-      title: "Analíticas de redes sociales",
+      title: "Analíticas · Redes sociales",
       subtitle: "Conexiones, métricas e importación CSV",
       href: "/app/analytics?tab=redes",
-      keywords: ["estadísticas", "seguidores", "alcance", "retención", "publicaciones"],
+      keywords: ["redes sociales", "estadísticas", "seguidores", "alcance", "retención", "publicaciones"],
     },
     ...[
       ["importar-estadisticas", "Importar estadísticas", "Guías y subida de CSV y XLSX"],
