@@ -94,6 +94,23 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   report: "Informe de resultados",
 };
 
+export const STYLE_REFERENCE_STATUS_LABELS: Record<string, string> = {
+  pending: "En cola",
+  downloading: "Descargando",
+  analysing: "Analizando",
+  awaiting_visual: "Esperando análisis visual",
+  ready: "Listo",
+  failed: "Error",
+};
+
+export const STYLE_PLATFORM_LABELS: Record<string, string> = {
+  youtube: "YouTube",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  vimeo: "Vimeo",
+  facebook: "Facebook",
+};
+
 export const CAMPAIGN_STATUS_LABELS: Record<string, string> = {
   planning: "Planificando",
   producing: "Produciendo",

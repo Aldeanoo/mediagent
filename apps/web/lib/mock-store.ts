@@ -5,6 +5,7 @@ import {
   type CreatePieceRequest,
   type PathPreviewRequest,
   Business,
+  BusinessStyle,
   Calendar,
   Campaign,
   ContentItem,
@@ -18,15 +19,21 @@ import {
   Job,
   JobHandle,
   LinkStartResponse,
+  MAX_UPLOAD_BYTES,
   MediaAsset,
   Notification,
   Preferences,
+  RenderStyle,
   Revision,
   ReviseContentBody,
   RuleAttachment,
   SearchResponse,
   SignedUrl,
+  StyleProfile,
+  StyleReference,
   StyleRule,
+  StyleSelection,
+  StyleVisualAnalysis,
   SystemStatusResponse,
   type RuleAttachmentKind,
   UpdateBrandBody,
@@ -37,12 +44,15 @@ import {
   calendarEntryBlocker,
   checkUploadedVideo,
   chooseVersion,
+  deriveStyleProfile,
   feedbackBlocker,
   isJobActive,
   isUploadedVersion,
   newId,
   newVersionBlocker,
   planBase,
+  publicReferenceLink,
+  referenceRenderStyle,
   RequestVersionUploadBody,
   renderTargetBlocker,
   reworkBlocker,
@@ -101,8 +111,19 @@ const DEMO_TRANSCRIPTS: Record<string, string> = {
 // v4: versions in use replaced approval states.
 const STORAGE_KEY = "mos_web_mock_state_v4";
 
+type PendingMockStyleUpload = {
+  uploadId: string;
+  businessId: string;
+  fileName: string;
+  mime: string;
+  sizeBytes: number;
+  userBrief: string;
+  expiresAt: string;
+};
+
 type ExtendedMockState = MockState & {
   analyticsByBusiness?: Record<string, MockAnalyticsBucket>;
+  pendingStyleUploads?: Record<string, PendingMockStyleUpload>;
 };
 
 let memoryState: ExtendedMockState | null = null;
@@ -725,13 +746,128 @@ export const mockStore = {
     const campaign = state.campaigns.find(({ id }) => id === body.campaignId);
     if (!campaign || campaign.businessId !== businessId) throw new Error("Elige una campaña de este negocio.");
     const now = nowIso();
+    const contentId = newId("content");
+    const resolvedStyle = resolveMockStyle(state, businessId, {
+      styleId: body.styleId,
+      styleReferenceId: body.styleReferenceId,
+    });
+    let currentRevisionId: string | undefined;
+    if (resolvedStyle?.profile) {
+      const revisionId = newId("revision");
+      const deliverableId = newId("deliverable");
+      const profile = resolvedStyle.profile;
+      const [minShot, maxShot] = profile.cutRhythm.targetShotSec;
+      const num = (v: number) => v.toLocaleString("es", { maximumFractionDigits: 2 });
+      const meanRef = (minShot + maxShot) / 2;
+      const sha = "a".repeat(64);
+      const rev = Revision.parse({
+        id: revisionId,
+        contentId,
+        number: 1,
+        editPlan: {
+          schemaVersion: 1,
+          title: body.title,
+          format: "9:16",
+          fps: 30,
+          clips: body.assetIds.slice(0, 4).map((assetId, idx) => ({
+            assetId,
+            start: 0,
+            end: 2.8,
+            crop: "center",
+            speed: 1,
+            keepAudio: true,
+            volumeDb: 0,
+            note: idx === 0 ? "Apertura con gancho principal" : `Plano de desarrollo ${idx + 1}`,
+          })),
+          subtitles: {
+            enabled: profile.subtitles.style !== "none",
+            language: "it",
+            style: profile.subtitles.style === "none" ? "karaoke" : profile.subtitles.style,
+            position: profile.subtitles.position,
+            activeWordColor: profile.subtitles.highlightColor ?? "#E53935",
+          },
+          overlays: [],
+          closingCard: { enabled: false, durationSec: 2 },
+          colorProfile: profile.color.preset,
+          styleGrade: profile.color.grade,
+          style: {
+            ...resolvedStyle,
+            applied: ["subtitle_style", "subtitle_position", "color"],
+          },
+          rulesApplied: [],
+          requireNarrationContinuity: false,
+        },
+        preview: {
+          id: deliverableId,
+          revisionId,
+          kind: "preview",
+          location: "synced",
+          mime: "video/mp4",
+          width: 720,
+          height: 1280,
+          durationSec: 11.2,
+          sizeBytes: 9_400_000,
+          sha256: sha,
+          qa: {
+            passed: true,
+            fileSha256: sha,
+            at: now,
+            checks: [
+              { name: "duration", passed: true, severity: "blocker", detail: "11.2 s en el contenedor." },
+              { name: "resolution", passed: true, severity: "blocker", detail: "720×1280; esperado 720×1280." },
+              {
+                name: "style_shot_lengths",
+                passed: false,
+                severity: "warning",
+                detail: `La referencia corta cada ${num(meanRef)} s (objetivo ${num(minShot)} a ${num(maxShot)} s) y tu reel corta cada 2,8 s de media. 1 de 4 planos están en el rango.`,
+              },
+              {
+                name: "style_hook",
+                passed: true,
+                severity: "warning",
+                detail: `Primer corte, pico o rótulo a ${num(Math.min(2.0, profile.hook.seconds))} s. Objetivo del gancho ${num(profile.hook.seconds)} s.`,
+              },
+              {
+                name: "style_subtitles",
+                passed: true,
+                severity: "warning",
+                detail: `Subtítulos esperados ${profile.subtitles.style} / ${profile.subtitles.position}. En el plan ${profile.subtitles.style} / ${profile.subtitles.position}.`,
+              },
+              ...(profile.music.cutOnBeat
+                ? [
+                    {
+                      name: "style_beat",
+                      passed: false,
+                      severity: "warning" as const,
+                      detail: "48 % de cortes a ±80 ms de un pulso. Objetivo 65 %.",
+                    },
+                  ]
+                : []),
+            ],
+          },
+          createdAt: now,
+        },
+        posterPath: "/demo/studio/v2-poster.webp",
+        storyboardPaths: ["/demo/studio/v2-sb-01.webp", "/demo/studio/v2-sb-02.webp"],
+        learnedRuleIds: [],
+        createdAt: now,
+      });
+      state.revisions.push(rev);
+      state.deliverablePlayableUrls[deliverableId] = "/demo/studio/dal-banco-al-forno-v2.mp4";
+      currentRevisionId = revisionId;
+    }
     const content = ContentItem.parse({
-      id: newId("content"), businessId, campaignId: campaign.id, title: body.title, concept: body.objective,
-      sourceAssetIds: body.assetIds, platforms: [body.platform], kind: "reel", status: "draft", createdAt: now, updatedAt: now,
+      id: contentId, businessId, campaignId: campaign.id, title: body.title, concept: body.objective,
+      sourceAssetIds: body.assetIds, platforms: [body.platform], kind: "reel",
+      status: currentRevisionId ? "in_review" : "draft",
+      currentRevisionId,
+      styleId: body.styleId,
+      styleReferenceId: body.styleReferenceId,
+      createdAt: now, updatedAt: now,
     });
     state.contents.push(content);
     campaign.contentIds.push(content.id);
-    const job = demoIntakeJob(state, businessId, "render_preview", { contentId: content.id }, undefined, true);
+    const job = demoIntakeJob(state, businessId, "render_preview", { contentId: content.id }, undefined, !currentRevisionId);
     return { content, job: { jobId: job.id, status: job.status } };
   },
 
@@ -806,7 +942,7 @@ export const mockStore = {
     return { campaign: Campaign.parse(campaign), contents };
   },
 
-  getContent(contentId: string): { content: ContentItem; revisions: Revision[] } {
+  getContent(contentId: string): { content: ContentItem; revisions: Revision[]; style?: RenderStyle } {
     const state = readState();
     settleSimulatedRenders(state);
     const content = state.contents.find((c) => c.id === contentId);
@@ -815,7 +951,9 @@ export const mockStore = {
       .filter((r) => r.contentId === contentId)
       .sort((a, b) => a.number - b.number)
       .map((r) => Revision.parse(r));
-    return { content: ContentItem.parse(content), revisions };
+    const parsedContent = ContentItem.parse(content);
+    const style = resolveMockStyle(state, parsedContent.businessId, parsedContent);
+    return { content: parsedContent, revisions, ...(style ? { style } : {}) };
   },
 
   /** Feedback on the current version, as `POST /v1/contents/:contentId/feedback`. It never changes the content. */
@@ -1451,4 +1589,416 @@ export const mockStore = {
     persistState(state);
     return res;
   },
+
+  listStyleReferences(businessId: string): StyleReference[] {
+    const state = readState();
+    return (state.styleReferences ?? [])
+      .filter((ref) => ref.businessId === businessId)
+      .map((ref) => StyleReference.parse(ref));
+  },
+
+  getStyleReference(businessId: string, referenceId: string): StyleReference {
+    const state = readState();
+    const found = (state.styleReferences ?? []).find(
+      (ref) => ref.businessId === businessId && ref.id === referenceId
+    );
+    if (!found) throw new Error("Referencia de estilo no encontrada.");
+    return StyleReference.parse(found);
+  },
+
+  createStyleReferenceLink(
+    businessId: string,
+    body: { url: string; userBrief: string }
+  ): { reference: StyleReference; job: JobHandle } {
+    const state = readState();
+    const link = publicReferenceLink(body.url);
+    if (!link) {
+      throw new Error(
+        "Introduce un enlace HTTPS a un vídeo público de YouTube, TikTok, Instagram, Facebook o Vimeo."
+      );
+    }
+    const now = nowIso();
+    const id = newId("styleReference");
+    const reference = StyleReference.parse({
+      id,
+      businessId,
+      source: { kind: "link", ...link },
+      userBrief: body.userBrief.trim(),
+      status: "analysing",
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    });
+    const job = Job.parse({
+      id: newId("job"),
+      businessId,
+      type: "analyze_reference",
+      status: "processing",
+      progress: 0.45,
+      progressLabel: "Analizando planos, ritmo de cortes y paleta de color",
+      compute: "local",
+      idempotencyKey: `style-reference:${id}`,
+      attempts: 1,
+      maxAttempts: 3,
+      input: { referenceId: id, source: reference.source, userBrief: reference.userBrief },
+      createdAt: now,
+      updatedAt: now,
+    });
+    state.styleReferences = [reference, ...(state.styleReferences ?? [])];
+    state.jobs = [job, ...state.jobs];
+    persistState(state);
+    return { reference, job: JobHandle.parse({ jobId: job.id, status: job.status }) };
+  },
+
+  requestStyleReferenceUpload(
+    businessId: string,
+    body: { fileName: string; mime: string; sizeBytes: number; userBrief: string }
+  ): z.infer<typeof UploadTicket> & { uploadId: string } {
+    if (body.sizeBytes > MAX_UPLOAD_BYTES) {
+      throw new Error(
+        "El vídeo supera el límite de 50 MB. Analízalo en el equipo con add_style_reference."
+      );
+    }
+    const state = readState();
+    const uploadId = newId("styleReference");
+    const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+    state.pendingStyleUploads ??= {};
+    state.pendingStyleUploads[uploadId] = {
+      uploadId,
+      businessId,
+      fileName: body.fileName,
+      mime: body.mime,
+      sizeBytes: body.sizeBytes,
+      userBrief: body.userBrief.trim(),
+      expiresAt,
+    };
+    persistState(state);
+    return {
+      uploadId,
+      objectKey: `${businessId}/style-reference/${uploadId}/${body.fileName}`,
+      uploadUrl: `https://demo-storage.marketing-os.invalid/style-reference/${encodeURIComponent(body.fileName)}`,
+      expiresAt,
+    };
+  },
+
+  completeStyleReferenceUpload(
+    businessId: string,
+    body: { uploadId: string; sha256: string }
+  ): { reference: StyleReference; job: JobHandle } {
+    const state = readState();
+    const pending = state.pendingStyleUploads?.[body.uploadId];
+    if (!pending || pending.businessId !== businessId) {
+      throw new Error("No se encontró la subida reservada.");
+    }
+    const now = nowIso();
+    const reference = StyleReference.parse({
+      id: pending.uploadId,
+      businessId,
+      source: {
+        kind: "upload",
+        fileName: pending.fileName,
+        sha256: body.sha256,
+        sizeBytes: pending.sizeBytes,
+      },
+      userBrief: pending.userBrief,
+      status: "analysing",
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    });
+    const job = Job.parse({
+      id: newId("job"),
+      businessId,
+      type: "analyze_reference",
+      status: "processing",
+      progress: 0.42,
+      progressLabel: `Analizando ${pending.fileName} en el equipo local`,
+      compute: "local",
+      idempotencyKey: `style-reference:${reference.id}`,
+      attempts: 1,
+      maxAttempts: 3,
+      input: { referenceId: reference.id, source: reference.source, userBrief: reference.userBrief },
+      createdAt: now,
+      updatedAt: now,
+    });
+    delete state.pendingStyleUploads![body.uploadId];
+    state.styleReferences = [reference, ...(state.styleReferences ?? [])];
+    state.jobs = [job, ...state.jobs];
+    persistState(state);
+    return { reference, job: JobHandle.parse({ jobId: job.id, status: job.status }) };
+  },
+
+  updateStyleReference(
+    businessId: string,
+    referenceId: string,
+    body: { profile: StyleProfile; expectedVersion: number }
+  ): StyleReference {
+    const state = readState();
+    const list = state.styleReferences ?? [];
+    const idx = list.findIndex((ref) => ref.businessId === businessId && ref.id === referenceId);
+    if (idx < 0) throw new Error("Referencia de estilo no encontrada.");
+    const current = StyleReference.parse(list[idx]);
+    if (current.version !== body.expectedVersion) {
+      throw new Error("La referencia cambió. Carga la versión actual.");
+    }
+    if (current.status !== "ready") {
+      throw new Error("La referencia aún no está lista.");
+    }
+    const updated = StyleReference.parse({
+      ...current,
+      profile: StyleProfile.parse(body.profile),
+      version: current.version + 1,
+      updatedAt: nowIso(),
+    });
+    list[idx] = updated;
+    state.styleReferences = list;
+    persistState(state);
+    return updated;
+  },
+
+  recordStyleAnalysis(
+    businessId: string,
+    referenceId: string,
+    body: { visual: StyleVisualAnalysis; name?: string; expectedVersion: number }
+  ): StyleReference {
+    const state = readState();
+    const list = state.styleReferences ?? [];
+    const idx = list.findIndex((ref) => ref.businessId === businessId && ref.id === referenceId);
+    if (idx < 0) throw new Error("Referencia de estilo no encontrada.");
+    const current = StyleReference.parse(list[idx]);
+    if (current.version !== body.expectedVersion) {
+      throw new Error("La referencia cambió. Carga la versión actual.");
+    }
+    const visual = StyleVisualAnalysis.parse(body.visual);
+    const profile = current.profile ?? deriveStyleProfile(current, visual, body.name);
+    const updated = StyleReference.parse({
+      ...current,
+      visual,
+      profile,
+      status: "ready",
+      version: current.version + 1,
+      updatedAt: nowIso(),
+    });
+    list[idx] = updated;
+    state.styleReferences = list;
+    persistState(state);
+    return updated;
+  },
+
+  deleteStyleReference(businessId: string, referenceId: string): { deleted: true } {
+    const state = readState();
+    const list = state.styleReferences ?? [];
+    if (!list.some((ref) => ref.businessId === businessId && ref.id === referenceId)) {
+      throw new Error("Referencia de estilo no encontrada.");
+    }
+    state.styleReferences = list.filter(
+      (ref) => !(ref.businessId === businessId && ref.id === referenceId)
+    );
+    const now = nowIso();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (bundle?.preferences.styles?.some((s) => s.referenceIds.includes(referenceId))) {
+      bundle.preferences = Preferences.parse({
+        ...bundle.preferences,
+        styles: bundle.preferences.styles.map((s) =>
+          s.referenceIds.includes(referenceId)
+            ? {
+                ...s,
+                referenceIds: s.referenceIds.filter((id) => id !== referenceId),
+                version: s.version + 1,
+                updatedAt: now,
+              }
+            : s
+        ),
+        version: bundle.preferences.version + 1,
+      });
+    }
+    for (const content of state.contents) {
+      if (content.businessId === businessId && content.styleReferenceId === referenceId) {
+        content.styleReferenceId = undefined;
+        content.updatedAt = now;
+      }
+    }
+    state.jobs = state.jobs.map((job) =>
+      job.type === "analyze_reference" && job.input.referenceId === referenceId && job.status === "processing"
+        ? Job.parse({ ...job, status: "cancelled", updatedAt: now, finishedAt: now })
+        : job
+    );
+    persistState(state);
+    return { deleted: true };
+  },
+
+  listBusinessStyles(businessId: string): BusinessStyle[] {
+    const bundle = mockStore.getBusiness(businessId);
+    return (bundle.preferences.styles ?? []).map((style) => BusinessStyle.parse(style));
+  },
+
+  getBusinessStyle(businessId: string, styleId: string): BusinessStyle {
+    const found = mockStore.listBusinessStyles(businessId).find((style) => style.id === styleId);
+    if (!found) throw new Error("Estilo del negocio no encontrado.");
+    return found;
+  },
+
+  saveBusinessStyle(
+    businessId: string,
+    body: { name: string; profile?: StyleProfile; referenceId?: string }
+  ): BusinessStyle {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const ref = body.referenceId
+      ? (state.styleReferences ?? []).find(
+          (item) => item.businessId === businessId && item.id === body.referenceId
+        )
+      : undefined;
+    if (ref && ref.status !== "ready") {
+      throw new Error("La referencia aún no está lista.");
+    }
+    const sourceProfile = body.profile ?? ref?.profile;
+    if (!sourceProfile) {
+      throw new Error("Selecciona una referencia lista o proporciona un perfil.");
+    }
+    const now = nowIso();
+    const style = BusinessStyle.parse({
+      id: newId("businessStyle"),
+      businessId,
+      name: body.name.trim(),
+      profile: { ...sourceProfile, name: body.name.trim() },
+      referenceIds: ref ? [ref.id] : [],
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      styles: [...(bundle.preferences.styles ?? []), style],
+      version: bundle.preferences.version + 1,
+    });
+    persistState(state);
+    return style;
+  },
+
+  updateBusinessStyle(
+    businessId: string,
+    styleId: string,
+    body: { name?: string; profile?: StyleProfile; expectedVersion: number }
+  ): BusinessStyle {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const current = (bundle.preferences.styles ?? []).find((item) => item.id === styleId);
+    if (!current) throw new Error("Estilo del negocio no encontrado.");
+    if (current.version !== body.expectedVersion) {
+      throw new Error("El estilo cambió. Carga la versión actual.");
+    }
+    const nextName = (body.name ?? body.profile?.name ?? current.name).trim();
+    const updated = BusinessStyle.parse({
+      ...current,
+      name: nextName,
+      profile: { ...(body.profile ?? current.profile), name: nextName },
+      version: current.version + 1,
+      updatedAt: nowIso(),
+    });
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      styles: (bundle.preferences.styles ?? []).map((item) => (item.id === styleId ? updated : item)),
+      version: bundle.preferences.version + 1,
+    });
+    persistState(state);
+    return updated;
+  },
+
+  deleteBusinessStyle(businessId: string, styleId: string): { deleted: true } {
+    const state = readState();
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    if (!bundle) throw new Error(`Negocio no encontrado: ${businessId}`);
+    const current = (bundle.preferences.styles ?? []).find((item) => item.id === styleId);
+    if (!current) throw new Error("Estilo del negocio no encontrado.");
+    const now = nowIso();
+    bundle.preferences = Preferences.parse({
+      ...bundle.preferences,
+      styles: (bundle.preferences.styles ?? []).filter((item) => item.id !== styleId),
+      version: bundle.preferences.version + 1,
+    });
+    for (const content of state.contents) {
+      if (content.businessId === businessId && content.styleId === styleId) {
+        content.styleId = undefined;
+        content.updatedAt = now;
+      }
+    }
+    persistState(state);
+    return { deleted: true };
+  },
+
+  attachStyleToContent(
+    businessId: string,
+    contentId: string,
+    rawSelection: z.input<typeof StyleSelection>
+  ): ContentItem {
+    const selection = StyleSelection.parse(rawSelection);
+    const state = readState();
+    const content = state.contents.find((item) => item.businessId === businessId && item.id === contentId);
+    if (!content) throw new Error(`Contenido no encontrado: ${contentId}`);
+    resolveMockStyle(state, businessId, selection, true);
+    content.styleId = selection.styleId;
+    content.styleReferenceId = selection.styleReferenceId;
+    content.version += 1;
+    content.updatedAt = nowIso();
+    persistState(state);
+    return ContentItem.parse(content);
+  },
+
+  styleReferenceVideoUrl(businessId: string, referenceId: string): z.infer<typeof SignedUrl> {
+    const state = readState();
+    const ref = (state.styleReferences ?? []).find(
+      (item) => item.businessId === businessId && item.id === referenceId
+    );
+    const url = ref ? state.referenceVideoUrls?.[ref.id] : undefined;
+    if (!url) {
+      return SignedUrl.parse({ location: "local", deviceId: state.devices[0]?.id });
+    }
+    const absoluteUrl =
+      url.startsWith("http://") || url.startsWith("https://")
+        ? url
+        : typeof window !== "undefined"
+          ? `${window.location.origin}${url}`
+          : `http://localhost:3000${url}`;
+    return SignedUrl.parse({
+      location: "remote",
+      url: absoluteUrl,
+      expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+    });
+  },
 };
+
+function resolveMockStyle(
+  state: ExtendedMockState,
+  businessId: string,
+  selection: { styleId?: string; styleReferenceId?: string },
+  strict = false
+): RenderStyle | undefined {
+  if (selection.styleId) {
+    const bundle = state.businesses.find((b) => b.business.id === businessId);
+    const style = bundle?.preferences.styles?.find((item) => item.id === selection.styleId);
+    if (!style) {
+      if (strict) throw new Error("Estilo del negocio no encontrado.");
+      return undefined;
+    }
+    return RenderStyle.parse({ styleId: style.id, profile: style.profile, applied: [] });
+  }
+  if (selection.styleReferenceId) {
+    const ref = (state.styleReferences ?? []).find(
+      (item) => item.businessId === businessId && item.id === selection.styleReferenceId
+    );
+    if (!ref) {
+      if (strict) throw new Error("Referencia de estilo no encontrada.");
+      return undefined;
+    }
+    const style = referenceRenderStyle(ref);
+    if (!style) {
+      if (strict) throw new Error("La referencia aún no está lista.");
+      return undefined;
+    }
+    return style;
+  }
+  return undefined;
+}
