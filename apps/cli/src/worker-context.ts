@@ -5,7 +5,7 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { ApiClientError } from "@mos/sync";
-import { ContentId, Deliverable, EditPlan, Job, RevisionId, newId,
+import { AnalyzeReferenceInput, StyleReferenceId, ContentId, Deliverable, EditPlan, Job, RevisionId, newId,
   MAX_UPLOAD_BYTES, type IntakeDerivative, type MediaAsset, type RenderContext, type SourceFolder, type Transcript,
 } from "@mos/schemas";
 import type { createApiClient } from "@mos/sync";
@@ -29,6 +29,7 @@ export interface WorkerDeps {
   getRenderContext?: (job: Job) => Promise<RenderContext>;
   uploadWebsite?: (archive: string, sizeBytes: number) => Promise<void>;
   uploadIntakeDerivative?: (assetId: string, kind: IntakeDerivative, path: string) => Promise<number | undefined>;
+  fetchReferenceUpload?: (destination: string, signal: AbortSignal) => Promise<void>;
   cleanupSources?: () => Promise<void>;
 }
 
@@ -165,6 +166,25 @@ export async function prepareLocalJob(client: Client, job: Job, options: {
     if (await realpath(sourceDir) === sourceDir) await rm(sourceDir, { recursive: true, force: true });
   } };
   await assertOutputLocation(workspaceDir, join(workspaceDir, "inventory"));
+  if (job.type === "analyze_reference" || job.type === "delete_reference") {
+    const referenceId = StyleReferenceId.parse(job.input.referenceId);
+    await assertOutputLocation(workspaceDir, join(workspaceDir, "references", referenceId));
+    if (job.type === "analyze_reference") {
+      const { source } = AnalyzeReferenceInput.parse(job.input);
+      const signed = await client("workerReferenceSource", {
+        params: { jobId: job.id }, headers: { "X-Job-Attempt": String(job.attempts) }, signal: options.signal,
+      });
+      if (source.kind === "upload") {
+        if (signed.location !== "remote" || !signed.url) throw new JobSetupError("reference_download", "El vídeo subido no está disponible.", true);
+        const url = signed.url;
+        const engine = await workspaceModule("@mos/media-engine", "packages/media-engine");
+        const download = engine?.downloadReferenceUpload as ((url: string, destination: string, bytes: number, sha256: string, signal: AbortSignal) => Promise<void>) | undefined;
+        if (!download) throw new JobSetupError("engine_missing", "Falta el motor de análisis de referencias.");
+        deps.fetchReferenceUpload = (destination, signal) => download(url, destination, source.sizeBytes, source.sha256, signal);
+      }
+    }
+    return { job, deps };
+  }
   if (job.type !== "render_preview" && job.type !== "render_final") return { job, deps };
 
   const { contentId, revisionId } = z.object({ contentId: ContentId, revisionId: RevisionId }).parse(job.input);

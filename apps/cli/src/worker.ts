@@ -81,6 +81,9 @@ async function executeClaim(client: Client, job: Job, handler: RunJob, options: 
       failure = { code: error.code, message: error.message, retryable: error.retryable };
     } else if (error instanceof z.ZodError) {
       failure = { code: "handler_validation", message: "La entrada o salida del ejecutor local no es válida.", retryable: false };
+    } else if (error instanceof Error && error.name === "StyleReferenceError") {
+      const reference = error as Error & { code: string; retryable: boolean };
+      failure = { code: reference.code, message: reference.message, retryable: reference.retryable };
     } else if (error instanceof Error && error.name === "PathIntakeError") {
       failure = { code: "path_intake", message: error.message, retryable: false };
     } else if (error instanceof Error && error.name === "UnsupportedLocalJobError") {

@@ -66,6 +66,7 @@ export function editorialAnalytics(repo: Repo, trafficReader: TrafficReader, man
       }
 
       const jobEvidence: AnalyticsReport["operations"]["jobs"] = jobs.flatMap(({ data }) => {
+        if (data.type === "analyze_reference" || data.type === "delete_reference") return [];
         const finishedAt = recordedFinish(data);
         if (!inPeriod(data.createdAt) && !inPeriod(finishedAt)) return [];
         const revisionId = RevisionId.safeParse(data.input.revisionId).data;

@@ -96,6 +96,10 @@ export class ObjectStorage {
     return SignedUrl.parse({ location: "remote", ...await this.provider.presignGet(key, downloadSeconds) });
   }
 
+  async deleteObject(businessId: string, kind: string, id: string, file: string) {
+    await this.provider.delete(objectKey(businessId, kind, id, file));
+  }
+
   async objectSize(businessId: string, kind: string, id: string, file: string) {
     return (await this.provider.head(objectKey(businessId, kind, id, file)))?.sizeBytes ?? null;
   }

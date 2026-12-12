@@ -21,12 +21,25 @@ export const RuleAttachmentRecord = z.object({
 });
 export type RuleAttachmentRecord = z.infer<typeof RuleAttachmentRecord>;
 
+import { ReferenceBrief, ReferenceFileName, ReferenceUploadMime, StyleReference, StyleReferenceId, DeviceId, JobId } from "@mos/schemas";
+
+export const StyleReferenceRecord = z.object({
+  id: StyleReferenceId,
+  reference: StyleReference.optional(),
+  upload: z.object({ fileName: ReferenceFileName, mime: ReferenceUploadMime, sizeBytes: z.number().int().positive(),
+    userBrief: ReferenceBrief, expiresAt: IsoDate }).optional(),
+  jobId: JobId.optional(),
+  deviceIds: z.array(DeviceId).default([]),
+  deletedAt: IsoDate.optional(),
+});
+
 export const entities = {
   business: Business, brand: Brand, preferences: Preferences, asset: MediaAsset,
   campaign: Campaign, content: ContentItem, revision: Revision, deliverable: Deliverable,
   job: Job, calendar: Calendar, notification: Notification,
   asset_upload: UploadRequestBody.extend({ id: AssetId, expiresAt: IsoDate }),
   rule_attachment: RuleAttachmentRecord,
+  style_reference: StyleReferenceRecord,
 } as const;
 
 export type Entity = keyof typeof entities;

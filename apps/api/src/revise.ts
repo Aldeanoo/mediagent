@@ -1,9 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
-import { EditPlan, Revision, newId, type MediaAsset, type ReviseContentBody, type ReviseContentResult } from "@mos/schemas";
+import { EditPlan, Revision, newId, renderStylePlan, styleEditing, type MediaAsset, type ReviseContentBody, type ReviseContentResult } from "@mos/schemas";
 import type { Actor } from "./auth.ts";
 import { ApiFailure, conflict, invalid, missing } from "./errors.ts";
 import { compareAndPut, getRow } from "./operations.ts";
 import { enqueue } from "./queue.ts";
+import { resolveStyle } from "./style-references.ts";
 import type { Repo, Transaction } from "./repo.ts";
 
 function previewKey(revisionId: string) {
@@ -39,7 +40,8 @@ async function correctionContext(tx: Transaction, actor: Actor, contentId: strin
   const assets = inventory.map(({ data }) => data).filter(({ id, kind }) =>
     allowedIds.has(id) && (kind === "video" || kind === "live-photo-motion"));
   const rules = (preferences?.data.rules ?? []).filter(({ active, scope }) => active && ["video", "all"].includes(scope));
-  return { content, base, plan: editPlan, feedback, preferencesVersion: preferences?.version, rules, assets };
+  const style = await resolveStyle(tx, actor, content.businessId, content.data);
+  return { content, base, plan: editPlan, feedback, preferencesVersion: preferences?.version, rules, assets, style };
 }
 
 type Context = Extract<Awaited<ReturnType<typeof correctionContext>>, { plan: EditPlan }>;
@@ -93,13 +95,14 @@ export async function reviseContent(repo: Repo, actor: Actor, contentId: string,
   if (!plan) {
     if (!options.planner) throw new ApiFailure(503, "planner_unavailable", "El asistente de edición no está configurado. Puedes indicar un plan de edición manual.");
     plan = await options.planner({
-      plan: previous.plan,
+      plan: { ...previous.plan, style: undefined, styleGrade: undefined },
       feedback: previous.feedback,
       rules: previous.rules.map(({ id, text }) => ({ id, text })),
       assets: previous.assets.map(({ id, fileName, analysis, probe }) => ({ id, fileName, analysis, durationSec: probe.durationSec })),
     }, options.signal);
   }
   const parsedPlan = EditPlan.parse(plan);
+  const { style: _style, styleGrade: _grade, ...unstyled } = parsedPlan;
   options.signal?.throwIfAborted();
 
   return repo.run(async (tx) => {
@@ -107,10 +110,15 @@ export async function reviseContent(repo: Repo, actor: Actor, contentId: string,
     if (current.existing) return current.existing;
     if (current.base.version !== previous.base.version || current.content.version !== previous.content.version
       || current.preferencesVersion !== previous.preferencesVersion) throw conflict(current.content.data);
-    validatePlan(parsedPlan, current);
+    if (!isDeepStrictEqual(current.style, previous.style)) throw conflict(current.content.data);
+    const prefs = (await tx.get("preferences", current.content.businessId))?.data;
+    const candidate = current.style && prefs
+      ? renderStylePlan(parsedPlan, styleEditing(prefs.editing, current.style, prefs.rules), current.style, prefs.rules)
+      : unstyled;
+    validatePlan(candidate, current);
     const createdAt = await tx.now();
     const revision = Revision.parse({
-      id: newId("revision"), contentId, number: current.base.data.number + 1, editPlan: parsedPlan, createdAt,
+      id: newId("revision"), contentId, number: current.base.data.number + 1, editPlan: candidate, createdAt,
     });
     if (!await tx.put("revision", revision.id, current.content.businessId, revision, null)) throw conflict(null);
     await compareAndPut(tx, "content", current.content, {
@@ -119,7 +127,7 @@ export async function reviseContent(repo: Repo, actor: Actor, contentId: string,
     const job = await enqueue(tx, {
       businessId: current.content.businessId, compute: "local", type: "render_preview",
       idempotencyKey: previewKey(current.base.id),
-      input: { contentId, revisionId: revision.id, basedOnRevisionId: current.base.id, plan: parsedPlan },
+      input: { contentId, revisionId: revision.id, basedOnRevisionId: current.base.id, plan: candidate },
     });
     return { revision, job: { jobId: job.id, status: job.status } };
   });

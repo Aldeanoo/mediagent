@@ -89,7 +89,9 @@ async function snapshots(ws: Workspace): Promise<Map<string, Snapshot>> {
       add("revision", revision.id, revision, join(ws.revisionDir(content.campaignId, content.id, revision.number), "revision.json"));
     }
   }
-  for (const job of jobs) add("job", job.id, job, ws.p("jobs", job.id + ".json"));
+  for (const job of jobs) {
+    if (job.type !== "analyze_reference" && job.type !== "delete_reference") add("job", job.id, job, ws.p("jobs", job.id + ".json"));
+  }
   return items;
 }
 
