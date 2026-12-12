@@ -76,6 +76,7 @@ export interface Transaction {
   createOrganization(id: string, name: string, userId: string): Promise<void>;
   get<E extends Entity>(entity: E, id: string, lock?: boolean): Promise<Row<E> | undefined>;
   list<E extends Entity>(entity: E, businessIds: string[], since?: string, until?: string, page?: ListPage): Promise<Row<E>[]>;
+  latestWebsiteBuildJob(businessId: string): Promise<Row<"job"> | undefined>;
   put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null): Promise<Row<E> | undefined>;
   createJob(job: Job): Promise<Job>;
   claimJob(claim: Claim): Promise<Job | null>;

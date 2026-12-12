@@ -122,6 +122,13 @@ class SupabaseTransaction implements Transaction {
     return [...rows.values()].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id));
   }
 
+  async latestWebsiteBuildJob(businessId: string) {
+    const rows = unwrap(await this.client.from("jobs").select("*").eq("business_id", businessId)
+      .eq("data->>type", "build_website").order("data->>createdAt", { ascending: false })
+      .order("id", { ascending: false }).limit(1)) as DbValue[] | null;
+    return readRow("job", rows?.[0] ?? null);
+  }
+
   async put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null) {
     const identity = key(entity, id);
     const current = this.staged.get(identity);

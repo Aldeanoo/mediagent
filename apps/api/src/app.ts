@@ -642,9 +642,7 @@ export function createApp(options: AppOptions) {
     const businessId = id(c, "businessId");
     const job = await repo.run(async (tx) => {
       await requireScope(tx, actor(c), businessId);
-      return (await tx.list("job", [businessId])).map(({ data }) => data)
-        .filter(({ type }) => type === "build_website")
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id))[0];
+      return (await tx.latestWebsiteBuildJob(businessId))?.data;
     });
     if (!job) return null;
     const { id: jobId, status, progress, progressLabel, error } = job;

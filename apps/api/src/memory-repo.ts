@@ -46,6 +46,12 @@ class MemoryTransaction implements Transaction {
     return page ? rows.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).slice(0, page.limit) : rows;
   }
 
+  async latestWebsiteBuildJob(businessId: string) {
+    const rows = await this.list("job", [businessId]);
+    return rows.filter(({ data }) => data.type === "build_website")
+      .sort((a, b) => b.data.createdAt.localeCompare(a.data.createdAt) || b.id.localeCompare(a.id))[0];
+  }
+
   async put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null) {
     const current = await this.get(entity, id);
     if ((current?.version ?? null) !== expectedVersion || (current && current.businessId !== businessId)) return;

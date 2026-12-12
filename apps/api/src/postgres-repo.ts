@@ -133,6 +133,14 @@ class PostgresTransaction implements Transaction {
     return rows.map((row) => decode(entity, row)!);
   }
 
+  async latestWebsiteBuildJob(businessId: string) {
+    const { rows } = await this.client.query<DbRow>(
+      `select ${selection("job")} from public.jobs
+       where business_id = $1 and data->>'type' = 'build_website'
+       order by data->>'createdAt' desc, id desc limit 1`, [businessId]);
+    return decode("job", rows[0]);
+  }
+
   async put<E extends Entity>(entity: E, id: string, businessId: string, data: EntityData<E>, expectedVersion: number | null) {
     const { component, payload, version, stamp, scope } = columns(entity);
     const nextVersion = (expectedVersion ?? 0) + 1;

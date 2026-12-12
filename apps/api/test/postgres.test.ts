@@ -19,6 +19,7 @@ const migrations = [
   "009_content_intake.sql",
   "010_device_capabilities.sql",
   "011_device_extension_metadata.sql",
+  "012_data_read_indexes.sql",
 ];
 
 async function applyMigrationsTwice(db: PGlite, bundleUpgrade = false) {
@@ -65,6 +66,9 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
       insert into auth.users values ('00000000-0000-4000-8000-000000000001'), ('00000000-0000-4000-8000-000000000002');
     `);
     await applyMigrationsTwice(db);
+    expect((await db.query<{ indexname: string }>(
+      "select indexname from pg_indexes where schemaname='public' and indexname='jobs_website_build_latest'")).rows)
+      .toEqual([{ indexname: "jobs_website_build_latest" }]);
     await db.exec("set mos.seed_user_id = '00000000-0000-4000-8000-000000000001'");
     await db.exec(await readFile(new URL("../../../supabase/seed.sql", import.meta.url), "utf8"));
     const publication = await db.query<{ tablename: string }>(
@@ -104,10 +108,21 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     await db.exec("reset role");
     const app = createApp({
       repo: new PostgresRepo("postgres://unused"),
-      verifyUser: async () => "00000000-0000-4000-8000-000000000001",
+      verifyUser: async (token) => token === "other"
+        ? "00000000-0000-4000-8000-000000000002"
+        : "00000000-0000-4000-8000-000000000001",
     });
     const headers = { Authorization: "Bearer user", "Content-Type": "application/json" };
     const profileUrl = "/v1/businesses/" + businessId;
+    const build = await app.request(profileUrl + "/website/build", {
+      method: "POST", headers, body: JSON.stringify({}),
+    });
+    expect(build.status).toBe(202);
+    const latestBuild = await app.request(profileUrl + "/website/build", { headers });
+    expect(await latestBuild.json()).toMatchObject({ jobId: (await build.json() as { jobId: string }).jobId, status: "queued" });
+    expect((await app.request(profileUrl + "/website/build", {
+      headers: { ...headers, Authorization: "Bearer other" },
+    })).status).toBe(404);
     const patch = await app.request(profileUrl, {
       method: "PATCH", headers, body: JSON.stringify({ expectedVersion: 1, name: "Fuoco Lento actualizado" }),
     });
@@ -115,7 +130,7 @@ test("applies migrations, masks private rows with RLS and runs the SQL lease que
     const base = await app.request("/v1/sync/pull?businessId=" + businessId, { headers });
     const initial = await base.json() as { cursor: string; changes: { entity: string; id: string }[] };
     expect(initial.changes.map(({ entity }) => entity)).toEqual([
-      "business", "brand", "preferences", "campaign", "content", "content", "revision", "job", "calendar",
+      "business", "brand", "preferences", "campaign", "content", "content", "revision", "job", "job", "calendar",
     ]);
     const pageUrl = "/v1/sync/pull?businessId=" + businessId + "&limit=2";
     const paged: typeof initial.changes = [];
