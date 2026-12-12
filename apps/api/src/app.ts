@@ -83,6 +83,27 @@ const attempt = (c: AppContext) => z.string().regex(/^[1-9]\d{0,8}$/).transform(
 const objectData = z.record(z.string(), z.unknown());
 const completeBody = z.object({ status: z.enum(["completed", "review"]).default("completed"), result: objectData.optional() });
 const imageFile = z.string().regex(/^(?:poster|storyboard-(?:0[1-9]|10))$/);
+const listCursorSchema = z.object({ stamp: IsoDate, id: z.string().min(1).max(256) });
+const defaultListLimit = 100;
+const maxListLimit = 500;
+function parseListLimit(raw: string | undefined) {
+  if (raw === undefined) return defaultListLimit;
+  const parsed = z.coerce.number().int().min(1).max(maxListLimit).safeParse(raw);
+  if (!parsed.success) throw invalid(`El límite debe estar entre 1 y ${maxListLimit}.`);
+  return parsed.data;
+}
+function decodeListCursor(raw: string | undefined) {
+  if (!raw) return undefined;
+  if (raw.length > 1024) throw invalid("El cursor no es válido.");
+  try {
+    return listCursorSchema.parse(JSON.parse(Buffer.from(raw, "base64url").toString("utf8")));
+  } catch {
+    throw invalid("El cursor no es válido.");
+  }
+}
+function encodeListCursor(stamp: string, id: string) {
+  return Buffer.from(JSON.stringify({ stamp, id })).toString("base64url");
+}
 const assetJobInput = z.object({ assetId: AssetId }).passthrough();
 const assetJobInputs = {
   proxy: assetJobInput,
@@ -630,7 +651,17 @@ export function createApp(options: AppOptions) {
   route("listAssets", (c) => repo.run(async (tx) => {
     const businessId = id(c, "businessId");
     await requireScope(tx, actor(c), businessId);
-    return (await tx.list("asset", [businessId])).map((row) => sharedAsset(row.data));
+    const rawLimit = c.req.query("limit");
+    const cursor = decodeListCursor(c.req.query("cursor"));
+    if (rawLimit === undefined && !cursor) return (await tx.list("asset", [businessId])).map((row) => sharedAsset(row.data));
+    const limit = parseListLimit(rawLimit);
+    const rows = await tx.list("asset", [businessId], undefined, undefined, {
+      limit: limit + 1, ...(cursor ? { after: cursor.id, afterStamp: cursor.stamp } : {}), order: "updatedAt", descending: true,
+    });
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+    if (hasMore && page.length) c.header("X-Next-Cursor", encodeListCursor(page.at(-1)!.updatedAt, page.at(-1)!.id));
+    return page.map((row) => sharedAsset(row.data));
   }));
   route("buildWebsite", async (c) => {
     const body = c.req.raw.body ? await readBody(c, BuildWebsiteBody) : {};
@@ -642,9 +673,7 @@ export function createApp(options: AppOptions) {
     const businessId = id(c, "businessId");
     const job = await repo.run(async (tx) => {
       await requireScope(tx, actor(c), businessId);
-      return (await tx.list("job", [businessId])).map(({ data }) => data)
-        .filter(({ type }) => type === "build_website")
-        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id))[0];
+      return (await tx.latestWebsiteBuildJob(businessId))?.data;
     });
     if (!job) return null;
     const { id: jobId, status, progress, progressLabel, error } = job;
@@ -854,9 +883,20 @@ export function createApp(options: AppOptions) {
   route("listJobs", (c) => repo.run(async (tx) => {
     const filter = BusinessId.optional().parse(c.req.query("businessId"));
     if (filter) await requireScope(tx, actor(c), filter);
-    const rows = await tx.list("job", filter ? [filter] : await scoped(tx, actor(c)));
+    const rawLimit = c.req.query("limit");
+    const cursor = decodeListCursor(c.req.query("cursor"));
+    const businessIds = filter ? [filter] : await scoped(tx, actor(c));
+    const rows = rawLimit === undefined && !cursor
+      ? await tx.list("job", businessIds)
+      : await tx.list("job", businessIds, undefined, undefined, {
+        limit: parseListLimit(rawLimit) + 1, ...(cursor ? { after: cursor.id, afterStamp: cursor.stamp } : {}), order: "updatedAt", descending: true,
+      });
+    const limit = rawLimit === undefined && !cursor ? undefined : parseListLimit(rawLimit);
+    const hasMore = limit !== undefined && rows.length > limit;
+    const page = limit === undefined ? rows : rows.slice(0, limit);
+    if (hasMore && page.length) c.header("X-Next-Cursor", encodeListCursor(page.at(-1)!.updatedAt, page.at(-1)!.id));
     const jobs = [];
-    for (const row of rows.reverse()) jobs.push(await compute.status(tx, row));
+    for (const row of (limit === undefined ? page.reverse() : page)) jobs.push(await compute.status(tx, row));
     return jobs;
   }));
   route("getJob", (c) => repo.run(async (tx) => compute.status(tx, await getRow(tx, actor(c), "job", id(c, "jobId")))));

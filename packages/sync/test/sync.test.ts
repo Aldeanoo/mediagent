@@ -5,6 +5,27 @@ import { newId } from "@mos/schemas";
 import { expect, test } from "vitest";
 import { SyncClient, type LocalChange, type WorkspaceAdapter } from "../src/index.ts";
 
+test("skips push persistence and HTTP request when there are no pending changes", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "mos-sync-noop-test-"));
+  try {
+    let requests = 0;
+    const adapter: WorkspaceAdapter = {
+      async collectChanges() { return []; },
+      async acknowledge() {},
+      async applyRemoteChanges() { return []; },
+    };
+    const client = new SyncClient({
+      baseUrl: "https://api.example.test", businessId: newId("business"),
+      queueFile: join(directory, "queue.json"), adapter,
+      fetch: async () => { requests++; return Response.json({ applied: [], conflicts: [] }); },
+    });
+    await expect(client.push()).resolves.toEqual({ applied: [], conflicts: [] });
+    expect(requests).toBe(0);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("retries persisted changes after restart and shields conflicting local data from pulls", async () => {
   const directory = await mkdtemp(join(tmpdir(), "mos-sync-test-"));
   try {

@@ -13,14 +13,18 @@ export async function renderReceipt(input: {
   assets: Map<string, MediaAsset>;
   ass?: string;
   music?: string;
+  musicSha256?: string;
   closing?: string;
+  closingSha256?: string;
   fileSha256: string;
 }) {
   const { plan, kind, ctx, assets, ass, music, closing, fileSha256 } = input;
   const inputsSha256 = digestRenderData({
     plan, editing: ctx.editing,
     originals: [...assets.values()].map(({ id, sha256 }) => ({ id, sha256 })),
-    ass, musicSha256: music && await hashFile(music), closingSha256: closing && await hashFile(closing),
+    ass,
+    musicSha256: input.musicSha256 ?? (music && await hashFile(music)),
+    closingSha256: input.closingSha256 ?? (closing && await hashFile(closing)),
   });
   return { schemaVersion: 1, kind, fileSha256, inputsSha256 };
 }

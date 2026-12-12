@@ -10,7 +10,7 @@ const nextTypeScript = requireFromEslint("eslint-config-next/typescript");
 export default defineConfig([
   ...nextVitals,
   ...nextTypeScript,
-  globalIgnores([".next/**", ".screenshots/**", "out/**", "build/**", "next-env.d.ts"]),
+  globalIgnores([".next/**", ".next-e2e*/**", ".screenshots/**", "out/**", "build/**", "next-env.d.ts"]),
   {
     rules: {
       "no-debugger": "error",
